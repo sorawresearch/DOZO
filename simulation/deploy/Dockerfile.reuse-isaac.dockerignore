@@ -1,0 +1,7 @@
+**
+!simulation/
+!simulation/deploy/
+!simulation/deploy/simulation-constraints.txt
+!configs/
+!configs/project/
+!configs/project/versions.json

@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Training overview</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="training" hint-size="248px,900px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 56px; display: flex; flex-direction: column; gap: 28px">
+
+    <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; min-height: 64px; border-bottom: 1px solid #EDE9E017">
+      <h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Training</h1>
+      <nav aria-label="Training views" style="display: flex; gap: 4px; align-self: stretch">
+        <a href="Training.dc.html" style="display: flex; align-items: center; padding: 0 12px; font-weight: 500; color: #EDE9E0; border-bottom: 2px solid #EDE9E0; margin-bottom: -1px">Overview</a>
+        <a href="Metrics.dc.html" style="display: flex; align-items: center; padding: 0 12px; font-weight: 500; color: #B3AEA4">Metrics</a>
+        <a href="Job.dc.html" style="display: flex; align-items: center; padding: 0 12px; font-weight: 500; color: #B3AEA4">Manage runs</a>
+        <a href="#about" style="display: flex; align-items: center; padding: 0 12px; font-weight: 500; color: #B3AEA4">About</a>
+      </nav>
+      <div style="flex: 1 1 0"></div>
+      <div class="m" style="display: flex; gap: 24px; font-size: 13px">
+        <div style="display: flex; flex-direction: column; align-items: flex-end"><span style="font-family: Figtree, sans-serif; font-size: 11px; line-height: 14px; letter-spacing: 0.06em; text-transform: uppercase; color: #8E8980">Training runs</span><span>14</span></div>
+        <div style="display: flex; flex-direction: column; align-items: flex-end"><span style="font-family: Figtree, sans-serif; font-size: 11px; line-height: 14px; letter-spacing: 0.06em; text-transform: uppercase; color: #8E8980">Benchmarks</span><span>3</span></div>
+        <div style="display: flex; flex-direction: column; align-items: flex-end"><span style="font-family: Figtree, sans-serif; font-size: 11px; line-height: 14px; letter-spacing: 0.06em; text-transform: uppercase; color: #8E8980">Active</span><span style="color: #A5B1FF">2</span></div>
+        <div style="display: flex; flex-direction: column; align-items: flex-end"><span style="font-family: Figtree, sans-serif; font-size: 11px; line-height: 14px; letter-spacing: 0.06em; text-transform: uppercase; color: #8E8980">UTC</span><span>09:58:41</span></div>
+      </div>
+      <a href="Launch.dc.html" style="height: 36px; padding: 0 14px 0 10px; border-radius: 12px; background: #EDE9E0; color: #151412; font-weight: 600; display: inline-flex; align-items: center; gap: 6px"><dc-import name="Icon" n="plus" s="16" w="2" hint-size="16px,16px"></dc-import>Fine-tune OpenVLA</a>
+    </header>
+
+    <section aria-label="Notices" style="background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 16px 20px 8px">
+      <div style="display: flex; align-items: baseline; gap: 8px; padding-bottom: 8px">
+        <h2 style="margin: 0; font-size: 14px; font-weight: 600">Notices</h2><span class="m" style="font-size: 11px; color: #8E8980">UTC</span>
+        <div style="flex: 1 1 0"></div>
+        <button style="border: 0; background: transparent; color: #B3AEA4; font: inherit; font-size: 13px; cursor: pointer; padding: 0">Show all 12</button>
+      </div>
+      <sc-for list="{{ notices }}" as="n" hint-placeholder-count="5">
+        <div style="display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 10px 0; border-top: 1px solid #EDE9E010">
+          <span class="m" style="flex: 0 0 132px; font-size: 12px; color: #8E8980">{{ n.t }}</span>
+          <span style="flex: 1 1 320px; min-width: 0; color: #EDE9E0">{{ n.text }}</span>
+          <span style="flex: none; font-size: 12px; color: #8E8980">{{ n.kind }}</span>
+        </div>
+      </sc-for>
+    </section>
+
+    <sc-for list="{{ runs }}" as="r" hint-placeholder-count="2">
+      <section style="background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; overflow: hidden">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 16px 20px">
+          <span style="font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #8E8980; flex: 0 0 64px">{{ r.role }}</span>
+          <span style="width: 10px; height: 10px; border-radius: 999px; background: {{ r.color }}; flex: none"></span>
+          <span class="m" style="font-size: 15px; font-weight: 500">{{ r.name }}</span>
+          <dc-import name="Badge" s="{{ r.state }}" hint-size="88px,22px"></dc-import>
+          <span class="m" style="font-size: 15px; font-weight: 500; padding-left: 12px">step {{ r.step }}<span style="color: #8E8980"> / 12,000</span></span>
+          <div style="display: flex; flex-direction: column; padding-left: 12px">
+            <span class="m" style="font-size: 13px">{{ r.elapsed }}</span>
+            <span class="m" style="font-size: 11px; line-height: 14px; color: #8E8980">{{ r.started }}</span>
+          </div>
+          <div style="flex: 1 1 0"></div>
+          <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #B3AEA4"><dc-import name="Icon" n="data" s="14" hint-size="14px,14px"></dc-import>{{ r.dataset }}</span>
+          <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #B3AEA4"><dc-import name="Icon" n="checkpoint" s="14" hint-size="14px,14px"></dc-import>{{ r.parent }}</span>
+          <a href="Job.dc.html" style="display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; color: #EDE9E0">Run details<dc-import name="Icon" n="external" s="14" hint-size="14px,14px"></dc-import></a>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); border-top: 1px solid #EDE9E017; gap: 1px; background: #EDE9E017">
+          <sc-for list="{{ r.tiles }}" as="t" hint-placeholder-count="6">
+            <div style="background: #181716; padding: 14px 20px 16px; display: flex; flex-direction: column; gap: 6px">
+              <span style="font-size: 12px; line-height: 16px; color: #8E8980; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ t.label }}</span>
+              <span class="m" style="font-size: 22px; line-height: 28px; font-weight: 500">{{ t.v }}<span style="font-size: 12px; color: #86C9A4; padding-left: 8px">{{ t.d }}</span><span style="font-size: 12px; color: #8E8980; padding-left: 4px">{{ t.u }}</span></span>
+            </div>
+          </sc-for>
+        </div>
+      </section>
+    </sc-for>
+
+    <section style="display: flex; flex-direction: column; gap: 16px">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+        <h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">Robot benchmarks</h2>
+        <span style="font-size: 13px; color: #8E8980">Score at each saved checkpoint, then every task in the suite</span>
+        <div style="flex: 1 1 0"></div>
+        <a href="Benchmarks.dc.html" style="display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; color: #B3AEA4">Open task matrix<dc-import name="Icon" n="arrow-right" s="14" hint-size="14px,14px"></dc-import></a>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px">
+        <sc-for list="{{ bench }}" as="c" hint-placeholder-count="3">
+          <dc-import name="Chart" t="{{ c.t }}" g="{{ c.g }}" unit="{{ c.unit }}" shape="{{ c.shape }}" lo="{{ c.lo }}" hi="{{ c.hi }}" fmt="{{ c.fmt }}" seed="{{ c.seed }}" partial="0.7" h="132" hint-size="100%,226px"></dc-import>
+        </sc-for>
+      </div>
+
+      <div style="background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; overflow: hidden">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 20px; border-bottom: 1px solid #EDE9E017">
+          <div role="tablist" aria-label="Suite" style="display: inline-flex; padding: 3px; gap: 2px; background: #100F0E; border: 1px solid #EDE9E017; border-radius: 12px">
+            <button role="tab" aria-selected="true" style="height: 28px; padding: 0 12px; border: 0; border-radius: 9px; background: #292826; color: #EDE9E0; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer">LIBERO Spatial · 10 tasks</button>
+            <button role="tab" aria-selected="false" style="height: 28px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: #B3AEA4; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer">LIBERO · held-out actions</button>
+            <button role="tab" aria-selected="false" style="height: 28px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: #B3AEA4; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer">RoboDojo · 10 tasks</button>
+          </div>
+          <span style="font-size: 12px; color: #8E8980">Closed-loop task success · 20 initial states per task · 220 max steps</span>
+          <div style="flex: 1 1 0"></div>
+          <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #A5B1FF"><dc-import name="Icon" n="running" s="14" w="2" hint-size="14px,14px"></dc-import>Evaluating Bowl on the stove · initial state 15 · step 142 / 220</span>
+        </div>
+        <div style="overflow-x: auto">
+          <div style="min-width: 920px">
+            <div style="display: grid; grid-template-columns: 28px minmax(220px, 1.5fr) minmax(200px, 1.2fr) 64px 64px 96px 84px 84px; gap: 16px; align-items: center; padding: 10px 20px; font-size: 12px; color: #8E8980; border-bottom: 1px solid #EDE9E017">
+              <span>#</span><span>Task</span>
+              <span style="display: flex; justify-content: space-between" class="m"><span>0%</span><span>50%</span><span>100%</span></span>
+              <span style="display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end"><span style="width: 7px; height: 7px; border-radius: 999px; background: #8E8980"></span>Base</span>
+              <span style="display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end"><span style="width: 7px; height: 7px; border-radius: 999px; background: #6FB1D6"></span>r0398</span>
+              <span style="display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end"><span style="width: 7px; height: 7px; border-radius: 999px; background: #E39A72"></span>r0412</span>
+              <span style="text-align: right">Mean steps</span><span style="text-align: right">Inference</span>
+            </div>
+            <sc-for list="{{ tasks }}" as="k" hint-placeholder-count="10">
+              <div style="display: grid; grid-template-columns: 28px minmax(220px, 1.5fr) minmax(200px, 1.2fr) 64px 64px 96px 84px 84px; gap: 16px; align-items: center; padding: 11px 20px; border-bottom: 1px solid #EDE9E010; background: {{ k.rowBg }}">
+                <span class="m" style="font-size: 12px; color: #8E8980">{{ k.i }}</span>
+                <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ k.name }}</span>
+                <span style="position: relative; height: 16px; display: block">
+                  <span style="position: absolute; left: 0; right: 0; top: 7px; height: 2px; border-radius: 2px; background: #EDE9E017"></span>
+                  <span style="position: absolute; left: 50%; top: 4px; width: 1px; height: 8px; background: #EDE9E02E"></span>
+                  <span style="position: absolute; top: 3px; left: {{ k.x0 }}; width: 10px; height: 10px; margin-left: -5px; border-radius: 999px; background: #8E8980; border: 2px solid #181716"></span>
+                  <span style="position: absolute; top: 3px; left: {{ k.x1 }}; width: 10px; height: 10px; margin-left: -5px; border-radius: 999px; background: #6FB1D6; border: 2px solid #181716"></span>
+                  <span style="position: absolute; top: 2px; left: {{ k.x2 }}; width: 12px; height: 12px; margin-left: -6px; border-radius: 999px; background: #E39A72; border: 2px solid #181716; display: {{ k.d2 }}"></span>
+                </span>
+                <span class="m" style="text-align: right; font-size: 13px; color: #B3AEA4">{{ k.s0 }}</span>
+                <span class="m" style="text-align: right; font-size: 13px; color: #B3AEA4">{{ k.s1 }}</span>
+                <span class="m" style="text-align: right; font-size: 13px; color: {{ k.c2 }}">{{ k.s2 }}</span>
+                <span class="m" style="text-align: right; font-size: 13px; color: #B3AEA4">{{ k.steps }}</span>
+                <span class="m" style="text-align: right; font-size: 13px; color: #B3AEA4">{{ k.ms }}</span>
+              </div>
+            </sc-for>
+            <div style="display: grid; grid-template-columns: 28px minmax(220px, 1.5fr) minmax(200px, 1.2fr) 64px 64px 96px 84px 84px; gap: 16px; align-items: center; padding: 14px 20px; font-weight: 600">
+              <span></span><span>All tasks</span>
+              <span style="font-size: 12px; font-weight: 400; color: #8E8980">r0412: 122 / 140 scored episodes succeeded · 200 planned · 0 errors</span>
+              <span class="m" style="text-align: right">23.0%</span><span class="m" style="text-align: right">71.5%</span><span class="m" style="text-align: right; color: #E39A72">87.1%</span>
+              <span class="m" style="text-align: right">124</span><span class="m" style="text-align: right">184 ms</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 20px">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px">
+        <h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">Training curves</h2>
+        <div style="flex: 1 1 0"></div>
+        <div style="display: inline-flex; padding: 3px; gap: 2px; background: #181716; border: 1px solid #EDE9E017; border-radius: 12px">
+          <button aria-pressed="true" style="height: 28px; padding: 0 12px; border: 0; border-radius: 9px; background: #292826; color: #EDE9E0; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer">Step</button>
+          <button aria-pressed="false" style="height: 28px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: #B3AEA4; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer">Time</button>
+        </div>
+        <div style="display: inline-flex; padding: 3px; gap: 2px; background: #181716; border: 1px solid #EDE9E017; border-radius: 12px">
+          <button aria-pressed="true" style="height: 28px; padding: 0 12px; border: 0; border-radius: 9px; background: #292826; color: #EDE9E0; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer">Linear</button>
+          <button aria-pressed="false" style="height: 28px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: #B3AEA4; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer">Log</button>
+        </div>
+        <label style="display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: #B3AEA4">Smoothing<input type="range" min="0" max="0.95" step="0.05" value="0.3" style="width: 120px; accent-color: #A5B1FF"><span class="m" style="font-size: 12px; color: #EDE9E0">0.30</span></label>
+        <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px"><span style="width: 8px; height: 8px; border-radius: 999px; background: #E39A72"></span><span class="m">r0412</span></span>
+        <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px"><span style="width: 8px; height: 8px; border-radius: 999px; background: #6FB1D6"></span><span class="m">r0398</span></span>
+      </div>
+      <sc-for list="{{ groups }}" as="g" hint-placeholder-count="4">
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; align-items: baseline; gap: 10px">
+            <h3 style="margin: 0; font-size: 14px; font-weight: 600">{{ g.title }}</h3>
+            <span class="m" style="font-size: 11px; color: #8E8980">{{ g.count }}</span>
+            <div style="flex: 1 1 0"></div>
+            <a href="Metrics.dc.html" style="font-size: 12px; color: #B3AEA4">Explore metrics ↗</a>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px">
+            <sc-for list="{{ g.charts }}" as="c" hint-placeholder-count="3">
+              <dc-import name="Chart" t="{{ c.t }}" g="{{ c.g }}" unit="{{ c.unit }}" shape="{{ c.shape }}" lo="{{ c.lo }}" hi="{{ c.hi }}" fmt="{{ c.fmt }}" seed="{{ c.seed }}" partial="0.7" h="112" hint-size="100%,206px"></dc-import>
+            </sc-for>
+          </div>
+        </div>
+      </sc-for>
+    </section>
+
+    <section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px">
+      <div style="background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 16px 20px 8px">
+        <div style="display: flex; align-items: baseline; gap: 8px; padding-bottom: 8px">
+          <h2 style="margin: 0; font-size: 14px; font-weight: 600">Feed</h2><span class="m" style="font-size: 11px; color: #8E8980">UTC · r0412</span>
+          <div style="flex: 1 1 0"></div><span class="m" style="font-size: 11px; color: #8E8980">last report 09:58</span>
+        </div>
+        <sc-for list="{{ feed }}" as="f" hint-placeholder-count="9">
+          <div style="display: flex; gap: 16px; padding: 9px 0; border-top: 1px solid #EDE9E010">
+            <span class="m" style="flex: 0 0 44px; font-size: 12px; color: #8E8980">{{ f.t }}</span>
+            <span class="m" style="flex: 1 1 0; min-width: 0; font-size: 12px; line-height: 18px; color: {{ f.c }}">{{ f.text }}</span>
+            <span class="m" style="flex: none; font-size: 11px; color: #8E8980">{{ f.tag }}</span>
+          </div>
+        </sc-for>
+      </div>
+      <div style="background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 16px 20px 8px">
+        <div style="display: flex; align-items: baseline; gap: 8px; padding-bottom: 8px">
+          <h2 style="margin: 0; font-size: 14px; font-weight: 600">Bowl on the stove</h2><span class="m" style="font-size: 11px; color: #8E8980">11 / 14 succeeded · 6 remaining</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1.4fr 72px 64px; gap: 12px; padding: 8px 0; font-size: 12px; color: #8E8980; border-top: 1px solid #EDE9E010">
+          <span>Initial state</span><span>Outcome</span><span style="text-align: right">Steps</span><span style="text-align: right">Replay</span>
+        </div>
+        <sc-for list="{{ trials }}" as="e" hint-placeholder-count="8">
+          <div style="display: grid; grid-template-columns: 1fr 1.4fr 72px 64px; gap: 12px; align-items: center; padding: 7px 0; border-top: 1px solid #EDE9E010">
+            <span class="m" style="font-size: 13px">{{ e.s }}</span>
+            <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: {{ e.c }}"><dc-import name="Icon" n="{{ e.icon }}" s="14" w="1.9" hint-size="14px,14px"></dc-import>{{ e.o }}</span>
+            <span class="m" style="text-align: right; font-size: 13px; color: #B3AEA4">{{ e.steps }}</span>
+            <span style="display: flex; justify-content: flex-end"><button aria-label="Replay this trial" style="width: 28px; height: 28px; border: 1px solid #EDE9E017; border-radius: 8px; background: #201F1D; color: #B3AEA4; display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer"><dc-import name="Icon" n="play" s="12" w="2" hint-size="12px,12px"></dc-import></button></span>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":3000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var N = function (t, text, kind) { return { t: t, text: text, kind: kind }; };
+    var T = function (label, v, d, u) { return { label: label, v: v, d: d || '', u: u || '' }; };
+    var ch = function (g, t, unit, shape, lo, hi, fmt, seed) { return { g: g, t: t, unit: unit, shape: shape, lo: lo, hi: hi, fmt: fmt, seed: seed }; };
+    var names = ['between the plate and the ramekin', 'next to the ramekin', 'from table center', 'on the cookie box', 'in the top drawer of the wooden cabinet', 'on the ramekin', 'next to the cookie box', 'on the stove', 'next to the plate', 'on the wooden cabinet'];
+    var base = [5, 4, 7, 3, 1, 6, 5, 4, 8, 3], cmp = [17, 16, 18, 14, 9, 15, 16, 13, 17, 8], pri = [19, 18, 20, 17, 13, 18, 17, null, null, null];
+    var steps = [118, 124, 97, 131, 162, 115, 121, 148, '—', '—'], ms = [182, 184, 181, 186, 189, 183, 182, 185, '—', '—'];
+    var pct = function (n) { return (n * 5) + '%'; };
+    var tasks = names.map(function (n, i) {
+      var p = pri[i], live = i === 7, queued = i > 7;
+      return {
+        i: i + 1, name: 'Bowl ' + n, x0: pct(base[i]), x1: pct(cmp[i]), x2: p == null ? '0%' : pct(p), d2: p == null ? 'none' : 'block',
+        s0: pct(base[i]), s1: pct(cmp[i]), s2: live ? '11 / 14 …' : queued ? 'Queued' : pct(p), c2: live ? '#A5B1FF' : queued ? '#8E8980' : '#EDE9E0',
+        steps: steps[i], ms: ms[i] === '—' ? '—' : ms[i] + ' ms', rowBg: live ? '#A5B1FF0F' : 'transparent'
+      };
+    });
+    var ok = ['Success', 'ok', '#86C9A4'], no = ['Unsuccessful', 'fail', '#EC8079'], run = ['Running · step 142', 'running', '#A5B1FF'];
+    var E = function (s, o, st) { return { s: s, o: o[0], icon: o[1], c: o[2], steps: st }; };
+    var F = function (t, text, tag, c) { return { t: t, text: text, tag: tag || '', c: c || '#B3AEA4' }; };
+    return {
+      notices: [
+        N('2026-11-24 05:31', 'r0412 restarted from the step 6,000 checkpoint after a CUDA out-of-memory error. Batch size lowered from 8 to 6.', 'Fine-tuning running'),
+        N('2026-11-24 03:40', 'LIBERO Spatial · ten tasks finished for r0398 at step 12,000: 143 of 200 episodes succeeded.', 'Evaluation completed'),
+        N('2026-11-23 22:05', 'Dataset "Yellow cube grasp trials" v7 saved with 96 source runs. r0412 trains on v7.', 'Dataset version'),
+        N('2026-11-23 17:31', 'RoboDojo "Fold clothes" is left out of the suite average: the native scorer returned Unscored for every trial.', 'Benchmark notice'),
+        N('2026-11-23 11:02', 'GPU runner restarted on the Simulation Computer. Queued runs resumed on their own.', 'Infrastructure')
+      ],
+      runs: [
+        { role: 'Primary', color: '#E39A72', name: 'openvla-7b-lora · r0412', state: 'running', step: '8,400', elapsed: '04:27:10', started: 'started 2026-11-24 05:31 UTC', dataset: 'Yellow cube grasp trials · v7', parent: 'openvla-7b · base', tiles: [
+          T('LIBERO Spatial · task success', '0.871', '▲0.650', 'vs base'), T('Action token accuracy', '71.3%', '▲42.9'), T('Train loss · step 8,400', '0.412'), T('Episodes scored', '140', '', '/ 200'), T('Samples trained', '50.4k'), T('Batch × grad accumulation', '6 × 4') ] },
+        { role: 'Compare', color: '#6FB1D6', name: 'openvla-7b-lora · r0398', state: 'completed', step: '12,000', elapsed: '05:12:44', started: 'finished 2026-11-24 03:12 UTC', dataset: 'Yellow cube grasp trials · v6', parent: 'openvla-7b · base', tiles: [
+          T('LIBERO Spatial · task success', '0.715', '▲0.485', 'vs base'), T('Action token accuracy', '66.8%', '▲38.4'), T('Train loss · step 12,000', '0.468'), T('Episodes scored', '200', '', '/ 200'), T('Samples trained', '96.0k'), T('Batch × grad accumulation', '8 × 2') ] }
+      ],
+      bench: [
+        ch('LIBERO Spatial / ', 'task_success', 'Closed-loop simulation · 10 tasks × 20 initial states', 'up', 0.23, 0.87, 'pct', 3),
+        ch('LIBERO held-out / ', 'token_accuracy', 'Held-out demonstrations · action-token accuracy', 'up', 0.28, 0.71, 'pct', 5),
+        ch('RoboDojo / ', 'native_success', 'Isaac Sim · 9 scored tasks', 'up', 0.11, 0.58, 'pct', 9)
+      ],
+      tasks: tasks,
+      groups: [
+        { title: 'Optimization', count: '3 metrics', charts: [
+          ch('optimization/', 'train_loss', 'Training loss · nats', 'down', 0.41, 2.6, 'f3', 11),
+          ch('optimization/', 'grad_norm', 'Gradient norm · L2', 'spike', 0.4, 3.2, 'f2', 12),
+          ch('optimization/', 'learning_rate', 'Learning rate', 'decay', 0.00002, 0.0002, 'sci', 13) ] },
+        { title: 'Action prediction', count: '3 metrics', charts: [
+          ch('action/', 'token_accuracy', 'Action token accuracy', 'up', 0.28, 0.71, 'pct', 21),
+          ch('action/', 'action_mae', 'Action error · normalized', 'down', 0.062, 0.21, 'f3', 22),
+          ch('action/', 'valid_token_fraction', 'Valid action bins', 'flat', 0.96, 1.0, 'pct', 23) ] },
+        { title: 'Benchmark rollouts', count: '3 metrics', charts: [
+          ch('rollout/', 'success_rate', 'Task success at each checkpoint', 'up', 0.23, 0.87, 'pct', 31),
+          ch('rollout/', 'mean_episode_steps', 'Mean steps per episode', 'down', 124, 205, 'int', 32),
+          ch('rollout/', 'mean_inference_ms', 'Mean inference per action', 'flat', 176, 192, 'ms', 33) ] },
+        { title: 'Resources', count: '3 metrics', charts: [
+          ch('resources/', 'samples_per_second', 'Training throughput · samples/s', 'flat', 3.1, 3.7, 'f2', 41),
+          ch('resources/', 'peak_vram_gib', 'Peak GPU memory', 'ramp', 18.2, 21.8, 'gib', 42),
+          ch('resources/', 'elapsed_s', 'Elapsed time', 'ramp', 0, 312, 'hms', 43) ] }
+      ],
+      feed: [
+        F('09:58', 'Bowl on the stove · initial state 14 · success · 139 steps', 'step 8,400', '#EDE9E0'),
+        F('09:56', 'Bowl on the stove · initial state 13 · unsuccessful · 220 steps (limit)', 'step 8,400'),
+        F('09:53', 'Bowl on the stove · initial state 12 · success · 151 steps', 'step 8,400'),
+        F('09:49', 'Bowl next to the cookie box done · 17 / 20 succeeded', 'step 8,400', '#EDE9E0'),
+        F('09:21', 'Bowl on the ramekin done · 18 / 20 succeeded', 'step 8,400'),
+        F('08:52', 'Evaluation started · LIBERO Spatial · ten tasks', 'step 8,400'),
+        F('08:51', 'Checkpoint saved · step 8,400 · train_loss 0.412 ▼0.018', '2.1 GiB', '#EDE9E0'),
+        F('08:14', 'step 8,000 · token_accuracy 0.706 ▲0.004 · 3.4 samples/s', ''),
+        F('07:37', 'step 7,600 · token_accuracy 0.702 ▲0.006 · 3.4 samples/s', '')
+      ],
+      trials: [E(15, run, '142'), E(14, ok, '139'), E(13, no, '220'), E(12, ok, '151'), E(11, ok, '144'), E(10, ok, '162'), E(9, no, '220'), E(8, ok, '133')]
+    };
+  }
+}
+</script>
+</body>
+</html>

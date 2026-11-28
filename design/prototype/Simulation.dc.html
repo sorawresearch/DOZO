@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Simulation</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.btnp{height:40px;padding:0 16px;border:0;border-radius:12px;background:#EDE9E0;color:#151412;font:600 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:12px}
+.seg>*{height:28px;padding:0 12px;border:0;border-radius:9px;background:transparent;color:#B3AEA4;font:500 13px/1 Figtree,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.seg>.on{background:#292826;color:#EDE9E0}
+.h2{margin:0;font-size:15px;line-height:22px;font-weight:600}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;min-height:64px;border-bottom:1px solid #EDE9E017}
+.sel{height:40px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:12px;background:#100F0E;color:#EDE9E0;font:400 14px/1 Figtree,sans-serif;width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;text-align:left}
+.fl{font-size:13px;font-weight:500}
+.ph{position:relative;border-radius:12px;border:1px solid #EDE9E017;background:repeating-linear-gradient(135deg,#201F1D 0 10px,#1B1A19 10px 20px);aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;text-align:center}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="simulation" hint-size="248px,900px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 56px; display: flex; flex-direction: column; gap: 20px">
+    <header class="top">
+      <div style="display: flex; flex-direction: column"><span class="lbl">Simulation Computer</span><h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Simulation</h1></div>
+      <div style="flex: 1 1 0"></div>
+      <dc-import name="Badge" s="running" t="Simulation running" hint-size="150px,22px"></dc-import>
+      <a class="btn" href="Runs.dc.html"><dc-import name="Icon" n="history" s="14" hint-size="14px,14px"></dc-import>Run history</a>
+    </header>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+      <section class="card" style="flex: 1 0 320px; max-width: 400px; padding: 20px; display: flex; flex-direction: column; gap: 16px">
+        <h2 class="h2">Experiment setup</h2>
+        <div style="display: flex; flex-direction: column; gap: 6px"><span class="fl" id="s1">Simulator</span><button class="sel" aria-labelledby="s1"><span style="display: inline-flex; align-items: center; gap: 8px"><dc-import name="Icon" n="sim" s="16" hint-size="16px,16px"></dc-import>Isaac Sim</span><dc-import name="Icon" n="down" s="16" hint-size="16px,16px"></dc-import></button></div>
+        <div style="display: flex; flex-direction: column; gap: 6px"><span class="fl" id="s2">Experimental task</span><button class="sel" aria-labelledby="s2"><span style="display: inline-flex; align-items: center; gap: 8px"><dc-import name="Icon" n="target" s="16" hint-size="16px,16px"></dc-import>Yellow cube grasp</span><dc-import name="Icon" n="down" s="16" hint-size="16px,16px"></dc-import></button></div>
+        <div style="display: flex; flex-direction: column; gap: 6px"><span class="fl" id="s3">Method</span><button class="sel" aria-labelledby="s3"><span style="display: inline-flex; align-items: center; gap: 8px"><dc-import name="Icon" n="agent" s="16" hint-size="16px,16px"></dc-import>Agentic Policy Base</span><dc-import name="Icon" n="down" s="16" hint-size="16px,16px"></dc-import></button></div>
+        <div style="display: flex; flex-direction: column; gap: 6px"><span class="fl" id="s4">Model</span><button class="sel" aria-labelledby="s4"><span class="m" style="font-size: 13px">Default · gpt-6.1-sol</span><dc-import name="Icon" n="down" s="16" hint-size="16px,16px"></dc-import></button></div>
+        <p style="margin: 0; font-size: 13px; line-height: 20px; color: #B3AEA4">The RoArm-M3 locates the yellow cube, closes both finger pads on it and lifts it clear of the table. A run passes when the cube stays above 20 mm for the hold duration.</p>
+        <button class="btnp" disabled style="opacity: 0.45; cursor: not-allowed"><dc-import name="Icon" n="play" s="14" w="2" hint-size="14px,14px"></dc-import>Start simulation</button>
+        <div role="status" style="border: 1px solid #A5B1FF66; background: #A5B1FF14; border-radius: 12px; padding: 10px 12px; display: flex; gap: 10px; font-size: 13px; line-height: 18px"><span style="display: inline-flex; padding-top: 2px; color: #A5B1FF"><dc-import name="Icon" n="running" s="14" w="2" hint-size="14px,14px"></dc-import></span><span><span style="font-weight: 600">Run submitted</span><span style="color: #B3AEA4; display: block">One simulation runs at a time on GPU 0. Start is available again when this run finishes.</span></span></div>
+      </section>
+
+      <div style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+        <section class="card" style="padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 14px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px">
+            <h2 class="h2">Run monitor</h2>
+            <button class="btn"><span class="m">Yellow cube grasp · 8f3c21</span><dc-import name="Icon" n="down" s="14" hint-size="14px,14px"></dc-import></button>
+            <div style="flex: 1 1 0"></div>
+            <button class="btn"><dc-import name="Icon" n="link" s="14" hint-size="14px,14px"></dc-import>Run link</button>
+            <button class="btn">Show latest run</button>
+          </div>
+          <span class="lbl">Yellow cube grasp · Isaac Sim · Agentic Policy Base · gpt-6.1-sol · Web</span>
+          <div style="display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center">
+            <div class="seg"><button><span style="width: 7px; height: 7px; border-radius: 999px; background: #EC8079"></span>Live</button><button>Replay</button><button class="on"><dc-import name="Icon" n="split" s="14" hint-size="14px,14px"></dc-import>Side by side</button></div>
+            <div class="seg"><button class="on">Observation</button><button>Left wrist</button><button>Right wrist</button><button>Reference</button></div>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px">
+            <div style="display: flex; flex-direction: column; gap: 8px"><div class="ph"><span class="m lbl">Isaac simulation<br>Observation · live JPEG</span><span class="m" style="position: absolute; left: 10px; top: 10px; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #100F0ECC; color: #EC8079; display: inline-flex; align-items: center; gap: 6px"><span style="width: 6px; height: 6px; border-radius: 999px; background: #EC8079"></span>LIVE</span><span class="m" style="position: absolute; right: 10px; bottom: 10px; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #100F0ECC">t = 42.6 s</span></div><span class="lbl">Isaac simulation</span></div>
+            <div style="display: flex; flex-direction: column; gap: 8px"><div class="ph"><span class="m lbl">D455 observation<br>Real camera · 848 × 480</span><span class="m" style="position: absolute; right: 10px; bottom: 10px; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #100F0ECC">Target difference · 3.2 mm</span></div><span class="lbl">D455 observation</span></div>
+          </div>
+        </section>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; align-items: start">
+          <section class="card" style="padding: 16px 20px 8px">
+            <div style="display: flex; align-items: center; gap: 12px; padding-bottom: 10px"><h2 class="h2" style="flex: 1 1 0">Run telemetry</h2><button class="btn"><dc-import name="Icon" n="data" s="14" hint-size="14px,14px"></dc-import>Create dataset from run</button></div>
+            <sc-for list="{{ tele }}" as="t" hint-placeholder-count="11">
+              <div style="display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid #EDE9E010"><span style="color: #B3AEA4">{{ t.k }}</span><span class="m" style="font-size: 13px; color: {{ t.c }}">{{ t.v }}</span></div>
+            </sc-for>
+            <details style="border-top: 1px solid #EDE9E017; padding: 10px 0"><summary style="cursor: pointer; font-weight: 500; font-size: 13px">Run files</summary><div style="display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px"><span class="btn" style="height: 26px; font-size: 12px">Result JSON</span><span class="btn" style="height: 26px; font-size: 12px">Run configuration</span><span class="btn" style="height: 26px; font-size: 12px">Policy turns</span><span class="btn" style="height: 26px; font-size: 12px">Trajectory</span><span class="btn" style="height: 26px; font-size: 12px">Hold samples (JSONL)</span></div></details>
+          </section>
+          <div style="display: flex; flex-direction: column; gap: 12px">
+            <dc-import name="Chart" t="cpu_gpu" g="rtx_host/" unit="Simulation Computer utilization · GPU and CPU %" shape="flat" lo="38" hi="96" fmt="int" seed="81" h="110" xmax="120" xunit=" s" hint-size="100%,204px"></dc-import>
+            <dc-import name="Chart" t="vram_ram" g="rtx_host/" unit="VRAM 17.4 / 24 GiB · Host RAM %" shape="ramp" lo="41" hi="73" fmt="int" seed="82" h="110" xmax="120" xunit=" s" hint-size="100%,204px"></dc-import>
+            <dc-import name="Chart" t="lift_mm" g="grasp/" unit="Block lift · mm" shape="up" lo="0" hi="46" fmt="f2" seed="83" two="false" partial="0.8" h="110" xmax="60" xunit=" s" hint-size="100%,204px"></dc-import>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1300}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = function (k, v, c) { return { k: k, v: v, c: c || '#EDE9E0' }; };
+    return {
+      tele: [
+        T('Run state', 'running', '#A5B1FF'), T('Stage', 'lift'), T('Outcome', 'Unscored', '#8E8980'), T('Pad contacts', '2'), T('Lift (mm)', '31.4'), T('Minimum hold (mm)', '20.0'),
+        T('Bilateral contact (%)', '94.1'), T('Table contact steps', '0'), T('Hold steps', '118'), T('Hold duration (s)', '1.97'), T('Policy decisions', '7')
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

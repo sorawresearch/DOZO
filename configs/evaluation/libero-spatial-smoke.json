@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "suite": "libero-spatial-smoke",
+  "label": "LIBERO Spatial · two-task smoke",
+  "kind": "simulation",
+  "description": "Closed-loop bowl placement from two starting locations. Each trial uses one official initial state and the native task-success predicate.",
+  "native_suite": "libero_spatial",
+  "tasks": [
+    {"id": "pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate", "index": 0, "label": "Bowl between the plate and ramekin"},
+    {"id": "pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate", "index": 2, "label": "Bowl at table center"}
+  ],
+  "initial_states": [49],
+  "seed": 0,
+  "settle_steps": 10,
+  "max_steps": 220,
+  "camera_size": 128,
+  "replay_fps": 20,
+  "progress_interval_steps": 5,
+  "simulator_timeout_s": 90,
+  "environment": {
+    "python": "/opt/dozo/envs/libero/bin/python",
+    "config_dir": "/opt/dozo/configs/libero",
+    "source": "/opt/dozo/third_party/libero",
+    "source_commit": "8f1084e3132a39270c3a13ebe37270a43ece2a01",
+    "mujoco_gl": "egl"
+  }
+}

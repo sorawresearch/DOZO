@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Live in system</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px;overflow:hidden}
+.ch{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid #EDE9E017}
+.ch b{font-size:15px}
+.node{border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:5px;border:1px solid}
+.node b{font-size:14px;display:flex;align-items:center;gap:7px}
+.btn{height:34px;padding:0 13px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.call{position:absolute;display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:10px;background:#100F0EE6;border:1px solid #EDE9E02E;font-size:12.5px;max-width:230px}
+.step{display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:14px;border:1px solid #EDE9E017;background:#1A1918;min-width:0}
+.num{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:99px;font:600 11px/1 'JetBrains Mono',monospace}
+.sw{width:44px;height:26px;border-radius:999px;display:inline-flex;align-items:center;padding:3px;flex:none}
+.sw i{width:20px;height:20px;border-radius:999px}
+</style>
+</helmet>
+<div style="width: 1440px; padding: 36px 40px 48px; display: flex; flex-direction: column; gap: 22px; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <header style="display: flex; align-items: flex-end; gap: 20px">
+    <div style="display: flex; flex-direction: column; gap: 6px; flex: 1 1 0">
+      <span style="display: flex; align-items: center; gap: 12px"><span class="sw" style="background: #A5B1FF; justify-content: flex-end"><i style="background: #151412"></i></span><h1 style="margin: 0; font-size: 24px; line-height: 30px">Live in system</h1></span>
+      <span style="color: #B3AEA4; max-width: 980px">One switch per device. Turning it on asks the device's computer to find it by its stable identifier, check that it is the registered unit, place it with its calibration and start recording. Spatial draws exactly what this switch and the device's state say.</span>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="ch"><dc-import name="Icon" n="flow" s="18" c="#A5B1FF" hint-size="18px,18px"></dc-import><b>From off to live</b><span class="lbl">the gateway moves a device through these states; the device row and Spatial show the current one</span></div>
+    <div style="padding: 18px 16px 16px; display: flex; flex-direction: column; gap: 14px">
+      <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 30px; position: relative">
+        <svg style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none" preserveAspectRatio="none" viewBox="0 0 1000 100"><g stroke="#A5B1FF66" stroke-width="1.5" fill="none"><path d="M187 50 H 213"></path><path d="M387 50 H 413"></path><path d="M587 50 H 613"></path><path d="M787 50 H 813"></path></g></svg>
+        <sc-for list="{{ path }}" as="n" hint-placeholder-count="5">
+          <div class="node" style="border-color: {{ n.bc }}; background: {{ n.bg }}">
+            <b><span style="width: 9px; height: 9px; border-radius: 99px; background: {{ n.c }}; box-shadow: 0 0 0 3px {{ n.halo }}"></span>{{ n.t }}</b>
+            <span style="font-size: 12.5px; color: #B3AEA4">{{ n.d }}</span>
+            <span class="m lbl" style="font-size: 11px">{{ n.k }}</span>
+          </div>
+        </sc-for>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+        <sc-for list="{{ faults }}" as="n" hint-placeholder-count="4">
+          <div class="node" style="border-color: {{ n.bc }}; background: {{ n.bg }}">
+            <b><dc-import name="Icon" n="{{ n.icon }}" s="15" c="{{ n.c }}" hint-size="15px,15px"></dc-import>{{ n.t }}</b>
+            <span style="font-size: 12.5px; color: #B3AEA4">{{ n.d }}</span>
+            <span class="lbl">{{ n.k }}</span>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+  </section>
+
+  <div style="display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; align-items: start">
+    <section class="card">
+      <div class="ch"><dc-import name="Icon" n="spatial" s="18" c="#A5B1FF" hint-size="18px,18px"></dc-import><b>What Spatial draws</b><span class="lbl">table frame · Z up · metres · each live device at its calibrated or estimated place</span></div>
+      <div style="position: relative; height: 560px; background: radial-gradient(640px 360px at 50% 58%, #22211E, #111010 78%)">
+        <img src="hw/spatial.webp" alt="Spatial with Arm A live, Arm B searching and the depth camera's view" style="position: absolute; left: 50%; top: 50%; width: 900px; transform: translate(-50%, -50%)">
+        <div class="call" style="left: 640px; top: 300px"><b style="font-size: 13px; color: #86C9A4">Arm A · live</b><span style="color: #B3AEA4">measured pose at 2 Hz · base calibrated</span></div>
+        <div class="call" style="left: 60px; top: 330px"><b style="font-size: 13px; color: #E0B865">Arm B · searching</b><span style="color: #B3AEA4">faint at its estimated base, 285 mm from Arm A · no pose drawn</span></div>
+        <div class="call" style="left: 610px; top: 40px"><b style="font-size: 13px; color: #6FB1D6">Depth camera · live</b><span style="color: #B3AEA4">its view from the table calibration · 87° × 58°</span></div>
+        <div class="call" style="left: 40px; top: 470px"><b style="font-size: 13px">Off</b><span style="color: #B3AEA4">not drawn · its last calibration is kept for when it returns</span></div>
+      </div>
+    </section>
+
+    <div style="display: flex; flex-direction: column; gap: 16px">
+      <section class="card" style="border-color: #E0B86566">
+        <div class="ch" style="background: #E0B8650D"><dc-import name="Icon" n="warn" s="18" c="#E0B865" hint-size="18px,18px"></dc-import><b>Turn Arm A off?</b></div>
+        <div style="padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: #B3AEA4">
+          <span>The Onboard Computer closes its serial port and stops recording its readings. Spatial stops drawing it.</span>
+          <span style="display: flex; gap: 8px"><dc-import name="Icon" n="info" s="15" c="#8E8980" hint-size="15px,15px"></dc-import>1 workcell run uses Arm A. It keeps running but records no arm feedback until Arm A is live again.</span>
+          <span style="display: flex; gap: 8px"><dc-import name="Icon" n="info" s="15" c="#8E8980" hint-size="15px,15px"></dc-import>Calibration and registration are kept.</span>
+          <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px"><span class="btn">Keep live</span><span class="btn" style="background: #EDE9E0; color: #151412; border: 0; font-weight: 600">Turn off</span></div>
+        </div>
+      </section>
+      <section class="card">
+        <div class="ch"><dc-import name="Icon" n="search" s="18" c="#E0B865" hint-size="18px,18px"></dc-import><b>Why Arm B is not found</b></div>
+        <div style="padding: 6px 0">
+          <sc-for list="{{ why }}" as="w" hint-placeholder-count="4">
+            <div style="display: flex; gap: 10px; padding: 8px 16px; font-size: 13px"><dc-import name="Icon" n="{{ w.icon }}" s="15" c="{{ w.c }}" hint-size="15px,15px"></dc-import><span style="display: flex; flex-direction: column"><span>{{ w.t }}</span><span class="lbl">{{ w.d }}</span></span></div>
+          </sc-for>
+          <div style="display: flex; gap: 8px; padding: 8px 16px 10px"><span class="btn">Scan again</span><span class="btn">Choose another port</span></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <section class="card">
+    <div class="ch"><dc-import name="Icon" n="plus" s="18" c="#A5B1FF" hint-size="18px,18px"></dc-import><b>Add a device</b><span class="lbl">from a scan result or from a library model · administrators</span></div>
+    <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; padding: 16px">
+      <sc-for list="{{ steps }}" as="s" hint-placeholder-count="5">
+        <div class="step" style="border-color: {{ s.bc }}">
+          <span style="display: flex; align-items: center; gap: 8px"><span class="num" style="background: {{ s.nb }}; color: {{ s.nf }}">{{ s.n }}</span><b style="font-size: 14px">{{ s.t }}</b></span>
+          <span style="font-size: 12.5px; color: #B3AEA4">{{ s.d }}</span>
+          <span class="m" style="font-size: 11px; color: #8E8980; padding: 7px 9px; border-radius: 8px; background: #100F0E; border: 1px solid #EDE9E00D">{{ s.e }}</span>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1370}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Timings from configs/project/site.json: arms polled every 0.5 s, a missing port reopened every 15 s,
+    // a reading older than 4 s shown as stale.
+    var N = function (t, d, k, c) { return { t: t, d: d, k: k, c: c, bc: c + '55', bg: c + '0D', halo: c + '33' }; };
+    var Fa = function (t, d, k, icon, c) { return { t: t, d: d, k: k, icon: icon, c: c, bc: c + '40', bg: '#181716' }; };
+    var S = function (n, t, d, e, on) { return { n: n, t: t, d: d, e: e, bc: on ? '#A5B1FF66' : '#EDE9E017', nb: on ? '#A5B1FF' : '#EDE9E014', nf: on ? '#151412' : '#B3AEA4' }; };
+    return {
+      path: [
+        N('Off', 'Not opened, not recorded, not drawn', 'switch off', '#8E8980'),
+        N('Searching', 'Its computer opens the registered port or address', 'retry every 15 s', '#E0B865'),
+        N('Identified', 'Serial number or reply matches the registration', 'CP2102N 0a652596… ✓', '#C3CBFF'),
+        N('Placed', 'Pose from its calibration, or an estimate marked as such', 'table fit 1.8 mm', '#6FB1D6'),
+        N('Live', 'Readings recorded and drawn in Spatial', 'arms 2 Hz · camera 15 fps', '#86C9A4')
+      ],
+      faults: [
+        Fa('Not found', 'The port or address is absent on its computer', 'stays searching; the row says since when', 'search', '#E0B865'),
+        Fa('Different unit', 'Something answers, but its serial number is not the registered one', 'never recorded; choose Replace unit to accept it', 'ban', '#EC8079'),
+        Fa('Busy', 'Another process holds the port', 'names the process when the computer can see it', 'lock', '#E0B865'),
+        Fa('Stale', 'Live, but no reading for more than 4 s', 'drawn faint until readings return', 'timer', '#E0B865')
+      ],
+      why: [
+        { icon: 'fail', c: '#EC8079', t: 'Port not present on the Onboard Computer', d: '/dev/serial/by-id/…d233d378fd73ef11… · checked 10:52' },
+        { icon: 'ok', c: '#86C9A4', t: 'Onboard Computer online', d: 'other devices on it are streaming' },
+        { icon: 'info', c: '#8E8980', t: 'A CP2102N with another serial number was found', d: 'If Arm B’s adapter was replaced, use it as Arm B' },
+        { icon: 'info', c: '#8E8980', t: 'Check the USB cable and the arm’s 12 V supply', d: 'the arm reports supply voltage once it answers' }
+      ],
+      steps: [
+        S(1, 'Choose the model', 'From the library, or add a new model first.', 'RoArm-M3 · Waveshare', true),
+        S(2, 'Connect', 'Pick what the scan found on a computer, or enter a port or address.', 'Onboard Computer · CP2102N 7f3e19c0d2'),
+        S(3, 'Check identity', 'The gateway opens it once and reads its reply without moving anything.', 'reply ✓ · supply 11.9 V · joints read'),
+        S(4, 'Place in Spatial', 'Run the base calibration, or place it by measurement and mark it estimated.', 'x 0.000 · y −0.400 m · yaw 90°'),
+        S(5, 'Name it and go live', 'Name, role and tags. Leave it off to finish later.', 'Arm C · Centre · #workcell')
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

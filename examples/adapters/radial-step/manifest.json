@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "id": "radial-step",
+  "version": "1.0.0",
+  "name": "Radial Cartesian step",
+  "kind": "algorithm",
+  "adapter": "radial_step_v1",
+  "inputs": {
+    "state": {
+      "dtype": "float32",
+      "shape": [3],
+      "features": ["error_x", "error_y", "error_z"],
+      "units": ["m", "m", "m"],
+      "frame": "robot_base"
+    }
+  },
+  "outputs": {
+    "action": {
+      "dtype": "float32",
+      "shape": [3],
+      "features": ["delta_x", "delta_y", "delta_z"],
+      "units": ["m", "m", "m"],
+      "frame": "robot_base"
+    }
+  },
+  "parameters": {
+    "deadband_m": 0.002,
+    "gain": 0.5,
+    "max_step_m": 0.01
+  }
+}

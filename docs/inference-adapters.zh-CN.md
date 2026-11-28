@@ -1,0 +1,119 @@
+# 登记并测试推理适配器
+
+DOZO 的接入登记表可在研究主机上运行单条数值样本。可以先验证导出的模型权重或算法输出，再接入训练、仿真或真机执行链路。每个版本记录输入输出定义、运行时版本、创建人、创建时间和清单 SHA-256。[可运行的清单](../configs/integrations/cartesian-gain.json)
+
+## 登记第一个版本
+
+1. 登录后选择应拥有该版本的工作区，打开 **Integrations → Registered adapters → Register adapter**。
+2. 使用 Cartesian gain 示例。该算法读入米制笛卡尔位置误差，输出同一坐标系下建议的位移量。保存清单后打开已登记的版本。
+3. 输入下面的一条样本并运行离线推理。预期两项输出约为 0.02 和 −0.01 米。返回的 JSON 会保留 float32 运算结果的十进制表示。
+
+```json
+{"inputs":{"state":[0.04,-0.02]}}
+```
+
+从 Hub 接入时，可把推理清单放入模型仓库，将该 JSON 文件导入同一工作区。下载完成后打开导入详情，选择清单文件并登记。系统核验文件哈希，保存来源仓库、精确提交以及文件 SHA-256，并独立保存已验证的清单。以后删除本地下载副本也可以用已登记版本复现这次数值推理。普通的 Hugging Face 模型配置或分词器配置需要相应的模型运行时才能执行预测。
+
+### Transformer 和 OpenVLA 权重
+
+Hub 导入可以按精确提交保存受支持格式的模型分片及配置文件。内置向量适配器接受数值向量和 JSON 表达的全连接权重。单个 safetensors 分片、图像、文本指令或任意 Transformer 权重不能直接作为该接口的输入。现有 OpenVLA 方向使用固定的模型实现、图像处理器、权重与归一化统计，其专用路径会处理 RGB 图像和指令并解码动作 token。接入其他 VLA 时，应把审查过的加载器装入适合的计算工作进程，明确图像约定、词元编码、动作缩放，用留出样本与原实现核对预测，再接入选定的训练配方或场景运行器。[OpenVLA 推理实现](../dozo/robot_learning/policies/vla/openvla/openvla_inference.py) · [OpenVLA 训练与评测](../dozo/robot_learning/policies/vla/openvla/openvla-finetune.zh-CN.md)
+
+### 清单字段
+
+| 字段 | 含义和示例 |
+| --- | --- |
+| `schema_version` | 协议版本，当前填整数 `1`。 |
+| `id`、`version` | ID 使用小写并以字母开头，版本使用三段数字；示例为 `cartesian-gain` 和 `1.0.0`。修改内容或来源时应登记新版本。 |
+| `name`、`kind`、`adapter` | 分别指定显示名称、分类和运行时。分类可选 `model` 或 `algorithm`，用于浏览筛选。运行时如 `dense_numpy_v1`，负责实际计算。 |
+| `inputs`、`outputs` | 各声明一个具名向量，例如 `state` 和 `action`。采用固定形状如 `[2]`，元素类型为 `float32`。一次请求处理一条样本。 |
+| `features` | 按下标顺序列出各分量的不同名称，例如 `["error_x","error_y"]`。 |
+| `units`、`frame` | 每个分量各写一个单位，例如 `["m","m"]`。整组向量指定一个坐标系，例如 `robot_base`。无量纲量可使用字符串 `"1"`。调用方需预先将样本换算到该单位和坐标系。 |
+| `parameters` | 此运行时专用的 JSON 参数。内置全连接运行时按顺序执行 `layers` 数组，每层声明 `weights[O,I]`、`bias[O]` 和 `activation`。例如对角元素为 0.5 的 2 × 2 对角矩阵可将两个输入分别减半。 |
+
+每层先算 `W @ x + b`，再应用 `identity`、`relu` 或 `tanh`。最后一层宽度必须等于声明的输出宽度。系统检查错误形状、布尔值、用字符串表示的数值、缺失或多余的输入名、非有限数和输出类型。推理结果仅为数值建议，执行这一请求不会向机械臂发送指令。
+
+## 导入自己训练的 PyTorch 模型
+
+在 DOZO 检出仓库内，从训练进程将已拟合的内存模型交给[导出函数](../examples/adapters/export_torch_dense.py)。支持 float32 的单层 Linear，或由 Linear 构成的平铺 Sequential 多层感知器，每层后可选 ReLU 或 Tanh。无偏置层会导出全零偏置。导出的清单包含训练得到的权重，3090 端使用 NumPy 推理，PyTorch 只在导出端使用。导出器会拒绝带前向 hook 或含不支持变换的模型。
+
+下例假设模型输入和输出各有两个分量。导出前请按训练约定修改模板中的形状、特征顺序、单位和坐标系。对于需要归一化的输入，请先执行训练时相同的预处理，或将相应变换合并到全连接参数中。
+
+```python
+import json
+from pathlib import Path
+
+from examples.adapters.export_torch_dense import export_dense
+
+contract = json.loads(Path("configs/integrations/cartesian-gain.json").read_text())
+contract.update(id="learned-offset", name="Learned offset", version="1.0.0")
+manifest = export_dense(trained_model.eval(), contract)
+Path("adapter.json").write_text(json.dumps(manifest, separators=(",", ":"), allow_nan=False))
+```
+
+可以在工作区登记生成的 JSON，也可以把文件放入 Hub 模型仓库再导入。[参考测试](../tests/test_torch_dense_export.py)用 SGD 拟合一个 2 → 4 → 2 的神经网络，按输出维、输入维的次序导出权重，再在 32 条留出向量上对比 DOZO 与原生 PyTorch 输出，绝对和相对容差均为 1e−6。每次接入新模型时应使用各自的代表性数据复核。
+
+## 编写新的算法
+
+仓库附有可审查和独立安装的[死区控制器示例包](../examples/adapters/band-controller)。其中每个分量按死区、比例增益和最大步长计算。使用[示例清单](../examples/adapters/band-controller/manifest.json)时，0.004 米和 −0.3 米的输入误差得到 0 米和约 −0.01 米的输出。
+
+1. 实现 `label`、`validate(parameters, input_width, output_width, limits)` 和 `predict(parameters, state)`。校验函数应拒绝未知或格式有误的参数、数量过大的参数和不兼容的输入输出宽度。预测函数读入形状为 `[I]` 的有限 NumPy float32 向量，返回形状为 `[O]` 的有限 NumPy float32 向量。插件直接在研究主机的服务进程运行，计算量应有明确上限，并避免文件、网络或设备副作用。[参考实现](../examples/adapters/band-controller/dozo_band_controller.py)
+2. 在 Python 包的 `dozo.inference.v1` 入口组声明运行时 ID。完成代码和依赖审查后，在检出仓库的构建机上生成 wheel。下面的命令假设构建环境已经装好 setuptools、wheel 和 NumPy。[包声明](../examples/adapters/band-controller/pyproject.toml)
+
+```bash
+python -m pip wheel --no-deps --no-build-isolation \
+  --wheel-dir /tmp/dozo-reviewed-wheels ./examples/adapters/band-controller
+```
+
+3. 将 wheel 复制到 3090 后，装入工作台实际使用的解释器。在受版本控制的配置中，在 `enabled_plugins` 中追加下方条目，再按项目部署流程更新 研究主机的 simulation 角色并重启 `dozo-sim-viewer.service`。在接入列表中确认该运行时可用。[适配器配置](../configs/project/adapter-registry.json) · [部署流程](project-operations.zh-CN.md)
+
+```bash
+/opt/dozo/current/runtime/.venv/bin/python -m pip install --no-deps \
+  /tmp/dozo-reviewed-wheels/dozo_band_controller-1.0.0-py3-none-any.whl
+```
+
+```json
+{"id":"band_controller","distribution":"dozo-band-controller","version":"1.0.0"}
+```
+
+4. 在工作区登记示例清单，分别测试死区内外的输入并查看返回的运行时版本。已发布的包版本应保持不可变，变更行为时同时升级包版本。历史清单始终可读取，重新预测则需要原来登记的运行时版本。
+
+### 配置限额与权限
+
+| 配置项 | 默认值 | 作用范围 |
+| --- | ---: | --- |
+| `max_manifest_bytes` | 1,048,576 | 以字节计，限制单个请求、导入清单文件和规范化后存储的清单。 |
+| `max_workspace_bytes` | 33,554,432 | 每工作区所有清单字节数之和，包含已归档版本。 |
+| `max_versions_per_workspace` | 256 | 每工作区最多保存的清单版本总数。 |
+| `max_vector_width` | 256 | 输入、输出或全连接隐藏层的最大分量数。 |
+| `max_dense_layers` | 8 | 内置全连接运行时的最大层数。 |
+| `max_dense_parameters` | 65,536 | 一份清单所有权重和偏置元素的总数上限。 |
+| `enabled_plugins` | `dozo-radial-step==1.0.0` | 站点管理员批准的扩展包列表，每项固定运行时 ID、包名及精确版本号。 |
+
+工作区 Viewer 可以查看版本及清单。Editor 和平台管理员可以登记、预测、归档和恢复。永久删除要求平台管理员先归档，并用该版本的完整 SHA-256 确认。管理其他工作区的数据时先切换到所属工作区。停用工作区前清除其适配器版本及 Hub 导入。持久化登记表位于研究主机部署根目录的 `var/dozo/integrations/adapters.sqlite3`。
+
+### HTTP 接口
+
+根路径为 `/api/integrations/adapters`。写操作携带会话 Cookie、工作台同源的 Origin、`Content-Type: application/json` 以及 `X-Workcell-Action: adapter`。可将 `X-Dozo-Workspace` 设为当前选中的工作区，以便拒绝过期页面发出的请求。
+
+| 方法与后缀 | 请求或返回 |
+| --- | --- |
+| GET 根路径 | 返回工作区版本列表、运行时及其可用状态、编辑权限和示例清单。 |
+| POST 根路径 | 发送完整清单或 `{"import_id":"hub-…","path":"adapter.json"}`。首次成功返回 201，内容与来源相同的重复提交返回 200。 |
+| GET `/{id}/{version}` | 返回登记信息及原清单。 |
+| POST `/{id}/{version}/predict` | 发送 `{"inputs":{"state":[0.04,-0.02]}}`。结果含具名输出、清单摘要、运行时版本和推理毫秒数。 |
+| POST `/{id}/{version}/archive` 或 `/restore` | 发送 `{}`。归档保留版本信息和参数，恢复后即可重新运行。 |
+| POST `/{id}/{version}/delete` | 管理员针对已归档版本提交 `{"digest":"<full manifest SHA-256>"}` 确认永久删除。 |
+
+接入训练或仿真时还需实现相应的连接器。请逐项核对观测来源、动作顺序、控制频率、单位换算、坐标变换及任务评测准则。[训练配方登记表](../dozo/training/recipes.py) · [仿真模块](../dozo/simulation)
+
+## 试跑自定义三维算法
+
+打开 **Integrations → Registered adapters → Register adapter**，在 **Manifest template** 选择 **Radial Cartesian step**，点击 **Register version**。进入该版本，将以下内容填入输入框，点击 **Run inference**。
+
+```json
+{"inputs":{"state":[0.03,0.04,0]}}
+```
+
+该 Python 插件使用球形死区，沿误差方向输出位移。误差长度为 `r` 时，输出长度为 `min(max_step_m, gain * max(r - deadband_m, 0))`。默认死区 2 毫米，增益 0.5，总步长上限 10 毫米。示例输出约为 `[0.006,0.008,0]` 米；仅沿 X 偏差 8 毫米时输出 3 毫米，落入死区时输出零。输入输出都是机器人底座坐标系的 float32 三维 XYZ 向量。插件的可选 `validate_io(inputs, outputs)` 接口在注册和推理时校验名字、特征顺序、坐标系及单位。这里执行一次数值计算，供检查算法输出。
+
+3090 发布时将已审查的源代码放入 `deploy/plugins/radial-step`，把固定版本的包安装到工作台虚拟环境，并检查入口和源文件摘要。研究主机上的示例清单位于 `configs/integrations/radial-step.json`。在网页点击注册后，版本属于当前选定的工作区。[算法源码](../examples/adapters/radial-step/dozo_radial_step.py) · [可编辑的清单](../examples/adapters/radial-step/manifest.json)

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>My devices</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.btn{height:30px;padding:0 11px;border:1px solid #EDE9E02E;border-radius:9px;background:#201F1D;color:#EDE9E0;font:500 12.5px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;font:500 11.5px/1 Figtree,sans-serif;white-space:nowrap}
+.sw{width:44px;height:26px;border-radius:999px;display:inline-flex;align-items:center;padding:3px;flex:none}
+.sw i{width:20px;height:20px;border-radius:999px}
+.dev{display:grid;grid-template-columns:120px minmax(0,1fr) 120px;gap:16px;align-items:center;padding:14px 16px;border-top:1px solid #EDE9E00D}
+.thumb{width:120px;height:88px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:radial-gradient(90px 60px at 50% 65%,#2A2925,#141312 80%);overflow:hidden}
+.thumb img{max-width:112px;max-height:84px}
+</style>
+</helmet>
+<div style="display: flex; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 0 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="hardware" hint-size="248px,1100px"></dc-import>
+  </div>
+  <main style="flex: 1 1 0; min-width: 0; padding: 0 32px 48px; display: flex; flex-direction: column; gap: 16px">
+    <dc-import name="HWNav" a="devices" d="The hardware connected to this lab. A device is one physical unit built from a library model." hint-size="1128px,120px"></dc-import>
+
+    <section style="display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; border-radius: 12px; background: #A5B1FF0D; border: 1px solid #A5B1FF33">
+      <dc-import name="Icon" n="info" s="18" c="#A5B1FF" hint-size="18px,18px"></dc-import>
+      <span style="flex: 1 1 0; font-size: 13px; color: #B3AEA4"><b style="color: #EDE9E0; font-weight: 600">Live in system.</b> When on, the gateway looks for the device on its computer, records its readings and shows it in Spatial at its calibrated place. When off, nothing is read or recorded and Spatial hides it. Only administrators change it; every change is kept in the audit log.</span>
+      <span class="lbl" style="white-space: nowrap">participation · revision 12</span>
+    </section>
+
+    <div style="display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 16px; align-items: start">
+      <div style="display: flex; flex-direction: column; gap: 16px; min-width: 0">
+        <sc-for list="{{ hosts }}" as="h" hint-placeholder-count="2">
+          <section class="card" style="overflow: hidden">
+            <header style="display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: {{ h.hbg }}">
+              <span class="thumb" style="width: 56px; height: 44px; border-radius: 10px"><sc-if value="{{ h.img }}" hint-placeholder-val="{{ true }}"><img src="{{ h.img }}" alt="" style="max-width: 52px; max-height: 40px"></sc-if><sc-if value="{{ !h.img }}" hint-placeholder-val="{{ false }}"><dc-import name="Icon" n="chip" s="24" c="#8E8980" hint-size="24px,24px"></dc-import></sc-if></span>
+              <div style="flex: 1 1 0; display: flex; flex-direction: column"><b style="font-size: 15px">{{ h.name }}</b><span class="lbl">{{ h.d }}</span></div>
+              <span class="chip" style="background: #86C9A41F; color: #86C9A4"><span style="width: 6px; height: 6px; border-radius: 99px; background: #86C9A4"></span>{{ h.state }}</span>
+              <sc-if value="{{ h.master }}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; align-items: center; gap: 10px; padding-left: 12px; border-left: 1px solid #EDE9E017"><span style="display: flex; flex-direction: column; align-items: flex-end"><span style="font-size: 13px; font-weight: 600">Workcell live</span><span class="lbl" style="font-size: 11px">off stops every device below</span></span><span class="sw" style="background: #A5B1FF; justify-content: flex-end"><i style="background: #151412"></i></span></span></sc-if>
+            </header>
+            <sc-for list="{{ h.devices }}" as="d" hint-placeholder-count="3">
+              <div class="dev" style="background: {{ d.bg }}">
+                <span class="thumb"><sc-if value="{{ d.img }}" hint-placeholder-val="{{ true }}"><img src="{{ d.img }}" alt="{{ d.model }}"></sc-if><sc-if value="{{ !d.img }}" hint-placeholder-val="{{ false }}"><dc-import name="Icon" n="chip" s="40" w="1.2" c="#8E8980" hint-size="40px,40px"></dc-import></sc-if></span>
+                <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+                  <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap"><b style="font-size: 15px">{{ d.name }}</b><a href="HWAsset.dc.html" class="lbl" style="color: #C3CBFF">{{ d.model }}</a>
+                    <span class="chip" style="background: {{ d.sb }}; color: {{ d.sf }}"><span style="width: 6px; height: 6px; border-radius: 99px; background: {{ d.sf }}; box-shadow: 0 0 0 3px {{ d.halo }}"></span>{{ d.state }}</span><span class="lbl">{{ d.detail }}</span>
+                    <sc-if value="{{ d.why }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; color: #E0B865; text-decoration: underline">{{ d.why }}</span></sc-if></div>
+                  <span class="m" style="font-size: 11.5px; color: #8E8980; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ d.conn }}</span>
+                  <span style="display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: {{ d.pc }}"><dc-import name="Icon" n="{{ d.picon }}" s="14" c="{{ d.pc }}" hint-size="14px,14px"></dc-import>{{ d.place }}</span>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+                  <span class="sw" style="background: {{ d.swb }}; justify-content: {{ d.swj }}; opacity: {{ d.swo }}"><i style="background: {{ d.swk }}"></i></span>
+                  <span class="lbl" style="font-size: 11px">{{ d.swl }}</span>
+                </div>
+              </div>
+            </sc-for>
+          </section>
+        </sc-for>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 16px">
+        <section class="card" style="overflow: hidden">
+          <div style="display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid #EDE9E017"><dc-import name="Icon" n="spatial" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import><b style="font-size: 14px">In Spatial now</b><div style="flex: 1 1 0"></div><a href="Workcell.dc.html" class="lbl" style="color: #C3CBFF">Open Spatial →</a></div>
+          <div style="position: relative; height: 260px; background: radial-gradient(320px 200px at 50% 60%, #22211E, #121110 80%)"><img src="hw/spatial.webp" alt="Spatial: Arm A live, Arm B searching, the depth camera and its view" style="position: absolute; left: 50%; top: 50%; width: 420px; transform: translate(-50%, -50%)"></div>
+          <div style="display: flex; flex-direction: column; gap: 7px; padding: 12px 16px; border-top: 1px solid #EDE9E017; font-size: 12.5px">
+            <span style="display: flex; align-items: center; gap: 8px"><span style="width: 14px; height: 10px; border-radius: 3px; background: #C9C3B7"></span>Live · drawn at its measured pose</span>
+            <span style="display: flex; align-items: center; gap: 8px"><span style="width: 14px; height: 10px; border-radius: 3px; border: 1px dashed #A5B1FF; background: #A5B1FF33"></span>Searching · drawn faint at its last place</span>
+            <span style="display: flex; align-items: center; gap: 8px"><span style="width: 14px; height: 10px; border-radius: 3px; border: 1px solid #6FB1D6"></span>Camera view · from its calibrated pose</span>
+            <span class="lbl">Off · not drawn and not recorded</span>
+          </div>
+        </section>
+
+        <section class="card" style="overflow: hidden">
+          <div style="display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid #EDE9E017"><dc-import name="Icon" n="scan" s="16" c="#E0B865" hint-size="16px,16px"></dc-import><b style="font-size: 14px">Found, not registered</b><span class="lbl">scan · Onboard Computer · 10:41</span></div>
+          <div style="display: flex; align-items: center; gap: 10px; padding: 12px 16px">
+            <dc-import name="Icon" n="chip" s="20" c="#B3AEA4" hint-size="20px,20px"></dc-import>
+            <div style="flex: 1 1 0; display: flex; flex-direction: column; min-width: 0"><span style="font-size: 13px">CP2102N USB to UART bridge</span><span class="m lbl" style="font-size: 11px">Silicon Labs · 10c4:ea60 · serial 7f3e19c0d2</span></div>
+            <a class="btn" href="HWLive.dc.html">Register</a>
+          </div>
+          <div style="padding: 0 16px 12px" class="lbl">Same adapter as both arms. If Arm B was moved to another USB port, choose it from Arm B instead.</div>
+        </section>
+
+        <section class="card" style="padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+          <b style="font-size: 14px">Recent changes</b>
+          <sc-for list="{{ log }}" as="l" hint-placeholder-count="3"><span style="display: flex; gap: 10px; font-size: 12.5px"><span class="m lbl" style="width: 44px">{{ l.at }}</span><span style="color: #B3AEA4">{{ l.t }}</span></span></sc-for>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1020}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Ports and serial numbers from configs/project/site.json; readings are examples.
+    var D = function (name, model, img, conn, place, ptone, state, tone, detail, live, o) {
+      o = o || {};
+      var t = { live: ['#86C9A41F', '#86C9A4'], search: ['#E0B86524', '#E0B865'], off: ['#EDE9E00F', '#8E8980'], system: ['#A5B1FF1F', '#A5B1FF'] }[tone];
+      return { name: name, model: model, img: img, conn: conn, place: place, pc: ptone === 'ok' ? '#B3AEA4' : ptone === 'warn' ? '#E0B865' : '#8E8980', picon: ptone === 'ok' ? 'crosshair' : ptone === 'warn' ? 'warn' : 'info',
+        state: state, sb: t[0], sf: t[1], halo: tone === 'live' ? '#86C9A433' : 'transparent', detail: detail, why: o.why || '',
+        swb: live ? '#A5B1FF' : '#EDE9E02E', swj: live ? 'flex-end' : 'flex-start', swk: live ? '#151412' : '#B3AEA4', swo: o.locked ? 0.45 : 1,
+        swl: o.locked ? 'always on' : live ? 'Live in system' : 'Off', bg: tone === 'search' ? '#E0B86508' : 'transparent', ts: o.ts || '' };
+    };
+    return {
+      hosts: [
+        { name: 'Onboard Computer', d: 'Jetson AGX Orin 64 GB · 192.0.2.11 · owns the workcell', img: 'hw/orin.webp', state: 'Online', master: true, hbg: '#1B1A18', devices: [
+          D('Arm A · Right', 'RoArm-M3', 'hw/roarm.webp', 'Serial · CP2102N · /dev/serial/by-id/usb-Silicon_Labs_CP2102N…0a652596ec00f011… · 115200', 'Base calibrated · table fit 1.8 mm RMSE', 'ok',
+            'Streaming', 'live', '2 Hz · 11.8 V · read 0.4 s ago', true),
+          D('Arm B · Left', 'RoArm-M3', 'hw/roarm.webp', 'Serial · CP2102N · /dev/serial/by-id/usb-Silicon_Labs_CP2102N…d233d378fd73ef11… · 115200', 'Base estimated · 285 mm from Arm A, not calibrated', 'warn',
+            'Searching', 'search', 'port not present for 3 min', true, { why: 'Why it is not found' }),
+          D('Depth camera', 'RealSense D455', 'hw/d455.webp', 'USB 3.2 · serial EXAMPLE-CAMERA · 848 × 480 at 30 fps', 'Pose from the table calibration', 'ok',
+            'Streaming', 'live', '15 fps published · 5 fps preview', true)
+        ] },
+        { name: 'Simulation Computer', d: 'RTX 3090 · 192.0.2.10 · gateway, training and simulation', img: '', state: 'Online', master: false, hbg: '#1B1A18', devices: [
+          D('Research GPU', 'GeForce RTX 3090 · 24 GB', '', 'PCIe · GPU 0 · driver 580', 'Not placed in Spatial · compute only', 'none',
+            'In use', 'system', 'training · 21.4 of 24 GiB', true, { locked: 1 })
+        ] }
+      ],
+      log: [
+        { at: '10:38', t: 'Arm B stopped reporting; searching since' },
+        { at: '09:12', t: 'Ray Sun turned Depth camera live' },
+        { at: 'Nov 25', t: 'Arm A base calibrated · 1.8 mm' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

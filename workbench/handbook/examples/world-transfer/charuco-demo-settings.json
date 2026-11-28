@@ -1,0 +1,44 @@
+{
+  "name": "Desk camera reconstruction",
+  "origin": "simulated",
+  "source": "Synthetic perspective rendering of an OpenCV ChArUco board and yellow 20 mm object, known camera ground truth withheld.",
+  "board_squares": [
+    7,
+    5
+  ],
+  "square_m": 0.03,
+  "marker_m": 0.022,
+  "anchors": [],
+  "objects": [
+    {
+      "id": "yellow",
+      "asset_id": "cube",
+      "bounds_m": [
+        [
+          0.06,
+          -0.13,
+          0.0
+        ],
+        [
+          0.16,
+          -0.03,
+          0.07
+        ]
+      ],
+      "voxel_m": 0.002,
+      "support_z_m": 0,
+      "segmentation": {
+        "rgb_min": [
+          150,
+          100,
+          0
+        ],
+        "rgb_max": [
+          255,
+          255,
+          100
+        ]
+      }
+    }
+  ]
+}

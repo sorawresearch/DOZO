@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arm A calibration · DOZO</title>
+<style>
+:root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#121514;color:#ecf0ec}
+*{box-sizing:border-box}body{max-width:1280px;margin:auto;padding:26px clamp(16px,3vw,42px)}header{display:flex;align-items:center;gap:14px;border-bottom:1px solid #373e3b;padding-bottom:18px;margin-bottom:20px}
+h1{margin:0;font-size:clamp(21px,3vw,30px);font-weight:600}header strong{color:#91dfbc;letter-spacing:.13em}h2{margin:0 0 8px;font-size:17px}p{margin:4px 0 12px;color:#bdc8c2}
+main{display:grid;grid-template-columns:minmax(0,2.6fr) minmax(240px,1fr);gap:24px}section,aside{border:1px solid #39413d;border-radius:14px;padding:clamp(14px,2vw,22px);background:#1b201e;align-self:start}aside{display:grid;gap:18px}
+fieldset{border:0;margin:0;padding:0}label{display:block;margin:8px 0}input[type=radio]{accent-color:#91dfbc}
+input[type=number]{min-width:0;width:100%;background:#131614;border:1px solid #536057;border-radius:6px;padding:8px;color:inherit}
+.axes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px}
+button{cursor:pointer;border-radius:7px;border:1px solid #627168;background:#242a27;color:#eee;padding:8px 12px;font:inherit}
+button.primary{background:#a0e7c3;color:#102219;border-color:transparent;font-weight:650}button:disabled{cursor:default;opacity:.46}
+:focus-visible{outline:2px solid #a4d8ff;outline-offset:2px}.slots{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.slots button{padding:7px 2px;font-size:13px}.slots [aria-pressed=true]{border-color:#91dfbc;color:#bcf4d4}
+#camera{background:#0c0e0d;border:1px solid #404944;border-radius:8px;min-height:160px;display:grid;place-items:center;overflow:hidden}canvas{display:block;max-width:100%;height:auto;cursor:crosshair;touch-action:manipulation}
+#notice{min-height:1.6em;overflow-wrap:anywhere}#notice[data-error=true]{color:#ffb398}.metric{font:13px/1.5 ui-monospace,monospace;color:#cdd9d2}#result{overflow-wrap:anywhere}button[hidden],[hidden]{display:none!important}
+@media(max-width:760px){main{grid-template-columns:1fr}body{padding:12px}.slots{max-width:390px}}
+</style></head>
+<body><header><strong>DOZO</strong><h1>Arm A calibration</h1></header>
+<main><section>
+<div id="setup" hidden><h2>Identify the physical marker</h2><p>Use the same visible point on the gripper for every pose.</p>
+<fieldset><label><input type="radio" name="marker" value="reported_tcp"> The marker coincides with the controller’s reported TCP.</label>
+<label><input type="radio" name="marker" value="measured_offset"> I measured the vector from the marker to the reported TCP.</label></fieldset>
+<div id="offset" hidden><p>Enter TCP minus marker in millimetres along the Arm A base axes at the first fit pose. For example, if the TCP is 5 mm above the marker along base +Z, enter 0, 0, 5. Keep tool pitch, roll and gripper opening constant. You can vary base yaw after the first pose; the collector rotates the measured offset with it.</p>
+<div class="axes"><label>X (mm)<input type="number" id="x" step="any"></label><label>Y (mm)<input type="number" id="y" step="any"></label><label>Z (mm)<input type="number" id="z" step="any"></label></div></div>
+<button id="confirm" class="primary">Confirm marker</button></div>
+<div id="collect" hidden><h2 id="heading"></h2><p>Hold Arm A stationary for both exposures. After capture, click the exact marker on the gripper in the frozen image. Use the arrow keys to adjust by one pixel.</p>
+<div id="camera"><p id="placeholder">Capture a pose to see its frozen image.</p><canvas id="frame" hidden tabindex="0" aria-label="Frozen D455 image. Select the gripper marker with the pointer, then use arrow keys to refine."></canvas></div>
+<div class="actions"><button id="capture" class="primary">Capture pose</button><button id="save" disabled>Save marked point</button><span id="pixel" class="metric"></span></div></div>
+<p id="notice" role="status" aria-live="polite"></p></section>
+<aside><div><h2>Fit poses</h2><p>Use six distinct positions spread across width, depth and height.</p><div id="fit" class="slots"></div></div>
+<div><h2>Held-out poses</h2><p>Use two additional positions for an independent accuracy check.</p><div id="holdout" class="slots"></div></div>
+<div><h2>Validation</h2><p id="result"></p></div>
+</aside></main>
+<script>
+const $ = id => document.getElementById(id);
+const token = location.hash.slice(1);
+let state, selected = 0, pendingId, image, point, busy = false;
+const canvas = $("frame"), ctx = canvas.getContext("2d");
+function notice(text, error=false) { $("notice").textContent=text; $("notice").dataset.error=error; }
+async function fetchLocal(path, data) {
+  const opts={headers:{"X-Collection-Key":token},cache:"no-store"};
+  if(data){opts.method="POST";opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(data);}
+  const r=await fetch(path,opts);
+  if(!r.ok)throw new Error((await r.json()).error);
+  return r;
+}
+function paint() {
+  if(!image)return;
+  canvas.width=image.naturalWidth; canvas.height=image.naturalHeight;
+  ctx.drawImage(image,0,0);
+  if(point){
+    const x=point.u+.5,y=point.v+.5;
+    for(const [color, width] of [["#151516",3],["#79ffd4",1.5]]) {
+      ctx.beginPath();ctx.arc(x,y,6,0,2*Math.PI);
+      ctx.moveTo(x-13,y);ctx.lineTo(x-3,y);ctx.moveTo(x+3,y);ctx.lineTo(x+13,y);
+      ctx.moveTo(x,y-13);ctx.lineTo(x,y-3);ctx.moveTo(x,y+3);ctx.lineTo(x,y+13);
+      ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+    }
+  }
+  $("pixel").textContent=point?"Pixel ("+point.u+", "+point.v+")":"";
+  $("save").disabled=busy||!point;
+}
+function clearImage(){
+  image=point=pendingId=null;canvas.hidden=true;$("placeholder").hidden=false;$("pixel").textContent="";
+}
+function label(slot){return slot<state.fit_count?"Fit "+(slot+1):"Held-out "+(slot-state.fit_count+1);}
+function drawState(){
+  if(!state)return;
+  $("setup").hidden=!!state.marker; $("collect").hidden=!state.marker;
+  $("heading").textContent=state.validation?"Collection complete":label(selected);
+  for(const [id,start,n] of [["fit",0,state.fit_count],["holdout",state.fit_count,state.holdout_count]]){
+    $(id).replaceChildren();
+    for(let i=start;i<start+n;i++){
+      const b=document.createElement("button");b.textContent=String(i-start+1)+(i<state.pose_count?" ✓":"");
+      b.setAttribute("aria-label",label(i)+(i<state.pose_count?", saved":", empty"));
+      b.setAttribute("aria-pressed",String(selected===i));
+      b.disabled=busy||!state.marker||!!state.validation||i>state.pose_count;
+      b.onclick=()=>{selected=i;clearImage();drawState();notice("Capture this pose to mark its image.");};
+      $(id).append(b);
+    }
+  }
+  const valid=state.validation;
+  $("result").textContent=valid?"Passed. Maximum fit error "+(1000*Math.max(...valid.fit_errors_m)).toFixed(2)+" mm. Maximum held-out error "+(1000*Math.max(...valid.holdout_errors_m)).toFixed(2)+" mm.":state.fit_error?state.fit_error+" Select a saved pose to retake it.":state.pose_count+" of "+(state.fit_count+state.holdout_count)+" poses saved.";
+  $("capture").disabled=busy||!!valid;$("confirm").disabled=busy;
+  $("capture").textContent=selected<state.pose_count?"Capture replacement":"Capture pose";
+  $("save").disabled=busy||!point||!!valid;
+}
+async function showPending(){
+  if(!state.pending)return;
+  selected=state.pending.slot;
+  const id=state.pending.id, response=await fetchLocal("/image/"+id);
+  const url=URL.createObjectURL(await response.blob()), img=new Image();
+  try{img.src=url;await img.decode();image=img;pendingId=id;point=null;canvas.hidden=false;$("placeholder").hidden=true;paint();}
+  finally{URL.revokeObjectURL(url);}
+}
+async function action(callback){
+  if(busy)return;
+  busy=true;drawState();
+  try{await callback();}catch(e){notice(e.message,true);}finally{busy=false;drawState();}
+}
+document.querySelectorAll("input[name=marker]").forEach(el=>el.onchange=()=>{$("offset").hidden=el.value!=="measured_offset";});
+$("confirm").onclick=()=>action(async()=>{
+  const mode=document.querySelector("input[name=marker]:checked")?.value;
+  if(!mode)throw new Error("Choose the physical marker reference.");
+  const offset=mode==="measured_offset"?["x","y","z"].map(id=>$(id).valueAsNumber):null;
+  if(offset?.some(n=>!Number.isFinite(n)))throw new Error("Enter all three measured offset components.");
+  state=await(await fetchLocal("/marker",{mode,offset})).json();notice("Marker reference saved.");
+});
+$("capture").onclick=()=>action(async()=>{
+  clearImage();notice("Capturing two exposures. Keep the gripper stationary.");
+  state=await(await fetchLocal("/capture",{slot:selected})).json();await showPending();notice("Click the exact gripper marker, then save.");
+});
+$("save").onclick=()=>action(async()=>{
+  state=await(await fetchLocal("/save",{id:pendingId,...point})).json();clearImage();
+  selected=Math.min(state.pose_count,state.fit_count+state.holdout_count-1);
+  notice(state.validation?"Calibration files saved locally.":state.fit_error?"Review the validation result.":"Pose saved.");
+});
+canvas.onclick=e=>{
+  if(!image||busy)return;
+  const r=canvas.getBoundingClientRect();
+  point={u:Math.min(canvas.width-1,Math.max(0,Math.floor((e.clientX-r.left)*canvas.width/r.width))),
+         v:Math.min(canvas.height-1,Math.max(0,Math.floor((e.clientY-r.top)*canvas.height/r.height)))};
+  canvas.focus();paint();
+};
+canvas.onkeydown=e=>{
+  if(!point||busy||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;
+  e.preventDefault();point.u=Math.max(0,Math.min(canvas.width-1,point.u+(e.key==="ArrowRight")-(e.key==="ArrowLeft")));
+  point.v=Math.max(0,Math.min(canvas.height-1,point.v+(e.key==="ArrowDown")-(e.key==="ArrowUp")));paint();
+};
+action(async()=>{state=await(await fetchLocal("/state")).json();selected=Math.min(state.pose_count,state.fit_count+state.holdout_count-1);await showPending();});
+</script></body></html>

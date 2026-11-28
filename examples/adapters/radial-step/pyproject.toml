@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dozo-radial-step"
+version = "1.0.0"
+description = "Cartesian displacement with a spherical deadband and a bounded step length"
+requires-python = ">=3.9"
+dependencies = ["numpy"]
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+
+[project.entry-points."dozo.inference.v1"]
+radial_step_v1 = "dozo_radial_step:RadialStep"
+
+[tool.setuptools]
+py-modules = ["dozo_radial_step"]

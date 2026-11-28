@@ -1,0 +1,17 @@
+.loading-state { display: grid; align-content: center; gap: 9px; padding: 14px 0; color: var(--muted); font-size: 13px; font-weight: 400; }
+.loading-caption { display: flex; align-items: center; gap: 8px; }
+.loading-spinner { flex: none; width: 13px; height: 13px; box-sizing: border-box; border: 2px solid var(--rule); border-top-color: var(--accent); border-radius: 50%; animation: loading-spin .9s linear infinite; }
+.loading-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+.loading-track { height: 3px; border-radius: 2px; background: var(--rule); overflow: hidden; }
+.loading-track i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width .18s ease-out; }
+.loading-track:not([aria-valuenow]) i { width: 32%; animation: loading-slide 1.7s ease-in-out infinite; }
+.loading-table-cell { height: 116px; }
+.loading-table-cell .loading-state { max-width: 260px; margin: 0 auto; padding: 0 16px; }
+.pending-region { padding: 16px 20px; min-height: 120px; }
+.pending-region > .loading-state { max-width: 320px; }
+@keyframes loading-spin { to { transform: rotate(360deg); } }
+@keyframes loading-slide { from { transform: translateX(-105%); } to { transform: translateX(315%); } }
+@media (prefers-reduced-motion: reduce) {
+  .loading-spinner, .loading-track:not([aria-valuenow]) i { animation: none; }
+  .loading-track i { transition: none; }
+}

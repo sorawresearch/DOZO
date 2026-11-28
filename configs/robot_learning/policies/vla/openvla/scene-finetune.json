@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "input": "scene_demonstrations",
+  "tasks": ["scene_motion"],
+  "train_frames_per_episode": 6,
+  "validation_frames_per_episode": 3,
+  "steps": 4,
+  "accumulation_steps": 1
+}

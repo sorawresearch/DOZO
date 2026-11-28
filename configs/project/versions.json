@@ -1,0 +1,36 @@
+{
+  "recorded_date": "2026-11-17",
+  "sources": {
+    "third_party/waveshare_roarm_sdk": {
+      "url": "https://github.com/waveshareteam/waveshare_roarm_sdk.git",
+      "commit": "d9893632aa7f5a9cb283136ab024faf3143ea7db"
+    },
+    "third_party/roarm_ws": {
+      "url": "https://github.com/waveshareteam/roarm_ws.git",
+      "commit": "40dbd84b553695212fab713e8465f817ba95454d"
+    },
+    "third_party/openvla": {
+      "url": "https://github.com/openvla/openvla.git",
+      "commit": "c8f03f48af692657d3060c19588038c7220e9af9",
+      "recorded_date": "2026-11-24"
+    }
+  },
+  "data": {
+    "assets": {
+      "repo": "RoboDojo-Benchmark/RoboDojo",
+      "revision": "35efbc7dedfdbeeb6e95fb749bd885d73d483e41",
+      "include": "Assets/**",
+      "files": 15365,
+      "bytes": 41269513111
+    }
+  },
+  "isaac_lab": {
+    "url": "https://github.com/yuechen0614/IsaacLab.git",
+    "commit": "afca7b09d60d8beb9c1cb28b43066499940b969b"
+  },
+  "isaac_image": {
+    "base": "nvcr.io/nvidia/isaac-sim@sha256:f3563cb2ba0c18af0b2fb321360dcb73a917b899f879e3213623d6bee484fa54",
+    "model_client_builder": "node:22.23.1-bookworm-slim",
+    "model_client": "@openai/codex@0.160.0"
+  }
+}

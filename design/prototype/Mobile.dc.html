@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Training overview · mobile</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.tb{flex:1 1 0;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px;font-weight:500;color:#8E8980}
+.tb.on{color:#EDE9E0}
+</style>
+</helmet>
+<div style="width: 390px; min-height: 1900px; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px; display: flex; flex-direction: column; position: relative">
+
+  <header style="display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #EDE9E017">
+    <dc-import name="Mark" s="28" v="plain" hint-size="28px,28px"></dc-import>
+    <div style="flex: 1 1 0; display: flex; flex-direction: column"><span style="font-size: 17px; line-height: 22px; font-weight: 600">Training</span><span class="m lbl" style="font-size: 11px">2 active · UTC 09:58</span></div>
+    <button aria-label="Notices" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: #B3AEA4; display: inline-flex; align-items: center; justify-content: center; position: relative"><dc-import name="Icon" n="bell" s="20" hint-size="20px,20px"></dc-import><span style="position: absolute; right: 11px; top: 11px; width: 7px; height: 7px; border-radius: 999px; background: #A5B1FF; border: 2px solid #100F0E; box-sizing: content-box"></span></button>
+    <button aria-label="Menu" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: #B3AEA4; display: inline-flex; align-items: center; justify-content: center"><dc-import name="Icon" n="menu" s="20" hint-size="20px,20px"></dc-import></button>
+  </header>
+
+  <div style="padding: 16px 16px 96px; display: flex; flex-direction: column; gap: 16px">
+
+    <div role="status" style="border: 1px solid #EDE9E017; background: #181716; border-radius: 12px; padding: 10px 12px; display: flex; gap: 10px; font-size: 13px; line-height: 18px"><span class="m lbl" style="flex: none">05:31</span><span style="color: #B3AEA4">r0412 restarted from step 6,000 after a CUDA out-of-memory error.</span></div>
+
+    <section class="card" style="overflow: hidden">
+      <div style="padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; align-items: center; gap: 8px"><span style="width: 9px; height: 9px; border-radius: 999px; background: #E39A72"></span><span class="m" style="font-size: 14px; flex: 1 1 0">openvla-7b-lora · r0412</span><dc-import name="Badge" s="running" hint-size="84px,22px"></dc-import></div>
+        <div style="display: flex; flex-direction: column; gap: 6px"><div class="m lbl" style="display: flex; justify-content: space-between"><span>step 8,400 / 12,000</span><span>04:27:10</span></div><div style="height: 6px; border-radius: 999px; background: #EDE9E017"><div style="width: 70%; height: 6px; border-radius: 999px; background: #A5B1FF"></div></div></div>
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: #EDE9E017; border-top: 1px solid #EDE9E017">
+        <div style="background: #181716; padding: 12px 16px; display: flex; flex-direction: column; gap: 2px"><span class="lbl">Task success</span><span class="m" style="font-size: 22px; line-height: 28px; font-weight: 500">0.871</span><span class="m" style="font-size: 11px; color: #86C9A4">▲0.650 vs base</span></div>
+        <div style="background: #181716; padding: 12px 16px; display: flex; flex-direction: column; gap: 2px"><span class="lbl">Token accuracy</span><span class="m" style="font-size: 22px; line-height: 28px; font-weight: 500">71.3%</span><span class="m" style="font-size: 11px; color: #86C9A4">▲42.9</span></div>
+        <div style="background: #181716; padding: 12px 16px; display: flex; flex-direction: column; gap: 2px"><span class="lbl">Train loss</span><span class="m" style="font-size: 22px; line-height: 28px; font-weight: 500">0.412</span></div>
+        <div style="background: #181716; padding: 12px 16px; display: flex; flex-direction: column; gap: 2px"><span class="lbl">Peak VRAM</span><span class="m" style="font-size: 22px; line-height: 28px; font-weight: 500">21.8<span class="lbl" style="padding-left: 4px">/ 24</span></span></div>
+      </div>
+      <div style="display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid #EDE9E017"><a href="Job.dc.html" style="flex: 1 1 0; height: 44px; border-radius: 12px; border: 1px solid #EDE9E02E; background: #201F1D; display: flex; align-items: center; justify-content: center; font-weight: 500">Run details</a><button style="flex: 1 1 0; height: 44px; border-radius: 12px; border: 1px solid #EC807966; background: transparent; color: #EC8079; font: 500 14px Figtree, sans-serif; display: flex; align-items: center; justify-content: center; gap: 6px"><dc-import name="Icon" n="stop" s="14" hint-size="14px,14px"></dc-import>Cancel run</button></div>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; align-items: baseline; gap: 8px"><h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; flex: 1 1 0">LIBERO Spatial</h2><span class="m lbl">7 of 10 tasks</span></div>
+      <div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #A5B1FF"><dc-import name="Icon" n="running" s="14" w="2" hint-size="14px,14px"></dc-import>Evaluating Bowl on the stove · 11 / 14</div>
+      <div class="card" style="padding: 4px 14px">
+        <sc-for list="{{ tasks }}" as="k" hint-placeholder-count="6">
+          <div style="display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid {{ k.bt }}">
+            <div style="display: flex; gap: 8px; align-items: baseline"><span class="m lbl" style="flex: none">T{{ k.i }}</span><span style="flex: 1 1 0; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ k.name }}</span><span class="m" style="font-size: 13px; color: {{ k.c }}">{{ k.s }}</span></div>
+            <span style="position: relative; height: 12px; display: block"><span style="position: absolute; left: 0; right: 0; top: 5px; height: 2px; background: #EDE9E017"></span><span style="position: absolute; top: 1px; left: {{ k.x0 }}; width: 10px; height: 10px; margin-left: -5px; border-radius: 999px; background: #8E8980; border: 2px solid #181716"></span><span style="position: absolute; top: 1px; left: {{ k.x1 }}; width: 10px; height: 10px; margin-left: -5px; border-radius: 999px; background: #6FB1D6; border: 2px solid #181716"></span><span style="position: absolute; top: 0; left: {{ k.x2 }}; width: 12px; height: 12px; margin-left: -6px; border-radius: 999px; background: #E39A72; border: 2px solid #181716; display: {{ k.d2 }}"></span></span>
+          </div>
+        </sc-for>
+      </div>
+      <a href="Benchmarks.dc.html" style="height: 44px; border-radius: 12px; border: 1px solid #EDE9E02E; background: #181716; display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 500">All 10 tasks<dc-import name="Icon" n="arrow-right" s="14" hint-size="14px,14px"></dc-import></a>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; flex: 1 1 0">Training curves</h2><span style="display: inline-flex; padding: 3px; gap: 2px; background: #181716; border: 1px solid #EDE9E017; border-radius: 12px"><span style="height: 28px; padding: 0 10px; border-radius: 9px; background: #292826; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center">Step</span><span style="height: 28px; padding: 0 10px; font-size: 13px; font-weight: 500; color: #B3AEA4; display: inline-flex; align-items: center">Time</span></span></div>
+      <dc-import name="Chart" t="train_loss" g="optimization/" unit="Training loss · nats" shape="down" lo="0.41" hi="2.6" fmt="f3" seed="11" partial="0.7" h="104" hint-size="100%,198px"></dc-import>
+      <dc-import name="Chart" t="token_accuracy" g="action/" unit="Action token accuracy" shape="up" lo="0.28" hi="0.71" fmt="pct" seed="21" partial="0.7" h="104" hint-size="100%,198px"></dc-import>
+      <dc-import name="Chart" t="success_rate" g="rollout/" unit="Task success at each checkpoint" shape="up" lo="0.23" hi="0.87" fmt="pct" seed="31" partial="0.7" h="104" hint-size="100%,198px"></dc-import>
+    </section>
+  </div>
+
+  <nav aria-label="Sections" style="position: absolute; left: 0; right: 0; bottom: 0; display: flex; background: #141312; border-top: 1px solid #EDE9E017; padding: 4px 8px 12px">
+    <a class="tb" href="#workcell"><dc-import name="Icon" n="spatial" s="20" hint-size="20px,20px"></dc-import>Workcell</a>
+    <a class="tb" href="#runs"><dc-import name="Icon" n="history" s="20" hint-size="20px,20px"></dc-import>Runs</a>
+    <a class="tb on" href="#training"><span style="color: #A5B1FF; display: inline-flex"><dc-import name="Icon" n="curve" s="20" hint-size="20px,20px"></dc-import></span>Training</a>
+    <a class="tb" href="#benchmarks"><dc-import name="Icon" n="gauge" s="20" hint-size="20px,20px"></dc-import>Benchmarks</a>
+    <a class="tb" href="#data"><dc-import name="Icon" n="data" s="20" hint-size="20px,20px"></dc-import>Data</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var K = function (i, name, a, b, c, first) { var live = c === 'live'; return { i: i, name: name, x0: a + '%', x1: b + '%', x2: live ? '0%' : c + '%', d2: live ? 'none' : 'block', s: live ? '11 / 14 …' : c + '%', c: live ? '#A5B1FF' : '#EDE9E0', bt: first ? 'transparent' : '#EDE9E010' }; };
+    return {
+      tasks: [
+        K(3, 'Bowl from table center', 35, 90, 100, true), K(1, 'Bowl between the plate and the ramekin', 25, 85, 95), K(2, 'Bowl next to the ramekin', 20, 80, 90),
+        K(6, 'Bowl on the ramekin', 30, 75, 90), K(5, 'Bowl in the top drawer of the wooden cabinet', 5, 45, 65), K(8, 'Bowl on the stove', 20, 65, 'live')
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

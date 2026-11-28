@@ -1,0 +1,129 @@
+{
+  "models": {
+    "Pi-05": {
+      "id": "pi05-robodojo",
+      "parent_model": "pi05",
+      "name": "π0.5 · RoboDojo"
+    },
+    "Pi-0": {
+      "id": "pi0-robodojo",
+      "parent_model": "pi0",
+      "name": "π0 · RoboDojo"
+    },
+    "WALL-OSS-1.0-lite": {
+      "id": "wall-oss-1-lite-robodojo",
+      "parent_model": "wall-oss-1"
+    },
+    "Xiaomi-Robotics-1": {
+      "id": "xiaomi-robotics-1-robodojo",
+      "parent_model": "xiaomi-robotics-1",
+      "name": "Xiaomi-Robotics-1 · RoboDojo"
+    },
+    "MolmoAct2": {
+      "id": "molmoact2-robodojo",
+      "parent_model": "molmoact2",
+      "name": "MolmoAct 2 · RoboDojo"
+    },
+    "OpenVLA-OFT": {
+      "id": "openvla-oft-robodojo",
+      "parent_model": "openvla-oft",
+      "name": "OpenVLA-OFT · RoboDojo"
+    },
+    "SmolVLA (Single Task)": {
+      "id": "smolvla-single-task-robodojo",
+      "parent_model": "smolvla"
+    }
+  },
+  "snapshot_at": 1795683783.0186281,
+  "snapshot": {
+    "edition": "2026-11-18T00:00:00.000Z",
+    "artifact_url": "https://robodojo-benchmark.com/assets/index-GzJO5R6C.js",
+    "source_sha256": "a23d17587b8b062304d4d97067ca6260c9d2b01cced7d2f01629069cd4756195",
+    "tracks": {
+      "sim": [
+        ["WALL-OSS-1.0-lite", "X Square Robot", "vla", 42.59, 34.97],
+        ["Motubrain 2.0", "Motubrain", "wam", 41.28, 33.91],
+        ["VPP2", "RobotEra", "wam", 39.26, 32.26],
+        ["Bagel-Robotics-1", "Bagel Labs", "wam", 38.65, 31.91],
+        ["Era0-Preview", "RobotEra", "vla", 38.63, 33.52],
+        ["Awomo-0.5", "Awomo", "wam", 35.34, 29.64],
+        ["SANA-Robot", "NVIDIA", "wam", 34.31, 27.09],
+        ["Simate-beta", "Simate", "vla", 33.95, 27.96],
+        ["Rex-M1 Preview", "FT Lab & VisIncept", "vla", 33.79, 27.44],
+        ["HWM-0 Preview", "Horizon Robotics", "vlm-wam", 32.81, 27.17],
+        ["VPP2-Preview", "RobotEra", "wam", 31.4, 25.62],
+        ["InternW0-Δ", "Shanghai AI Lab", "wam", 30.77, 23.91],
+        ["Liber-0 Preview", "LiberAI", "vlm-wam", 30.74, 25.52],
+        ["Liber-0 Lite", "LiberAI", "wam", 29.24, 24.23],
+        ["DM0.5", "Dexmal", "vla", 24.9, 19.34],
+        ["Meituan-Robotics-0", "Meituan Robotics", "vla", 21.68, 15.73],
+        ["ME-Brain-1.0", "Li Auto Inc.", "vla-wam", 21.67, 15.99],
+        ["GalaxeaVLA (G0.5)", "Galaxea AI", "vla", 20.23, 14.88],
+        ["Xiaomi-Robotics-1", "Xiaomi Robotics", "vla", 20.07, 13.93],
+        ["MachEmbodied-U0", "Li Auto Inc.", "wam", 17.78, 11.51],
+        ["OpenWAM-α", "OpenWAM Team", "wam", 17.18, 11.92],
+        ["EWAM", "EWAM Team", "wam", 15.2, 9.37],
+        ["HWM-CogWAM", "Horizon Robotics", "wam", 14.34, 10.34],
+        ["Hy-Embodied-0.5-VLA", "Tencent Robotics X", "vla", 13.07, 8.8],
+        ["KinRT", "IIGroup", "vla", 13.02, 8.8],
+        ["SimpleMemVLA", "SimpleMemVLA Team", "vla", 12.58, 9.27],
+        ["Spatial Forcing", "OpenHelix Robotics", "vla", 12.38, 8.04],
+        ["Pi-05", "RoboDojo Team", "vla", 11.44, 6.93],
+        ["InternVLA-A1.5", "InternVLA Team", "vla", 11.15, 7.14],
+        ["StarVLA-PI_v3", "StarVLA Team", "vla", 10.81, 7.51],
+        ["VLAct", "StarVLA Team", "vla", 10.65, 7.58],
+        ["X-VLA", "RoboDojo Team", "vla", 10.13, 6.52],
+        ["MolmoAct2", "MolmoAct2 Team", "vla", 8.99, 5.03],
+        ["StarVLA-GR00T", "StarVLA Team", "vla", 8.25, 4.67],
+        ["StarVLA-OFT", "StarVLA Team", "vla", 8.18, 4.82],
+        ["X-WAM", "X-WAM Team", "wam", 7.69, 3.83],
+        ["Xiaomi-Robotics-0", "RoboDojo Team", "vla", 6.93, 4.18],
+        ["StarVLA", "RoboDojo Team", "vla", 6.4, 3.24],
+        ["GigaWorld-Policy-0", "RoboDojo Team", "wam", 6.2, 3.27],
+        ["GalaxeaVLA (G0)", "RoboDojo Team", "vla", 5.82, 2.96],
+        ["LingBot-VLA", "RoboDojo Team", "vla", 5.5, 2.96],
+        ["EventVLA", "SJTU ScaleLab", "vla", 4.97, 2.81],
+        ["AHA-WAM", "SJTU ScaleLab", "wam", 4.82, 2.39],
+        ["ABot-M0", "RoboDojo Team", "vla", 3.67, 1.73],
+        ["Fast-WAM", "RoboDojo Team", "wam", 3.48, 2.03],
+        ["Pi-0", "RoboDojo Team", "vla", 3.48, 1.53],
+        ["GROOT-N1.7", "RoboDojo Team", "vla", 2.85, 1.31],
+        ["InternVLA-A1", "RoboDojo Team", "vla", 2.48, 1.08],
+        ["SmolVLA (Single Task)", "RoboDojo Team", "vla", 1.82, 0.85],
+        ["LDA-1B", "RoboDojo Team", "wam", 1.66, 0.54],
+        ["ACT (Single Task)", "RoboDojo Team", "il", 1.08, 0.47],
+        ["GO-1", "RoboDojo Team", "vla", 0.99, 0.53],
+        ["H-RDT", "RoboDojo Team", "vla", 0.67, 0.12],
+        ["RDT", "RoboDojo Team", "vla", 0.51, 0.13],
+        ["DM0", "RoboDojo Team", "vla", 0.45, 0.05],
+        ["Dexora-1B", "RoboDojo Team", "vla", 0.38, 0.02],
+        ["A1", "RoboDojo Team", "vla", 0.28, 0.02],
+        ["Spirit v1.5", "RoboDojo Team", "vla", 0.23, 0.14],
+        ["TinyVLA", "RoboDojo Team", "vla", 0.22, 0.07],
+        ["OpenVLA-OFT", "RoboDojo Team", "vla", 0.21, 0.02]
+      ],
+      "agent": [
+        ["WorldScape-R²SI", "Manifold AI", "agent-wam", 45.93, 37.31],
+        ["GPT-6 Astra", "RoboDojo Team", "agent", 27.63, 20.36],
+        ["DeepSeek V4.1 Flash", "RoboDojo Team", "agent", 2.12, 0.84],
+        ["GPT-5.5", "RoboDojo Team", "agent", 0.7, 0.42]
+      ],
+      "real": [
+        ["SLA-Preview", "HKUST(GZ) & OLA", "vla", 42.33, 33.89],
+        ["MWA-Phoenix", "Anyverse & OpenPhoenix", "wam", 41.61, 30.0],
+        ["InternW0-Δ", "Shanghai AI Lab", "wam", 38.9, 31.7],
+        ["OpenWAM-α", "OpenWAM Team", "wam", 37.6, 24.4],
+        ["Pi-05", "RoboDojo Team", "vla", 22.9, 12.8],
+        ["InternVLA-A1", "RoboDojo Team", "vla", 12.0, 7.2],
+        ["GalaxeaVLA (G0)", "RoboDojo Team", "vla", 9.0, 4.4],
+        ["Xiaomi-Robotics-0", "RoboDojo Team", "vla", 7.9, 3.9],
+        ["X-VLA", "RoboDojo Team", "vla", 7.6, 3.3],
+        ["GROOT-N1.7", "RoboDojo Team", "vla", 5.9, 1.7],
+        ["Pi-0", "RoboDojo Team", "vla", 5.8, 1.7],
+        ["StarVLA", "RoboDojo Team", "vla", 4.1, 1.7],
+        ["Spirit v1.5", "RoboDojo Team", "vla", 1.6, 0.6],
+        ["DM0", "RoboDojo Team", "vla", 0.0, 0.0]
+      ]
+    }
+  }
+}

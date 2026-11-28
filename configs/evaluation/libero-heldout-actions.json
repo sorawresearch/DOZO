@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "suite": "libero-heldout-actions",
+  "label": "LIBERO \u00b7 held-out action prediction",
+  "kind": "offline",
+  "description": "Compare baseline and adapted predictions on the same checkpoint-pinned demonstration frames. First six channels use native OSC controller units, and gripper agreement uses the native open/close sign.",
+  "split": "validation",
+  "tasks": [
+    {
+      "id": "pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate",
+      "index": 0,
+      "label": "Bowl between the plate and the ramekin"
+    },
+    {
+      "id": "pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate",
+      "index": 2,
+      "label": "Bowl from table center"
+    }
+  ]
+}

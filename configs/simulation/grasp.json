@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "scene": {
+    "image_size_px": [640, 480],
+    "overhead_position_m": [0.21, 0.0, 0.62],
+    "cube_edge_m": 0.02,
+    "cube_mass_kg": 0.009,
+    "blue_xy_m": [0.29, -0.067],
+    "home_arm_rad": [-0.72, 0.30, 1.45, 1.25, -1.57]
+  },
+  "motion": {
+    "open_jaw_rad": 0.75,
+    "approach_z_m": 0.100,
+    "grasp_z_m": 0.011,
+    "lift_z_m": 0.103,
+    "hold_seconds": 1.0,
+    "ik_axis_weights": [0.12, 0.05],
+    "ik_position_tolerance_m": 0.002,
+    "ik_axis_tolerance": 0.003
+  },
+  "evaluation": {
+    "min_lift_mm": 50.0,
+    "min_bilateral_fraction": 0.95,
+    "max_table_contact_steps": 0
+  },
+  "localizer_timeout_s": 180,
+  "isaac": {
+    "physics_hz": 240, "render_fps": 15, "settle_steps": 120, "warmup_renders": 8,
+    "closed_jaw_rad": 0.0, "phase_seconds": [2.0, 1.6, 1.2, 2.0],
+    "approach_offset_xy_m": [-0.006, 0.0],
+    "target_xy_m": [0.257, 0.013], "spawn_clearance_m": 0.0001,
+    "initial_cube_z_range_m": [0.008, 0.012], "contact_threshold_n": 0.001,
+    "overhead_focal_px": 580.0,
+    "overview_position_m": [0.60, -0.53, 0.35], "overview_look_at_m": [0.15, 0.0, 0.13],
+    "yellow_mask": {"min_red": 90, "min_green_red_ratio": 0.56, "max_blue_green_ratio": 0.65, "area_px": [16, 2000]},
+    "jpeg_quality": 83,
+    "solver_iterations": [32, 8], "friction": [1.0, 1.0], "contact_offset_m": 0.0005,
+    "arm_drive": [160.0, 2.0, 5.0], "jaw_drive": [4.0, 0.08, 0.35]
+  },
+  "mujoco": {
+    "physics_hz": 500, "render_fps": 20, "settle_steps": 300,
+    "closed_jaw_rad": 0.04, "phase_seconds": [1.5, 1.2, 0.7, 1.5],
+    "target_xy_min_m": [0.248, -0.028], "target_xy_max_m": [0.27, 0.028],
+    "model_target_xy_m": [0.257, 0.013], "spawn_clearance_m": 0.001,
+    "overhead_fovy_deg": 38.0, "overview_fovy_deg": 36.0,
+    "overview_position_m": [0.66, -0.65, 0.52], "overview_xyaxes": [0.82, 0.57, 0.0, -0.30, 0.43, 0.85],
+    "yellow_mask": {"min_red": 90, "min_green": 65, "min_green_red_ratio": 0.58, "max_blue_green_ratio": 0.60, "area_px": [16, 2500]},
+    "jpeg_quality": 80,
+    "solver_iterations": 80, "friction": [1.0, 0.005, 0.0001],
+    "position_gains": [85.0, 110.0, 90.0, 45.0, 22.0, 3.0],
+    "arm_max_force_nm": 5.0, "jaw_max_force_nm": 0.5, "joint_damping": 0.08, "joint_armature": 0.001
+  }
+}

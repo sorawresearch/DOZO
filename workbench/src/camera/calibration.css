@@ -1,0 +1,66 @@
+.cal-workflow,
+.cal-form {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.cal-workflow p,
+.cal-workflow dl {
+  margin: 0;
+}
+.cal-form label,
+.cal-row label {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.cal-form .dozo-select {
+  width: 100%;
+}
+.cal-row,
+.cal-residuals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: end;
+}
+.cal-row label {
+  flex: 1;
+  min-width: 5.5rem;
+}
+.cal-row .input {
+  width: 100%;
+}
+.cal-frame {
+  position: relative;
+  justify-self: start;
+  max-width: 100%;
+  line-height: 0;
+}
+.cal-marker {
+  position: absolute;
+  width: 0.8rem;
+  height: 0.8rem;
+  border: 2px solid white;
+  outline: 1px solid black;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.cal-frozen {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  cursor: crosshair;
+}
+.cal-residuals {
+  gap: 2rem;
+}
+.cal-residuals dd {
+  margin: 0;
+  font-weight: 600;
+}
+.cal-workflow details pre {
+  overflow: auto;
+  max-height: 15rem;
+}

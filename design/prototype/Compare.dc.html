@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Compare experiments</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:12px}
+.seg>*{height:28px;padding:0 12px;border:0;border-radius:9px;background:transparent;color:#B3AEA4;font:500 13px/1 Figtree,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.seg>.on{background:#292826;color:#EDE9E0}
+.h2{margin:0;font-size:15px;line-height:22px;font-weight:600}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;min-height:64px;border-bottom:1px solid #EDE9E017}
+.g3{display:grid;grid-template-columns:minmax(170px,1.2fr) repeat(3,minmax(120px,1fr));gap:14px;align-items:center;padding:9px 20px;border-top:1px solid #EDE9E010}
+.ph{position:relative;border-radius:10px;border:1px solid #EDE9E017;background:repeating-linear-gradient(135deg,#201F1D 0 10px,#1B1A19 10px 20px);aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;text-align:center}
+.pill{font:400 11px/18px 'JetBrains Mono',monospace;padding:0 7px;border-radius:999px;background:#100F0ECC;color:#EDE9E0;display:inline-flex;align-items:center;gap:5px}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="compare" hint-size="248px,980px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 56px; display: flex; flex-direction: column; gap: 16px">
+    <header class="top">
+      <h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Compare</h1>
+      <sc-for list="{{ runs }}" as="r" hint-placeholder-count="3">
+        <span style="height: 32px; padding: 0 6px 0 10px; border: 1px solid #EDE9E02E; border-radius: 10px; background: #181716; display: inline-flex; align-items: center; gap: 8px"><span style="width: 8px; height: 8px; border-radius: 999px; background: {{ r.c }}"></span><span class="m" style="font-size: 13px">{{ r.name }}</span><button aria-label="Remove from comparison" style="width: 20px; height: 20px; border: 0; background: transparent; color: #8E8980; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0"><dc-import name="Icon" n="close" s="12" w="2" hint-size="12px,12px"></dc-import></button></span>
+      </sc-for>
+      <button class="btn"><dc-import name="Icon" n="plus" s="14" w="2" hint-size="14px,14px"></dc-import>Add checkpoint</button>
+      <div style="flex: 1 1 0"></div>
+      <div class="seg"><button class="on">LIBERO Spatial · 10</button><button>RoboDojo · 10</button></div>
+      <button class="btn"><dc-import name="Icon" n="link" s="14" hint-size="14px,14px"></dc-import>Copy link</button>
+    </header>
+
+    <section class="card" style="overflow: hidden">
+      <div style="overflow-x: auto"><div style="min-width: 760px">
+        <div class="g3" style="border-top: 0; padding-top: 14px; padding-bottom: 14px"><span class="h2">Summary</span>
+          <sc-for list="{{ runs }}" as="r" hint-placeholder-count="3"><span style="display: flex; flex-direction: column; gap: 2px"><span style="display: inline-flex; align-items: center; gap: 8px"><span style="width: 8px; height: 8px; border-radius: 999px; background: {{ r.c }}"></span><span class="m" style="font-size: 13px">{{ r.name }}</span></span><span class="lbl">{{ r.sub }}</span></span></sc-for>
+        </div>
+        <sc-for list="{{ rows }}" as="w" hint-placeholder-count="8">
+          <div class="g3"><span style="color: #B3AEA4">{{ w.k }}</span>
+            <sc-for list="{{ w.v }}" as="c" hint-placeholder-count="3"><span class="m" style="font-size: 14px; color: {{ c.fg }}; font-weight: {{ c.fw }}">{{ c.t }}<span style="font-size: 11px; color: {{ c.dc }}; padding-left: 8px">{{ c.d }}</span></span></sc-for>
+          </div>
+        </sc-for>
+      </div></div>
+    </section>
+
+    <section class="card" style="padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 14px">
+      <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px"><h2 class="h2">Task success by task</h2><span class="lbl">20 initial states per task · bars share one 0–100% axis</span></div>
+      <div style="overflow-x: auto"><div style="min-width: 820px; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 10px; align-items: end">
+        <sc-for list="{{ tasks }}" as="t" hint-placeholder-count="10">
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <div style="height: 150px; display: flex; align-items: flex-end; gap: 4px; border-bottom: 1px solid #EDE9E02E; background: linear-gradient(#EDE9E010 1px, transparent 1px) 0 0 / 100% 50%">
+              <span title="{{ t.ta }}" style="flex: 1 1 0; height: {{ t.a }}; background: #8E8980; border-radius: 4px 4px 0 0"></span>
+              <span title="{{ t.tb }}" style="flex: 1 1 0; height: {{ t.b }}; background: #6FB1D6; border-radius: 4px 4px 0 0"></span>
+              <span title="{{ t.tc }}" style="flex: 1 1 0; height: {{ t.c }}; background: #E39A72; border-radius: 4px 4px 0 0; outline: {{ t.live }}"></span>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 2px"><span class="m lbl">T{{ t.i }}<span style="color: #86C9A4; padding-left: 6px">{{ t.gain }}</span></span><span style="font-size: 11px; line-height: 14px; color: #B3AEA4">{{ t.name }}</span></div>
+          </div>
+        </sc-for>
+      </div></div>
+    </section>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 12px; align-items: start">
+      <section class="card" style="overflow: hidden">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 14px 20px"><h2 class="h2" style="flex: 1 1 0">Configuration diff</h2><label style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #B3AEA4; cursor: pointer"><input type="checkbox" checked style="accent-color: #A5B1FF; width: 16px; height: 16px">Only differences</label></div>
+        <sc-for list="{{ diff }}" as="d" hint-placeholder-count="7">
+          <div style="display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 12px; padding: 9px 20px; border-top: 1px solid #EDE9E010; background: {{ d.bg }}"><span style="color: #B3AEA4">{{ d.k }}</span><span class="m" style="font-size: 13px; color: #B3AEA4">{{ d.a }}</span><span class="m" style="font-size: 13px">{{ d.b }}</span></div>
+        </sc-for>
+      </section>
+
+      <section class="card" style="padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px"><h2 class="h2" style="flex: 1 1 0">Same task, same start</h2><button class="btn">T5 · top drawer<dc-import name="Icon" n="down" s="14" hint-size="14px,14px"></dc-import></button><button class="btn">Initial state 12<dc-import name="Icon" n="down" s="14" hint-size="14px,14px"></dc-import></button></div>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+          <div style="display: flex; flex-direction: column; gap: 6px"><div class="ph"><span style="color: #8E8980; display: inline-flex"><dc-import name="Icon" n="play" s="20" hint-size="20px,20px"></dc-import></span><span class="pill" style="position: absolute; left: 6px; top: 6px; color: #EC8079">Unsuccessful</span></div><span class="m lbl"><span style="display: inline-block; width: 7px; height: 7px; border-radius: 999px; background: #8E8980; margin-right: 6px"></span>base · 220 steps</span></div>
+          <div style="display: flex; flex-direction: column; gap: 6px"><div class="ph"><span style="color: #8E8980; display: inline-flex"><dc-import name="Icon" n="play" s="20" hint-size="20px,20px"></dc-import></span><span class="pill" style="position: absolute; left: 6px; top: 6px; color: #86C9A4">Success</span></div><span class="m lbl"><span style="display: inline-block; width: 7px; height: 7px; border-radius: 999px; background: #6FB1D6; margin-right: 6px"></span>r0398 · 171 steps</span></div>
+          <div style="display: flex; flex-direction: column; gap: 6px"><div class="ph"><span style="color: #8E8980; display: inline-flex"><dc-import name="Icon" n="play" s="20" hint-size="20px,20px"></dc-import></span><span class="pill" style="position: absolute; left: 6px; top: 6px; color: #EC8079">Unsuccessful</span></div><span class="m lbl"><span style="display: inline-block; width: 7px; height: 7px; border-radius: 999px; background: #E39A72; margin-right: 6px"></span>r0412 · 220 steps</span></div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px"><button class="btn" aria-label="Play all three"><dc-import name="Icon" n="play" s="13" w="2" hint-size="13px,13px"></dc-import>Play together</button><input type="range" min="0" max="220" value="142" aria-label="Step" style="flex: 1 1 0; accent-color: #A5B1FF"><span class="m lbl">step 142</span></div>
+        <span class="lbl">r0412 regressed on this start even though it wins the task overall (13 vs 9 of 20). <a href="RunDetail.dc.html" style="color: #EDE9E0; font-weight: 600">Open replay ↗</a></span>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var base = [25, 20, 35, 15, 5, 30, 25, 20, 40, 15], b = [85, 80, 90, 70, 45, 75, 80, 65, 85, 40], c = [95, 90, 100, 85, 65, 90, 85, 79, null, null];
+    var short = ['plate ↔ ramekin', 'next to ramekin', 'table center', 'on cookie box', 'top drawer', 'on ramekin', 'next to cookie box', 'on stove', 'next to plate', 'on cabinet'];
+    var V = function (t, d, best, bad) { return { t: t, d: d || '', fg: best ? '#EDE9E0' : '#B3AEA4', fw: best ? 600 : 400, dc: bad ? '#EC8079' : '#86C9A4' }; };
+    var W = function (k, a, bb, cc) { return { k: k, v: [a, bb, cc] }; };
+    var D = function (k, a, bb, same) { return { k: k, a: a, b: bb, bg: same ? 'transparent' : '#A5B1FF0F' }; };
+    return {
+      runs: [
+        { name: 'openvla-7b · base', sub: 'Pretrained', c: '#8E8980' },
+        { name: 'r0398 · step 12,000', sub: 'dataset v6 · completed', c: '#6FB1D6' },
+        { name: 'r0412 · step 8,400', sub: 'dataset v7 · still training', c: '#E39A72' }
+      ],
+      rows: [
+        W('Task success · all tasks', V('23.0%'), V('71.5%', '▲48.5'), V('87.1%', '▲64.1 · 7 tasks', true)),
+        W('Token accuracy · held-out', V('28.4%'), V('66.8%', '▲38.4'), V('71.3%', '▲42.9', true)),
+        W('Normalized action MAE', V('0.214'), V('0.078', '▼0.136'), V('0.062', '▼0.152', true)),
+        W('Gripper accuracy', V('71.0%'), V('90.2%', '▲19.2'), V('93.6%', '▲22.6', true)),
+        W('Mean episode steps', V('201'), V('139', '▼62'), V('124', '▼77', true)),
+        W('Mean inference', V('181 ms', '', true), V('187 ms', '▲6', false, true), V('184 ms', '▲3', false, true)),
+        W('Episode errors', V('0'), V('0'), V('0')),
+        W('RoboDojo · native success', V('—'), V('41.1%'), V('Not run'))
+      ],
+      tasks: short.map(function (n, i) {
+        var live = i === 7;
+        return { i: i + 1, name: n, a: base[i] + '%', b: b[i] + '%', c: c[i] == null ? '0%' : c[i] + '%', ta: 'base ' + base[i] + '%', tb: 'r0398 ' + b[i] + '%', tc: c[i] == null ? 'r0412 queued' : 'r0412 ' + c[i] + '%' + (live ? ' so far' : ''),
+          gain: c[i] == null ? 'queued' : live ? '11/14…' : '+' + (c[i] - b[i]), live: live ? '1px dashed #A5B1FF' : 'none' };
+      }),
+      diff: [
+        D('Dataset version', 'v6 · 16,368 transitions', 'v7 · 18,240 transitions'), D('Source runs', '84', '96'), D('Batch × grad accumulation', '8 × 2', '6 × 4'), D('Initialization', 'openvla-7b · base', 'r0398 · step 6,000'),
+        D('Augmentation recipe', 'none', 'grasp-default · × 4'), D('Learning rate', '2e-4', '2e-4', true), D('LoRA rank / alpha', '8 / 16', '8 / 16', true)
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

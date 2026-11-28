@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+export DOZO_ROOT="$root"
+# Prefer a lab-managed compatible interpreter when the OS ships an older Node.
+if [[ -z "${DOZO_RA_NODE:-}" && -x "$root/bin/node" ]]; then export DOZO_RA_NODE="$root/bin/node"; fi
+runtime_python="$root/runtime/.venv/bin/python"
+"$runtime_python" "$root/deploy/accounts.py" --root "$root" provision-admin admin
+exec "$runtime_python" "$root/deploy/preview_server.py" \
+  --root "$root/var/visualization/live" --site-service research \
+  --launch-root "$root"

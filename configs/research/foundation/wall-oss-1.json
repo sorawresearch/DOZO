@@ -1,0 +1,39 @@
+{
+  "id": "wall-oss-1",
+  "label": "WALL-OSS-1.0",
+  "description": "X Square Robot's flagship unified vision-language-action model announced on 23 November 2026.",
+  "availability_note": "The technical release describes both training stages. As of 25 November 2026 the publisher's public model catalog and code repository do not supply an exact flagship checkpoint and matching trainer. The two RoboDojo Lite releases are separately named variants.",
+  "source": null,
+  "weights": [],
+  "stages": {},
+  "references": [
+    {
+      "label": "Official WALL-OSS-1.0 release",
+      "url": "https://x2robot.com/blogs/wall-oss-1-en/"
+    },
+    {
+      "label": "Publisher's model catalog",
+      "url": "https://huggingface.co/x-square-robot"
+    },
+    {
+      "label": "Official Wall-X code, documenting WALL-OSS-0.5",
+      "url": "https://github.com/X-Square-Robot/wall-x/tree/ce2a1ae31d9ee1028b97ca40e3f66034cf8c0e5f"
+    },
+    {
+      "label": "Publisher inference engine and supported WALL variants",
+      "url": "https://github.com/X-Square-Robot/xinfer/blob/307eea0e8592217866ed949a79a1f7234e319859/README.md#models-and-hardware"
+    }
+  ],
+  "related_releases": [
+    {
+      "label": "WALL-OSS-1.0-Lite RoboDojo base preview",
+      "url": "https://huggingface.co/x-square-robot/wall-oss-1.0-lite-robodojo-base/tree/9d47387316ad638f432c4eacc08dfa83062fd406",
+      "description": "Preview initializer published for RoboDojo. The publisher distinguishes its training duration from the final Lite model."
+    },
+    {
+      "label": "WALL-OSS-1.0-Lite RoboDojo task checkpoint",
+      "url": "https://huggingface.co/x-square-robot/wall-oss-1.0-lite-robodojo/tree/9b20e7051e60d9a9cf9da085a93874ea5f55f9e0",
+      "description": "Fine-tuned RoboDojo checkpoint with a documented serving workflow."
+    }
+  ]
+}

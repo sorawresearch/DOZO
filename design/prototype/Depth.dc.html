@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Depth camera</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.h2{margin:0;font-size:15px;line-height:22px;font-weight:600}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;min-height:72px;border-bottom:1px solid #EDE9E017}
+.pill{font:400 11px/18px 'JetBrains Mono',monospace;padding:0 8px;border-radius:999px;background:#100F0ECC;color:#EDE9E0;display:inline-flex;align-items:center;gap:5px}
+.cal{display:grid;grid-template-columns:1.2fr 1.2fr repeat(4,1fr);gap:12px;padding:9px 0;border-top:1px solid #EDE9E010}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="depth" hint-size="248px,980px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 56px; display: flex; flex-direction: column; gap: 16px">
+    <header class="top">
+      <div style="display: flex; flex-direction: column; gap: 2px"><span class="lbl">RealSense D455</span><h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Depth camera</h1></div>
+      <div style="flex: 1 1 0"></div>
+      <dc-import name="Badge" s="online" t="Live · 0.03 s" hint-size="110px,22px"></dc-import>
+      <button class="btn"><span class="lbl">Preview quality</span>Remote · 424 × 240<dc-import name="Icon" n="down" s="14" hint-size="14px,14px"></dc-import></button>
+    </header>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px">
+      <section class="card" style="padding: 12px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; align-items: center; gap: 8px; padding: 2px 6px"><span style="color: #B3AEA4; display: inline-flex"><dc-import name="Icon" n="camera" s="16" hint-size="16px,16px"></dc-import></span><h2 class="h2" style="flex: 1 1 0">Color</h2><button class="btn" aria-label="Expand Color" style="width: 32px; padding: 0; justify-content: center"><dc-import name="Icon" n="expand" s="14" hint-size="14px,14px"></dc-import></button></div>
+        <div style="position: relative; aspect-ratio: 424 / 240; border-radius: 12px; border: 1px solid #EDE9E017; background: repeating-linear-gradient(135deg, #201F1D 0 12px, #1B1A19 12px 24px); display: flex; align-items: center; justify-content: center"><span class="m lbl" style="text-align: center">Color stream<br>424 × 240</span><span class="pill" style="position: absolute; right: 8px; top: 8px; color: #86C9A4">29.8 fps</span></div>
+      </section>
+
+      <section class="card" style="padding: 12px; display: flex; flex-direction: column; gap: 10px; border-color: #A5B1FF66">
+        <div style="display: flex; align-items: center; gap: 8px; padding: 2px 6px"><span style="color: #A5B1FF; display: inline-flex"><dc-import name="Icon" n="depth" s="16" hint-size="16px,16px"></dc-import></span><h2 class="h2" style="flex: 1 1 0">Aligned depth</h2><span class="lbl" style="color: #A5B1FF">Frame frozen · click a pixel to read its distance</span><button class="btn" style="background: #EDE9E0; color: #151412; border-color: #EDE9E0"><dc-import name="Icon" n="play" s="13" w="2" hint-size="13px,13px"></dc-import>Resume live</button></div>
+        <div style="position: relative; aspect-ratio: 424 / 240; border-radius: 12px; border: 1px solid #EDE9E017; overflow: hidden; background: #1C1D28; cursor: crosshair">
+          <div style="position: absolute; left: 0; top: 0; right: 0; height: 42%; background: #2D3050"></div>
+          <div style="position: absolute; left: 8%; right: 8%; bottom: 0; height: 58%; background: #4A5187; border-radius: 40% 40% 0 0 / 22% 22% 0 0"></div>
+          <div style="position: absolute; left: 18%; bottom: 10%; width: 12%; height: 48%; background: #7480C4; border-radius: 8px"></div>
+          <div style="position: absolute; right: 18%; bottom: 10%; width: 12%; height: 52%; background: #7480C4; border-radius: 8px"></div>
+          <div style="position: absolute; left: 44%; bottom: 20%; width: 12%; height: 20%; background: #A5B1FF; border-radius: 6px"></div>
+          <div style="position: absolute; left: 62%; top: 12%; width: 16%; height: 20%; background: #100F0E; border-radius: 6px"></div>
+          <span style="position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #EDE9E066"></span><span style="position: absolute; top: 70%; left: 0; right: 0; height: 1px; background: #EDE9E066"></span>
+          <span style="position: absolute; left: 50%; top: 70%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 999px; border: 2px solid #EDE9E0; background: #151412"></span>
+          <span class="m" style="position: absolute; left: calc(50% + 12px); top: calc(70% - 34px); font-size: 13px; line-height: 20px; padding: 2px 10px; border-radius: 8px; background: #EDE9E0; color: #151412; font-weight: 500">0.412 m</span>
+          <span class="pill" style="position: absolute; left: 70%; top: 34%; color: #B3AEA4">No depth return</span>
+          <div style="position: absolute; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 6px" class="pill"><span>0.2 m</span><span style="display: inline-flex; width: 84px; height: 8px; border-radius: 4px; overflow: hidden"><span style="flex: 1; background: #A5B1FF"></span><span style="flex: 1; background: #7480C4"></span><span style="flex: 1; background: #4A5187"></span><span style="flex: 1; background: #2D3050"></span><span style="flex: 1; background: #1C1D28"></span></span><span>2.0 m</span></div>
+        </div>
+      </section>
+    </div>
+
+    <section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1px; background: #EDE9E017; border: 1px solid #EDE9E017; border-radius: 16px; overflow: hidden">
+      <sc-for list="{{ tele }}" as="t" hint-placeholder-count="6">
+        <div style="background: #181716; padding: 14px 18px; display: flex; flex-direction: column; gap: 4px"><span class="lbl">{{ t.k }}</span><span class="m" style="font-size: 22px; line-height: 28px; font-weight: 500; color: {{ t.c }}">{{ t.v }}<span class="lbl" style="padding-left: 6px">{{ t.u }}</span></span></div>
+      </sc-for>
+    </section>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px">
+      <dc-import name="Chart" t="throughput" g="camera/" unit="Capture and publish · fps" shape="flat" lo="27.5" hi="30.2" fmt="f2" seed="61" h="110" xmax="120" xunit=" s" hint-size="100%,204px"></dc-import>
+      <dc-import name="Chart" t="valid_depth" g="camera/" unit="Valid depth · % of pixels" shape="flat" lo="86" hi="97" fmt="f2" seed="62" two="false" h="110" xmax="120" xunit=" s" hint-size="100%,204px"></dc-import>
+      <dc-import name="Chart" t="frame_gaps" g="camera/" unit="Depth frame gaps · per second" shape="spike" lo="0" hi="4" fmt="f2" seed="63" two="false" h="110" xmax="120" xunit=" s" hint-size="100%,204px"></dc-import>
+    </div>
+
+    <section class="card" style="padding: 16px 20px 12px">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-bottom: 10px"><h2 class="h2">Camera calibration and connection</h2><span class="m lbl">Firmware 5.16.0.1 · USB 3.2</span><div style="flex: 1 1 0"></div><a class="btn" href="#calibration"><dc-import name="Icon" n="external" s="14" hint-size="14px,14px"></dc-import>Calibration JSON</a></div>
+      <div style="overflow-x: auto"><div style="min-width: 640px">
+        <div class="cal lbl" style="border-top: 1px solid #EDE9E017"><span>Optical frame</span><span>Resolution</span><span style="text-align: right">fx</span><span style="text-align: right">fy</span><span style="text-align: right">cx</span><span style="text-align: right">cy</span></div>
+        <div class="cal m" style="font-size: 13px"><span style="font-family: Figtree, sans-serif">color</span><span>848 × 480</span><span style="text-align: right">425.31</span><span style="text-align: right">424.87</span><span style="text-align: right">423.56</span><span style="text-align: right">238.94</span></div>
+        <div class="cal m" style="font-size: 13px"><span style="font-family: Figtree, sans-serif">depth</span><span>848 × 480</span><span style="text-align: right">421.08</span><span style="text-align: right">421.08</span><span style="text-align: right">422.11</span><span style="text-align: right">241.37</span></div>
+      </div></div>
+    </section>
+
+    <div role="alert" style="border: 1px solid #EC807966; background: #EC807914; border-radius: 12px; padding: 10px 14px; display: flex; gap: 10px; font-size: 13px; line-height: 20px"><span style="display: inline-flex; padding-top: 3px; color: #EC8079"><dc-import name="Icon" n="fail" s="14" hint-size="14px,14px"></dc-import></span><span style="flex: 1 1 0"><span style="font-weight: 600">Fresh metric depth unavailable</span><span style="color: #B3AEA4"> · shown when the last depth frame is older than 2 s. The frozen frame stays readable.</span></span><button style="border: 0; background: transparent; color: #EC8079; font: 600 13px Figtree, sans-serif; cursor: pointer; padding: 0">Retry</button></div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = function (k, v, u, c) { return { k: k, v: v, u: u, c: c || '#EDE9E0' }; };
+    return { tele: [T('Center distance', '0.412', 'm'), T('Valid depth', '93.4', '%'), T('Capture', '29.8', 'fps'), T('Frame gaps', '0.0', '/ s'), T('Sample age', '0.03', 's'), T('Depth scale', '1.000', 'mm / unit')] };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Arena import</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:36px;padding:0 14px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.btnp{height:38px;padding:0 16px;border:0;border-radius:12px;background:#EDE9E0;color:#151412;font:600 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.h2{margin:0;font-size:18px;line-height:24px;font-weight:600}
+.chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;font:500 12px/1 Figtree,sans-serif;white-space:nowrap}
+.sel{height:34px;border:1px solid #EDE9E02E;border-radius:9px;background:#100F0E;display:flex;align-items:center;gap:8px;padding:0 10px;font-size:13px;white-space:nowrap;overflow:hidden}
+.step{display:flex;align-items:center;gap:10px;font-size:14px}
+.step i{display:inline-flex;width:28px;height:28px;border-radius:999px;align-items:center;justify-content:center;font:600 13px/1 'JetBrains Mono',monospace;font-style:normal}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="arena" hint-size="248px,980px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 40px; display: flex; flex-direction: column; gap: 16px">
+    <dc-import name="ArenaNav" a="sources" d="Bring in a leaderboard or a paper. It is downloaded, rendered and read in the background; you check it before it counts." cmp="3" rev="49" hint-size="1128px,128px"></dc-import>
+    <nav class="lbl" style="display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: -4px"><a href="ArenaSources.dc.html" style="display: inline-flex; width: 30px; height: 30px; border: 1px solid #EDE9E02E; border-radius: 8px; align-items: center; justify-content: center"><dc-import name="Icon" n="left" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import></a><a href="ArenaSources.dc.html" style="color: #B3AEA4">Sources</a><span>›</span><span style="color: #EDE9E0">Import</span></nav>
+
+    <div style="display: flex; align-items: center; gap: 14px; padding: 4px 0">
+      <sc-for list="{{ steps }}" as="s" hint-placeholder-count="4">
+        <span class="step" style="color: {{ s.fg }}"><i style="background: {{ s.bg }}; color: {{ s.nf }}; border: 1px solid {{ s.bd }}">{{ s.n }}</i>{{ s.t }}</span>
+        <sc-if value="{{ s.line }}" hint-placeholder-val="{{ true }}"><span style="flex: 0 1 60px; height: 2px; background: {{ s.lc }}"></span></sc-if>
+      </sc-for>
+    </div>
+
+    <div style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start">
+      <div style="display: flex; flex-direction: column; gap: 16px; min-width: 0">
+
+        <section class="card" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; align-items: center; gap: 10px"><dc-import name="Icon" n="link" s="18" c="#B3AEA4" hint-size="18px,18px"></dc-import><b style="font-size: 15px">1 · Source</b><span class="chip" style="background: #86C9A41F; color: #86C9A4"><dc-import name="Icon" n="check" s="13" w="2" c="#86C9A4" hint-size="13px,13px"></dc-import>Done</span></div>
+          <div style="display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center">
+            <span class="sel m" style="height: 40px; font-size: 13px">https://arxiv.org/abs/2502.19645</span>
+            <span class="btn" style="height: 40px"><dc-import name="Icon" n="upload" s="16" hint-size="16px,16px"></dc-import>Or upload a PDF, CSV or JSON</span>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+            <span class="lbl" style="font-size: 13px">Recognized as</span>
+            <sc-for list="{{ kinds }}" as="k" hint-placeholder-count="4"><span class="chip" style="height: 30px; font-size: 13px; background: {{ k.bg }}; color: {{ k.fg }}; border: 1px solid {{ k.bd }}"><dc-import name="Icon" n="{{ k.icon }}" s="15" c="{{ k.fg }}" hint-size="15px,15px"></dc-import>{{ k.t }}<span class="m" style="font-size: 11px; opacity: 0.8">{{ k.how }}</span></span></sc-for>
+          </div>
+        </section>
+
+        <section class="card" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><dc-import name="Icon" n="agent" s="18" c="#C99BD0" hint-size="18px,18px"></dc-import><b style="font-size: 15px">2 · Read</b><span class="chip" style="background: #C99BD024; color: #C99BD0">Agent task</span><span class="lbl" style="font-size: 13px">on the Simulation Computer · started by Ray Sun · 2 min 14 s</span></div>
+          <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px">
+            <sc-for list="{{ reads }}" as="r" hint-placeholder-count="5">
+              <div style="padding: 10px 12px; border-radius: 12px; background: #201F1D; border: 1px solid {{ r.bd }}; display: flex; flex-direction: column; gap: 4px">
+                <span style="display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600"><dc-import name="Icon" n="{{ r.icon }}" s="16" c="{{ r.c }}" hint-size="16px,16px"></dc-import>{{ r.t }}</span>
+                <span class="lbl">{{ r.d }}</span>
+              </div>
+            </sc-for>
+          </div>
+        </section>
+
+        <section class="card" style="overflow: hidden">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px 20px 12px"><dc-import name="Icon" n="pair" s="18" c="#A5B1FF" hint-size="18px,18px"></dc-import><b style="font-size: 15px">3 · Match</b><span class="lbl" style="font-size: 13px">Check the table against the page, then say which benchmark and model each column and row is</span></div>
+          <div style="display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0; border-top: 1px solid #EDE9E017">
+            <div style="padding: 16px; border-right: 1px solid #EDE9E017; display: flex; flex-direction: column; gap: 10px; background: #141312">
+              <span class="lbl" style="display: flex; align-items: center; gap: 6px"><dc-import name="Icon" n="image" s="15" c="#8E8980" hint-size="15px,15px"></dc-import>Rendered page 6 of 14 · kept as evidence</span>
+              <div style="position: relative; height: 420px; border-radius: 8px; background: #F4F1EA; padding: 22px 20px; display: flex; flex-direction: column; gap: 7px; overflow: hidden">
+                <sc-for list="{{ pageLines }}" as="l" hint-placeholder-count="8"><span style="height: 5px; border-radius: 2px; background: #1A191733; width: {{ l }}"></span></sc-for>
+                <div style="position: relative; margin: 8px 0; padding: 8px; border: 2px solid #4A55A8; border-radius: 4px; background: #4A55A814; display: flex; flex-direction: column; gap: 5px">
+                  <span style="position: absolute; top: -11px; left: 8px; background: #4A55A8; color: #FFFFFF; font: 600 10px/16px Figtree, sans-serif; padding: 0 6px; border-radius: 4px">Table I · read</span>
+                  <sc-for list="{{ tableLines }}" as="t" hint-placeholder-count="8"><span style="display: grid; grid-template-columns: 2fr repeat(5, 1fr); gap: 4px"><span style="height: 5px; border-radius: 2px; background: #1A191766"></span><span style="height: 5px; border-radius: 2px; background: {{ t.a }}"></span><span style="height: 5px; border-radius: 2px; background: #1A191744"></span><span style="height: 5px; border-radius: 2px; background: #1A191744"></span><span style="height: 5px; border-radius: 2px; background: {{ t.b }}"></span><span style="height: 5px; border-radius: 2px; background: #1A191744"></span></span></sc-for>
+                </div>
+                <sc-for list="{{ pageLines }}" as="l" hint-placeholder-count="8"><span style="height: 5px; border-radius: 2px; background: #1A191733; width: {{ l }}"></span></sc-for>
+              </div>
+              <span class="lbl">The highlighted cell is the value the agent was least sure of.</span>
+            </div>
+
+            <div style="min-width: 0; overflow-x: auto">
+              <div style="display: grid; grid-template-columns: minmax(150px, 1fr) minmax(190px, 1.2fr) repeat(5, 84px); gap: 8px; align-items: center; padding: 12px 16px; border-bottom: 1px solid #EDE9E017; min-width: 680px">
+                <span class="lbl">In the paper</span><span class="lbl">Arena model</span>
+                <sc-for list="{{ heads }}" as="h" hint-placeholder-count="5"><span style="display: flex; flex-direction: column; gap: 4px"><span class="m lbl" style="font-size: 11px">{{ h.paper }}</span><span class="sel" style="height: 26px; padding: 0 6px; font-size: 11px; border-color: #A5B1FF66; color: #C3CBFF">{{ h.arena }}</span></span></sc-for>
+              </div>
+              <sc-for list="{{ rows }}" as="r" hint-placeholder-count="7">
+                <div style="display: grid; grid-template-columns: minmax(150px, 1fr) minmax(190px, 1.2fr) repeat(5, 84px); gap: 8px; align-items: center; padding: 9px 16px; border-bottom: 1px solid #EDE9E00D; min-width: 680px; background: {{ r.bg }}">
+                  <span style="font-size: 13px; color: #B3AEA4">{{ r.paper }}</span>
+                  <span class="sel" style="border-color: {{ r.sb }}"><span class="mark" style="display: inline-flex; width: 20px; height: 20px; border-radius: 5px; align-items: center; justify-content: center; font: 700 10px/1 Figtree, sans-serif; color: {{ r.mf }}; background: {{ r.mb }}">{{ r.mono }}</span><span style="flex: 1 1 0; overflow: hidden; text-overflow: ellipsis">{{ r.arena }}</span><span class="chip" style="height: 20px; font-size: 11px; background: {{ r.cb }}; color: {{ r.cf }}">{{ r.match }}</span></span>
+                  <sc-for list="{{ r.vals }}" as="v" hint-placeholder-count="5"><span class="m" title="{{ v.tip }}" style="text-align: center; font-size: 13px; padding: 5px 0; border-radius: 7px; border: 1px solid {{ v.bd }}; background: {{ v.bg }}; color: {{ v.fg }}">{{ v.t }}</span></sc-for>
+                </div>
+              </sc-for>
+              <div style="display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 12px 16px" class="lbl">
+                <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 14px; height: 12px; border-radius: 3px; border: 1px solid #E0B865"></span>check against the page</span>
+                <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 14px; height: 12px; border-radius: 3px; background: #86C9A41F"></span>same as a value already in the arena</span>
+                <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 14px; height: 12px; border-radius: 3px; background: #EDE9E00A; border: 1px dashed #EDE9E033"></span>skipped</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card" style="padding: 16px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px">
+          <b style="font-size: 15px">4 · Add to the arena</b>
+          <span style="font-size: 13px; color: #B3AEA4; flex: 1 1 360px">5 new values for 1 new model (Diffusion Policy) · 25 values match what the arena already has from sources 1 and 2 · protocol as the paper describes it, not verified by us</span>
+          <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #B3AEA4"><span style="width: 34px; height: 20px; border-radius: 999px; background: #A5B1FF; position: relative"><span style="position: absolute; left: 17px; top: 3px; width: 14px; height: 14px; border-radius: 999px; background: #151412"></span></span>Watch this source on every pull</label>
+          <span class="btn">Discard</span>
+          <span class="btnp"><dc-import name="Icon" n="check" s="16" w="2" c="#151412" hint-size="16px,16px"></dc-import>Add 5 values for review</span>
+        </section>
+      </div>
+
+      <aside style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start">
+        <section class="card" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
+          <b style="font-size: 15px">Who reads what</b>
+          <sc-for list="{{ who }}" as="w" hint-placeholder-count="3">
+            <div style="display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: start">
+              <span style="display: inline-flex; width: 30px; height: 30px; border-radius: 9px; align-items: center; justify-content: center; background: {{ w.bg }}"><dc-import name="Icon" n="{{ w.icon }}" s="17" c="{{ w.c }}" hint-size="17px,17px"></dc-import></span>
+              <span style="display: flex; flex-direction: column; gap: 2px"><b style="font-size: 13px">{{ w.t }}</b><span class="lbl" style="font-size: 12px; color: #B3AEA4">{{ w.d }}</span></span>
+            </div>
+          </sc-for>
+        </section>
+        <section class="card" style="overflow: hidden">
+          <div style="padding: 14px 18px; display: flex; align-items: center; gap: 8px"><b style="font-size: 15px; flex: 1 1 0">Recent imports</b><span class="lbl">this lab</span></div>
+          <sc-for list="{{ recent }}" as="r" hint-placeholder-count="5">
+            <div style="display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: center; padding: 10px 18px; border-top: 1px solid #EDE9E00D">
+              <dc-import name="Icon" n="{{ r.icon }}" s="18" c="{{ r.c }}" hint-size="18px,18px"></dc-import>
+              <span style="display: flex; flex-direction: column; min-width: 0"><span style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.t }}</span><span class="lbl">{{ r.d }}</span></span>
+              <span class="chip" style="background: {{ r.bg }}; color: {{ r.fg }}">{{ r.st }}</span>
+            </div>
+          </sc-for>
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1700}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var S = function (n, t, st) {
+      var done = st === 'done', on = st === 'on';
+      return { n: n, t: t, fg: on ? '#EDE9E0' : done ? '#B3AEA4' : '#5F5B55', bg: on ? '#A5B1FF' : done ? '#86C9A41F' : 'transparent', nf: on ? '#151412' : done ? '#86C9A4' : '#5F5B55', bd: on ? '#A5B1FF' : done ? '#86C9A466' : '#EDE9E02E', line: n !== '4', lc: done ? '#86C9A466' : '#EDE9E02E' };
+    };
+    var V = function (t, o) {
+      o = o || {};
+      return { t: t, tip: o.tip || '', bd: o.check ? '#E0B865' : o.skip ? '#EDE9E033' : 'transparent', bg: o.same ? '#86C9A41F' : o.skip ? '#EDE9E00A' : '#A5B1FF14', fg: o.skip ? '#5F5B55' : '#EDE9E0' };
+    };
+    var same = function (a) { return a.map(function (t) { return V(t, { same: 1, tip: 'Same as source 2' }); }); };
+    var R = function (paper, arena, mono, mb, mf, match, vals, o) {
+      o = o || {};
+      var M = { Matched: ['#86C9A41F', '#86C9A4'], 'New model': ['#A5B1FF24', '#A5B1FF'], Skip: ['#EDE9E014', '#8E8980'] }[match];
+      return { paper: paper, arena: arena, mono: mono, mb: mb, mf: mf, match: match, cb: M[0], cf: M[1], vals: vals, sb: match === 'New model' ? '#A5B1FF66' : '#EDE9E02E', bg: o.bg || 'transparent' };
+    };
+    var st = '#E39A72', pi = '#C99BD0', ucb = '#6FB1D6';
+    return {
+      steps: [S('1', 'Source', 'done'), S('2', 'Read', 'done'), S('3', 'Match', 'on'), S('4', 'Add', '')],
+      kinds: [
+        { t: 'Paper', how: 'arXiv · PDF', icon: 'file', fg: '#EDE9E0', bg: '#A5B1FF1F', bd: '#A5B1FF66' },
+        { t: 'Leaderboard page', how: 'HTML', icon: 'podium', fg: '#8E8980', bg: 'transparent', bd: '#EDE9E02E' },
+        { t: 'Hugging Face', how: 'Space or dataset', icon: 'data', fg: '#8E8980', bg: 'transparent', bd: '#EDE9E02E' },
+        { t: 'Table file', how: 'CSV · JSON', icon: 'table', fg: '#8E8980', bg: 'transparent', bd: '#EDE9E02E' }
+      ],
+      reads: [
+        { t: 'Downloaded', d: 'PDF v2 · 4.1 MB · sha256 9c1e…', icon: 'download', c: '#86C9A4', bd: '#EDE9E017' },
+        { t: 'Rendered', d: '14 pages kept as images', icon: 'image', c: '#86C9A4', bd: '#EDE9E017' },
+        { t: 'Found tables', d: '3 tables · 1 about LIBERO', icon: 'table', c: '#86C9A4', bd: '#EDE9E017' },
+        { t: 'Read Table I', d: '7 rows × 5 scores', icon: 'agent', c: '#86C9A4', bd: '#EDE9E017' },
+        { t: 'Checked', d: '1 value to look at', icon: 'warn', c: '#E0B865', bd: '#E0B86566' }
+      ],
+      pageLines: ['92%', '88%', '95%', '70%', '90%', '84%', '93%', '60%'],
+      tableLines: [{ a: '#1A191744', b: '#1A191744' }, { a: '#1A191744', b: '#1A191744' }, { a: '#1A191744', b: '#1A191744' }, { a: '#1A191744', b: '#E0B865' }, { a: '#1A191744', b: '#1A191744' }, { a: '#1A191744', b: '#1A191744' }, { a: '#1A191744', b: '#1A191744' }],
+      heads: [{ paper: 'Spatial', arena: 'LIBERO Spatial' }, { paper: 'Object', arena: 'LIBERO Object' }, { paper: 'Goal', arena: 'LIBERO Goal' }, { paper: 'Long', arena: 'LIBERO Long' }, { paper: 'Average', arena: 'LIBERO avg.' }],
+      rows: [
+        R('OpenVLA-OFT (ours)', 'OpenVLA-OFT', 'St', st, '#1E140F', 'Matched', same(['97.6', '98.4', '97.9', '94.5', '97.1'])),
+        R('π0 (fine-tuned)', 'π0', 'π', pi, '#1A1420', 'Matched', same(['96.8', '98.8', '95.8', '85.2', '94.2'])),
+        R('π0 + FAST (fine-tuned)', 'π0-FAST', 'π', pi, '#1A1420', 'Matched', [V('96.4', { same: 1 }), V('96.8', { same: 1 }), V('88.6', { same: 1 }), V('60.2', { check: 1, same: 1, tip: 'Read with low confidence; the page shows 60.2' }), V('85.5', { same: 1 })]),
+        R('OpenVLA (fine-tuned)', 'OpenVLA', 'St', st, '#1E140F', 'Matched', same(['84.7', '88.4', '79.2', '53.7', '76.5'])),
+        R('Octo (fine-tuned)', 'Octo-Base', 'UCB', ucb, '#0E1820', 'Matched', ['78.9', '85.7', '84.6', '51.1', '75.1'].map(function (t) { return V(t, { same: 1, tip: 'Same as source 1' }); })),
+        R('Diffusion Policy (scratch)', 'Diffusion Policy · new', '+', '#292826', '#A5B1FF', 'New model', ['78.3', '92.5', '68.3', '50.5', '72.4'].map(function (t) { return V(t); }), { bg: '#A5B1FF08' }),
+        R('Training-free baseline', 'Not a model', '–', '#292826', '#8E8980', 'Skip', ['—', '—', '—', '—', '—'].map(function (t) { return V(t, { skip: 1 }); }))
+      ],
+      who: [
+        { t: 'Parser · every pull', d: 'Leaderboards with structured data: RoboDojo, CSV and JSON files, Hugging Face datasets. Read the same way each time.', icon: 'table', c: '#86C9A4', bg: '#86C9A41F' },
+        { t: 'Agent task · once, then on change', d: 'Papers and pages without structured data. An agent on the Simulation Computer downloads and renders them, finds the tables and proposes values with a confidence for each.', icon: 'agent', c: '#C99BD0', bg: '#C99BD024' },
+        { t: 'A person · always', d: 'Nothing counts until someone matches it here and an administrator confirms it in Sources. The rendered pages stay attached as evidence.', icon: 'user', c: '#A5B1FF', bg: '#A5B1FF1F' }
+      ],
+      recent: [
+        { t: 'OpenVLA-OFT paper · Table I', d: 'Paper · agent · now', st: 'Matching', icon: 'pair', c: '#A5B1FF', bg: '#A5B1FF1F', fg: '#A5B1FF' },
+        { t: 'RoboDojo Agent track', d: 'Leaderboard · parser · 1 h ago', st: 'Added', icon: 'podium', c: '#86C9A4', bg: '#86C9A41F', fg: '#86C9A4' },
+        { t: 'LeRobot π0.5 LIBERO reproduction', d: 'Repository · agent · Nov 24', st: 'Confirmed', icon: 'check', c: '#86C9A4', bg: '#86C9A41F', fg: '#86C9A4' },
+        { t: 'MolmoAct 2 report · MolmoSpace', d: 'Paper · agent · Nov 23', st: 'Confirmed', icon: 'check', c: '#86C9A4', bg: '#86C9A41F', fg: '#86C9A4' },
+        { t: 'A lab blog post', d: 'Page · agent · Nov 22', st: 'No table found', icon: 'fail', c: '#EC8079', bg: '#EC807924', fg: '#EC8079' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

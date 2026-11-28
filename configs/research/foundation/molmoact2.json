@@ -1,0 +1,283 @@
+{
+  "id": "molmoact2",
+  "label": "MolmoAct 2",
+  "description": "Ai2 action reasoning model with a Molmo2-ER backbone and a continuous flow-matching action expert.",
+  "availability_note": "Official experiment code covers discrete-action pretraining and downstream robot fine-tuning.",
+  "source": {
+    "url": "https://github.com/allenai/molmoact2",
+    "revision": "6070080a20321b4f498ab30f28e1d09ac465edb7",
+    "license": "Apache-2.0"
+  },
+  "weights": [
+    {
+      "id": "base",
+      "provider": "hf",
+      "url": "https://huggingface.co/allenai/MolmoAct2/tree/e432d85f6e039edca44afb93c262f3084ab72a9c",
+      "repo": "allenai/MolmoAct2",
+      "revision": "e432d85f6e039edca44afb93c262f3084ab72a9c",
+      "description": "Released continuous-action base checkpoint for fine-tuning.",
+      "bytes": 21781452195,
+      "license": "Apache-2.0 (publisher model card or license).",
+      "publisher_inventory_sha256": "94e9b4963d3c1f9b599a007f26351c15535427bb360db29cefcccef12b49f43d",
+      "verified_files_sha256": "c0f5881500aabdc09d39fd3754fe39515c94f9b01290834a046eb4d81abd040b"
+    },
+    {
+      "id": "er",
+      "provider": "hf",
+      "url": "https://huggingface.co/allenai/Molmo2-ER/tree/dab22564403d2607855bb1fffb0721285b445081",
+      "repo": "allenai/Molmo2-ER",
+      "revision": "dab22564403d2607855bb1fffb0721285b445081",
+      "description": "Embodied-reasoning VLM initialization for robot pretraining.",
+      "bytes": 19419842694,
+      "license": "Apache-2.0 (publisher model card or license).",
+      "publisher_inventory_sha256": "75844b110b4376e31eb08f3819ec7ee0cbf2bf6f4298ac93ba2fb2c3ea43266e",
+      "verified_files_sha256": "0877d1c8793aeb7698de1fd740eac20b369eb56f6d2efa9f1c9b5615e5ba9d97"
+    },
+    {
+      "id": "qwen-tokenizer",
+      "provider": "hf",
+      "url": "https://huggingface.co/Qwen/Qwen3-4B/tree/1cfa9a7208912126459214e8b04321603b3df60c",
+      "repo": "Qwen/Qwen3-4B",
+      "revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+      "description": "Text tokenizer used by the experimental trainer; only the tokenizer and its metadata are required.",
+      "bytes": 15893141,
+      "files": [
+        "config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "merges.txt",
+        "vocab.json",
+        "LICENSE"
+      ],
+      "license": "Apache-2.0 (publisher model card or license).",
+      "publisher_inventory_sha256": "71f8bd80f4895ac212846d24c31a749cf4197b940b4ac3feb43593e516aaf5a6",
+      "verified_files_sha256": "e95f3a4929d509ef24f466f3eb97e4062ec2b32248567ebc2d00d4744422f59b"
+    },
+    {
+      "id": "fast-tokenizer",
+      "provider": "hf",
+      "url": "https://huggingface.co/allenai/MolmoAct2-FAST-Tokenizer/tree/d45593b4c863d0bc1ca064f8b352fa16b75c38e8",
+      "repo": "allenai/MolmoAct2-FAST-Tokenizer",
+      "revision": "d45593b4c863d0bc1ca064f8b352fa16b75c38e8",
+      "description": "Robot action codec used for the discrete pretraining objective.",
+      "bytes": 351606,
+      "license": "Ai2 does not declare a separate license on this tokenizer model card; review the publisher terms before redistribution.",
+      "publisher_inventory_sha256": "36e8a8f3a0f76527c2387e22e4377673a8db457458f27f2c2483d3aaf619fa66",
+      "verified_files_sha256": "4ef4376a98d866ccc83a1389c5f0f7e7cb997feecd4b35f48fd403097e404661"
+    }
+  ],
+  "runtime_setup": [
+    "From the DOZO project on the training host run python -m dozo.robot_learning.training.publisher.setup.native_linux molmoact2 --home /opt/dozo/foundation --uv ~/.local/bin/uv --python /usr/bin/python3.12. The installer verifies the pinned source and writes the package inventory to the revision-specific environment.",
+    "Create a separate Linux environment using the official experiments/pyproject.toml and experiments/Dockerfile.",
+    "From experiments/ run python -m pip install -e '.[all]' followed by python -m pip install -e './lerobot[async,libero]'. The original experiment path uses the LeRobot source vendored inside experiments/.",
+    "Prepare the pinned stage checkpoint and tokenizer files, then materialize the selected mixture with its LeRobot metadata, normalization statistics, camera payloads and task instructions. The released pre_post_train mixture uses robot trajectories from several embodiments.",
+    "DOZO runs one torchrun host, uses the trainer's av video loader and zero background data workers, disables cloud logging and writes a final unsharded checkpoint. Ai2's original 64-GPU pretraining example used torchcodec_exact and four data workers per process. Batch, microbatch and update budget are recorded with each run."
+  ],
+  "runtime_imports": [
+    "torch",
+    "transformers",
+    "olmo.train.trainer",
+    "lerobot.datasets.lerobot_dataset"
+  ],
+  "stages": {
+    "pretrain": {
+      "description": "Robot-action pretraining from the Molmo2-ER VLM, using Ai2 FAST discrete tokens with the continuous action expert disabled.",
+      "weight": "er",
+      "required_weights": [
+        "qwen-tokenizer",
+        "fast-tokenizer"
+      ],
+      "inputs": "Complete native pre_post_train LeRobot v3.0 mixture arranged as root/org/repo, or a custom LeRobot binding with named image, state and action features. The original recipe uses annotated tasks and packed sequences of 4200 tokens. Include finite q01 and q99 per coordinate for each action and state feature in meta/stats.json.",
+      "hardware": "Linux CUDA BF16. With trainable VLM and on-device AdamW, 36 language blocks alone have 3,633,315,840 MLP and attention matrix weights. At two bytes each for parameters, gradients and two Adam moments, these tensors require 27.07 GiB in aggregate before vision weights, activations and allocator overhead. Ai2 ran the released mixture on 8 nodes × 8 GPUs. DOZO supports one host. A single 24 GiB GPU cannot run this recipe.",
+      "min_gpus": 1,
+      "checkpoint_globs": [
+        "checkpoints/step*-unsharded/model.pt"
+      ],
+      "sample_settings": {
+        "steps": 200000,
+        "batch_size": 128,
+        "microbatch": 2,
+        "save_interval": 10000,
+        "mixture": "pre_post_train"
+      },
+      "settings_help": {
+        "steps": "Positive optimizer update count.",
+        "batch_size": "Global batch size including accumulation, divisible by GPU count times microbatch.",
+        "microbatch": "Examples per device per forward/backward pass.",
+        "save_interval": "Positive optimizer step interval between native saves.",
+        "mixture": "custom registers the specified single-embodiment dataset; pre_post_train selects the full published mixture during pretraining.",
+        "repo_id": "Folder relative to the dataset root in organization/name form.",
+        "camera_keys": "Ordered RGB image/video feature names in the LeRobot metadata.",
+        "state_key": "LeRobot proprioception vector feature.",
+        "action_key": "LeRobot training target vector feature.",
+        "horizon": "Number of future actions per observation; range 1–256 samples.",
+        "setup_type": "Literal description of the embodiment used for conditioning.",
+        "control_mode": "Literal convention of the training targets, such as delta end-effector pose."
+      },
+      "min_total_memory_gib": 27,
+      "job_parameters": [
+        "steps",
+        "batch_size",
+        "microbatch",
+        "save_interval"
+      ],
+      "metrics": [
+        {
+          "key": "train_loss",
+          "label": "Optimizer objective",
+          "unit": "",
+          "group": "Optimization",
+          "description": "Actual rank-zero accumulated microbatch objective used by Ai2, including the active training losses.",
+          "featured": true
+        },
+        {
+          "key": "token_cross_entropy",
+          "label": "Token cross entropy",
+          "unit": "nats",
+          "group": "Action prediction",
+          "description": "Cross entropy of the supervised token positions, weighted by the native loss mask.",
+          "featured": true
+        },
+        {
+          "key": "token_accuracy",
+          "label": "Token accuracy",
+          "unit": "fraction",
+          "group": "Action prediction",
+          "description": "Weighted fraction of native supervised positions predicting the ground-truth token.",
+          "featured": false
+        },
+        {
+          "key": "llm_grad_norm",
+          "label": "Language-model gradient norm",
+          "unit": "L2",
+          "group": "Optimization",
+          "description": "Gradient norm of the language-model optimizer group before clipping.",
+          "featured": false
+        },
+        {
+          "key": "llm_lr",
+          "label": "Language-model learning rate",
+          "unit": "",
+          "group": "Optimization",
+          "description": "Current scheduler rate of the language-model group.",
+          "featured": false
+        }
+      ],
+      "required_dataset_manifest": {
+        "file": "molmoact2-pre-post-train.json",
+        "sha256": "1ee38c1a0d3a4118be0d7a82d952111300b7d735c8960c55e792027097c4edd9",
+        "count": 1963
+      },
+      "dataset_features": {
+        "state_key": "observation.state",
+        "action_key": "action",
+        "action_overrides": {
+          "allenai/molmoact_tabletop_lerobot": "action.del_ee_action",
+          "allenai/molmoact_household_lerobot": "action.del_ee_action"
+        }
+      }
+    },
+    "finetune": {
+      "description": "Fine-tune the continuous action expert on your LeRobot data, keeping the released vision-language backbone frozen.",
+      "weight": "base",
+      "required_weights": [
+        "qwen-tokenizer"
+      ],
+      "inputs": "Local LeRobot v3.0 dataset under root/org/repo with metadata, feature names, normalization stats, video or image observations, language tasks, robot state and actions. Named vector features have 1–32 coordinates; the operator declares their control convention. Include finite q01 and q99 per coordinate for each action and state feature in meta/stats.json.",
+      "hardware": "Linux CUDA BF16. The actual native expert-only configuration has 21,962,209,216 bytes of FP32 master parameters and 620,677,664 trainable action-expert weights. The two FP32 AdamW moments add 4,965,421,312 bytes. Parameters plus moments alone total 25.08 GiB before gradients and activations. A single 24 GiB GPU cannot run the native recipe. DOZO supports single-host sharding.",
+      "min_gpus": 1,
+      "checkpoint_globs": [
+        "checkpoints/step*-unsharded/model.pt"
+      ],
+      "sample_settings": {
+        "steps": 20,
+        "batch_size": 1,
+        "microbatch": 1,
+        "save_interval": 20,
+        "mixture": "custom",
+        "repo_id": "lab/arm-a",
+        "camera_keys": [
+          "observation.images.front"
+        ],
+        "action_key": "action",
+        "state_key": "observation.state",
+        "horizon": 10,
+        "setup_type": "single robot arm",
+        "control_mode": "delta end-effector pose"
+      },
+      "settings_help": {
+        "steps": "Positive optimizer update count.",
+        "batch_size": "Global batch size including accumulation, divisible by GPU count times microbatch.",
+        "microbatch": "Examples per device per forward/backward pass.",
+        "save_interval": "Positive optimizer step interval between native saves.",
+        "mixture": "custom registers the specified single-embodiment dataset; pre_post_train selects the full published mixture during pretraining.",
+        "repo_id": "Folder relative to the dataset root in organization/name form.",
+        "camera_keys": "Ordered RGB image/video feature names in the LeRobot metadata.",
+        "state_key": "LeRobot proprioception vector feature.",
+        "action_key": "LeRobot training target vector feature.",
+        "horizon": "Number of future actions per observation; range 1–256 samples.",
+        "setup_type": "Literal description of the embodiment used for conditioning.",
+        "control_mode": "Literal convention of the training targets, such as delta end-effector pose."
+      },
+      "job_parameters": [
+        "steps",
+        "batch_size",
+        "microbatch",
+        "save_interval"
+      ],
+      "metrics": [
+        {
+          "key": "train_loss",
+          "label": "Optimizer objective",
+          "unit": "",
+          "group": "Optimization",
+          "description": "Actual rank-zero accumulated microbatch objective used by Ai2, including the active training losses.",
+          "featured": true
+        },
+        {
+          "key": "action_flow_loss",
+          "label": "Expert flow loss",
+          "unit": "MSE",
+          "group": "Action prediction",
+          "description": "Flow regression loss reported for supervised action-expert predictions.",
+          "featured": true
+        },
+        {
+          "key": "expert_grad_norm",
+          "label": "Expert gradient norm",
+          "unit": "L2",
+          "group": "Optimization",
+          "description": "Gradient norm of the action-expert optimizer group before clipping.",
+          "featured": false
+        },
+        {
+          "key": "expert_lr",
+          "label": "Expert learning rate",
+          "unit": "",
+          "group": "Optimization",
+          "description": "Current scheduler rate of the action-expert group.",
+          "featured": false
+        }
+      ],
+      "min_total_memory_gib": 25.078310191631317
+    }
+  },
+  "runtime_pythonpath": [
+    "experiments",
+    "experiments/lerobot/src"
+  ],
+  "references": [
+    {
+      "label": "Official pretraining and fine-tuning recipes",
+      "url": "https://github.com/allenai/molmoact2/blob/6070080a20321b4f498ab30f28e1d09ac465edb7/experiments/README.md"
+    },
+    {
+      "label": "Publisher environment and optional CUDA kernels",
+      "url": "https://github.com/allenai/molmoact2/blob/6070080a20321b4f498ab30f28e1d09ac465edb7/experiments/Dockerfile"
+    },
+    {
+      "label": "Mixture and embodiment registry",
+      "url": "https://github.com/allenai/molmoact2/blob/6070080a20321b4f498ab30f28e1d09ac465edb7/experiments/launch_scripts/data_mixtures.py"
+    }
+  ]
+}

@@ -1,0 +1,206 @@
+.online-assets {
+  display: grid;
+  gap: 14px;
+}
+.online-source {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: end;
+}
+.online-source .btn {
+  justify-self: start;
+}
+.online-results {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.85fr) minmax(0, 1.3fr);
+  gap: 16px;
+  border-top: 1px solid var(--rule);
+  padding-top: 15px;
+}
+.online-list,
+.online-card {
+  min-width: 0;
+}
+.online-choices {
+  display: grid;
+  gap: 2px;
+  margin: 7px 0;
+  max-height: 300px;
+  overflow: auto;
+}
+.online-choices button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  padding: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+.online-thumb {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  flex: 0 0 52px;
+  height: 46px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--surface-raised);
+  color: var(--muted);
+}
+.online-thumb img {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.online-choices button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+.online-pages,
+.online-local,
+.online-local span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.online-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  border-left: 1px solid var(--rule);
+  padding-left: 16px;
+}
+.online-card h3,
+.online-card p {
+  margin: 0;
+}
+.online-card h3 {
+  text-transform: capitalize;
+  overflow-wrap: anywhere;
+}
+.online-photo {
+  width: 100%;
+  height: 214px;
+  position: relative;
+  border: 1px solid var(--stroke);
+  border-radius: 6px;
+  background: var(--surface-2, var(--surface));
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.online-photo img {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  min-width: 0;
+  display: block;
+  object-fit: contain;
+  width: 100%;
+  height: 100%;
+}
+.online-photo span,
+.online-edit {
+  color: var(--muted);
+  font-size: 12px;
+}
+.online-edit {
+  background: transparent;
+  border: 0;
+  padding: 4px 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.online-card .btn.primary {
+  margin-top: 4px;
+}
+.online-local {
+  color: var(--accent);
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .online-results {
+    grid-template-columns: 1fr;
+  }
+  .online-choices {
+    max-height: 125px;
+  }
+  .online-card {
+    border-left: 0;
+    padding-left: 0;
+  }
+  .online-photo {
+    height: 130px;
+  }
+}
+
+.online-results[hidden], .online-card[hidden] { display: none; }
+.online-photo {
+  height: clamp(220px, 31vh, 340px);
+  background: radial-gradient(ellipse at 50% 46%, var(--surface-raised), var(--surface) 82%);
+}
+.asset-orbit, .asset-orbit canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.asset-orbit[aria-hidden="true"] { visibility: hidden; }
+.asset-orbit canvas { cursor: grab; touch-action: none; }
+.asset-orbit canvas:active { cursor: grabbing; }
+.asset-orbit canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.asset-view-tools, .asset-view-guide, .asset-view-error {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.asset-view-tools { top: 7px; right: 7px; }
+.asset-view-tools .btn, .asset-view-tools .icon-btn,
+.asset-view-guide, .asset-view-error {
+  background: var(--surface-raised);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+}
+.asset-view-tools .icon-btn { width: 28px; height: 28px; }
+.asset-view-guide, .asset-view-error {
+  left: 7px;
+  bottom: 7px;
+  max-width: calc(100% - 14px);
+  color: var(--muted);
+  font-size: 11px;
+  padding: 4px 7px;
+}
+.asset-view-guide { pointer-events: none; }
+.online-photo .asset-view-guide span { font-size: inherit; }
+.asset-touch-help { display: none; }
+@media (pointer: coarse) {
+  .asset-mouse-help { display: none; }
+  .asset-touch-help { display: inline; }
+}
+.asset-material-note {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  max-width: 52%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  border-radius: 4px;
+  padding: 3px 6px;
+  background: var(--surface-raised);
+}

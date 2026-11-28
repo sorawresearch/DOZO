@@ -1,0 +1,388 @@
+"""Ownership and reversible access management for native records and workspace files."""
+
+from contextlib import closing, contextmanager
+from functools import lru_cache
+import json
+from pathlib import Path
+import re
+import sqlite3
+import threading
+import time
+import unicodedata
+from urllib.parse import quote
+import uuid
+
+from dozo.core.paths import CONFIG_DIR
+
+
+@lru_cache(maxsize=1)
+def limits():
+    data = json.loads((CONFIG_DIR / "project/resource-access.json").read_text())
+    if (
+        set(data)
+        != {
+            "inventory_page_size",
+            "max_upload_bytes",
+            "workspace_storage_bytes",
+            "max_parallel_uploads",
+            "workspace_file_limit",
+        }
+        or not all(type(value) is int and value > 0 for value in data.values())
+        or data["max_upload_bytes"] > data["workspace_storage_bytes"]
+    ):
+        raise ValueError("Invalid workspace resource limits")
+    return data
+
+
+class ScopeDenied(PermissionError):
+    """A requested object is unavailable to the current principal."""
+
+
+class Conflict(ValueError):
+    """The proposed action conflicts with the current resource state."""
+
+
+def display_name(value):
+    if not isinstance(value, str):
+        raise ValueError("Enter a file name.")
+    name = unicodedata.normalize("NFC", value).strip()
+    if (
+        not name
+        or len(name.encode()) > 180
+        or name in {".", ".."}
+        or "/" in name
+        or "\\" in name
+        or any(unicodedata.category(c).startswith("C") for c in name)
+    ):
+        raise ValueError(
+            "Choose a file name of at most 180 bytes without path separators or control characters."
+        )
+    return name
+
+
+class ResourceCatalog:
+    _schema_lock = threading.Lock()
+
+    def __init__(self, root, authority=None):
+        self.authority = authority
+        self.root = Path(root)
+        self.directory = self.root / "var/dozo/access"
+        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.file = self.directory / "resources.sqlite3"
+        # Concurrent first requests can both miss the initialization cache. Serialize WAL setup.
+        with self._schema_lock:
+            self._initialize(self.file)
+
+    @staticmethod
+    @lru_cache(maxsize=32)
+    def _initialize(path):
+        with closing(sqlite3.connect(path, timeout=10)) as db, db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("""CREATE TABLE IF NOT EXISTS resources(
+                kind TEXT NOT NULL, id TEXT NOT NULL, workspace TEXT NOT NULL, owner TEXT NOT NULL,
+                archived INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(kind,id))""")
+            db.execute("CREATE INDEX IF NOT EXISTS resource_workspace ON resources(workspace,kind)")
+            db.execute("""CREATE TABLE IF NOT EXISTS files(
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, size INTEGER NOT NULL, content BLOB NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, at REAL NOT NULL, actor TEXT NOT NULL,
+                        action TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, workspace TEXT NOT NULL)""")
+
+    @contextmanager
+    def db(self, write=False):
+        with closing(sqlite3.connect(self.file, timeout=10)) as db:
+            db.row_factory = sqlite3.Row
+            with db:
+                if write:
+                    db.execute("BEGIN IMMEDIATE")
+                yield db
+
+    def has_resources(self, workspace):
+        with self.db() as db:
+            return (
+                db.execute("SELECT 1 FROM resources WHERE workspace=? LIMIT 1", (workspace,)).fetchone()
+                is not None
+            )
+
+    @contextmanager
+    def ownership_write(self, workspace, owner, actor, *, assignment=False):
+        if self.authority is None:
+            yield
+            return
+        try:
+            with self.authority.ownership_write(workspace, owner, actor, assignment=assignment):
+                yield
+        except PermissionError as exc:
+            raise ScopeDenied(str(exc)) from exc
+
+    def entries(self, workspace=None, kind=None):
+        clauses, bindings = [], []
+        for key, value in (("workspace", workspace), ("kind", kind)):
+            if value is not None:
+                clauses.append(key + "=?")
+                bindings.append(value)
+        suffix = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        with self.db() as db:
+            return {
+                (r["kind"], r["id"]): dict(r)
+                for r in db.execute("SELECT * FROM resources" + suffix, bindings)
+            }
+
+    def entry(self, kind, identity):
+        with self.db() as db:
+            row = db.execute("SELECT * FROM resources WHERE kind=? AND id=?", (kind, identity)).fetchone()
+            return dict(row) if row else None
+
+    def record(self, kind, identity, workspace, user):
+        with self.ownership_write(workspace, user, user), self.db(True) as db:
+            db.execute(
+                "INSERT OR IGNORE INTO resources(kind,id,workspace,owner) VALUES(?,?,?,?)",
+                (kind, identity, workspace, user),
+            )
+            row = db.execute(
+                "SELECT workspace,archived FROM resources WHERE kind=? AND id=?", (kind, identity)
+            ).fetchone()
+            if row["workspace"] != workspace or row["archived"]:
+                raise ScopeDenied("Resource unavailable in the selected workspace.")
+
+    @staticmethod
+    def check_capacity(db, workspace, size):
+        count, used = db.execute(
+            """SELECT count(*),COALESCE(sum(f.size),0) FROM files f JOIN resources r
+                                ON r.kind='file' AND r.id=f.id WHERE r.workspace=?""",
+            (workspace,),
+        ).fetchone()
+        if count >= limits()["workspace_file_limit"] or used + size > limits()["workspace_storage_bytes"]:
+            raise Conflict("Workspace file quota reached.")
+
+    def upload(self, name, content, workspace, user, *, actor=None):
+        name = display_name(name)
+        size = len(content)
+        if size > limits()["max_upload_bytes"]:
+            raise ValueError("File exceeds the upload size limit.")
+        identity = "file-" + uuid.uuid4().hex
+        with self.ownership_write(workspace, user, actor or user), self.db(True) as db:
+            self.check_capacity(db, workspace, size)
+            db.execute("INSERT INTO files VALUES(?,?,?,?)", (identity, name, size, content))
+            db.execute(
+                "INSERT INTO resources(kind,id,workspace,owner) VALUES('file',?,?,?)",
+                (identity, workspace, user),
+            )
+            self.event(db, actor or user, "upload", "file", identity, workspace)
+        return item("file", identity, name, bytes_=size, workspace=workspace, owner=user)
+
+    def download(self, identity, workspace, *, include_content):
+        # Read the content and its grant from one SQLite snapshot, also when an admin moves a file.
+        fields = "f.name,f.size" + (",f.content" if include_content else "")
+        sql = f"SELECT {fields} FROM files f JOIN resources r ON r.kind='file' AND r.id=f.id WHERE f.id=? AND r.archived=0"
+        with self.db() as db:
+            row = db.execute(
+                sql if workspace is None else sql + " AND r.workspace=?",
+                (identity,) if workspace is None else (identity, workspace),
+            ).fetchone()
+            if row is None:
+                raise ScopeDenied("File unavailable.")
+            return row["name"], row["size"], row["content"] if include_content else None
+
+    @staticmethod
+    def event(db, actor, action, kind, identity, workspace):
+        db.execute(
+            "INSERT INTO events(at,actor,action,kind,object_id,workspace) VALUES(?,?,?,?,?,?)",
+            (time.time(), actor, action, kind, identity, workspace),
+        )
+
+    def audit(self):
+        with self.db() as db:
+            return [
+                dict(r)
+                for r in db.execute(
+                    "SELECT * FROM events ORDER BY id DESC LIMIT ?", (limits()["inventory_page_size"],)
+                )
+            ]
+
+    def change(
+        self, kind, identity, action, *, user, workspace, admin=False, name=None, target=None, actor=None
+    ):
+        # A role can change while the HTTP request is being read. Recheck under the
+        # authority writer lock for every catalog mutation, including archive and purge.
+        gate = self.ownership_write(target if action == "assign" else workspace, user, actor or user,
+                                    assignment=admin or action == "assign")
+        with gate, self.db(True) as db:
+            row = db.execute("SELECT * FROM resources WHERE kind=? AND id=?", (kind, identity)).fetchone()
+            if kind == "file" and not row:
+                raise ScopeDenied("File unavailable.")
+            previous = row["workspace"] if row else "legacy"
+            if not admin and previous != workspace:
+                raise ScopeDenied("Resource unavailable.")
+            if action == "assign":
+                if not admin:
+                    raise ScopeDenied("Platform administrator access required.")
+                if kind == "file" and target != previous:
+                    size = db.execute("SELECT size FROM files WHERE id=?", (identity,)).fetchone()[0]
+                    self.check_capacity(db, target, size)
+                if kind != "file" and previous not in ("legacy", target):
+                    raise Conflict(
+                        "Experiments stay in their assigned workspace to preserve their input lineage."
+                    )
+                db.execute(
+                    """INSERT INTO resources(kind,id,workspace,owner) VALUES(?,?,?,?)
+                              ON CONFLICT(kind,id) DO UPDATE SET workspace=excluded.workspace, owner=excluded.owner""",
+                    (kind, identity, target, user),
+                )
+            elif action in ("archive", "restore"):
+                db.execute(
+                    """INSERT INTO resources(kind,id,workspace,owner,archived) VALUES(?,?,?,?,?)
+                              ON CONFLICT(kind,id) DO UPDATE SET archived=excluded.archived""",
+                    (kind, identity, previous, row["owner"] if row else user, int(action == "archive")),
+                )
+            elif action == "purge" and kind == "file" and admin:
+                if not row or not row["archived"]:
+                    raise Conflict("Archive the file before permanently deleting it.")
+                db.execute("DELETE FROM files WHERE id=?", (identity,))
+                db.execute("DELETE FROM resources WHERE kind='file' AND id=?", (identity,))
+            elif action == "rename" and kind == "file":
+                if row["archived"]:
+                    raise Conflict("Restore the file before renaming it.")
+                db.execute("UPDATE files SET name=? WHERE id=?", (display_name(name), identity))
+            else:
+                raise ValueError("Unknown resource operation.")
+            self.event(db, actor or user, action, kind, identity, target or previous)
+
+
+def item(kind, identity, name, *, bytes_=None, workspace=None, owner=None, state="active"):
+    encoded = quote(identity, safe="")
+    locations = {
+        "scene": "?studio=scene&scene=" + encoded + "#simulation",
+        "run": "?run=" + encoded + "#simulation",
+        "scene-run": "?studio=scene&sceneRun=" + encoded + "#simulation",
+        "training": "?view=runs&job=" + encoded + "#training",
+        "vla": "?view=runs&job=" + encoded + "#training",
+        "dataset": "?version=" + encoded + "#data",
+    }
+    url = "/api/access/files/" + encoded if kind == "file" else "/workbench/" + locations[kind]
+    return dict(
+        kind=kind,
+        id=identity,
+        name=name,
+        workspace=workspace,
+        owner=owner,
+        bytes=bytes_,
+        state=state,
+        url=url,
+    )
+
+
+def native_inventory(catalog, kinds, selected=None, *, visible_vla_parent=None):
+    """Use the exact native indices the experiment pages and workers write; include archived CLI runs."""
+    root = catalog.root
+    if selected is not None:
+        kinds = kinds.intersection(selected)
+
+    def sql_filter(kind):
+        if selected is None:
+            return "", ()
+        return " WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(selected[kind]),)
+
+    if "file" in kinds:
+        with catalog.db() as db:
+            clause, bindings = sql_filter("file")
+            for row in db.execute("SELECT id,name,size FROM files" + clause, bindings):
+                yield item("file", row["id"], row["name"], bytes_=row["size"])
+    if "scene" in kinds:
+        from dozo.scenes import SceneStore
+
+        library = SceneStore(root).library
+        if selected is None:
+            rows = library.list()
+        else:
+            files = library.read()
+            rows = (files[k] for k in selected["scene"] if k in files)
+        for row in rows:
+            yield item("scene", row["id"], row["name"])
+    if "scene-run" in kinds:
+        from dozo.scenes.runtime import RUN_ID, read
+
+        directory = root / "var/dozo/scenes/runs"
+        folders = (
+            (directory / k for k in selected["scene-run"])
+            if selected is not None
+            else directory.glob("scene-run-*")
+        )
+        for folder in folders:
+            if (
+                not RUN_ID.fullmatch(folder.name)
+                or folder.is_symlink()
+                or not (folder / "job.json").is_file()
+            ):
+                continue
+            row = read(folder / "job.json")
+            if row.get("id") != folder.name:
+                raise ValueError("Invalid scene run record.")
+            result = item("scene-run", row["id"], row.get("scene_name") or row["id"])
+            result["url"] = (
+                "/workbench/?studio=scene&scene="
+                + quote(row["scene_id"], safe="")
+                + "&sceneRun="
+                + quote(row["id"], safe="")
+                + "#simulation"
+            )
+            yield result
+    if "run" in kinds:
+        from workbench_runs import library, current_job, record, RECORD_ID
+
+        current = current_job(root)
+        rows = (
+            (record(root, key, current) for key in selected["run"] if re.fullmatch(RECORD_ID, key))
+            if selected is not None
+            else library(root, current, False)
+        )
+        for row in rows:
+            if not row:
+                continue
+            yield item("run", row["id"], row.get("name") or row["id"])
+    if "dataset" in kinds:
+        from dozo.data import DatasetStore
+
+        store = DatasetStore(root)
+        if selected is None:
+            rows = store.list()
+        else:
+            # Failed native creation can leave a reservation without a published record.
+            def published():
+                for key in selected["dataset"]:
+                    try:
+                        yield store.get(key)
+                    except KeyError:
+                        continue
+
+            rows = published()
+        for row in rows:
+            yield item("dataset", row["id"], row["name"])
+    if "training" in kinds:
+        path = root / "var/dozo/training/queue.sqlite3"
+        if path.is_file():
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+                if db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='jobs'"
+                ).fetchone():
+                    clause, bindings = sql_filter("training")
+                    for key, recipe in db.execute(
+                        "SELECT id,recipe FROM jobs" + clause + " ORDER BY created_at DESC", bindings
+                    ):
+                        yield item("training", key, recipe)
+    if "vla" in kinds:
+        from dozo.training.vla_runs import RUN_ID, record
+
+        directory = root / "var/dozo/vla/runs"
+        folders = (
+            (directory / k for k in selected["vla"]) if selected is not None else directory.glob("vla-*")
+        )
+        for folder in folders:
+            if (
+                RUN_ID.fullmatch(folder.name)
+                and not folder.is_symlink()
+                and (folder / "job.json").is_file()
+            ):
+                row = record(folder)
+                if row.get("kind") == "benchmark" and visible_vla_parent and not visible_vla_parent(row.get("parent_id")):
+                    continue
+                yield item("vla", row["id"], row.get("label") or row["id"])

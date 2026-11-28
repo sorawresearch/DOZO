@@ -1,0 +1,45 @@
+{
+  "method": {
+    "id": "rgb_linear",
+    "kind": "policy",
+    "direction": "vla",
+    "interface": "rgb_action_policy_v1",
+    "version": "1.0.0",
+    "distribution": "dozo-example-rgb-linear",
+    "checkpoint_file": "rgb_linear.json",
+    "capabilities": [
+      "finetune",
+      "decide"
+    ]
+  },
+  "recipe": {
+    "id": "rgb-linear-scene",
+    "policy_id": "rgb_linear",
+    "label": "RGB linear scene policy",
+    "description": "Fit a single-task camera-color baseline to a pinned scene recording.",
+    "input": "scene_demonstrations"
+  },
+  "training": {
+    "schema_version": 1,
+    "input": "scene_demonstrations",
+    "base_revision": "neutral-open-v1",
+    "train_frames_per_episode": 6,
+    "validation_frames_per_episode": 3,
+    "quantile_bounds": [
+      0.01,
+      0.99
+    ],
+    "steps": 4,
+    "learning_rate": 0.05,
+    "metrics": [
+      {
+        "key": "train_loss",
+        "featured": true,
+        "label": "Action regression loss",
+        "unit": "MSE",
+        "group": "Optimization",
+        "description": "Mean squared error across the seven native action components of the training samples."
+      }
+    ]
+  }
+}

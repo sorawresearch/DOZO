@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in to DOZO</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:#B3AEA4}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.wide{display:none}
+@media (min-width:900px){.wide{display:flex}}
+.field:focus{outline:none;border-color:#A5B1FF !important;box-shadow:0 0 0 3px #A5B1FF33}
+</style>
+</helmet>
+<div onPointerMove="{{ move }}" onPointerLeave="{{ leave }}" style="position: relative; min-height: 100vh; overflow: hidden; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px; display: flex; align-items: stretch">
+
+  <canvas ref="{{ setCanvas }}" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%; display: block"></canvas>
+
+  <div class="wide" style="position: relative; flex: 1 1 0; min-width: 0; flex-direction: column; gap: 36px; padding: 40px 48px; pointer-events: none">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <dc-import name="Mark" s="32" v="plain" hint-size="32px,32px"></dc-import>
+      <div style="display: flex; flex-direction: column">
+        <span style="font-size: 17px; line-height: 20px; font-weight: 700; letter-spacing: 0.1em">DOZO</span>
+        <span style="font-size: 11px; line-height: 14px; color: #8E8980">CyPhAI Labs</span>
+      </div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 12px; max-width: 640px">
+      <h1 style="margin: 0; font-size: clamp(28px, 2.8vw, 40px); line-height: 1.15; font-weight: 600; letter-spacing: -0.01em">Robot experiments, end to end.</h1>
+      <p style="margin: 0; font-size: 16px; line-height: 24px; color: #B3AEA4">Simulate, record, train and evaluate on one workbench.</p>
+      <div class="m" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 12px; color: #8E8980; padding-top: 4px">
+        <span style="display: inline-flex; align-items: center; gap: 8px; color: #B3AEA4"><span style="width: 8px; height: 8px; border-radius: 2px; background: #A5B1FF"></span>{{ phaseText }}</span>
+        <span>tool x {{ rx }} · y {{ ry }} · z {{ rz }} m</span>
+        <span>Point at the table. The next cube goes there.</span>
+      </div>
+    </div>
+  </div>
+
+  <div style="position: relative; flex: 0 1 520px; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 32px clamp(16px, 4vw, 56px); margin: 0 auto">
+    <form onSubmit="{{ submit }}" aria-labelledby="signin-title" style="width: 100%; max-width: 400px; background: #181716F2; border: 1px solid #EDE9E02E; border-radius: 16px; box-shadow: 0 2px 2px rgba(0,0,0,0.2), 0 24px 64px rgba(0,0,0,0.6); padding: 32px; display: flex; flex-direction: column; gap: 20px">
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <h2 id="signin-title" style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 600">Sign in</h2>
+        <span style="color: #B3AEA4">Use your DOZO operator account.</span>
+      </div>
+
+      <sc-if value="{{ showError }}" hint-placeholder-val="{{ false }}">
+        <div role="alert" style="border: 1px solid #EC807966; background: #EC807914; border-radius: 12px; padding: 10px 12px; display: flex; gap: 10px; font-size: 13px; line-height: 18px"><span style="display: inline-flex; padding-top: 2px; color: #EC8079"><dc-import name="Icon" n="fail" s="14" hint-size="14px,14px"></dc-import></span><span>{{ errorText }}</span></div>
+      </sc-if>
+
+      <label style="display: flex; flex-direction: column; gap: 6px">
+        <span style="font-size: 13px; font-weight: 500">Operator ID</span>
+        <input class="field" type="text" name="operator" autocomplete="username" onChange="{{ setUser }}" style="height: 44px; padding: 0 12px; border: 1px solid #EDE9E02E; border-radius: 12px; background: #100F0E; color: #EDE9E0; font: 400 14px Figtree, sans-serif; width: 100%">
+      </label>
+
+      <label style="display: flex; flex-direction: column; gap: 6px">
+        <span style="font-size: 13px; font-weight: 500">Password</span>
+        <span style="position: relative; display: block">
+          <input class="field" type="{{ pwType }}" name="password" autocomplete="current-password" onChange="{{ setPass }}" style="height: 44px; padding: 0 48px 0 12px; border: 1px solid #EDE9E02E; border-radius: 12px; background: #100F0E; color: #EDE9E0; font: 400 14px Figtree, sans-serif; width: 100%">
+          <button type="button" onClick="{{ togglePw }}" aria-label="{{ pwLabel }}" aria-pressed="{{ pwShown }}" style="position: absolute; right: 0; top: 0; width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: #8E8980; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0"><dc-import name="Icon" n="{{ pwIcon }}" s="18" hint-size="18px,18px"></dc-import></button>
+        </span>
+      </label>
+
+      <label style="display: flex; align-items: center; gap: 10px; color: #B3AEA4; font-size: 13px; cursor: pointer; min-height: 24px"><input type="checkbox" name="remember" style="accent-color: #A5B1FF; width: 16px; height: 16px">Keep me signed in on this computer</label>
+
+      <div style="display: flex; flex-direction: column">
+        <button type="submit" disabled="{{ busy }}" style="height: 44px; border: 0; border-radius: 12px; background: #EDE9E0; color: #151412; font: 600 14px Figtree, sans-serif; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; opacity: {{ submitOpacity }}"><dc-import name="Icon" n="{{ submitIcon }}" s="16" w="2" hint-size="16px,16px"></dc-import>{{ submitText }}</button>
+      </div>
+
+    </form>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"preview":{"editor":"enum","default":"live","options":["live","error","signing-in"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  // The background is a workcell: a point-cloud table and a 7-axis arm stacking cubes.
+  // Lengths are in metres. The camera is 1.15 m up and looks level, so anything lower
+  // than that stays under the horizon and never reaches the copy above it.
+  view(W, H) {
+    var horizon = Math.max(H * 0.4, 300), f = W * 0.62, camH = 1.15, cx = W * 0.5;
+    var bz = Math.max(2.3, camH * f / ((H - horizon) * 0.74));
+    // The arm stands in the middle of the space left of the sign-in card.
+    var bx = W >= 900 ? ((W - 520) / 2 - cx) * bz / f : 0;
+    return { W: W, H: H, horizon: horizon, f: f, camH: camH, cx: cx, bx: bx, bz: bz };
+  }
+
+  pr(v, x, y, z) { var k = v.f / z; return [v.cx + x * k, v.horizon + (v.camH - y) * k, k]; }
+
+  // One step of the task. The tool moves in cylinder coordinates around the base
+  // (th: 0 = right, pi/2 = toward the camera), so it swings around the column, never through it.
+  step(s, dt, m, v) {
+    var C = 0.1, HOVER = 0.46, SRC = [0.3, 0.62], PI = Math.PI;
+    if (!s.p) { s.p = { th: 1.3, r: 0.52, y: HOVER }; s.spd = 0; s.phase = 0; s.hold = 0; s.grip = 0; s.stacks = []; s.slot = 0; s.src = 1; s.count = 0; s.time = 0; s.held = false; }
+    s.time += dt; s.src = Math.min(1, s.src + dt * 2);
+
+    // Where the next cube goes: under the pointer, or the next idle slot.
+    var slots = [[-0.32, 0.4], [-0.56, 0.24], [-0.68, -0.02]], g = slots[s.slot % 3], gdx = g[0], gdz = g[1];
+    if (m.inside && m.y > v.horizon + 16) {
+      var Z = v.camH * v.f / (m.y - v.horizon), dx = (m.x - v.cx) * Z / v.f - v.bx, dz = v.bz - Z;
+      var th = Math.atan2(dz, dx), r = Math.min(0.8, Math.max(0.42, Math.hypot(dx, dz)));
+      if (th < -PI / 2) th += 2 * PI;
+      th = Math.min(3.4, Math.max(1, th));
+      if (r * Math.sin(th) > 0.42) r = 0.42 / Math.sin(th);
+      gdx = r * Math.cos(th); gdz = r * Math.sin(th);
+    }
+    // A cube aimed near an unfinished stack goes on top of it. Finished stacks fade; at most five stay.
+    var live = 0, st = null, best = 0.15;
+    for (var i = s.stacks.length - 1; i >= 0; i--) {
+      var k = s.stacks[i];
+      if (k.done != null) { k.a = 1 - Math.min(1, Math.max(0, (s.time - k.done - 0.9) / 0.5)); if (k.a <= 0) s.stacks.splice(i, 1); continue; }
+      if (++live > 5) { k.done = s.time - 0.9; continue; }
+      var d = Math.hypot(k.dx - gdx, k.dz - gdz);
+      if (d < best) { best = d; st = k; }
+    }
+    if (s.phase < 5) s.goal = st ? { dx: st.dx, dz: st.dz, st: st } : { dx: gdx, dz: gdz, st: null };
+    var gl = s.goal, top = (gl.st ? gl.st.n : 0) * C;
+    var gth = Math.atan2(gl.dz, gl.dx); if (gth < -PI / 2) gth += 2 * PI;
+
+    // 0 reach, 1 lower, 2 grasp, 3 lift, 4 carry, 5 place, 6 release, 7 retreat
+    var tg = s.phase < 4
+      ? { th: SRC[0], r: SRC[1], y: s.phase === 0 || s.phase === 3 ? HOVER : C / 2 }
+      : { th: gth, r: Math.hypot(gl.dx, gl.dz), y: s.phase === 4 ? Math.max(HOVER, top + 0.32) : s.phase === 7 ? Math.max(HOVER, gl.y + 0.3) : gl.y };
+    var p = s.p, dth = tg.th - p.th, dr = tg.r - p.r, dy = tg.y - p.y;
+    var dist = Math.hypot(dth * (p.r + tg.r) / 2, dr, dy);
+    s.spd += (Math.min(1.15, dist * 5.5 + 0.04) - s.spd) * Math.min(1, dt * 6);
+    var q = dist > 1e-6 ? Math.min(1, s.spd * dt / dist) : 1;
+    p.th += dth * q; p.r += dr * q; p.y += dy * q;
+
+    if (s.phase === 2 || s.phase === 6) {
+      s.hold += dt;
+      s.grip = s.phase === 2 ? Math.min(1, s.hold / 0.26) : Math.max(0, 1 - s.hold / 0.26);
+      if (s.hold > 0.34) { if (s.phase === 2) { s.held = true; s.src = -1; } s.phase = (s.phase + 1) % 8; s.hold = 0; }
+    } else if (dist * (1 - q) < 0.004) {
+      if (s.phase === 4) gl.y = top + C / 2;
+      if (s.phase === 5) {
+        if (!gl.st) { gl.st = { dx: gl.dx, dz: gl.dz, n: 0, a: 1 }; s.stacks.push(gl.st); }
+        gl.st.n++; s.count++; s.held = false;
+        if (gl.st.n >= 3) { gl.st.done = s.time; s.slot++; }
+      }
+      s.phase = (s.phase + 1) % 8;
+    }
+  }
+
+  mix(p, q, k) { return 'rgb(' + Math.round(p[0] + (q[0] - p[0]) * k) + ',' + Math.round(p[1] + (q[1] - p[1]) * k) + ',' + Math.round(p[2] + (q[2] - p[2]) * k) + ')'; }
+
+  // A shaded bar between two screen points. mat = [highlight, mid, shadow] as rgb, then face and ring colours.
+  // Light comes from the upper left. c is 1 when one edge faces the light and -1 when the other does;
+  // the highlight slides across the bar as it turns, so the shading has no angle at which it flips.
+  tube(ctx, a, b, w, mat, cap) {
+    var dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy);
+    if (l < 0.05) { dx = 0; dy = 0.05; l = 0.05; }
+    var nx = -dy / l, ny = dx / l, h = w / 2, mx = a[0] + dx / 2, my = a[1] + dy / 2, c = nx * -0.447 + ny * -0.894;
+    var g = ctx.createLinearGradient(mx + nx * h, my + ny * h, mx - nx * h, my - ny * h);
+    g.addColorStop(0, this.mix(mat[2], mat[1], 0.5 + 0.5 * c));
+    g.addColorStop(0.5 - 0.27 * c, this.mix(mat[1], mat[0], 0.55 + 0.45 * Math.abs(c)));
+    g.addColorStop(1, this.mix(mat[2], mat[1], 0.5 - 0.5 * c));
+    ctx.lineCap = cap;
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(a[0] + dx, a[1] + dy);
+    ctx.strokeStyle = '#0B0A0A'; ctx.lineWidth = w + 2.5; ctx.stroke();
+    ctx.strokeStyle = g; ctx.lineWidth = w; ctx.stroke();
+  }
+
+  // A flat-ended cylinder between two points in space: far end, body, then the cover plate that faces the camera.
+  cylinder(ctx, v, A, B, r, mat) {
+    if (Math.hypot(A[0], A[1] - v.camH, A[2]) < Math.hypot(B[0], B[1] - v.camH, B[2])) { var sw = A; A = B; B = sw; }
+    var a = this.pr(v, A[0], A[1], A[2]), b = this.pr(v, B[0], B[1], B[2]);
+    var ax = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], al = Math.hypot(ax[0], ax[1], ax[2]) || 1;
+    var facing = function (P) { var e = [P[0], P[1] - v.camH, P[2]]; return Math.abs(ax[0] * e[0] + ax[1] * e[1] + ax[2] * e[2]) / (al * Math.hypot(e[0], e[1], e[2])); };
+    var sx = b[0] - a[0], sy = b[1] - a[1], rot = Math.hypot(sx, sy) > 0.5 ? Math.atan2(sy, sx) : 0;
+    var ra = r * a[2], rb = r * b[2], fb = facing(B);
+    ctx.fillStyle = this.mix(mat[2], mat[1], 0.15); ctx.strokeStyle = '#0B0A0A'; ctx.lineWidth = 1.25;
+    ctx.beginPath(); ctx.ellipse(a[0], a[1], Math.max(0.5, ra * facing(A)), ra, rot, 0, 6.2832); ctx.fill(); ctx.stroke();
+    this.tube(ctx, a, b, ra + rb, mat, 'butt');
+    ctx.fillStyle = mat[3]; ctx.strokeStyle = '#0B0A0A'; ctx.lineWidth = 1.25;
+    ctx.beginPath(); ctx.ellipse(b[0], b[1], Math.max(0.5, rb * fb), rb, rot, 0, 6.2832); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = mat[4]; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(b[0], b[1], Math.max(0.3, rb * fb * 0.58), rb * 0.58, rot, 0, 6.2832); ctx.stroke();
+  }
+
+  // A cube: the side that looks at the camera, the front, the top.
+  box(ctx, v, x, y, z, h, alpha) {
+    var self = this, sd = x > 0 ? -1 : 1;
+    var faces = [
+      [[sd, -1, -1], [sd, 1, -1], [sd, 1, 1], [sd, -1, 1], '#7C87D2'],
+      [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], '#A5B1FF'],
+      [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1], '#CBD2FF']
+    ];
+    ctx.globalAlpha = alpha; ctx.lineJoin = 'round'; ctx.lineWidth = 1; ctx.strokeStyle = '#0B0A0A';
+    faces.forEach(function (fc) {
+      ctx.fillStyle = fc[4]; ctx.beginPath();
+      for (var i = 0; i < 4; i++) { var q = self.pr(v, x + fc[i][0] * h, y + fc[i][1] * h, z + fc[i][2] * h); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  draw(ctx, v, s, m) {
+    var self = this, ivory = '237,233,224', iris = '165,177,255', W = v.W, H = v.H, t = s.time, C = 0.1;
+    var IV = [[247, 244, 238], [212, 207, 196], [126, 121, 112], '#E4E0D6', 'rgba(16,15,14,0.35)'];
+    var GR = [[123, 119, 112], [68, 65, 61], [25, 24, 23], '#57534E', 'rgba(237,233,224,0.3)'];
+    var K = function (P) { return self.pr(v, P[0], P[1], P[2]); };
+    var add = function (a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; };
+    var sub = function (a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; };
+    var mul = function (a, k) { return [a[0] * k, a[1] * k, a[2] * k]; };
+    var cross = function (a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; };
+    var norm = function (a) { return mul(a, 1 / (Math.hypot(a[0], a[1], a[2]) || 1)); };
+    ctx.clearRect(0, 0, W, H);
+
+    // The pointer lights the table where it touches it.
+    if (m.inside && m.y > v.horizon + 16) {
+      if (!s.glow) { s.tx = m.x; s.ty = m.y; }
+      s.tx += (m.x - s.tx) * 0.16; s.ty += (m.y - s.ty) * 0.16; s.glow = Math.min(1, (s.glow || 0) + 0.08);
+    } else s.glow = Math.max(0, (s.glow || 0) - 0.05);
+    var fz = s.glow > 0 ? v.camH * v.f / Math.max(8, s.ty - v.horizon) : 0, fx = (s.tx - v.cx) * fz / v.f;
+
+    // A pool of light on the table under the arm.
+    var c0 = K([v.bx, 0, v.bz]), lg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1.5 * c0[2]);
+    lg.addColorStop(0, 'rgba(' + ivory + ',0.075)'); lg.addColorStop(1, 'rgba(' + ivory + ',0)');
+    ctx.save(); ctx.translate(c0[0], c0[1]); ctx.scale(1, v.camH / v.bz); ctx.fillStyle = lg;
+    ctx.beginPath(); ctx.arc(0, 0, 1.5 * c0[2], 0, 6.2832); ctx.fill(); ctx.restore();
+
+    // Table as a point cloud. It swells far away and lies flat where the arm works.
+    var cols = 96, rows = 44;
+    for (var j = 0; j < rows; j++) {
+      var z = 1.7 + Math.pow(j / (rows - 1), 1.9) * 12;
+      for (var i = 0; i < cols; i++) {
+        var x = (i / (cols - 1) - 0.5) * 2.2 * z + (j % 2 ? 0.02 * z : 0);
+        var far = Math.min(1, Math.max(0, (Math.hypot(x - v.bx, z - v.bz) - 1.1) / 1.6));
+        var y = 0.07 * far * Math.sin(x * 1.3 + t * 0.6) * Math.cos(z * 0.9 - t * 0.4), near = 0;
+        if (s.glow > 0) {
+          var ddx = x - fx, ddz = z - fz, d2 = ddx * ddx + ddz * ddz;
+          near = s.glow * Math.exp(-d2 / (0.22 * fz));
+          y += 0.2 * far * near * (0.8 + 0.2 * Math.sin(t * 3 - Math.sqrt(d2) * 5));
+        }
+        var q = self.pr(v, x, y, z);
+        if (q[0] < -4 || q[0] > W + 4 || q[1] > H + 4) continue;
+        var fade = Math.max(0, 1 - (z - 1.7) / 12.5);
+        ctx.fillStyle = near > 0.06
+          ? 'rgba(' + iris + ',' + Math.min(1, 0.3 + near * 0.7) * (0.45 + fade * 0.55) + ')'
+          : 'rgba(' + ivory + ',' + (0.07 + fade * fade * 0.42) + ')';
+        ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(0.75, 3.4 / z + near * 1.4), 0, 6.2832); ctx.fill();
+      }
+    }
+
+    // Pose. Shoulder, elbow and wrist of a 7-axis arm: the wrist sits above the tool and the elbow
+    // straight above the shoulder-wrist line. The arm stays in one upright plane, so the joint axes
+    // stay level and only turn with the base; they do not rock from side to side.
+    var L1 = 0.52, L2 = 0.48, p = s.p;
+    var T = [v.bx + p.r * Math.cos(p.th), p.y, v.bz - p.r * Math.sin(p.th)];
+    var S = [v.bx, 0.5, v.bz], Wr = [T[0], T[1] + 0.36, T[2]];
+    var u = sub(Wr, S), d = Math.min(Math.hypot(u[0], u[1], u[2]), (L1 + L2) * 0.985);
+    u = norm(u);
+    var ea = (L1 * L1 - L2 * L2 + d * d) / (2 * d), er = Math.sqrt(Math.max(0, L1 * L1 - ea * ea));
+    var vv = norm([-u[0] * u[1], 1 - u[1] * u[1], -u[2] * u[1]]);
+    var E = add(S, add(mul(u, ea), mul(vv, er)));
+    var n = norm(cross(sub(E, S), sub(Wr, E)));
+    var src = [v.bx + 0.62 * Math.cos(0.3), 0, v.bz - 0.62 * Math.sin(0.3)];
+
+    // Marks on the table: the feeder outline, the place ring, a ring when a stack is finished.
+    var ring = function (x, z, r, style, lw) {
+      var q = K([x, 0, z]);
+      ctx.strokeStyle = style; ctx.lineWidth = lw;
+      ctx.beginPath(); ctx.ellipse(q[0], q[1], r * q[2], r * q[2] * v.camH / z, 0, 0, 6.2832); ctx.stroke();
+    };
+    ctx.strokeStyle = 'rgba(' + ivory + ',0.38)'; ctx.lineWidth = 1.25; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (c, i) { var q = K([src[0] + c[0] * 0.12, 0, src[2] + c[1] * 0.12]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
+    ctx.closePath(); ctx.stroke();
+    ring(v.bx + s.goal.dx, v.bz - s.goal.dz, 0.105, 'rgba(' + iris + ',' + (0.55 + 0.25 * Math.sin(t * 4)) + ')', 1.5);
+    s.stacks.forEach(function (k) {
+      var age = k.done == null ? 1 : t - k.done;
+      if (age < 0.9) ring(v.bx + k.dx, v.bz - k.dz, 0.105 + age * 0.3, 'rgba(' + iris + ',' + (0.8 * (1 - age / 0.9)) + ')', 1.5);
+    });
+
+    // Shadows fall to the right and back.
+    var blob = function (x, z, r, al) {
+      var q = K([x, 0, z]), R = r * q[2], g = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
+      g.addColorStop(0, 'rgba(5,5,4,' + al + ')'); g.addColorStop(0.6, 'rgba(5,5,4,' + al * 0.6 + ')'); g.addColorStop(1, 'rgba(5,5,4,0)');
+      ctx.save(); ctx.translate(q[0], q[1]); ctx.scale(1, v.camH / z); ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(0, 0, R, 0, 6.2832); ctx.fill(); ctx.restore();
+    };
+    var sh = function (P) { return K([P[0] + 0.42 * P[1], 0, P[2] + 0.22 * P[1]]); };
+    blob(v.bx + 0.05, v.bz + 0.02, 0.3, 0.75);
+    s.stacks.forEach(function (k) { blob(v.bx + k.dx + 0.05, v.bz - k.dz + 0.02, 0.15, 0.7 * k.a); });
+    if (s.src > 0) blob(src[0] + 0.05, src[2] + 0.02, 0.15, 0.7 * s.src);
+    ctx.strokeStyle = 'rgba(5,5,4,0.42)'; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 0.12 * c0[2];
+    ctx.beginPath();
+    [[v.bx, 0, v.bz], S, E, Wr, [T[0], T[1] - 0.04, T[2]]].forEach(function (P, i) { var q = sh(P); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
+    ctx.stroke();
+
+    // Draw order. Sorting every part by depth made neighbours swap places from frame to frame.
+    // Instead each joint housing always goes over the ends of the two links it joins, and the chain
+    // is drawn base-first when the hand is nearer than the shoulder, hand-first when it is farther.
+    // s.tipNear changes only once the gap is clear, and at that moment the two halves do not overlap.
+    var link = function (A, B, r, mat, cap, seam) {
+      var a = K(A), b = K(B), w = r * (a[2] + b[2]);
+      self.tube(ctx, a, b, w, mat, cap);
+      if (seam) {
+        var dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, px = a[0] + dx * seam, py = a[1] + dy * seam;
+        ctx.lineCap = 'butt'; ctx.strokeStyle = 'rgba(16,15,14,0.6)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(px - dy / l * w / 2, py + dx / l * w / 2); ctx.lineTo(px + dy / l * w / 2, py - dx / l * w / 2); ctx.stroke();
+      }
+    };
+    var cyl = function (A, B, r, mat) { self.cylinder(ctx, v, A, B, r, mat); };
+    var far = function (P) { return Math.hypot(P[0], P[1] - v.camH, P[2]); };
+    var lead = far(S) - far(Wr);
+    if (s.tipNear == null || Math.abs(lead) > 0.04) s.tipNear = lead > 0;
+
+    var column = function () {
+      cyl([v.bx, 0, v.bz], [v.bx, 0.09, v.bz], 0.135, GR);
+      // Status light around the pedestal, then the column with the first axis seam.
+      var q = K([v.bx, 0.09, v.bz]), fl = (v.camH - 0.09) / v.bz;
+      ctx.strokeStyle = 'rgb(' + iris + ')'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(q[0], q[1], 0.135 * q[2], 0.135 * q[2] * fl, 0, 0.15, Math.PI - 0.15); ctx.stroke();
+      cyl([v.bx, 0.09, v.bz], [v.bx, 0.46, v.bz], 0.08, IV);
+      q = K([v.bx, 0.33, v.bz]);
+      ctx.strokeStyle = 'rgba(16,15,14,0.6)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.ellipse(q[0], q[1], 0.08 * q[2], 0.08 * q[2] * (v.camH - 0.33) / v.bz, 0, 0, Math.PI); ctx.stroke();
+    };
+    var shoulder = function () { cyl(add(S, mul(n, -0.09)), add(S, mul(n, 0.13)), 0.09, GR); };
+    var upper = function () { link(add(S, mul(n, 0.105)), add(E, mul(n, 0.105)), 0.062, IV, 'round', 0.5); };
+    var elbow = function () { cyl(add(E, mul(n, 0.135)), add(E, mul(n, -0.075)), 0.076, GR); };
+    var fore = function () { link(E, Wr, 0.054, IV, 'round', 0.55); };
+    var flange = function () { cyl(Wr, [Wr[0], T[1] + 0.25, Wr[2]], 0.04, IV); };
+    var wrist = function () { cyl(add(Wr, mul(n, -0.07)), add(Wr, mul(n, 0.07)), 0.058, GR); };
+    var body = s.tipNear ? [column, upper, shoulder, fore, elbow, flange, wrist] : [flange, fore, wrist, upper, elbow, column, shoulder];
+
+    // The hand carries the cube it is working on, so the finger behind the cube and the one in front
+    // stay in the right order through grasp and release: the feeder cube while it closes on it,
+    // the cube it holds, and the cube it has just set down until it is clear.
+    var goalStack = s.phase >= 6 ? s.goal.st : null, taking = (s.phase === 1 || s.phase === 2) && !s.held;
+    var hand = function () {
+      cyl([Wr[0], T[1] + 0.25, Wr[2]], [Wr[0], T[1] + 0.195, Wr[2]], 0.047, GR);
+      var gap = 0.084 - 0.022 * s.grip, near = T[0] > 0 ? -1 : 1;
+      var finger = function (sg) { link([T[0] + sg * gap, T[1] + 0.14, T[2]], [T[0] + sg * gap, T[1] - 0.04, T[2]], 0.011, GR, 'butt'); };
+      finger(-near);
+      if (s.held) self.box(ctx, v, T[0], T[1], T[2], C / 2, 1);
+      else if (taking && s.src > 0) self.box(ctx, v, src[0], C / 2 * s.src, src[2], C / 2 * s.src, s.src);
+      else if (goalStack) self.box(ctx, v, v.bx + goalStack.dx, s.goal.y, v.bz - goalStack.dz, C / 2, goalStack.a);
+      finger(near);
+      link([T[0] - 0.1, T[1] + 0.165, T[2]], [T[0] + 0.1, T[1] + 0.165, T[2]], 0.03, GR, 'butt');
+    };
+
+    // Far to near: cubes by depth, the arm at its base, the hand at the tool.
+    var items = [[v.bz, function () { body.forEach(function (f) { f(); }); }], [T[2] - 1e-3, hand]];
+    var cube = function (P, h, a, bias) { items.push([P[2] - bias, function () { self.box(ctx, v, P[0], P[1], P[2], h, a); }]); };
+    s.stacks.forEach(function (k) {
+      for (var i = 0; i < k.n - (k === goalStack ? 1 : 0); i++) cube([v.bx + k.dx, C / 2 + i * C, v.bz - k.dz], C / 2, k.a, i * 1e-4);
+    });
+    if (s.src > 0 && !taking) cube([src[0], C / 2 * s.src, src[2]], C / 2 * s.src, s.src, 0);
+    items.sort(function (a, b) { return b[0] - a[0]; });
+    items.forEach(function (it) { it[1](); });
+
+    s.read = [T[0] - v.bx, T[1], v.bz - T[2]];
+  }
+
+  componentDidMount() {
+    var self = this;
+    this.scene = {};
+    this.pointer = { x: 0, y: 0, inside: false };
+    this.still = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var frame = 0, last = performance.now(), away = { inside: false };
+    function tick(now) {
+      self.raf = requestAnimationFrame(tick);
+      var c = self.canvas;
+      if (!c) return;
+      var W = c.clientWidth, H = c.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (!W || !H) return;
+      if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); self.dirty = true; }
+      var v = self.view(W, H), dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      // With reduced motion the arm holds one pose, mid-carry, and redraws only on resize.
+      if (self.still) {
+        if (!self.dirty) return;
+        if (!self.scene.p) for (var i = 0; i < 210; i++) self.step(self.scene, 1 / 60, away, v);
+      } else self.step(self.scene, dt, self.pointer, v);
+      self.dirty = false;
+      var ctx = c.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      self.draw(ctx, v, self.scene, self.still ? away : self.pointer);
+      if (++frame % 6 === 0 || self.still) {
+        var s = self.scene, hud = [s.phase, s.held || s.phase < 3 ? s.count + 1 : s.count].concat(s.read.map(function (x) { return x.toFixed(2); })).join('|');
+        if (hud !== (self.state || {}).hud) self.setState({ hud: hud });
+      }
+    }
+    this.dirty = true;
+    this.raf = requestAnimationFrame(tick);
+  }
+
+  componentWillUnmount() {
+    cancelAnimationFrame(this.raf);
+  }
+
+  renderVals() {
+    var self = this, st = this.state || {};
+    if (!this.handlers) {
+      this.form = { user: '', pass: '' };
+      this.handlers = {
+        setCanvas: function (el) { self.canvas = el; },
+        // The arm listens to the pointer on the scene only, not while it is over the sign-in card.
+        move: function (e) {
+          if (!self.canvas || !self.pointer) return;
+          var r = self.canvas.getBoundingClientRect();
+          self.pointer.x = e.clientX - r.left; self.pointer.y = e.clientY - r.top;
+          self.pointer.inside = !(e.target && e.target.closest && e.target.closest('form'));
+        },
+        leave: function () { if (self.pointer) self.pointer.inside = false; },
+        setUser: function (e) { self.form.user = e.target.value; },
+        setPass: function (e) { self.form.pass = e.target.value; },
+        togglePw: function () { self.setState({ pw: !(self.state || {}).pw }); },
+        submit: function (e) {
+          e.preventDefault();
+          if (!self.form.user.trim() || !self.form.pass) self.setState({ error: 'Enter your operator ID and password.', busy: false });
+          else self.setState({ error: '', busy: true });
+        }
+      };
+    }
+    var preview = this.props.preview || 'live';
+    var error = preview === 'error' ? 'That operator ID and password do not match. Check both and try again.' : st.error || '';
+    var busy = preview === 'signing-in' || (!!st.busy && preview === 'live');
+    var hud = (st.hud || '0|1|0|0|0').split('|');
+    var sign = function (x) { return (x.charAt(0) === '-' ? '−' : '+') + x.replace('-', ''); };
+    var phases = ['Reaching for', 'Lowering to', 'Grasping', 'Lifting', 'Carrying', 'Placing', 'Released', 'Released'];
+    return Object.assign({}, this.handlers, {
+      phaseText: phases[+hud[0]] + ' cube ' + hud[1],
+      rx: sign(hud[2]), ry: hud[3], rz: sign(hud[4]),
+      showError: !!error && !busy, errorText: error,
+      pwType: st.pw ? 'text' : 'password', pwShown: st.pw ? 'true' : 'false',
+      pwLabel: st.pw ? 'Hide password' : 'Show password', pwIcon: st.pw ? 'eye-off' : 'eye',
+      busy: busy, submitText: busy ? 'Signing in…' : 'Sign in', submitIcon: busy ? 'running' : 'arrow-right', submitOpacity: busy ? 0.7 : 1
+    });
+  }
+}
+</script>
+</body>
+</html>

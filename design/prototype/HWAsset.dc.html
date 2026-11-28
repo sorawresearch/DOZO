@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hardware model</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px;overflow:hidden}
+.ch{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid #EDE9E017}
+.ch b{font-size:14px}
+.btn{height:34px;padding:0 13px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;font:500 12px/1 Figtree,sans-serif;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0ECC;border:1px solid #EDE9E017;border-radius:11px;backdrop-filter:blur(6px)}
+.seg>*{height:28px;padding:0 10px;border-radius:8px;color:#B3AEA4;font:500 12.5px/28px Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px}
+.seg>.on{background:#292826;color:#EDE9E0}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 12px;padding:12px 16px;font-size:13px}
+.kv span:nth-child(odd){color:#8E8980}
+.row{display:flex;align-items:center;gap:10px;padding:9px 16px;border-top:1px solid #EDE9E00D;font-size:13px}
+.row:first-child{border-top:0}
+.fmt{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:6px;font:500 10.5px/1 'JetBrains Mono',monospace;color:#B3AEA4;background:#EDE9E00F;border:1px solid #EDE9E017}
+</style>
+</helmet>
+<div style="display: flex; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 0 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="hardware" hint-size="248px,1100px"></dc-import>
+  </div>
+  <main style="flex: 1 1 0; min-width: 0; padding: 0 32px 48px; display: flex; flex-direction: column; gap: 16px">
+    <dc-import name="HWNav" a="none" d="One model: its 3D files, kinematics, checks, and the devices and scenes that use it." hint-size="1128px,120px"></dc-import>
+    <nav class="lbl" style="display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: -6px"><a href="HWLibrary.dc.html" style="color: #B3AEA4">← Library</a><span>›</span><span>Robots</span><span>›</span><span>Arms</span><span>›</span><span style="color: #EDE9E0">RoArm-M3</span></nav>
+
+    <section style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px">
+      <div style="display: flex; flex-direction: column; gap: 6px; flex: 1 1 520px">
+        <div style="display: flex; align-items: baseline; gap: 12px"><h2 style="margin: 0; font-size: 26px; line-height: 32px">RoArm-M3</h2><span style="color: #B3AEA4">Waveshare · Robot arm · 5 + 1 DOF</span></div>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px">
+          <span class="chip" style="background: #EDE9E00F; color: #B3AEA4"><dc-import name="Icon" n="upload" s="13" c="#B3AEA4" hint-size="13px,13px"></dc-import>Lab upload · roarm_ws @ 40dbd84</span>
+          <span class="chip" style="background: #86C9A41F; color: #86C9A4"><span style="width: 6px; height: 6px; border-radius: 99px; background: #86C9A4"></span>Arm A live</span>
+          <span class="chip" style="background: #E0B86524; color: #E0B865"><span style="width: 6px; height: 6px; border-radius: 99px; background: #E0B865"></span>Arm B not found</span>
+          <span class="chip" style="background: #A5B1FF14; color: #C3CBFF">#desktop-arm</span><span class="chip" style="background: #A5B1FF14; color: #C3CBFF">#workcell</span><span class="chip" style="background: #A5B1FF14; color: #C3CBFF">#serial</span>
+          <span class="chip" style="border: 1px dashed #EDE9E04D; color: #8E8980"><dc-import name="Icon" n="plus" s="12" c="#8E8980" hint-size="12px,12px"></dc-import>Tag</span>
+        </div>
+      </div>
+      <span class="btn"><dc-import name="Icon" n="sim" s="16" hint-size="16px,16px"></dc-import>Use in a scene</span>
+      <a class="btn" href="HWDevices.dc.html"><dc-import name="Icon" n="signal" s="16" hint-size="16px,16px"></dc-import>Add a device</a>
+      <span class="btn" style="width: 34px; padding: 0; justify-content: center"><dc-import name="Icon" n="more" s="16" hint-size="16px,16px"></dc-import></span>
+    </section>
+
+    <div style="display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start">
+      <div style="display: flex; flex-direction: column; gap: 16px; min-width: 0">
+        <section class="card" style="position: relative; height: 560px; background: radial-gradient(700px 420px at 50% 62%, #24231F, #121110 75%)">
+          <img src="hw/roarm-hero.webp" alt="RoArm-M3 rendered from roarm.urdf, posed as Arm A reports" style="position: absolute; left: 50%; top: 50%; width: 820px; transform: translate(-50%, -48%)">
+          <div style="position: absolute; left: 14px; top: 14px; display: flex; gap: 8px; flex-wrap: wrap">
+            <div class="seg"><span class="on">Shaded</span><span>Links</span><span>Collision</span><span>Wire</span></div>
+            <div class="seg"><span class="on"><dc-import name="Icon" n="crosshair" s="14" hint-size="14px,14px"></dc-import>Frames</span><span>Joint axes</span><span class="on">Grid · 5 cm</span></div>
+          </div>
+          <div style="position: absolute; right: 14px; top: 14px; display: flex; gap: 8px">
+            <div class="seg"><span class="on"><span style="width: 7px; height: 7px; border-radius: 99px; background: #86C9A4"></span>Live · Arm A</span><span>Zero</span><span>Sweep limits</span></div>
+            <span class="btn" style="width: 36px; padding: 0; justify-content: center; background: #100F0ECC"><dc-import name="Icon" n="fullscreen" s="16" hint-size="16px,16px"></dc-import></span>
+          </div>
+          <div style="position: absolute; left: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; background: #100F0ECC; border: 1px solid #EDE9E017; backdrop-filter: blur(6px)">
+            <span class="m" style="font-size: 11px; color: #B3AEA4">roarm.urdf · 7 STL meshes · 38,344 triangles</span>
+            <span class="m" style="font-size: 11px; color: #8E8980">Z up · metres · base_link at origin · drag to orbit</span>
+            <span style="display: flex; gap: 10px; font-size: 11px" class="m"><span style="color: #EC8079">x</span><span style="color: #86C9A4">y</span><span style="color: #6FB1D6">z</span><span class="lbl" style="font-size: 11px">base and hand_tcp frames</span></span>
+          </div>
+          <div style="position: absolute; right: 14px; bottom: 14px; width: 220px; border-radius: 12px; background: #100F0ECC; border: 1px solid #EDE9E017; overflow: hidden">
+            <img src="hw/roarm-links.webp" alt="" style="display: block; width: 100%">
+            <span class="lbl" style="display: block; padding: 6px 10px; font-size: 11px">Links view · each colour is one link</span>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="ch"><dc-import name="Icon" n="joint" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import><b>Kinematics</b><span class="lbl">from roarm.urdf · live values from Arm A, 2 Hz</span><div style="flex: 1 1 0"></div><span class="lbl">degrees</span></div>
+          <div style="display: grid; grid-template-columns: 170px 1fr 90px 110px 1.4fr; gap: 0; font-size: 13px">
+            <span class="lbl" style="padding: 9px 16px">Joint</span><span class="lbl" style="padding: 9px 8px">URDF name</span><span class="lbl" style="padding: 9px 8px">Type</span><span class="lbl" style="padding: 9px 8px; text-align: right">Live</span><span class="lbl" style="padding: 9px 16px">Range</span>
+            <sc-for list="{{ joints }}" as="j" hint-placeholder-count="6">
+              <span style="padding: 9px 16px; border-top: 1px solid #EDE9E00D; font-weight: 500">{{ j.k }}</span>
+              <span class="m" style="padding: 9px 8px; border-top: 1px solid #EDE9E00D; font-size: 11.5px; color: #8E8980">{{ j.urdf }}</span>
+              <span style="padding: 9px 8px; border-top: 1px solid #EDE9E00D; color: #B3AEA4">{{ j.type }}</span>
+              <span class="m" style="padding: 9px 8px; border-top: 1px solid #EDE9E00D; text-align: right">{{ j.live }}</span>
+              <span style="padding: 9px 16px; border-top: 1px solid #EDE9E00D; display: flex; align-items: center; gap: 8px"><span class="m lbl" style="width: 44px; text-align: right">{{ j.lo }}</span><span style="position: relative; flex: 1 1 0; height: 6px; border-radius: 99px; background: #EDE9E014"><span style="position: absolute; left: {{ j.l }}; width: {{ j.w }}; top: 0; bottom: 0; border-radius: 99px; background: #A5B1FF4D"></span><span style="position: absolute; left: {{ j.x }}; top: -3px; width: 3px; height: 12px; border-radius: 2px; background: #86C9A4"></span></span><span class="m lbl" style="width: 44px">{{ j.hi }}</span></span>
+            </sc-for>
+          </div>
+        </section>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 16px">
+        <section class="card">
+          <div class="ch"><dc-import name="Icon" n="tag" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import><b>Identity</b><div style="flex: 1 1 0"></div><span class="lbl">editors can change</span></div>
+          <div class="kv"><span>Name</span><span>RoArm-M3</span><span>Maker</span><span>Waveshare</span><span>Category</span><span>Robot arm · Arms</span><span>Description</span><span style="color: #B3AEA4">Desktop arm with a gripper, driven over USB serial. Both workcell arms use it.</span><span>Visible to</span><span>Whole lab</span><span>Added</span><span>Ray Sun · Nov 12</span></div>
+        </section>
+
+        <section class="card">
+          <div class="ch"><dc-import name="Icon" n="folder" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import><b>Files and formats</b></div>
+          <div>
+            <div class="row"><dc-import name="Icon" n="file" s="15" c="#B3AEA4" hint-size="15px,15px"></dc-import><span style="flex: 1 1 0">roarm.urdf</span><span class="m lbl">6.2 KB · ed778729a5d5</span></div>
+            <div class="row"><dc-import name="Icon" n="layers" s="15" c="#B3AEA4" hint-size="15px,15px"></dc-import><span style="flex: 1 1 0">7 STL meshes</span><span class="m lbl">1.8 MB</span></div>
+            <sc-for list="{{ formats }}" as="f" hint-placeholder-count="4">
+              <div class="row"><span class="fmt" style="width: 52px; justify-content: center">{{ f.k }}</span><span style="flex: 1 1 0; color: {{ f.c }}">{{ f.v }}</span><sc-if value="{{ f.act }}" hint-placeholder-val="{{ false }}"><span class="btn" style="height: 26px; font-size: 12px">{{ f.act }}</span></sc-if></div>
+            </sc-for>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="ch"><dc-import name="Icon" n="task" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import><b>Checks</b><span class="lbl">6 pass · 2 to review</span></div>
+          <div>
+            <sc-for list="{{ checks }}" as="c" hint-placeholder-count="8">
+              <div class="row" style="align-items: flex-start"><dc-import name="Icon" n="{{ c.icon }}" s="15" c="{{ c.c }}" hint-size="15px,15px"></dc-import><span style="flex: 1 1 0; display: flex; flex-direction: column"><span>{{ c.t }}</span><span class="lbl">{{ c.d }}</span></span></div>
+            </sc-for>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="ch"><dc-import name="Icon" n="link" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import><b>Used by</b></div>
+          <div>
+            <a class="row" href="HWDevices.dc.html"><dc-import name="Icon" n="signal" s="15" c="#86C9A4" hint-size="15px,15px"></dc-import><span style="flex: 1 1 0">Arm A · Right</span><span class="lbl">device · live</span></a>
+            <a class="row" href="HWDevices.dc.html"><dc-import name="Icon" n="signal" s="15" c="#E0B865" hint-size="15px,15px"></dc-import><span style="flex: 1 1 0">Arm B · Left</span><span class="lbl">device · not found</span></a>
+            <div class="row"><dc-import name="Icon" n="sim" s="15" c="#B3AEA4" hint-size="15px,15px"></dc-import><span style="flex: 1 1 0">MuJoCo workcell</span><span class="lbl">simulator</span></div>
+            <div class="row"><dc-import name="Icon" n="layers" s="15" c="#B3AEA4" hint-size="15px,15px"></dc-import><span style="flex: 1 1 0">Yellow cube grasp · 3 scenes</span><span class="lbl">scenes</span></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="ch"><dc-import name="Icon" n="history" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import><b>Versions</b></div>
+          <div>
+            <div class="row"><span class="chip" style="height: 20px; background: #A5B1FF24; color: #A5B1FF">current</span><span style="flex: 1 1 0">v3 · roarm_ws @ 40dbd84</span><span class="lbl">Nov 12</span></div>
+            <div class="row"><span class="chip" style="height: 20px; background: #EDE9E00F; color: #8E8980">v2</span><span style="flex: 1 1 0; color: #B3AEA4">gripper mesh replaced</span><span class="lbl">Oct 30</span></div>
+            <div class="row"><span class="lbl" style="flex: 1 1 0">Devices and scenes keep the version they were built with until you move them.</span></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1840}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Ranges are the <limit> values of roarm.urdf in degrees; live values are an example reading.
+    var J = function (k, urdf, lo, hi, live) {
+      var span = 360, x0 = -180;
+      var pos = function (v) { return ((v - x0) / span * 100).toFixed(1) + '%'; };
+      return { k: k, urdf: urdf, type: k === 'Gripper' ? 'revolute · jaw' : 'revolute', lo: lo.toFixed(0) + '°', hi: hi.toFixed(0) + '°', live: live.toFixed(1) + '°',
+        l: pos(lo), w: ((hi - lo) / span * 100).toFixed(1) + '%', x: pos(live) };
+    };
+    var ok = function (t, d) { return { icon: 'ok', c: '#86C9A4', t: t, d: d }; };
+    var warn = function (t, d) { return { icon: 'warn', c: '#E0B865', t: t, d: d }; };
+    return {
+      joints: [
+        J('Base yaw', 'base_link_to_link1', -180, 180, 31.5), J('Shoulder', 'link1_to_link2', -90, 90, 14.3),
+        J('Elbow', 'link2_to_link3', -57.3, 169.0, 65.9), J('Wrist pitch', 'link3_to_link4', -90, 90, 31.5),
+        J('Wrist roll', 'link4_to_link5', -180, 180, 17.2), J('Gripper', 'link5_to_gripper_link', 0, 85.9, 45.8)
+      ],
+      formats: [
+        { k: 'URDF', v: 'Source · used by Spatial', c: '#EDE9E0', act: '' },
+        { k: 'glTF', v: 'Preview, made on upload', c: '#B3AEA4', act: '' },
+        { k: 'MJCF', v: 'MuJoCo workcell copy', c: '#B3AEA4', act: '' },
+        { k: 'USD', v: 'Not made yet', c: '#8E8980', act: 'Convert for Isaac Sim' }
+      ],
+      checks: [
+        ok('Units are metres', 'Joint offsets in metres · meshes in millimetres, scaled 0.001'), ok('Z is up, base_link at the origin', 'Matches the Spatial table frame'),
+        ok('6 revolute joints with limits', '1 fixed tool frame · hand_tcp'), ok('All 7 meshes found', 'Every visual resolves to a file in the package'),
+        ok('Opens in the Spatial viewer', 'Preview rendered without errors'),
+        ok('Inertia for every link', '0.449 kg in total, from the URDF'),
+        warn('Collision uses the full visual meshes', 'Fine for Spatial; simplified hulls make simulation faster'),
+        warn('Effort and velocity limits are 0', 'Set them before using torque or speed limits'),
+        { icon: 'info', c: '#8E8980', t: 'No license file in the source repository', d: 'Record the terms before sharing outside the lab' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

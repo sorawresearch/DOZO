@@ -1,0 +1,48 @@
+{
+  "models": [
+    {
+      "id": "roarm-m3",
+      "name": "RoArm-M3",
+      "manufacturer": "Waveshare",
+      "category": "Robot arm",
+      "kind": "Arm",
+      "description": "The visual description and meshes shipped in this DOZO release are derived from the pinned Waveshare roarm_ws source.",
+      "bundled_entry": "workbench/model/roarm.urdf"
+    },
+    {
+      "id": "realsense-d455",
+      "name": "RealSense D455",
+      "manufacturer": "Intel",
+      "category": "Camera",
+      "kind": "Depth camera",
+      "description": "Workcell RGB-D camera. This schematic optical-frame housing uses the DOZO map envelope and is intended for visualization only.",
+      "bundled_entry": "workbench/hardware-models/d455/housing.urdf"
+    }
+  ],
+  "devices": [
+    {
+      "id": "manipulator-01",
+      "name": "Bench manipulator 1",
+      "model_id": "roarm-m3",
+      "role": "Test manipulator",
+      "interface": "Serial",
+      "observation": "arm_A"
+    },
+    {
+      "id": "manipulator-02",
+      "name": "Bench manipulator 2",
+      "model_id": "roarm-m3",
+      "role": "Test manipulator",
+      "interface": "Serial",
+      "observation": "arm_B"
+    },
+    {
+      "id": "depth-camera-01",
+      "name": "Depth camera 1",
+      "model_id": "realsense-d455",
+      "role": "Test camera",
+      "interface": "USB",
+      "observation": "camera"
+    }
+  ]
+}

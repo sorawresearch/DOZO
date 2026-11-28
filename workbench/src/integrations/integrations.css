@@ -1,0 +1,153 @@
+.int-page {
+  width: min(100%, 1180px);
+  margin: 0 auto;
+  padding: clamp(16px, 3vw, 36px);
+  box-sizing: border-box;
+  display: grid;
+  gap: 22px;
+  align-content: start;
+}
+.int-page > .seg {
+  justify-self: start;
+}
+.int-stack,
+.int-files {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.int-stack h2,
+.int-stack h3 {
+  margin: 0;
+}
+.int-stack h2 {
+  font-size: 1.05rem;
+}
+.int-stack h3 {
+  font-size: 0.92rem;
+}
+.int-toolbar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.int-toolbar > .primary {
+  margin-left: auto;
+}
+.int-toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.int-list {
+  display: grid;
+  gap: 6px;
+}
+.int-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 2fr) minmax(70px, 0.65fr) minmax(
+      100px,
+      1fr
+    ) minmax(70px, 0.6fr);
+  gap: 12px;
+  text-align: left;
+  align-items: center;
+  border: 1px solid var(--stroke);
+  background: var(--surface);
+  color: inherit;
+  padding: 13px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.int-row:hover {
+  border-color: var(--accent);
+}
+.int-row > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.int-row strong,
+.int-row small {
+  display: block;
+}
+.int-row small,
+.int-tensor span,
+.int-meta dt {
+  color: var(--muted);
+}
+.int-row .badge {
+  justify-self: start;
+}
+.int-stack textarea,
+.int-page textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--bg);
+  color: inherit;
+  border: 1px solid var(--stroke);
+  border-radius: 6px;
+  padding: 8px;
+  font-family: var(--mono, monospace);
+  resize: vertical;
+}
+.int-stack pre,
+.int-page pre {
+  max-height: 300px;
+  overflow: auto;
+  font-size: 0.78rem;
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--stroke);
+  border-radius: 5px;
+}
+.int-stack details > summary {
+  cursor: pointer;
+}
+.int-spec {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+.int-tensor {
+  display: grid;
+  gap: 3px;
+  margin-top: 8px;
+}
+.int-meta,
+.int-guide {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px 18px;
+  margin: 0;
+}
+.int-meta dd,
+.int-guide dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.int-guide dt {
+  font-weight: 600;
+}
+.int-files {
+  max-height: 280px;
+  overflow: auto;
+}
+.int-files > div {
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--stroke);
+  padding-bottom: 6px;
+}
+@media (max-width: 680px) {
+  .int-row {
+    grid-template-columns: 1fr auto;
+  }
+  .int-guide {
+    grid-template-columns: 1fr;
+  }
+  .int-guide dd {
+    margin-bottom: 8px;
+  }
+}

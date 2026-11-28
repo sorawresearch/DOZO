@@ -1,0 +1,693 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-11-24T12:00:00Z"
+ },
+ "title": "DOZO interface redesign",
+ "launch": {
+  "view": "canvas",
+  "page": "language"
+ },
+ "pages": [
+  {
+   "id": "language",
+   "name": "01 Design language"
+  },
+  {
+   "id": "components",
+   "name": "02 Components and feedback"
+  },
+  {
+   "id": "training",
+   "name": "03 Training"
+  },
+  {
+   "id": "bench",
+   "name": "04 Benchmarks and experiments"
+  },
+  {
+   "id": "ops",
+   "name": "05 Workbench and simulation"
+  },
+  {
+   "id": "data",
+   "name": "06 Data"
+  },
+  {
+   "id": "more",
+   "name": "07 Settings and mobile"
+  },
+  {
+   "id": "login",
+   "name": "08 Sign in"
+  },
+  {
+   "id": "arena",
+   "name": "09 Model arena"
+  },
+  {
+   "id": "ra",
+   "name": "10 Research assistant"
+  },
+  {
+   "id": "hardware",
+   "name": "11 Hardware"
+  },
+  {
+   "id": "errors",
+   "name": "12 Errors"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 3000,
+   "title": "Design language · Colors, typography and shapes",
+   "page": "language"
+  },
+  "Icons.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 2000,
+   "title": "Icon system",
+   "page": "language"
+  },
+  "Logo.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1150,
+   "title": "Logo",
+   "page": "language"
+  },
+  "Components.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 2000,
+   "title": "Core components",
+   "page": "components"
+  },
+  "Feedback.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 2700,
+   "title": "Dialogs, notifications and empty states",
+   "page": "components"
+  },
+  "Sidebar.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 248,
+   "h": 1138,
+   "title": "Component · Sidebar navigation",
+   "page": "components"
+  },
+  "Chart.dc.html": {
+   "x": 3368,
+   "y": 0,
+   "w": 440,
+   "h": 250,
+   "title": "Component · Metric chart card",
+   "page": "components"
+  },
+  "Badge.dc.html": {
+   "x": 3368,
+   "y": 370,
+   "w": 120,
+   "h": 40,
+   "title": "Component · Status badge",
+   "page": "components"
+  },
+  "Icon.dc.html": {
+   "x": 3568,
+   "y": 370,
+   "w": 40,
+   "h": 40,
+   "title": "Component · Icon",
+   "page": "components"
+  },
+  "Mark.dc.html": {
+   "x": 3688,
+   "y": 370,
+   "w": 96,
+   "h": 96,
+   "title": "Component · Logo",
+   "page": "components"
+  },
+  "Training.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 3300,
+   "title": "Training overview",
+   "page": "training",
+   "expand": "fill"
+  },
+  "Metrics.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1700,
+   "title": "Metric explorer",
+   "page": "training",
+   "expand": "fill"
+  },
+  "Job.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1620,
+   "title": "Training run details",
+   "page": "training",
+   "expand": "fill"
+  },
+  "Launch.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1500,
+   "title": "Launch training",
+   "page": "training",
+   "expand": "fill"
+  },
+  "Benchmarks.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1560,
+   "title": "Benchmark task matrix",
+   "page": "bench",
+   "expand": "fill"
+  },
+  "Compare.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1340,
+   "title": "Compare experiments",
+   "page": "bench",
+   "expand": "fill"
+  },
+  "Models.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1040,
+   "title": "Models and checkpoints",
+   "page": "bench",
+   "expand": "fill"
+  },
+  "Workcell.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1180,
+   "title": "Workbench · First-person view and floating panels",
+   "page": "ops",
+   "expand": "fill"
+  },
+  "Simulation.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1300,
+   "title": "Simulation",
+   "page": "ops",
+   "expand": "fill"
+  },
+  "Runs.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1240,
+   "title": "Run history",
+   "page": "ops",
+   "expand": "fill"
+  },
+  "RunDetail.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 1160,
+   "title": "Run details and replay",
+   "page": "ops",
+   "expand": "fill"
+  },
+  "Data.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Datasets",
+   "page": "data",
+   "expand": "fill"
+  },
+  "DatasetBuilder.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1120,
+   "title": "Build a dataset version",
+   "page": "data",
+   "expand": "fill"
+  },
+  "DatasetInspector.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 2000,
+   "title": "Dataset details · Media previews and data pairs",
+   "page": "data",
+   "expand": "fill"
+  },
+  "Settings.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1560,
+   "title": "Settings",
+   "page": "more",
+   "expand": "fill"
+  },
+  "Mobile.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 390,
+   "h": 1900,
+   "title": "Mobile · Training overview",
+   "page": "more"
+  },
+  "Panels.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 2000,
+   "title": "Workbench · Floating panels and panel catalog",
+   "page": "ops"
+  },
+  "Depth.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1180,
+   "title": "Depth camera",
+   "page": "ops",
+   "expand": "fill"
+  },
+  "Annotate.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1160,
+   "title": "Annotation workspace",
+   "page": "data",
+   "expand": "fill"
+  },
+  "Augment.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1240,
+   "title": "Data augmentation",
+   "page": "data",
+   "expand": "fill"
+  },
+  "Login.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Sign in · Interactive background",
+   "page": "login",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Arena.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 2122,
+   "title": "Arena leaderboards · RoboDojo first, every result ranked, filters",
+   "page": "arena",
+   "expand": "fill"
+  },
+  "ArenaModel.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 2240,
+   "title": "Arena model · metadata, hardware, checkpoints and protocol",
+   "page": "arena",
+   "expand": "fill"
+  },
+  "ArenaCompare.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1820,
+   "title": "Arena compare · protocol, intervals, hardware, specifications",
+   "page": "arena",
+   "expand": "fill"
+  },
+  "ArenaSources.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 1760,
+   "title": "Arena sources · pull, review, conflicts, change log",
+   "page": "arena",
+   "expand": "fill"
+  },
+  "ArenaParts.dc.html": {
+   "x": 12160,
+   "y": 0,
+   "w": 1440,
+   "h": 1900,
+   "title": "Arena parts · cells, ranks, icon sizes",
+   "page": "arena"
+  },
+  "ArenaMark.dc.html": {
+   "x": 13680,
+   "y": 0,
+   "w": 64,
+   "h": 64,
+   "title": "Component · Family mark",
+   "page": "arena"
+  },
+  "ArenaMatrix.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 2200,
+   "title": "Arena overview · benchmark × model matrix (landing page)",
+   "page": "arena",
+   "expand": "fill"
+  },
+  "ArenaFlow.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1760,
+   "title": "Arena navigation · entry points and levels",
+   "page": "arena"
+  },
+  "ArenaNav.dc.html": {
+   "x": 13680,
+   "y": 160,
+   "w": 1128,
+   "h": 120,
+   "title": "Component · Arena header",
+   "page": "arena"
+  },
+  "ArenaColumns.dc.html": {
+   "y": 0,
+   "w": 1440,
+   "page": "arena",
+   "x": 9120,
+   "h": 1260,
+   "title": "Arena columns · lab default plus your own choice"
+  },
+  "ArenaImport.dc.html": {
+   "y": 0,
+   "w": 1440,
+   "page": "arena",
+   "x": 10640,
+   "h": 1700,
+   "title": "Arena import · leaderboards and papers: parser, agent, match, review",
+   "expand": "fill"
+  },
+  "RAChat.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1880,
+   "title": "Conversation · full page, tasks, results and approval",
+   "page": "ra",
+   "expand": "fill"
+  },
+  "RAWidget.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1260,
+   "title": "Window on every page · page context, ask about a selection, launcher states",
+   "page": "ra"
+  },
+  "RARender.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 2720,
+   "title": "Result renderers · every kind and the fallback",
+   "page": "ra"
+  },
+  "RASettings.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 3520,
+   "title": "Settings · providers, models, tools, page context, memory",
+   "page": "ra",
+   "expand": "fill"
+  },
+  "RAFlow.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1420,
+   "title": "Architecture · pi agent service, events, API and rules",
+   "page": "ra"
+  },
+  "HWLibrary.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1541,
+   "title": "Library · robots, sensors and compute · connected and linked",
+   "page": "hardware",
+   "expand": "fill"
+  },
+  "HWAsset.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1840,
+   "title": "Model · standalone 3D view, kinematics, files and checks",
+   "page": "hardware",
+   "expand": "fill"
+  },
+  "HWDevices.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1020,
+   "title": "My devices · live switches, Spatial preview, scan results",
+   "page": "hardware",
+   "expand": "fill"
+  },
+  "HWLive.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1370,
+   "title": "Live in system · states, what Spatial draws, turning off, adding a device",
+   "page": "hardware"
+  },
+  "HWSources.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1270,
+   "title": "Sources and import · Isaac Sim, Menagerie, uploads, names and tags",
+   "page": "hardware",
+   "expand": "fill"
+  },
+  "HWNav.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1128,
+   "h": 120,
+   "title": "Component · hardware header",
+   "page": "hardware"
+  },
+  "RAIcon.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 3170,
+   "title": "Mark · RA arm bot (default) and antenna bot, construction, states, sizes and use",
+   "page": "ra"
+  },
+  "ErrorPage.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "page": "errors",
+   "title": "404 · full error page in the workbench"
+  },
+  "Errors.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 4960,
+   "page": "errors",
+   "title": "Error system · six pages, three.js motion, rules and smaller failures"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Icons.dc.html",
+  "Logo.dc.html",
+  "Components.dc.html",
+  "Feedback.dc.html",
+  "Sidebar.dc.html",
+  "Chart.dc.html",
+  "Badge.dc.html",
+  "Icon.dc.html",
+  "Mark.dc.html",
+  "Training.dc.html",
+  "Metrics.dc.html",
+  "Job.dc.html",
+  "Launch.dc.html",
+  "Benchmarks.dc.html",
+  "Compare.dc.html",
+  "Models.dc.html",
+  "Workcell.dc.html",
+  "Panels.dc.html",
+  "Depth.dc.html",
+  "Simulation.dc.html",
+  "Runs.dc.html",
+  "RunDetail.dc.html",
+  "Data.dc.html",
+  "DatasetInspector.dc.html",
+  "Annotate.dc.html",
+  "Augment.dc.html",
+  "DatasetBuilder.dc.html",
+  "Settings.dc.html",
+  "Mobile.dc.html",
+  "Login.dc.html",
+  "ArenaMatrix.dc.html",
+  "ArenaFlow.dc.html",
+  "Arena.dc.html",
+  "ArenaModel.dc.html",
+  "ArenaCompare.dc.html",
+  "ArenaSources.dc.html",
+  "ArenaColumns.dc.html",
+  "ArenaImport.dc.html",
+  "ArenaParts.dc.html",
+  "ArenaMark.dc.html",
+  "ArenaNav.dc.html",
+  "RAChat.dc.html",
+  "RAWidget.dc.html",
+  "RARender.dc.html",
+  "RASettings.dc.html",
+  "RAFlow.dc.html",
+  "RAIcon.dc.html",
+  "HWLibrary.dc.html",
+  "HWAsset.dc.html",
+  "HWDevices.dc.html",
+  "HWLive.dc.html",
+  "HWSources.dc.html",
+  "HWNav.dc.html",
+  "ErrorPage.dc.html",
+  "Errors.dc.html"
+ ],
+ "notes": {
+  "t-language": {
+   "x": 0,
+   "y": -300,
+   "text": "01 Design language · Colors, icons and logo",
+   "kind": "title1",
+   "maxW": 4480,
+   "page": "language"
+  },
+  "t-components": {
+   "x": 0,
+   "y": -300,
+   "text": "02 Components and feedback",
+   "kind": "title1",
+   "maxW": 3800,
+   "page": "components"
+  },
+  "t-training": {
+   "x": 0,
+   "y": -300,
+   "text": "03 Training · Metrics and benchmark tasks",
+   "kind": "title1",
+   "maxW": 6000,
+   "page": "training"
+  },
+  "t-bench": {
+   "x": 0,
+   "y": -300,
+   "text": "04 Benchmarks and experiments",
+   "kind": "title1",
+   "maxW": 4480,
+   "page": "bench"
+  },
+  "t-ops": {
+   "x": 0,
+   "y": -300,
+   "text": "05 Workbench and simulation · Redesigned screens",
+   "kind": "title1",
+   "maxW": 9040,
+   "page": "ops"
+  },
+  "t-data": {
+   "x": 0,
+   "y": -300,
+   "text": "06 Data · Previews, data pairs, annotation and augmentation",
+   "kind": "title1",
+   "maxW": 7520,
+   "page": "data"
+  },
+  "t-more": {
+   "x": 0,
+   "y": -300,
+   "text": "07 Settings and mobile",
+   "kind": "title1",
+   "maxW": 1910,
+   "page": "more"
+  },
+  "t-arena": {
+   "x": 0,
+   "y": -300,
+   "text": "09 Model arena · overview, navigation, leaderboards, compare, sources, columns, import",
+   "kind": "title1",
+   "maxW": 14808,
+   "page": "arena"
+  },
+  "t-ra": {
+   "x": 0,
+   "y": -300,
+   "text": "10 Research assistant · full page, window, renderers, settings, architecture, mark",
+   "kind": "title1",
+   "maxW": 9040,
+   "page": "ra"
+  },
+  "t-hardware": {
+   "x": 0,
+   "y": -300,
+   "text": "11 Hardware · library, model, my devices and live switch, sources",
+   "kind": "title1",
+   "maxW": 8728,
+   "page": "hardware"
+  },
+  "t-errors": {
+   "x": 0,
+   "y": -300,
+   "kind": "title1",
+   "maxW": 2960,
+   "page": "errors",
+   "text": "12 Errors · 404, 500, 403, offline, session ended, updating, with three.js arm scenes"
+  }
+ },
+ "designSystems": []
+}

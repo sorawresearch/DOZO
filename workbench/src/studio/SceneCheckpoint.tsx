@@ -1,0 +1,273 @@
+import { Banner, Icon, StatusBadge } from "../ui";
+import { Select } from "../ui/Select";
+import { usePoll } from "../data";
+import { graspTask } from "./worldTransfer";
+import { site } from "../site";
+import {
+  bytes,
+  checkpointTitle,
+  formatScore,
+  type Catalog,
+  type Checkpoint,
+} from "../research/eval/checkpointData";
+import { recordHref } from "../research/api";
+import { policyOutcome, sceneApi, studioHref, type SceneRun } from "./sceneApi";
+
+const heldOutScores = [
+  ["translation_rmse", "Translation RMSE", "m"],
+  ["rotation_rmse", "Rotation RMSE", "rad"],
+  ["token_accuracy", "Action-token accuracy", ""],
+  ["gripper_accuracy", "Gripper accuracy", ""],
+] as const;
+
+export function SceneCheckpoint({
+  catalog,
+  error,
+  sceneId,
+  checkpoint,
+  selectedId,
+  select,
+}: {
+  catalog: Catalog | null;
+  error: string;
+  sceneId: string;
+  checkpoint?: Checkpoint;
+  selectedId: string;
+  select: (id: string) => void;
+}) {
+  const records = catalog?.checkpoints.filter((c) => !c.card.trashed && !c.card.purged) ?? [];
+  const compatible = records.filter((c) => c.scene_policy?.compatible);
+  const unavailable = records.filter((c) => !c.scene_policy?.compatible);
+  const source = checkpoint?.scene_input;
+  const sourceRun = usePoll<SceneRun>(
+    source ? sceneApi + "/runs/" + source.run_id : null,
+    site.ui.tasks_poll_ms,
+    0,
+    false,
+  );
+  const manifest = usePoll<{ instruction?: string }>(
+    sourceRun.data?.demonstrations || null,
+    site.ui.tasks_poll_ms,
+    0,
+    false,
+  );
+  const benchmark = checkpoint?.benchmarks.find((b) => b.kind === "offline");
+  return (
+    <section className="studio-checkpoint" aria-label="Policy checkpoint">
+      <label className="field">
+        <span>Policy checkpoint</span>
+        <Select
+          aria-label="Policy checkpoint"
+          value={checkpoint?.id ?? ""}
+          onValueChange={select}
+          disabled={!compatible.length}
+        >
+          <option value="">
+            {!catalog
+              ? "Loading checkpoints…"
+              : compatible.length
+                ? "Choose a compatible checkpoint"
+                : "No compatible checkpoints"}
+          </option>
+          {compatible.map((c) => (
+            <option key={c.id} value={c.id}>
+              {checkpointTitle(c)}
+              {c.scene_input?.scene_id === sceneId ? " · This scene" : ""}
+            </option>
+          ))}
+        </Select>
+      </label>
+      {error && <Banner tone="warn">{error}</Banner>}
+      {selectedId && !checkpoint && catalog && (
+        <Banner tone="warn">
+          The selected checkpoint is no longer available. Choose another checkpoint.
+        </Banner>
+      )}
+      {catalog && !compatible.length && (
+        <p className="label">
+          Record robot demonstrations and fine-tune a compatible scene policy to create a checkpoint.
+        </p>
+      )}
+      {checkpoint && (
+        <div className="studio-model-card">
+          <div className="studio-model-title">
+            <Icon name="checkpoint" size={18} />
+            <strong>{checkpoint.base_model || checkpoint.label}</strong>
+            <span className="studio-pill">Scene compatible</span>
+          </div>
+          {manifest.data?.instruction && (
+            <p className="studio-instruction">
+              <span>Task instruction</span>
+              {manifest.data.instruction}
+            </p>
+          )}
+          {(manifest.error || sourceRun.error) && (
+            <Banner tone="warn">Training instruction unavailable. {manifest.error || sourceRun.error}</Banner>
+          )}
+          <dl className="studio-facts">
+            <div>
+              <dt>Adapter size</dt>
+              <dd>{bytes(checkpoint.bytes)}</dd>
+            </div>
+            <div>
+              <dt>Validation action MAE</dt>
+              <dd>{formatScore("action_mae", checkpoint.metrics.action_mae)}</dd>
+            </div>
+            <div>
+              <dt>Validation frames</dt>
+              <dd>{formatScore("samples", checkpoint.metrics.samples)}</dd>
+            </div>
+          </dl>
+          <details className="studio-model-details">
+            <summary>Checkpoint details</summary>
+            <dl>
+              <dt>Action schema</dt>
+              <dd>{checkpoint.scene_policy?.action_schema || "Unavailable"}</dd>
+              <dt>Checkpoint SHA-256</dt>
+              <dd>
+                <code>{checkpoint.digest}</code>
+              </dd>
+              {source && (
+                <>
+                  <dt>Training data</dt>
+                  <dd>
+                    <a href={studioHref(source.scene_id, source.run_id)} target="_top">
+                      {source.scene_id === sceneId ? "This scene" : "Another scene"} · recording{" "}
+                      {source.run_id.slice(-6)}
+                    </a>
+                  </dd>
+                </>
+              )}
+            </dl>
+            <section aria-label="Held-out checkpoint scores" className="studio-heldout">
+              <h4>Held-out checkpoint scores</h4>
+              {benchmark ? (
+                <>
+                  <p>
+                    {benchmark.label} ·{" "}
+                    {benchmark.samples == null
+                      ? "Sample count unavailable"
+                      : benchmark.samples + " scored frames"}
+                  </p>
+                  <dl>
+                    {heldOutScores.map(([key, label, unit]) => {
+                      const value = benchmark.metrics[key];
+                      return (
+                        <div key={key}>
+                          <dt>{label}</dt>
+                          <dd>
+                            {typeof value === "number" && Number.isFinite(value)
+                              ? formatScore(key, value) + (unit ? " " + unit : "")
+                              : "Unavailable"}
+                          </dd>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                </>
+              ) : (
+                <p>No completed held-out benchmark for this checkpoint.</p>
+              )}
+            </section>
+            <div className="studio-runlinks">
+              <a href={recordHref("training", { job: checkpoint.id })} target="_top">
+                Training record
+              </a>
+              {benchmark && (
+                <a href={recordHref("training", { job: benchmark.id })} target="_top">
+                  Held-out benchmark · {benchmark.samples ?? "—"} samples
+                </a>
+              )}
+            </div>
+          </details>
+        </div>
+      )}
+      {unavailable.length > 0 && (
+        <details className="studio-model-details">
+          <summary>Unavailable checkpoints ({unavailable.length})</summary>
+          <ul>
+            {unavailable.map((c) => (
+              <li key={c.id}>
+                <strong>{checkpointTitle(c)}</strong> ·{" "}
+                {c.scene_policy?.reason || "Scene action compatibility has not been verified."}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+export function PolicyResult({ run }: { run: SceneRun }) {
+  const m = run.metrics;
+  const outcome = policyOutcome(run);
+  const cells: [string, number | undefined, string, number][] = [
+    ["Minimum held lift", m?.minimum_hold_lift_mm, " mm", 1],
+    ["Bilateral contact fraction", m?.bilateral_hold_fraction, "", 3],
+    ["Held table contacts", m?.table_contact_steps, " steps", 0],
+    ["Hold duration", m?.hold_seconds, " s", 2],
+    ["Policy steps", m?.policy_steps, "", 0],
+    ["Mean inference", m?.mean_inference_ms, " ms", 0],
+    ["Tool path", m?.tcp_path_length_m, " m", 3],
+    ["Mean tracking error", m?.mean_tracking_error_m, " m", 3],
+    ["Maximum excursion", m?.max_excursion_m, " m", 3],
+  ];
+  if (run.task_id !== graspTask) {
+    cells.push(
+      ["Left excursion", m?.left_excursion_m, " m", 3],
+      ["Return error", m?.return_error_m, " m", 3],
+    );
+  }
+  return (
+    <section className="studio-policy-result" aria-label="Policy test results">
+      <header>
+        <h3>{run.mode === "control" ? "Open-jaw control" : "Policy test"}</h3>
+        {outcome && <StatusBadge status={m?.task_success == null ? "unfinalized" : (run.mode === "control" ? !m.task_success : m.task_success) ? "completed" : "failed"} label={outcome} />}
+      </header>
+      {run.instruction && <p>{run.instruction}</p>}
+      {run.task_id === graspTask && (run.state === "running" || run.state === "starting") && (
+        <p className="label">Lift and contact measurements appear after the final hold.</p>
+      )}
+      <dl className="studio-facts">
+        {cells
+          .filter(([, v]) => typeof v === "number" && Number.isFinite(v))
+          .map(([key, v, unit, digits]) => (
+            <div key={key}>
+              <dt>{key}</dt>
+              <dd>
+                {v!.toFixed(digits)}
+                {unit}
+              </dd>
+            </div>
+          ))}
+      </dl>
+      <div className="studio-runlinks">
+        {run.checkpoint_id && (
+          <a
+            target="_top"
+            href={recordHref("training", { job: run.checkpoint_id })}
+            title={run.checkpoint_digest || undefined}
+          >
+            Checkpoint · {run.checkpoint_id.slice(-6)}
+          </a>
+        )}
+        {run.policy_data && (
+          <a href={run.policy_data} download="rollout.npz">
+            Download rollout NPZ
+          </a>
+        )}
+        {run.policy_log && (
+          <a href={run.policy_log} target="_blank" rel="noreferrer">
+            Inference log
+          </a>
+        )}
+        {run.trace && (
+          <a href={run.trace} target="_blank" rel="noreferrer">
+            Policy action trace
+          </a>
+        )}
+      </div>
+    </section>
+  );
+}

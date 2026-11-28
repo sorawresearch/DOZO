@@ -1,0 +1,6 @@
+{
+  "checkpoint": "/opt/dozo/models/openvla-7b",
+  "unnorm_key": "bridge_orig",
+  "device": "cuda:0",
+  "dtype": "bfloat16"
+}

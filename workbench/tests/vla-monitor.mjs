@@ -1,0 +1,464 @@
+import { choose, selectedValue } from "./controls.mjs";
+// Browser contract tests on a disposable server. Route interception keeps fixture runs off the real compute queue.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { checkRolloutCamera } from "./rollout-camera.mjs";
+import { chromium } from "playwright-core";
+import { checkFoundationTraining } from "./foundation-training.mjs";
+import { checkTrainingReader } from "./training-reader.mjs";
+const { origin } = JSON.parse(process.argv[2]);
+assert.equal(new URL(origin).hostname, "127.0.0.1");
+const browser = await chromium.launch({ channel: "chrome" });
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  page.setDefaultTimeout(9000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const profile = await (
+    await page.request.get(origin + "/api/training/vla")
+  ).json();
+  const research = (
+    await (await page.request.get(origin + "/api/research/config")).json()
+  ).revision;
+  await checkFoundationTraining(browser, { origin, profile, research });
+  const revision = "test-vla-revision";
+  const parent = "vla-" + "a".repeat(32),
+    comparison = "vla-" + "e".repeat(32),
+    simulation = "vla-" + "b".repeat(32),
+    offline = "vla-" + "c".repeat(32),
+    submitted = "vla-" + "d".repeat(32);
+  const ids = [parent, comparison, simulation, offline];
+  const runs = {};
+  const train = profile.recipes[0],
+    sim = profile.suites.find((s) => s.kind === "simulation"),
+    held = profile.suites.find((s) => s.kind === "offline");
+  for (const [id, suite] of [
+    [parent, null],
+    [simulation, sim],
+    [offline, held],
+  ]) {
+    runs[id] = {
+      id,
+      kind: suite ? "benchmark" : "finetune",
+      label: suite?.label || train.label,
+      state: "completed",
+      created_at: 100,
+      updated_at: 101,
+      recipe: suite ? null : train.id,
+      suite: suite?.id || null,
+      parent_id: suite ? parent : null,
+      has_checkpoint: !suite,
+      history: [],
+      report: null,
+      benchmark: null,
+      artifact_links: {},
+    };
+  }
+  runs[parent].history = [1, 2, 3].map((step) => ({
+    step,
+    elapsed_s: 0.5 * step,
+    train_loss: 1 / step,
+    token_accuracy: step / 4,
+    action_mae: 1 / (step + 3),
+    peak_vram_gib: 12,
+  }));
+  runs[parent].report = {
+    evaluation: {
+      base: {
+        samples: 3,
+        valid_samples: 3,
+        token_accuracy: 0.2,
+        action_mae: 0.4,
+        per_axis_mae: Array(7).fill(0.4),
+      },
+      adapted: {
+        samples: 3,
+        valid_samples: 3,
+        token_accuracy: 0.3,
+        action_mae: 0.35,
+        per_axis_mae: Array(7).fill(0.35),
+      },
+    },
+  };
+  const task = {
+    id: "known",
+    label: "Place the bowl on the plate",
+    planned_episodes: 2,
+    episodes: 1,
+    samples: 9,
+    successes: 0,
+    errors: 1,
+    metrics: { success_rate: 0, mean_episode_steps: 9, mean_inference_ms: 150 },
+    trials: [
+      {
+        initial_state: 49,
+        status: "scored",
+        success: false,
+        steps: 9,
+        termination: "horizon",
+        replay: "replays/task-0-init-49.mp4",
+      },
+    ],
+  };
+  runs[simulation].benchmark = {
+    ...task,
+    label: sim.label,
+    suite: sim.id,
+    kind: "simulation",
+    tasks: [task],
+  };
+  runs[simulation].artifact_links = {
+    "replays/task-0-init-49.mp4":
+      "/api/training/vla/runs/" +
+      simulation +
+      "/files/replays/task-0-init-49.mp4",
+  };
+  const paired = {
+    ...task,
+    metrics: {
+      token_accuracy: 0.25,
+      translation_rmse: 0.52,
+      rotation_rmse: 0.32,
+      gripper_accuracy: 0,
+      valid_action_fraction: 1,
+    },
+    base_metrics: { token_accuracy: 0.2, translation_rmse: 0.6 },
+  };
+  runs[offline].benchmark = {
+    ...paired,
+    label: held.label,
+    suite: held.id,
+    kind: "offline",
+    description: held.description,
+    tasks: [paired],
+  };
+  runs[parent].created_at = Date.now() / 1000 + 1;
+  runs[comparison] = {
+    ...runs[parent],
+    id: comparison,
+    label: "OpenVLA comparison fixture",
+    created_at: runs[parent].created_at - 60,
+    // Non-overlapping timestamps and an explicit missing value distinguish the
+    // two real axes from aligning records by array position or inserting zero.
+    history: [
+      { step: 1, elapsed_s: 0.3, train_loss: 7.5, token_accuracy: null },
+      { step: 4, elapsed_s: 1.8, train_loss: 5.5, token_accuracy: 0.5 },
+    ],
+  };
+  runs[simulation].created_at = runs[parent].created_at + 2;
+  runs[offline].created_at = runs[parent].created_at + 3;
+  let publishCheckpoint = false, failComparisonOnce = false;
+  const requests = [];
+  await page.route("**/api/training/vla**", async (route) => {
+    const req = route.request(),
+      parts = new URL(req.url()).pathname.split("/");
+    if (req.method() === "POST") {
+      assert.equal(req.headers()["x-dozo-config"], research);
+      assert.equal(req.headers()["x-dozo-vla-config"], revision);
+      assert.equal(req.headers()["x-workcell-action"], "train");
+      requests.push(req.postDataJSON());
+      if (parts.at(-1) === "cancel") {
+        runs[submitted].state = "cancelled";
+        return route.fulfill({ json: runs[submitted] });
+      }
+      runs[submitted] = {
+        ...runs[parent],
+        id: submitted,
+        state: "starting",
+        kind: req.postDataJSON().kind,
+        has_checkpoint: false,
+        history: [],
+        report: null,
+      };
+      if (!ids.includes(submitted)) ids.push(submitted);
+      return route.fulfill({ status: 202, json: runs[submitted] });
+    }
+    if (parts.length === 4)
+      return route.fulfill({
+        json: {
+          ...profile,
+          execution: { ddp_available:true, default_gpu_index:0, default_wall_time_s:3600, max_wall_time_s:86400,
+            devices:[0,2].map(i => ({index:i,uuid:"GPU-fixture-"+i,name:"Fixture CUDA",ready:true,memory_mib:24576})) },
+          // The disposable local node has no weights. This fixture supplies the
+          // GPU trainer, so its recipe and its node must both report ready.
+          recipes: profile.recipes.map(recipe => recipe.id === train.id
+            ? {...recipe, readiness: {ready:true, message:"Fixture GPU ready"}} : recipe),
+          revision,
+          operator: true,
+          runs: ids.map((i) =>
+            i === parent && !publishCheckpoint
+              ? { ...runs[i], state: "running", has_checkpoint: false }
+              : runs[i],
+          ),
+          readiness: { ready: true, message: "Ready" },
+        },
+      });
+    if (parts[5] === comparison && failComparisonOnce) {
+      failComparisonOnce = false;
+      return route.fulfill({ status: 503, json: { error: "Temporarily unavailable" } });
+    }
+    return route.fulfill({ json: runs[parts[5]] || {} });
+  });
+  await checkRolloutCamera(page, { origin, runs, simulation });
+  await checkTrainingReader(page, { origin, parent, comparison, sim, held });
+  assert.deepEqual(requests, []);
+  await page.goto(origin + "/workbench/?view=runs#training");
+  const resultsPanel = page.getByRole("region", {
+    name: "Task benchmarks",
+    exact: true,
+  });
+  await resultsPanel.waitFor();
+  assert.equal(
+    await resultsPanel
+      .getByRole("button", { name: "Run benchmark", exact: true })
+      .count(),
+    0,
+  );
+  publishCheckpoint = true;
+  await resultsPanel
+    .getByRole("button", { name: "Run benchmark", exact: true })
+    .waitFor();
+  await page.goto(origin + "/workbench/?job=" + parent + "#training");
+  const metrics = page.getByRole("region", {
+    name: "Training metrics",
+    exact: true,
+  });
+  await metrics
+    .getByRole("button", { name: "Expand Training loss", exact: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Training loss" })
+    .getByRole("img")
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await metrics.getByRole("button", { name: "Time", exact: true }).click();
+  await metrics
+    .getByRole("img", { name: /Training loss.+elapsed time/ })
+    .waitFor();
+  await metrics
+    .getByRole("button", { name: "Hide Training loss", exact: true })
+    .click();
+  assert.equal(
+    await metrics.getByRole("button", { name: "Expand Training loss" }).count(),
+    0,
+  );
+  await metrics
+    .getByRole("button", { name: "Customize metric charts" })
+    .click();
+  await page
+    .getByRole("checkbox", { name: "Training loss", exact: true })
+    .check();
+  await page
+    .getByRole("button", { name: "Move Action token accuracy up" })
+    .click();
+  await page.keyboard.press("Escape");
+  await metrics.getByRole("button", { name: "Expand Training loss" }).waitFor();
+  const cards = metrics.locator(".tl-chart");
+  const ordered = await cards.locator("h3").allTextContents();
+  await cards.nth(0).locator(".tl-drag").dragTo(cards.nth(1));
+  const moved = await cards.locator("h3").allTextContents();
+  assert.deepEqual(moved.slice(0, 2), [ordered[1], ordered[0]]);
+  await metrics.getByRole("button", { name: "Hide Training metrics" }).click();
+  await page.getByRole("button", { name: "Panels", exact: true }).click();
+  await page
+    .getByRole("checkbox", { name: "Training metrics", exact: true })
+    .check();
+  await page.keyboard.press("Escape");
+  await metrics.waitFor();
+  const benchmarks = page.getByRole("region", {
+    name: "Task benchmarks",
+    exact: true,
+  });
+  await choose(benchmarks
+    .getByRole("combobox", { name: "Suite", exact: true }), sim.id);
+  await benchmarks.getByRole("button", { name: task.label }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Replay initial state/ })
+    .click();
+  await page.getByRole("dialog").locator("video").waitFor();
+  await page.keyboard.press("Escape");
+  await choose(benchmarks
+    .getByRole("combobox", { name: "Suite", exact: true }), held.id);
+  await benchmarks.getByRole("button", { name: task.label }).click();
+  const detail = page.getByRole("dialog");
+  await detail.getByText("Translation RMSE", { exact: true }).waitFor();
+  await detail.getByText(held.description, { exact: true }).waitFor();
+  assert.equal(
+    await detail.getByText("Task success", { exact: true }).count(),
+    0,
+  );
+  await page.keyboard.press("Escape");
+  await benchmarks
+    .getByRole("button", { name: "Run benchmark", exact: true })
+    .click();
+  let launcher = page.getByRole("dialog", { name: "Run task benchmark" });
+  assert.equal(
+    await selectedValue(launcher
+      .getByRole("combobox", { name: "Benchmark suite", exact: true })),
+    held.id,
+  );
+  await launcher.getByRole("button", { name: "Start benchmark" }).click();
+  await page.waitForURL(
+    (url) =>
+      url.hash === "#training" && url.searchParams.get("job") === submitted,
+  );
+  assert.deepEqual(requests.pop(), {
+    kind: "benchmark",
+    suite: held.id,
+    parent_id: parent, gpu_indices:[0], wall_time_s:3600,
+  });
+  await page.getByRole("button", { name: "Cancel run", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm cancellation" }).click();
+  await page
+    .getByRole("article", { name: "VLA run details" })
+    .getByText("Cancelled", { exact: true })
+    .waitFor();
+  // Fine-tuning opens as a page inside Manage runs.
+  await page
+    .getByRole("button", { name: "Fine-tune OpenVLA", exact: true })
+    .click();
+  await page.waitForURL(
+    (url) => url.hash === "#training" && url.searchParams.get("launch") === "new",
+  );
+  await page
+    .getByRole("heading", { name: "Fine-tune OpenVLA", level: 1 })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByRole("radiogroup", { name: "Training recipe" })
+      .getByRole("radio", { checked: true })
+      .inputValue(),
+    train.id,
+  );
+  await choose(page.getByRole("combobox", {name:"GPU device"}), "2");
+  await choose(page.getByRole("combobox", {name:"Execution mode"}), "ddp");
+  await page.getByLabel("Wall time limit (seconds)").fill("480");
+  assert.equal(await page.getByRole("checkbox", {name:/GPU 2/}).isChecked(), true);
+  await page.getByRole("button", { name: "Start fine-tuning" }).click();
+  await page.getByRole("button", { name: "Cancel run", exact: true }).waitFor();
+  assert.deepEqual(requests.pop(), { kind: "finetune", recipe: train.id, gpu_indices:[0,2], wall_time_s:480 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(origin + "/workbench/?job=" + parent + "#training");
+  await metrics.getByRole("button", { name: "Expand Training loss" }).waitFor();
+  assert.equal(
+    await page
+      .locator("html")
+      .evaluate((el) => el.scrollWidth - el.clientWidth),
+    0,
+  );
+  // Partial attempts remain visible in the matrix, without a winner claim in the summary.
+  await page.goto(origin + "/workbench/?suite=" + sim.id + "#benchmarks");
+  const suiteSummary = page.getByRole("region", {name:"Suite summary"});
+  await suiteSummary.getByText("Latest completed · success").waitFor();
+  await suiteSummary.getByText("No complete report yet").waitFor();
+  assert.equal(await suiteSummary.getByText(/Best checkpoint/).count(),0);
+  Object.assign(runs[offline].benchmark, {status:"completed", episodes:2, planned_episodes:2, errors:0});
+  await page.goto(origin + "/workbench/?suite=" + held.id + "#benchmarks");
+  await suiteSummary.getByText("points, on the same 9 frames").waitFor();
+  const reportPath = origin + "/api/training/vla/runs/" + offline;
+  let releaseReport;
+  const heldReport = new Promise(resolve => { releaseReport = resolve; });
+  await page.route(reportPath, async route => {
+    await heldReport;
+    return route.fulfill({status:503, json:{error:"Report storage temporarily unavailable"}});
+  });
+  const previousSummary = await suiteSummary.innerText();
+  const readingReport = page.waitForRequest(reportPath);
+  const refreshReports = () => page.evaluate(() => window.dispatchEvent(new CustomEvent("dozo:catalog-write", {detail:"/api/training/vla"})));
+  runs[offline].updated_at++;
+  await refreshReports();
+  await readingReport;
+  assert.equal(await suiteSummary.innerText(), previousSummary, "An announced revision must preserve the measured suite result");
+  const missedReport = page.waitForResponse(r => r.url() === reportPath && r.status() === 503);
+  releaseReport();
+  await missedReport;
+  await suiteSummary.getByText("points, on the same 9 frames").waitFor();
+  await page.unroute(reportPath);
+  runs[offline].updated_at++;
+  const restoredReport = page.waitForResponse(r => r.url() === reportPath && r.ok());
+  await refreshReports();
+  await restoredReport;
+
+  // Preserve the latest attempted run when it has no report. CSV identifies
+  // both the fitted checkpoint and the exact evaluation, including a failed attempt.
+  const failed = "vla-" + "f".repeat(32);
+  runs[failed] = {...runs[offline], id:failed, parent_id:comparison, state:"failed", benchmark:null};
+  ids.push(failed);
+  await page.reload();
+  await suiteSummary.getByText("points, on the same 9 frames").waitFor();
+  const failedLink = page.getByRole("link", {name:"Benchmark · failed"});
+  await failedLink.waitFor();
+  assert.ok((await failedLink.getAttribute("href")).includes(failed));
+  assert.equal(await page.getByText(/Not evaluated on this suite.*comparison fixture/).count(), 0);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button",{name:"Export CSV"}).click();
+  const csv = await readFile(await (await download).path(),"utf8");
+  assert.ok(csv.includes("," + parent + "," + offline + ",completed,"));
+  assert.ok(csv.includes("," + comparison + "," + failed + ",failed,"));
+  failComparisonOnce = true;
+  // A directional MAE comparison requires the same frames and action scaling.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const compareUrl = origin + "/workbench/?runs=" + parent + "," + comparison + "#compare";
+  Object.assign(runs[parent].report, { validation_samples: 3, dataset_sha256: "1".repeat(64), normalization_sha256: "2".repeat(64) });
+  runs[comparison].report = structuredClone(runs[parent].report);
+  runs[comparison].report.dataset_sha256 = "3".repeat(64);
+  runs[comparison].report.evaluation.adapted.action_mae = 0.125;
+  const mae = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Normalized action MAE", exact: true }) });
+  const raw = mae.getByRole("cell").last();
+  await page.goto(compareUrl);
+  await raw.getByText("0.125", {exact:true}).waitFor();
+  await page.getByText(/Raw scores are shown for different or unverified/).waitFor();
+  assert.equal(await mae.locator(".delta, .best").count(), 0);
+  runs[comparison].report.dataset_sha256 = runs[parent].report.dataset_sha256;
+  await page.reload();
+  await mae.getByTitle("Better than the first checkpoint").waitFor();
+  runs[comparison].report.evaluation.adapted.valid_samples = 2;
+  await page.reload();
+  await raw.getByText("0.125", {exact:true}).waitFor();
+  assert.equal(await mae.locator(".delta, .best").count(), 0);
+  // Two archived recordings remain cold until the operator scrubs or plays them.
+  const partner = "vla-" + "8".repeat(32);
+  runs[partner] = structuredClone(runs[simulation]);
+  Object.assign(runs[partner], {id:partner, parent_id:comparison});
+  const clip = task.trials[0].replay;
+  runs[partner].artifact_links[clip] = "/api/training/vla/runs/" + partner + "/files/" + clip;
+  ids.push(partner);
+  const mediaReads = new Set();
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.includes("/files/replays/")) mediaReads.add(path);
+  });
+  const linkedUrl = new URL(compareUrl);
+  linkedUrl.searchParams.set("suite", sim.id);
+  await page.goto(linkedUrl.href);
+  await page.reload();
+  const pairedReplays = page.getByRole("region", {name:"Same task, same start"});
+  await pairedReplays.locator("video").nth(1).waitFor();
+  assert.deepEqual(await pairedReplays.locator("video").evaluateAll(list => list.map(v => v.readyState)),[0,0]);
+  assert.equal(mediaReads.size, 0);
+  const slider = pairedReplays.getByRole("slider",{name:"Step"});
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(() => {
+    const list = Array.from(document.querySelectorAll(".ev-replays video"));
+    return list.length === 2 && list.every(v => v.videoWidth === 16 && v.currentTime > 0)
+      && Math.abs(list[0].currentTime - list[1].currentTime) < 0.05;
+  });
+  assert.equal(mediaReads.size,2);
+  await page.reload();
+  await pairedReplays.locator("video").nth(1).waitFor();
+  await pairedReplays.locator("media-play-button").click();
+  await page.waitForFunction(() => {
+    const list = Array.from(document.querySelectorAll(".ev-replays video"));
+    return list.length === 2 && list.every(v => !v.paused && v.videoWidth === 16);
+  });
+  assert.deepEqual(errors, []);
+  console.log(
+    "Passed training overview, metric comparison and permalinks, desktop/mobile navigation, live simulator camera, episode replay, benchmark suites, run submission and cancellation.",
+  );
+} finally {
+  await browser.close();
+}

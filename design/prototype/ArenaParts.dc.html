@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Arena parts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.h2{margin:0;font-size:15px;line-height:22px;font-weight:600}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;position:relative;overflow:hidden}
+.btnp{height:36px;padding:0 14px;border:0;border-radius:12px;background:#EDE9E0;color:#151412;font:600 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:999px;font:500 12px/1 Figtree,sans-serif;white-space:nowrap}
+.prov{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:6px;font:500 10px/1 'JetBrains Mono',Menlo,monospace;white-space:nowrap}
+.cell{width:64px;height:38px;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;overflow:hidden;font:500 13px/1 'JetBrains Mono',Menlo,monospace;color:#EDE9E0}
+.cell .bar{position:absolute;left:0;bottom:0;height:2px}
+.corner{position:absolute;top:0;right:0;width:0;height:0;border-style:solid;border-color:transparent;border-width:0 9px 9px 0}
+.mk{position:absolute;top:2px;right:4px;font:600 10px/1 'JetBrains Mono',Menlo,monospace}
+.cap{font-size:11px;line-height:14px;color:#8E8980;text-align:center}
+.fchip{height:30px;padding:0 10px;border:1px solid #EDE9E02E;border-radius:999px;color:#B3AEA4;font:500 12px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.fchip.on{border-color:#A5B1FF80;background:#A5B1FF14;color:#EDE9E0}
+.achip{height:26px;padding:0 6px 0 10px;border-radius:8px;background:#201F1D;border:1px solid #EDE9E017;color:#EDE9E0;font:500 12px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.fit{display:inline-flex;align-items:center;gap:3px}
+.fit i{width:10px;height:10px;border-radius:2px;display:inline-block}
+.opt{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;font-size:13px}
+.radio{width:14px;height:14px;border-radius:999px;border:1.5px solid #EDE9E04D;display:inline-flex;align-items:center;justify-content:center;flex:none}
+@keyframes pulse{50%{opacity:.45}}
+.sk{background:#EDE9E012;border-radius:6px;animation:pulse 1.4s ease-in-out infinite}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px; padding: 40px 48px 56px; display: flex; flex-direction: column; gap: 20px">
+  <div style="display: flex; align-items: baseline; gap: 14px"><h1 style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 600">Model arena · parts</h1><span class="lbl" style="font-size: 13px">Shared by the leaderboard, model, compare and sources pages</span></div>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start">
+
+    <section class="card">
+      <h2 class="h2">Score cell</h2>
+      <span class="lbl">An ivory number on an 18% tint of the score color, with a value bar along the bottom. Only the column the table is sorted by gets the full tile. The best value in each column is bold with an outline.</span>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <sc-for list="{{ scale }}" as="c" hint-placeholder-count="11"><span class="cell" style="background: {{ c.bg }}">{{ c.t }}<span class="bar" style="width: {{ c.w }}; background: {{ c.c }}"></span></span></sc-for>
+      </div>
+      <div style="height: 8px; border-radius: 3px; background: {{ legend }}"></div>
+      <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px 8px">
+        <sc-for list="{{ states }}" as="s" hint-placeholder-count="10">
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px">
+            <span class="cell" style="background: {{ s.bg }}; border: 1px {{ s.bs }} {{ s.bc }}; color: {{ s.fg }}; font-weight: {{ s.fw }}; box-shadow: {{ s.glow }}">{{ s.t }}<span class="m" style="font-size: 9px; color: #EDE9E0B3; margin-top: 2px">{{ s.ci }}</span><span class="bar" style="width: {{ s.w }}; background: {{ s.c }}"></span><span class="corner" style="border-right-color: {{ s.corner }}"></span><span class="mk" style="color: {{ s.mkc }}">{{ s.mk }}</span></span>
+            <span class="cap">{{ s.cap }}</span>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="h2">Filters</h2>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <span class="fchip">Size<dc-import name="Icon" n="down" s="12" c="#B3AEA4" hint-size="12px,12px"></dc-import></span>
+        <span class="fchip on">Fits · Simulation Computer · LoRA<dc-import name="Icon" n="down" s="12" hint-size="12px,12px"></dc-import></span>
+        <span class="fchip on">Comparable only<dc-import name="Icon" n="check" s="12" hint-size="12px,12px"></dc-import></span>
+      </div>
+      <div style="align-self: flex-start; width: 340px; margin-left: 64px; background: #292826; border: 1px solid #EDE9E02E; border-radius: 12px; box-shadow: 0 2px 2px #00000033, 0 24px 64px #00000099; padding: 8px; display: flex; flex-direction: column; gap: 2px">
+        <span class="lbl" style="padding: 6px 10px 4px">Fits on</span>
+        <sc-for list="{{ fitOpts }}" as="o" hint-placeholder-count="6">
+          <div class="opt" style="background: {{ o.bg }}; color: {{ o.fg }}"><span class="radio" style="border-color: {{ o.rb }}"><span style="width: 6px; height: 6px; border-radius: 999px; background: {{ o.rf }}"></span></span><span style="flex: 1 1 0">{{ o.t }}</span><span class="m lbl">{{ o.n }}</span></div>
+        </sc-for>
+        <label class="opt" style="border-top: 1px solid #EDE9E017; border-radius: 0; margin-top: 4px; padding-top: 10px; color: #B3AEA4"><span style="width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid #EDE9E04D"></span>Leave out tight and unclear fits</label>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: #100F0E66; border: 1px solid #EDE9E00D">
+        <span class="m" style="font-size: 12px">5 of 14 models</span><span class="lbl">·</span>
+        <span class="achip">Fits · Simulation Computer · LoRA<dc-import name="Icon" n="close" s="11" w="2" hint-size="11px,11px"></dc-import></span>
+        <span class="achip">Comparable only<dc-import name="Icon" n="close" s="11" w="2" hint-size="11px,11px"></dc-import></span>
+        <span class="lbl" style="color: #B3AEA4">Clear all</span>
+      </div>
+      <span class="lbl">Saved views: All models · Fine-tunes on the Simulation Computer · Runs on the Onboard Computer · Not reproduced yet · Reproduction gaps · Needs attention · Our checkpoints. Every filter is kept in the link.</span>
+    </section>
+
+    <section class="card">
+      <h2 class="h2">Fit, inputs and rank</h2>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 18px">
+        <span style="display: inline-flex; align-items: center; gap: 8px"><span class="fit"><i style="background: #86C9A4"></i><i style="background: #E0B865"></i><i style="border: 1px solid #EC8079"></i></span><span style="width: 1px; height: 12px; background: #EDE9E02E"></span><span class="fit"><i style="background: #86C9A4"></i><i style="background: #86C9A4"></i></span></span>
+        <span class="lbl">Simulation Computer: inference · LoRA · full, then Onboard Computer: bf16 · 4-bit</span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 14px" class="lbl">
+        <span style="display: inline-flex; align-items: center; gap: 6px"><span class="fit"><i style="background: #86C9A4"></i></span>Fits</span>
+        <span style="display: inline-flex; align-items: center; gap: 6px"><span class="fit"><i style="background: #E0B865"></i></span>Tight · within 15%</span>
+        <span style="display: inline-flex; align-items: center; gap: 6px"><span class="fit"><i style="border: 1px solid #8E8980"></i></span>Unclear · only a lower bound</span>
+        <span style="display: inline-flex; align-items: center; gap: 6px"><span class="fit"><i style="border: 1px solid #EC8079"></i></span>Does not fit</span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+        <span style="display: inline-flex; gap: 6px"><dc-import name="Icon" n="language" s="15" c="#D4CFC4" hint-size="15px,15px"></dc-import><dc-import name="Icon" n="camera" s="15" c="#D4CFC4" hint-size="15px,15px"></dc-import><dc-import name="Icon" n="gripper" s="15" c="#34322F" hint-size="15px,15px"></dc-import><dc-import name="Icon" n="arm" s="15" c="#34322F" hint-size="15px,15px"></dc-import></span>
+        <span class="lbl">Inputs: language · third-person camera · wrist camera · proprioception. Dim means not used.</span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+        <sc-for list="{{ medals }}" as="m" hint-placeholder-count="6"><span style="display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 26px; padding: 0 6px; border-radius: 999px; font: 600 12px/1 'JetBrains Mono', Menlo, monospace; background: {{ m.bg }}; color: {{ m.fg }}; box-shadow: {{ m.sh }}">{{ m.t }}</span></sc-for>
+        <span class="lbl">Medals in the ranked view only. =3 shares a rank within the 95% interval. ≠ is not ranked.</span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px">
+        <span class="m" style="font-size: 12px; display: inline-flex; align-items: center; gap: 5px"><span style="width: 6px; height: 6px; border-radius: 999px; background: #86C9A4"></span>−1.6</span>
+        <span class="m" style="font-size: 12px; display: inline-flex; align-items: center; gap: 5px"><span style="width: 6px; height: 6px; border-radius: 999px; background: #E0B865"></span>−2.9</span>
+        <span class="m" style="font-size: 12px; display: inline-flex; align-items: center; gap: 5px"><span style="width: 6px; height: 6px; border-radius: 999px; background: #EC8079"></span>−4.7</span>
+        <span class="lbl">Ours against published: within 2 · 2–4 lower · more than 4 lower</span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+        <span class="prov" style="background: #6FB1D61F; color: #6FB1D6">Stated · 1</span>
+        <span class="prov" style="background: #A5B1FF1F; color: #A5B1FF">Measured · L1</span>
+        <span class="prov" style="background: #EDE9E014; color: #B3AEA4">Estimated</span>
+        <span class="lbl">Where a spec came from</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="h2">Sources</h2>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+        <span class="m" style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 22px; border-radius: 6px; font-size: 11px; background: #EDE9E014">3</span>
+        <span class="m" style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 22px; border-radius: 6px; font-size: 11px; background: #A5B1FF24; color: #A5B1FF">L1</span>
+        <span class="chip" style="background: #EDE9E014; color: #B3AEA4">Self-reported</span>
+        <span class="chip" style="background: #6FB1D61F; color: #6FB1D6">Third-party</span>
+        <span class="chip" style="background: #A5B1FF1F; color: #A5B1FF">Our run</span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <sc-for list="{{ statuses }}" as="s" hint-placeholder-count="7"><span class="chip" style="background: {{ s.bg }}; color: {{ s.fg }}"><span style="width: 6px; height: 6px; border-radius: 999px; background: {{ s.fg }}"></span>{{ s.t }}</span></sc-for>
+      </div>
+      <span class="lbl">One set of state names on every page. A version change (arXiv v2 → v3, a new README commit, a new model card revision) counts as a change and is reviewed like one.</span>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+        <span class="btn"><dc-import name="Icon" n="retry" s="14" hint-size="14px,14px"></dc-import>Refresh results</span>
+        <span class="btn" style="padding-right: 4px; border-color: #A5B1FF4D; color: #B3AEA4"><dc-import name="Icon" n="running" s="14" c="#A5B1FF" hint-size="14px,14px"></dc-import>Pulling 4 of 10<span style="height: 24px; padding: 0 8px; border-radius: 7px; background: #292826; color: #EDE9E0; display: inline-flex; align-items: center; margin-left: 4px">Stop</span><span style="position: absolute; left: 0; bottom: 0; height: 2px; width: 40%; background: linear-gradient(90deg, #6FB1D6, #A5B1FF)"></span></span>
+        <span class="btn" style="border-color: #E0B86566"><dc-import name="Icon" n="warn" s="14" c="#E0B865" hint-size="14px,14px"></dc-import>2 values to review</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="h2">Icon sizes follow the text</h2>
+      <span class="lbl">An icon is about 1.2 times the height of the text beside it, and never smaller than 14 px. Family marks grow with their row.</span>
+      <sc-for list="{{ sizes2 }}" as="z" hint-placeholder-count="5">
+        <div style="display: grid; grid-template-columns: 150px 1fr 90px; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid #EDE9E00D">
+          <span class="lbl" style="font-size: 12px">{{ z.k }}</span>
+          <span style="display: inline-flex; align-items: center; gap: 8px; font-size: {{ z.fs }}; font-weight: {{ z.fw }}"><dc-import name="Icon" n="{{ z.icon }}" s="{{ z.s }}" c="#B3AEA4" hint-size="18px,18px"></dc-import>{{ z.t }}</span>
+          <span class="m lbl" style="text-align: right">{{ z.spec }}</span>
+        </div>
+      </sc-for>
+      <div style="display: flex; align-items: end; gap: 14px; padding-top: 4px">
+        <sc-for list="{{ markSizes }}" as="mk" hint-placeholder-count="4"><div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><dc-import name="ArenaMark" f="pi" s="{{ mk.s }}" hint-size="28px,28px"></dc-import><span class="cap">{{ mk.t }}</span></div></sc-for>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="h2">Publisher rank</h2>
+      <span class="lbl">Official leaderboards keep their own rank; the arena shows it in gold, with the board size. Papers get an arena rank.</span>
+      <div style="display: flex; flex-wrap: wrap; gap: 14px; align-items: end">
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span class="cell" style="width: 110px; height: 48px; background: repeating-linear-gradient(135deg, #46819C66 0 3px, #46819C2E 3px 6px); font-size: 15px; font-weight: 600">22.9<small style="display: block; font-size: 10px; color: #F2DC9A">#5/14</small></span><span class="cap">RoboDojo · publisher rank</span></div>
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span class="cell" style="width: 110px; height: 48px; background: linear-gradient(160deg, #E3CD8BD9, #E3CD8B73); font-size: 15px; font-weight: 600; box-shadow: 0 0 18px #E3CD8B55; border: 1px solid #F2DC9A">42.6<small style="display: block; font-size: 10px; color: #F2DC9A">#1/60</small></span><span class="cap">Leader of the board</span></div>
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span class="cell" style="width: 110px; height: 48px; background: linear-gradient(160deg, #E8D79AD9, #E8D79A73); font-size: 15px; font-weight: 600">96.9<small style="display: block; font-size: 10px; color: #EDE9E0B3">=1</small><b class="mk">≠</b></span><span class="cap">Arena rank, other protocol</span></div>
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span class="cell" style="width: 110px; height: 48px; background: linear-gradient(160deg, #46819CD9, #46819C73); font-size: 15px; font-weight: 600">11.4<small style="display: block; font-size: 10px; color: #F2DC9A">#28/60</small><i style="position: absolute; top: 5px; left: 6px; width: 6px; height: 6px; border-radius: 999px; background: #EDE9E099"></i></span><span class="cap">Result of a variant</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="h2">Family mark</h2>
+      <span class="lbl">The live page shows the organization's avatar from its Hugging Face page once it is cached; until then, a monogram in the family's colors. Ours uses the DOZO mark.</span>
+      <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px 8px">
+        <sc-for list="{{ fams }}" as="f" hint-placeholder-count="10">
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><dc-import name="ArenaMark" f="{{ f.id }}" s="36" hint-size="36px,36px"></dc-import><span class="cap">{{ f.name }}</span></div>
+        </sc-for>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="h2">Table states</h2>
+      <div style="display: flex; flex-direction: column; border: 1px solid #EDE9E017; border-radius: 12px; overflow: hidden">
+        <span class="lbl" style="padding: 8px 12px; background: #100F0E66">Loading</span>
+        <sc-for list="{{ skel }}" as="s" hint-placeholder-count="2">
+          <div style="display: grid; grid-template-columns: 30px 1fr repeat(4, 58px); gap: 8px; align-items: center; padding: 10px 12px; border-top: 1px solid #EDE9E00D"><span class="sk" style="height: 22px; border-radius: 999px"></span><span class="sk" style="height: 14px; width: {{ s.w }}"></span><span class="sk" style="height: 30px"></span><span class="sk" style="height: 30px"></span><span class="sk" style="height: 30px"></span><span class="sk" style="height: 30px"></span></div>
+        </sc-for>
+        <span class="lbl" style="padding: 8px 12px; background: #100F0E66; border-top: 1px solid #EDE9E017">No match</span>
+        <div style="display: flex; align-items: center; gap: 12px; padding: 16px 12px; border-top: 1px solid #EDE9E00D"><dc-import name="Icon" n="filter" s="18" c="#8E8980" hint-size="18px,18px"></dc-import><span style="flex: 1 1 0; color: #B3AEA4; font-size: 13px">No models match these filters. Bimanual models with a LIBERO result: none yet.</span><span class="btn" style="height: 28px; font-size: 12px">Clear filters</span></div>
+        <span class="lbl" style="padding: 8px 12px; background: #100F0E66; border-top: 1px solid #EDE9E017">Source problem</span>
+        <div style="display: flex; align-items: center; gap: 10px; padding: 12px; border-top: 1px solid #EDE9E00D; background: linear-gradient(90deg, #EC807914, transparent 70%)"><dc-import name="Icon" n="fail" s="16" c="#EC8079" hint-size="16px,16px"></dc-import><span style="flex: 1 1 0; font-size: 13px">1 source unreachable · showing its Nov 18 copy</span><span class="lbl" style="color: #B3AEA4">Open sources →</span></div>
+      </div>
+    </section>
+
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var STOPS = [[50, [38, 40, 66]], [70, [51, 64, 122]], [80, [63, 104, 166]], [88, [76, 152, 179]], [93, [98, 185, 166]], [96, [143, 211, 176]], [98.5, [240, 215, 140]]];
+    var hex = function (c) { return '#' + c.map(function (v) { return ('0' + Math.round(v).toString(16)).slice(-2); }).join(''); };
+    var tone = function (v) {
+      if (v <= STOPS[0][0]) return STOPS[0][1];
+      for (var i = 1; i < STOPS.length; i++) if (v <= STOPS[i][0]) { var a = STOPS[i - 1], b = STOPS[i], k = (v - a[0]) / (b[0] - a[0]); return a[1].map(function (x, j) { return x + (b[1][j] - x) * k; }); }
+      return STOPS[STOPS.length - 1][1];
+    };
+    var S = function (cap, v, o) {
+      o = o || {};
+      var c = v == null ? '#5F5B55' : hex(tone(v));
+      return {
+        cap: cap, t: o.t || (v == null ? '—' : v.toFixed(1)), c: c, w: v == null ? '0%' : ((v - 50) * 2) + '%', ci: o.ci || '',
+        bg: o.full ? 'linear-gradient(160deg, ' + c + 'CC, ' + c + '66)' : o.third ? 'repeating-linear-gradient(135deg, ' + c + '40 0 3px, ' + c + '1A 3px 6px)' : o.none ? 'transparent' : c + '2E',
+        bs: o.ours || o.dashed ? 'dashed' : 'solid', bc: o.ours ? '#A5B1FFAA' : o.dashed ? '#EDE9E01F' : o.best ? c + 'AA' : 'transparent',
+        fg: o.dev || o.none ? '#8E8980' : '#EDE9E0', fw: o.best ? 700 : 500, glow: o.best ? '0 0 16px ' + c + '44' : 'none',
+        corner: o.corner || 'transparent', mk: o.mk || '', mkc: o.mkc || '#E0B865'
+      };
+    };
+    return {
+      scale: [50, 60, 70, 75, 80, 85, 88, 90, 93, 96, 99].map(function (v) { var c = hex(tone(v)); return { t: v.toFixed(0), bg: c + '2E', c: c, w: ((v - 50) * 2) + '%' }; }),
+      legend: 'linear-gradient(90deg, ' + STOPS.map(function (s) { return hex(s[1]) + ' ' + ((s[0] - 50) * 2) + '%'; }).join(', ') + ')',
+      states: [
+        S('Published', 88.4), S('Best in column', 98.4, { best: true }), S('Sorted column', 97.1, { full: true, ci: '±0.7' }), S('Ours · dashed', 86.2, { ours: true }), S('Third-party run', 94.2, { third: true }),
+        S('Other protocol', 96.9, { dev: true, mk: '≠' }), S('Change to review', 92.4, { corner: '#E0B865' }), S('Unreachable', 81.0, { corner: '#EC8079' }), S('Older than 90 days', 78.9, { mk: '◷', mkc: '#8E8980' }), S('Partial run', null, { t: '1 of 4', none: true, dashed: true })
+      ],
+      fitOpts: [
+        { t: 'Any computer', n: '14', bg: 'transparent', fg: '#B3AEA4', rb: '#EDE9E04D', rf: 'transparent' },
+        { t: 'Simulation Computer · inference', n: '12', bg: 'transparent', fg: '#B3AEA4', rb: '#EDE9E04D', rf: 'transparent' },
+        { t: 'Simulation Computer · LoRA', n: '5', bg: '#A5B1FF1A', fg: '#EDE9E0', rb: '#A5B1FF', rf: '#A5B1FF' },
+        { t: 'Simulation Computer · full fine-tune', n: '3', bg: 'transparent', fg: '#B3AEA4', rb: '#EDE9E04D', rf: 'transparent' },
+        { t: 'Onboard Computer · bf16', n: '11', bg: 'transparent', fg: '#B3AEA4', rb: '#EDE9E04D', rf: 'transparent' },
+        { t: 'Onboard Computer · 10 Hz or faster', n: '3', bg: 'transparent', fg: '#B3AEA4', rb: '#EDE9E04D', rf: 'transparent' }
+      ],
+      medals: [
+        { t: '1', bg: 'linear-gradient(140deg, #F2DC9A, #D8C07E 50%, #A88A3E)', fg: '#1C170B', sh: '0 0 14px #D8C07E55' },
+        { t: '2', bg: 'linear-gradient(140deg, #FFFFFF, #D4CFC4 50%, #8E8980)', fg: '#151412', sh: 'none' },
+        { t: '=3', bg: 'linear-gradient(140deg, #F0B48F, #E39A72 50%, #B0603F)', fg: '#1E140F', sh: 'none' },
+        { t: '#5', bg: 'transparent', fg: '#8E8980', sh: 'none' },
+        { t: '≠', bg: 'transparent', fg: '#E0B865', sh: 'none' },
+        { t: '—', bg: 'transparent', fg: '#5F5B55', sh: 'none' }
+      ],
+      statuses: [['Current', '#86C9A41F', '#86C9A4'], ['Changed', '#E0B86524', '#E0B865'], ['Conflict', '#C99BD024', '#C99BD0'], ['Unreachable', '#EC807924', '#EC8079'], ['Reading', '#A5B1FF1F', '#A5B1FF'], ['Waiting', '#EDE9E014', '#B3AEA4'], ['Recorded', '#A5B1FF1F', '#A5B1FF']].map(function (s) { return { t: s[0], bg: s[1], fg: s[2] }; }),
+      fams: [['pi', 'Physical Intelligence'], ['stanford', 'Stanford'], ['berkeley', 'UC Berkeley'], ['hf', 'Hugging Face'], ['nvidia', 'NVIDIA'], ['tsinghua', 'Tsinghua'], ['shailab', 'Shanghai AI Lab'], ['xiaomi', 'Xiaomi'], ['dozo', 'Ours'], ['unknown', 'Not yet known']].map(function (f) { return { id: f[0], name: f[1] }; }),
+      skel: [{ w: '60%' }, { w: '42%' }],
+      sizes2: [
+        { k: 'Captions · 12 px', fs: '12px', fw: 400, icon: 'info', s: 14, t: 'Source 20 · edition Nov 18', spec: 'icon 14' },
+        { k: 'Body, rows · 13–14 px', fs: '14px', fw: 500, icon: 'search', s: 16, t: 'Models or publishers', spec: 'icon 16' },
+        { k: 'Tabs, buttons · 15 px', fs: '15px', fw: 500, icon: 'podium', s: 18, t: 'Leaderboards', spec: 'icon 18' },
+        { k: 'Card titles · 18 px', fs: '18px', fw: 600, icon: 'sliders', s: 20, t: 'Columns', spec: 'icon 20' },
+        { k: 'Page title · 22 px', fs: '22px', fw: 600, icon: 'table', s: 22, t: 'Model arena', spec: 'icon 22 in a 40 tile' }
+      ],
+      markSizes: [{ s: 20, t: 'chip 20' }, { s: 28, t: 'row 28' }, { s: 40, t: 'card 40' }, { s: 64, t: 'model page 64' }]
+    };
+  }
+}
+</script>
+</body>
+</html>

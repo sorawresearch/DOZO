@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Arena columns</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:36px;padding:0 14px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.btnp{height:36px;padding:0 16px;border:0;border-radius:12px;background:#EDE9E0;color:#151412;font:600 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:12px}
+.seg>*{height:30px;padding:0 12px;border:0;border-radius:9px;background:transparent;color:#B3AEA4;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.seg>.on{background:#292826;color:#EDE9E0}
+.box{display:inline-flex;flex:none;width:20px;height:20px;border-radius:5px;align-items:center;justify-content:center}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;font:500 12px/1 Figtree,sans-serif;white-space:nowrap}
+.tog{width:34px;height:20px;border-radius:999px;position:relative;flex:none}
+.tog i{position:absolute;top:3px;width:14px;height:14px;border-radius:999px}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #0A0A09; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px; display: flex; justify-content: flex-end; position: relative; overflow: hidden">
+  <div style="position: absolute; inset: 0; background: repeating-linear-gradient(90deg, #181716 0 120px, #1C1B1A 120px 124px); opacity: 0.35"></div>
+  <div style="position: absolute; left: 48px; top: 48px; display: flex; flex-direction: column; gap: 10px; opacity: 0.5">
+    <span style="font-size: 22px; font-weight: 600">Model arena · Overview</span>
+    <span class="lbl" style="font-size: 13px">The matrix stays visible behind the panel; changes apply as you make them.</span>
+  </div>
+
+  <aside role="dialog" aria-label="Columns" style="position: relative; width: 720px; min-height: 100vh; background: #201F1D; border-left: 1px solid #EDE9E02E; box-shadow: -24px 0 64px #000000AA; display: flex; flex-direction: column">
+    <div style="display: flex; align-items: center; gap: 12px; padding: 20px 24px 14px; border-bottom: 1px solid #EDE9E017">
+      <dc-import name="Icon" n="sliders" s="22" c="#A5B1FF" hint-size="22px,22px"></dc-import>
+      <div style="display: flex; flex-direction: column; flex: 1 1 0"><b style="font-size: 18px; line-height: 24px">Columns</b><span class="lbl" style="font-size: 13px">Which benchmarks the overview shows, and in what order</span></div>
+      <span style="display: inline-flex; width: 36px; height: 36px; border-radius: 10px; align-items: center; justify-content: center; border: 1px solid #EDE9E02E"><dc-import name="Icon" n="close" s="18" c="#B3AEA4" hint-size="18px,18px"></dc-import></span>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 24px; border-bottom: 1px solid #EDE9E017">
+      <span class="lbl" style="font-size: 13px">Editing</span>
+      <div class="seg"><button class="on"><dc-import name="Icon" n="user" s="15" hint-size="15px,15px"></dc-import>My view</button><button><dc-import name="Icon" n="lock" s="15" c="#B3AEA4" hint-size="15px,15px"></dc-import>Lab default</button></div>
+      <span class="lbl">The lab default (RoboDojo Sim, RoboDojo Real, LIBERO, RoboCasa) is set by administrators.</span>
+    </div>
+
+    <div style="padding: 14px 24px 6px; display: flex; flex-direction: column; gap: 8px">
+      <span class="lbl" style="font-size: 13px">Shown · drag to reorder</span>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <sc-for list="{{ shown }}" as="s" hint-placeholder-count="6">
+          <span style="height: 34px; padding: 0 8px 0 6px; border-radius: 10px; border: 1px solid {{ s.bc }}; background: {{ s.bg }}; display: inline-flex; align-items: center; gap: 7px; font-size: 13px"><dc-import name="Icon" n="grid" s="14" c="#5F5B55" hint-size="14px,14px"></dc-import><dc-import name="Icon" n="{{ s.icon }}" s="16" c="{{ s.c }}" hint-size="16px,16px"></dc-import>{{ s.t }}<dc-import name="Icon" n="close" s="13" c="#8E8980" hint-size="13px,13px"></dc-import></span>
+        </sc-for>
+      </div>
+    </div>
+
+    <div style="flex: 1 1 auto; padding: 8px 0 12px">
+      <sc-for list="{{ sections }}" as="g" hint-placeholder-count="4">
+        <div style="padding: 14px 24px 6px; display: flex; align-items: center; gap: 8px"><dc-import name="Icon" n="{{ g.icon }}" s="18" c="{{ g.c }}" hint-size="18px,18px"></dc-import><b style="font-size: 14px">{{ g.t }}</b><span class="lbl">{{ g.d }}</span></div>
+        <sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="3">
+          <div style="display: grid; grid-template-columns: 24px 1fr 150px 128px; gap: 12px; align-items: center; padding: 9px 24px; border-top: 1px solid #EDE9E00D; background: {{ r.bg }}">
+            <sc-if value="{{ !r.act }}" hint-placeholder-val="{{ true }}"><span class="box" style="border: 1.5px solid {{ r.cb }}; background: {{ r.cf }}"><sc-if value="{{ r.on }}" hint-placeholder-val="{{ false }}"><dc-import name="Icon" n="check" s="14" w="2.4" c="#151412" hint-size="14px,14px"></dc-import></sc-if></span></sc-if>
+            <sc-if value="{{ r.act }}" hint-placeholder-val="{{ false }}"><span class="box" style="border: 1px dashed #A5B1FF; color: #A5B1FF"><dc-import name="Icon" n="plus" s="14" w="2" c="#A5B1FF" hint-size="14px,14px"></dc-import></span></sc-if>
+            <span style="display: flex; flex-direction: column; min-width: 0"><span style="display: flex; align-items: center; gap: 8px"><span style="font-size: 14px; font-weight: 600">{{ r.t }}</span><sc-if value="{{ r.badge }}" hint-placeholder-val="{{ false }}"><span class="chip" style="background: {{ r.bb }}; color: {{ r.bf }}">{{ r.badge }}</span></sc-if></span><span class="lbl">{{ r.d }}</span></span>
+            <span class="m lbl" style="font-size: 12px">{{ r.n }}</span>
+            <span style="display: flex; align-items: center; gap: 8px; justify-content: flex-end; color: {{ r.sc }}; font-size: 12px"><sc-if value="{{ r.suites }}" hint-placeholder-val="{{ false }}"><span class="tog" style="background: {{ r.tb }}"><i style="left: {{ r.tl }}; background: {{ r.tk }}"></i></span>{{ r.suites }}</sc-if></span>
+          </div>
+        </sc-for>
+      </sc-for>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 10px; padding: 14px 24px; border-top: 1px solid #EDE9E017; background: #181716">
+      <span class="btn">Reset to lab default</span>
+      <span class="lbl" style="flex: 1 1 0">Saved in your view and in the link · 6 of 14 shown</span>
+      <span class="btnp"><dc-import name="Icon" n="check" s="16" w="2" c="#151412" hint-size="16px,16px"></dc-import>Done</span>
+    </div>
+  </aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1260}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var R = function (t, d, n, on, o) {
+      o = o || {};
+      return { t: t, d: d, n: n, on: !!on, cb: on ? '#A5B1FF' : '#EDE9E04D', cf: on ? '#A5B1FF' : 'transparent', bg: o.added ? '#A5B1FF0A' : 'transparent', act: !!o.act,
+        badge: o.badge || '', bb: o.bb || '#EDE9E014', bf: o.bf || '#B3AEA4', suites: o.suites || '', sc: o.sOn ? '#EDE9E0' : '#8E8980',
+        tb: o.sOn ? '#A5B1FF' : '#3A3835', tl: o.sOn ? '17px' : '3px', tk: o.sOn ? '#151412' : '#8E8980' };
+    };
+    var gold = { bb: '#D8C07E24', bf: '#D8C07E' };
+    return {
+      shown: [
+        { t: 'RoboDojo Sim', icon: 'star', c: '#D8C07E', bc: '#D8C07E59', bg: '#D8C07E0F' }, { t: 'RoboDojo Real', icon: 'star', c: '#D8C07E', bc: '#D8C07E59', bg: '#D8C07E0F' },
+        { t: 'LIBERO', icon: 'sim', c: '#6FB1D6', bc: '#EDE9E02E', bg: '#181716' }, { t: 'RoboCasa', icon: 'sim', c: '#6FB1D6', bc: '#EDE9E02E', bg: '#181716' },
+        { t: 'MolmoSpace', icon: 'sim', c: '#6FB1D6', bc: '#A5B1FF66', bg: '#A5B1FF14' }, { t: 'Spatial · 10 (lab)', icon: 'checkpoint', c: '#A5B1FF', bc: '#EDE9E02E', bg: '#181716' }
+      ],
+      sections: [
+        { t: 'Official leaderboards', d: 'kept up to date by their publishers; ranks come from them', icon: 'star', c: '#D8C07E', rows: [
+          R('RoboDojo Sim', 'Simulation main board · partial-progress points', '60 entries', 1, Object.assign({ badge: 'Featured' }, gold)),
+          R('RoboDojo Real', 'ARX X5, Piper, Piper X · points', '14 entries', 1, Object.assign({ badge: 'Featured' }, gold)),
+          R('RoboDojo Agent (Sim)', 'Agent track · generalization, precision, long horizon, memory', '4 entries', 0)
+        ] },
+        { t: 'Benchmarks from papers', d: 'values read from papers and reports; arena ranks', icon: 'sim', c: '#6FB1D6', rows: [
+          R('LIBERO', 'Average of Spatial, Object, Goal, Long', '9 models', 1, { badge: 'Widely used', suites: '4 suites as columns' }),
+          R('RoboCasa', 'Kitchen tasks · average success', '4 models', 1),
+          R('MolmoSpace', 'Pick, pick-place, open, close', '3 models', 1, { added: 1, suites: '4 tasks as columns' }),
+          R('RoboCasa365', 'Atomic and composite splits', '3 models', 0, { suites: '3 splits as columns' }),
+          R('Meta-World MT50', 'Easy to very hard', '1 model', 0, { suites: '4 levels as columns' })
+        ] },
+        { t: 'Lab · ours', d: 'benchmark runs on the Simulation Computer', icon: 'checkpoint', c: '#A5B1FF', rows: [
+          R('LIBERO Spatial · ten tasks', 'One start state per task', '2 checkpoints', 1),
+          R('LIBERO Spatial · two-task smoke', 'Quick check · 2 episodes', '2 checkpoints', 0)
+        ] },
+        { t: 'Imported', d: 'leaderboards and papers added by the lab', icon: 'upload', c: '#C99BD0', rows: [
+          R('LeRobot · π0.5 LIBERO reproduction', 'Imported Nov 24 · confirmed', '1 model', 0, { badge: 'Imported', bb: '#C99BD024', bf: '#C99BD0' }),
+          R('Add a leaderboard or a paper…', 'A link, a PDF or a CSV; read in the background, reviewed before it appears', '', 0, { act: 1 })
+        ] }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

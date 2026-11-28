@@ -1,0 +1,335 @@
+/* Metric charts and the metrics explorer. Source: design/prototype/Chart.dc.html, Metrics.dc.html. */
+.tc-card {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-element);
+  padding: 14px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font: 12px/16px var(--mono);
+  color: var(--text);
+}
+.tc-card.bare {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.tc-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.tc-title {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tc-path {
+  margin: 0;
+  font: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tc-faint {
+  color: var(--faint);
+}
+.tc-caption {
+  font: 11px/16px var(--sans);
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tc-open {
+  display: inline-flex;
+  justify-content: flex-start;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.tc-open .icon {
+  color: var(--faint);
+  opacity: 0;
+  transition: opacity 175ms;
+}
+.tc-card:hover .tc-open .icon,
+.tc-open:focus-visible .icon {
+  opacity: 1;
+}
+.tc-open:hover .tc-path {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tc-values {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.tc-x {
+  font-size: 11px;
+  color: var(--faint);
+}
+.tc-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  font: inherit;
+  color: var(--text);
+  white-space: nowrap;
+}
+.tc-value .dot {
+  width: 7px;
+  height: 7px;
+}
+button.tc-value[aria-pressed="false"] {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+button.tc-value[aria-pressed="false"] .dot {
+  opacity: 0.35;
+}
+.tc-plot {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  /* uPlot catches up with a narrower container one frame later; never widen the page meanwhile. */
+  overflow: hidden;
+}
+.tc-plot .u-over {
+  cursor: crosshair;
+}
+.tc-empty,
+.tc-note {
+  margin: 0;
+  font: 12px/16px var(--sans);
+  color: var(--faint);
+}
+.tc-empty {
+  padding: 28px 0;
+  text-align: center;
+}
+
+/* Shared chart controls */
+.tm-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.tm-controls .seg > button:disabled {
+  color: var(--disabled);
+  cursor: not-allowed;
+}
+.tm-smoothing {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.tm-smoothing input {
+  width: 120px;
+  accent-color: var(--accent);
+}
+.tm-smoothing output {
+  min-width: 32px;
+  font-size: 12px;
+  color: var(--text);
+}
+.tm-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 13px;
+}
+.tm-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.tm-key .mono {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
+}
+
+/* Metrics explorer */
+.tm-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.tm-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+.tm-search {
+  flex: 1 1 280px;
+  max-width: 420px;
+}
+.tm-regex {
+  font-size: 11px;
+  color: var(--faint);
+}
+.tm-layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+.tm-tree {
+  flex: 1 0 240px;
+  max-width: 300px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  position: sticky;
+  top: 16px;
+}
+.tm-node-row {
+  display: flex;
+  align-items: center;
+  padding-left: 12px;
+}
+.tm-node,
+.tm-fold {
+  height: 34px;
+  border-radius: var(--radius-inner);
+  font: 13px var(--mono);
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+}
+.tm-node {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
+  padding: 0 10px;
+}
+.tm-fold {
+  flex: none;
+  width: 24px;
+  justify-content: center;
+  color: var(--faint);
+}
+.tm-node > span {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tm-node > .icon {
+  color: var(--faint);
+}
+.tm-node small {
+  font-size: 12px;
+  color: var(--faint);
+}
+.tm-leaf {
+  padding-left: 46px;
+}
+.tm-node:hover,
+.tm-fold:hover {
+  color: var(--text);
+  background: var(--rule-soft);
+}
+.tm-node[aria-current] {
+  background: var(--accent-dim);
+  color: var(--text);
+}
+.tm-main {
+  flex: 999 1 520px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.tm-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+}
+.tm-heading h2 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 500;
+}
+.tm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 12px;
+}
+.tm-expanded {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.tm-expanded-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+}
+.tm-expanded-title {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tm-expanded-title h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+.tm-stats caption {
+  text-align: left;
+  padding-bottom: 6px;
+}
+.tm-stats td,
+.tm-stats th[scope="row"] {
+  font-family: var(--mono);
+  height: 38px;
+}
+.tm-stats th[scope="row"] {
+  font-weight: 400;
+  white-space: nowrap;
+}
+.tm-none {
+  border-style: dashed;
+}
+@media (max-width: 719px) {
+  .tm-tree {
+    position: static;
+    max-width: none;
+  }
+  .tm-smoothing input {
+    width: 96px;
+  }
+}

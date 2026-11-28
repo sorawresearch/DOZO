@@ -1,0 +1,23 @@
+[Unit]
+Description=DOZO by CyPhAI Labs — workcell interface and experiment feed
+After=network-online.target tailscaled.service
+
+[Service]
+Environment=DOZO_ROOT=/opt/dozo/current
+User=dozo
+ExecStart=/usr/bin/python3 /opt/dozo/current/src/task_feed.py serve
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/dozo/current/var/telemetry
+StateDirectory=dozo-workcell
+StateDirectoryMode=0700
+RuntimeDirectory=dozo-workbench
+RuntimeDirectoryMode=0700
+PrivateDevices=yes
+InaccessiblePaths=-/opt/dozo/current/private
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DOZO metric chart</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; width: 100%; background: #181716; border: 1px solid #EDE9E017; border-radius: 12px; padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 10px; font-family: 'JetBrains Mono', Menlo, monospace; font-size: 12px; line-height: 16px; color: #EDE9E0">
+  <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px">
+    <div style="min-width: 0; display: flex; flex-direction: column; gap: 2px">
+      <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: #8E8980">{{ g }}</span>{{ t }}</span>
+      <span style="font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 11px; color: #8E8980; white-space: nowrap">{{ unit }}</span>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 2px; align-items: flex-end; flex: none">
+      <span style="display: inline-flex; align-items: center; gap: 6px; white-space: nowrap"><span style="width: 7px; height: 7px; border-radius: 999px; background: {{ c1 }}"></span>{{ v1 }}<span style="color: #8E8980">{{ d1 }}</span></span>
+      <sc-if value="{{ two }}" hint-placeholder-val="{{ true }}">
+        <span style="display: inline-flex; align-items: center; gap: 6px; white-space: nowrap"><span style="width: 7px; height: 7px; border-radius: 999px; background: {{ c2 }}"></span>{{ v2 }}<span style="color: #8E8980">{{ d2 }}</span></span>
+      </sc-if>
+    </div>
+  </div>
+  <div style="display: flex; gap: 8px">
+    <div style="flex: none; width: 38px; height: {{ hpx }}; display: flex; flex-direction: column; justify-content: space-between; text-align: right; font-size: 10px; line-height: 12px; color: #8E8980">
+      <span>{{ y2 }}</span><span>{{ y1 }}</span><span>{{ y0 }}</span>
+    </div>
+    <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+      <div style="position: relative; height: {{ hpx }}; margin-right: 4px">
+        <svg width="100%" height="100%" viewBox="0 0 300 100" preserveAspectRatio="none" role="img" aria-label="{{ aria }}" style="display: block; overflow: visible">
+          <path d="M0 6H300M0 50H300M0 94H300" stroke="#EDE9E012" stroke-width="1" vector-effect="non-scaling-stroke"></path>
+          <path d="{{ p2 }}" fill="none" stroke="{{ c2 }}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>
+          <path d="{{ p1 }}" fill="none" stroke="{{ c1 }}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>
+        </svg>
+        <span style="position: absolute; width: 7px; height: 7px; border-radius: 999px; background: {{ c2 }}; left: {{ e2x }}; top: {{ e2y }}; margin: -3.5px 0 0 -3.5px; display: {{ e2d }}"></span>
+        <span style="position: absolute; width: 7px; height: 7px; border-radius: 999px; background: {{ c1 }}; left: {{ e1x }}; top: {{ e1y }}; margin: -3.5px 0 0 -3.5px"></span>
+      </div>
+      <div style="display: flex; justify-content: space-between; font-size: 10px; line-height: 12px; color: #8E8980; margin-right: 4px">
+        <span>{{ x0 }}</span><span>{{ x1 }}</span><span>{{ x2 }}</span>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"t":{"editor":"text","default":"train_loss"},"g":{"editor":"text","default":"optimization/"},"unit":{"editor":"text","default":"nats"},"shape":{"editor":"enum","default":"down","options":["down","up","flat","spike","ramp","decay"]},"lo":{"editor":"float","default":0.4},"hi":{"editor":"float","default":2.6},"fmt":{"editor":"enum","default":"f3","options":["f3","f2","pct","int","k","ms","gib","sci","hms"]},"seed":{"editor":"int","default":7},"two":{"editor":"boolean","default":true},"partial":{"editor":"float","default":1,"min":0.2,"max":1,"step":0.05},"h":{"editor":"int","default":120,"min":60,"max":400},"xmax":{"editor":"int","default":12000},"xunit":{"editor":"text","default":""},"c1":{"editor":"color","default":"#E39A72"},"c2":{"editor":"color","default":"#6FB1D6"},"$preview":{"width":440,"height":250}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var p = this.props;
+    var lo = p.lo == null ? 0.4 : Number(p.lo), hi = p.hi == null ? 2.6 : Number(p.hi);
+    var shape = p.shape || 'down', fmt = p.fmt || 'f3', N = 44;
+    var two = !(p.two === false || p.two === 'false');
+    var partial = Math.max(0.2, Math.min(1, Number(p.partial) || 1));
+    var rng = function (seed) { var a = (seed * 2654435761) >>> 0; return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; var t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+    var gen = function (seed, bias, n) {
+      var r = rng(seed), span = hi - lo, out = [], spikeAt = 8 + Math.floor(r() * (N - 16));
+      for (var i = 0; i < n; i++) {
+        var t = i / (N - 1), v;
+        if (shape === 'down') v = lo + span * Math.exp(-4.2 * t) * (1 - bias) + span * bias * 0.6;
+        else if (shape === 'decay') v = hi - span * t * t * (1 - bias);
+        else if (shape === 'up') v = lo + span * (1 - Math.exp(-3.6 * t)) / (1 - Math.exp(-3.6)) * (1 - bias);
+        else if (shape === 'ramp') v = lo + span * t * (1 - bias);
+        else if (shape === 'spike') v = lo + span * 0.12 + (i === spikeAt ? span * 0.85 : 0) + (i === spikeAt + 1 ? span * 0.2 : 0);
+        else v = lo + span * (0.5 - bias);
+        var noise = shape === 'ramp' ? 0.012 : shape === 'flat' ? 0.16 : 0.045;
+        v += (r() - 0.5) * span * noise * 2;
+        out.push(v);
+      }
+      return out;
+    };
+    var seed = Number(p.seed) || 7;
+    var a = gen(seed, 0, Math.max(4, Math.round(N * partial))), b = gen(seed + 101, 0.14, N);
+    var all = two ? a.concat(b) : a, mn = Math.min.apply(null, all), mx = Math.max.apply(null, all);
+    var pad = (mx - mn) * 0.08 || 1; mn -= pad; mx += pad;
+    var X = function (i) { return (i / (N - 1)) * 300; }, Y = function (v) { return 94 - ((v - mn) / (mx - mn)) * 88; };
+    var path = function (s) { return s.map(function (v, i) { return (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); }).join(''); };
+    var f = function (v) {
+      if (fmt === 'pct') return (v * 100).toFixed(1) + '%';
+      if (fmt === 'int') return Math.round(v).toLocaleString('en-US');
+      if (fmt === 'k') return v >= 1000 ? (v / 1000).toFixed(1) + 'k' : Math.round(v) + '';
+      if (fmt === 'ms') return v.toFixed(0) + ' ms';
+      if (fmt === 'gib') return v.toFixed(1) + ' GiB';
+      if (fmt === 'sci') return v.toExponential(1);
+      if (fmt === 'f2') return v.toFixed(2);
+      if (fmt === 'hms') { var m = Math.round(v); return Math.floor(m / 60) + 'h ' + ('0' + (m % 60)).slice(-2) + 'm'; }
+      return v.toFixed(3);
+    };
+    var delta = function (s) { var d = s[s.length - 1] - s[0]; return (d >= 0 ? '▲' : '▼') + f(Math.abs(d)).replace(' ms', '').replace(' GiB', ''); };
+    var xmax = Number(p.xmax) || 12000, xu = p.xunit || '';
+    var xf = function (v) { return (v >= 1000 ? (v / 1000) + 'k' : v + '') + xu; };
+    var la = a[a.length - 1], lb = b[b.length - 1];
+    return {
+      t: p.t || 'train_loss', g: p.g == null ? 'optimization/' : p.g, unit: p.unit == null ? 'nats' : p.unit,
+      c1: p.c1 || '#E39A72', c2: p.c2 || '#6FB1D6', two: two,
+      p1: path(a), p2: two ? path(b) : '',
+      v1: f(la), v2: f(lb), d1: delta(a), d2: delta(b),
+      y0: f(mn + pad).replace(' ms', '').replace(' GiB', ''), y1: f((mn + mx) / 2).replace(' ms', '').replace(' GiB', ''), y2: f(mx - pad).replace(' ms', '').replace(' GiB', ''),
+      x0: '0', x1: xf(xmax / 2), x2: xf(xmax),
+      e1x: (X(a.length - 1) / 3).toFixed(1) + '%', e1y: Y(la).toFixed(1) + '%',
+      e2x: (X(b.length - 1) / 3).toFixed(1) + '%', e2y: Y(lb).toFixed(1) + '%', e2d: two ? 'block' : 'none',
+      hpx: (Number(p.h) || 120) + 'px',
+      aria: (p.t || 'metric') + ' over training steps'
+    };
+  }
+}
+</script>
+</body>
+</html>

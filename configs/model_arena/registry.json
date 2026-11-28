@@ -1,0 +1,1647 @@
+{
+  "schema_version": 1,
+  "note": "Publisher snapshots carry their original revisions and table locations. Manual refresh proposes changes for administrator review. Workspace benchmark runs provide lab results.",
+  "protocols": {
+    "libero": {
+      "label": "LIBERO",
+      "reference": "Fine-tuned on each LIBERO suite · 50 episodes × 10 tasks per suite · success rate",
+      "suites": [
+        {
+          "id": "spatial",
+          "label": "Spatial",
+          "episodes": 500
+        },
+        {
+          "id": "object",
+          "label": "Object",
+          "episodes": 500
+        },
+        {
+          "id": "goal",
+          "label": "Goal",
+          "episodes": 500
+        },
+        {
+          "id": "long",
+          "label": "Long",
+          "episodes": 500
+        },
+        {
+          "id": "average",
+          "label": "Average",
+          "episodes": 2000
+        }
+      ]
+    },
+    "metaworld": {
+      "label": "Meta-World MT50",
+      "reference": "MT50 simulation · 50 tasks · 10 trials per task · success rate",
+      "suites": [
+        {
+          "id": "easy",
+          "label": "Easy"
+        },
+        {
+          "id": "medium",
+          "label": "Medium"
+        },
+        {
+          "id": "hard",
+          "label": "Hard"
+        },
+        {
+          "id": "very-hard",
+          "label": "Very hard"
+        },
+        {
+          "id": "average",
+          "label": "Average"
+        }
+      ]
+    },
+    "robocasa": {
+      "label": "RoboCasa",
+      "reference": "24 kitchen tasks · 100 evaluation episodes per task · success rate. Checkpoint and paper reports retain separate evaluation identities.",
+      "suites": [
+        {
+          "id": "average",
+          "label": "Average"
+        }
+      ]
+    },
+    "robocasa365": {
+      "label": "RoboCasa365",
+      "reference": "Simulation task success · atomic and seen/unseen composite tasks. Checkpoint and paper reports retain separate evaluation identities.",
+      "suites": [
+        {
+          "id": "average",
+          "label": "Average"
+        },
+        {
+          "id": "atomic",
+          "label": "Atomic"
+        },
+        {
+          "id": "composite-seen",
+          "label": "Composite seen"
+        },
+        {
+          "id": "composite-unseen",
+          "label": "Composite unseen"
+        }
+      ]
+    },
+    "molmospace": {
+      "label": "MolmoSpace",
+      "reference": "DROID checkpoint transfer · four manipulation skills · mean success over three runs",
+      "suites": [
+        {
+          "id": "pick",
+          "label": "Pick"
+        },
+        {
+          "id": "pick-place",
+          "label": "Pick & place"
+        },
+        {
+          "id": "open",
+          "label": "Open"
+        },
+        {
+          "id": "close",
+          "label": "Close"
+        },
+        {
+          "id": "average",
+          "label": "Average"
+        }
+      ]
+    },
+    "robodojo-sim": {
+      "label": "RoboDojo Sim",
+      "reference": "Official simulation main leaderboard, including Open tasks. Default rank uses the partial-progress score (0–100 points). Success rate measures full task completion.",
+      "suites": [
+        {
+          "id": "average",
+          "label": "Average score",
+          "metric_unit": "points"
+        },
+        {
+          "id": "success_rate",
+          "label": "Success rate",
+          "metric_unit": "%"
+        }
+      ],
+      "url": "https://robodojo-benchmark.com/leaderboard?bench=sim",
+      "protocol_url": "https://robodojo-benchmark.com/leaderboard/protocol?lang=en"
+    },
+    "robodojo-real": {
+      "label": "RoboDojo Real",
+      "reference": "Official physical main leaderboard across ARX X5, Piper and Piper X. Default rank uses the partial-progress score (0–100 points). Success rate measures full task completion.",
+      "suites": [
+        {
+          "id": "average",
+          "label": "Average score",
+          "metric_unit": "points"
+        },
+        {
+          "id": "success_rate",
+          "label": "Success rate",
+          "metric_unit": "%"
+        }
+      ],
+      "url": "https://robodojo-benchmark.com/leaderboard?bench=real",
+      "protocol_url": "https://robodojo-benchmark.com/leaderboard/protocol?lang=en"
+    },
+    "robodojo-agent": {
+      "label": "RoboDojo Agent (Sim)",
+      "reference": "Official simulation agent track. Generalization, Precision, Long-Horizon and Memory each contribute one quarter to the average. The Open dimension is excluded. Only eligible solutions receive an official rank.",
+      "suites": [
+        {
+          "id": "average",
+          "label": "Average score",
+          "metric_unit": "points"
+        },
+        {
+          "id": "success_rate",
+          "label": "Success rate",
+          "metric_unit": "%"
+        }
+      ],
+      "url": "https://robodojo-benchmark.com/leaderboard?bench=sim#agent",
+      "protocol_url": "https://robodojo-benchmark.com/leaderboard/agent-rule?lang=en"
+    }
+  },
+  "families": [
+    {
+      "id": "stanford",
+      "name": "OpenVLA Collaboration",
+      "monogram": "OV",
+      "color": "#E39A72",
+      "hf_org": "openvla",
+      "logo_source": "https://huggingface.co/openvla",
+      "logo_url": "/workbench/assets/publishers/stanford-42b02eaefc.webp"
+    },
+    {
+      "id": "pi",
+      "name": "Physical Intelligence",
+      "monogram": "π",
+      "color": "#C99BD0",
+      "hf_org": "physical-intelligence",
+      "logo_source": "https://huggingface.co/physical-intelligence",
+      "logo_url": "/workbench/assets/publishers/pi-a95512be7e.webp"
+    },
+    {
+      "id": "hf",
+      "name": "Hugging Face",
+      "monogram": "HF",
+      "color": "#D8C07E",
+      "hf_org": "lerobot",
+      "logo_source": "https://huggingface.co/huggingface",
+      "logo_url": "/workbench/assets/publishers/hf-83fe8e2695.webp"
+    },
+    {
+      "id": "shailab",
+      "name": "Shanghai AI Lab",
+      "monogram": "SH",
+      "color": "#6FC2B2",
+      "hf_org": "IPEC-COMMUNITY",
+      "logo_source": "https://huggingface.co/IPEC-COMMUNITY",
+      "logo_url": "/workbench/assets/publishers/shailab-cae6012001.webp"
+    },
+    {
+      "id": "berkeley",
+      "name": "UC Berkeley",
+      "monogram": "UCB",
+      "color": "#6FB1D6",
+      "hf_org": "rail-berkeley",
+      "logo_source": "https://huggingface.co/rail-berkeley",
+      "logo_url": "/workbench/assets/publishers/berkeley-f9f474febb.webp"
+    },
+    {
+      "id": "nvidia",
+      "name": "NVIDIA",
+      "monogram": "NV",
+      "color": "#86C9A4",
+      "hf_org": "nvidia",
+      "logo_source": "https://huggingface.co/nvidia",
+      "logo_url": "/workbench/assets/publishers/nvidia-3c3e2d05e8.webp"
+    },
+    {
+      "id": "tsinghua",
+      "name": "Tsinghua University",
+      "monogram": "TH",
+      "color": "#A5B1FF",
+      "hf_org": "robotics-diffusion-transformer",
+      "logo_source": "https://huggingface.co/robotics-diffusion-transformer",
+      "logo_url": "/workbench/assets/publishers/tsinghua-5c6299d4b6.webp"
+    },
+    {
+      "id": "xiaomi",
+      "name": "Xiaomi",
+      "monogram": "Mi",
+      "color": "#F08A4B",
+      "hf_org": "XiaomiRobotics",
+      "logo_source": "https://huggingface.co/XiaomiRobotics",
+      "logo_url": "/workbench/assets/publishers/xiaomi-c32a8dafeb.webp"
+    },
+    {
+      "id": "ai2",
+      "name": "Ai2",
+      "monogram": "Ai2",
+      "color": "#E090A8",
+      "hf_org": "allenai",
+      "logo_source": "https://huggingface.co/allenai",
+      "logo_url": "/workbench/assets/publishers/ai2-8ec73cfa5e.webp"
+    },
+    {
+      "id": "xsquare",
+      "name": "X Square Robot",
+      "monogram": "X²",
+      "color": "#B3AEA4",
+      "hf_org": "x-square-robot",
+      "logo_source": "https://huggingface.co/x-square-robot",
+      "logo_url": "/workbench/assets/publishers/xsquare-52e12f32a9.webp"
+    }
+  ],
+  "models": [
+    {
+      "id": "openvla-oft",
+      "family": "stanford",
+      "series": "OpenVLA",
+      "name": "OpenVLA-OFT",
+      "summary": "Llama 2 · parallel decoding · action chunks",
+      "released": "2025-02",
+      "params": {
+        "value": 7.5,
+        "kind": "stated",
+        "source": "2"
+      },
+      "inputs": [
+        "language",
+        "third_person",
+        "wrist",
+        "proprio"
+      ],
+      "arms": "single",
+      "license": "MIT",
+      "open_weights": true,
+      "checkpoint_metadata": {
+        "revision": "6d0231af0e48c5985f1ff86908f4674b84bc049b",
+        "url": "https://huggingface.co/moojink/openvla-7b-oft-finetuned-libero-spatial/tree/6d0231af0e48c5985f1ff86908f4674b84bc049b",
+        "format": "Safetensors and PyTorch",
+        "parameter_count": 7541237184,
+        "label": "LIBERO-Spatial expert (merged weights and action heads)",
+        "file_count": 6,
+        "bytes": 15452118762
+      }
+    },
+    {
+      "id": "openvla",
+      "family": "stanford",
+      "series": "OpenVLA",
+      "name": "OpenVLA",
+      "summary": "Llama 2 · DINOv2 + SigLIP · 256-bin action tokens",
+      "released": "2024-06",
+      "hf_repo": "openvla/openvla-7b",
+      "params": {
+        "value": 7.5,
+        "kind": "stated",
+        "source": "1"
+      },
+      "inputs": [
+        "language",
+        "third_person"
+      ],
+      "arms": "single",
+      "license": "MIT",
+      "open_weights": true,
+      "checkpoints": [
+        "openvla/openvla-7b-finetuned-libero-spatial",
+        "openvla/openvla-7b-finetuned-libero-object",
+        "openvla/openvla-7b-finetuned-libero-goal",
+        "openvla/openvla-7b-finetuned-libero-10"
+      ],
+      "checkpoint_metadata": {
+        "revision": "47a0ec7fc4ec123775a391911046cf33cf9ed83f",
+        "url": "https://huggingface.co/openvla/openvla-7b/tree/47a0ec7fc4ec123775a391911046cf33cf9ed83f",
+        "format": "Safetensors",
+        "parameter_count": 7541237184,
+        "label": "Published model weights",
+        "file_count": 3,
+        "bytes": 15082600824
+      }
+    },
+    {
+      "id": "pi0",
+      "family": "pi",
+      "series": "π",
+      "name": "π0",
+      "summary": "PaliGemma · flow-matching action expert",
+      "released": "2024-10",
+      "params": {
+        "value": 3.3,
+        "kind": "stated",
+        "source": "8"
+      },
+      "inputs": [
+        "language",
+        "third_person",
+        "wrist",
+        "proprio"
+      ],
+      "arms": "single and bimanual",
+      "license": "Apache-2.0 (code)",
+      "open_weights": true,
+      "memory": {
+        "inference": {
+          "gb": 8,
+          "bound": "min",
+          "source": "3"
+        },
+        "lora": {
+          "gb": 22.5,
+          "bound": "min",
+          "source": "3"
+        },
+        "full": {
+          "gb": 70,
+          "bound": "min",
+          "source": "3"
+        }
+      },
+      "checkpoint_metadata": {
+        "revision": "c962f42b28a799dc89abb2685ca3114cd0ae8a9d8e70f92659ad73b90379f612",
+        "url": "https://console.cloud.google.com/storage/browser/openpi-assets/checkpoints/pi0_base/params/",
+        "format": "Orbax",
+        "parameter_count": null,
+        "label": "Published parameter tree",
+        "file_count": 24,
+        "bytes": 12014416199
+      }
+    },
+    {
+      "id": "pi0-fast",
+      "family": "pi",
+      "series": "π",
+      "name": "π0-FAST",
+      "summary": "PaliGemma · FAST action tokens",
+      "released": "2025-01",
+      "params": {
+        "value": 3.3,
+        "kind": "estimated",
+        "source": null
+      },
+      "inputs": [
+        "language",
+        "third_person",
+        "wrist",
+        "proprio"
+      ],
+      "arms": "single and bimanual",
+      "license": "Apache-2.0 (code)",
+      "open_weights": true,
+      "memory": {
+        "inference": {
+          "gb": 8,
+          "bound": "min",
+          "source": "3"
+        },
+        "lora": {
+          "gb": 22.5,
+          "bound": "min",
+          "source": "3"
+        },
+        "full": {
+          "gb": 70,
+          "bound": "min",
+          "source": "3"
+        }
+      },
+      "checkpoint_metadata": {
+        "revision": "3cb8867b7124cf51e9915867394d5221082255e5c207d6905e08b03ace03ae0c",
+        "url": "https://console.cloud.google.com/storage/browser/openpi-assets/checkpoints/pi0_fast_base/params/",
+        "format": "Orbax",
+        "parameter_count": null,
+        "label": "Published parameter tree",
+        "file_count": 26,
+        "bytes": 10850359508
+      }
+    },
+    {
+      "id": "pi05",
+      "family": "pi",
+      "series": "π",
+      "name": "π0.5",
+      "summary": "PaliGemma · flow-matching action expert · open-world generalization",
+      "released": "2025-04",
+      "foundation_id": "pi05",
+      "params": {
+        "value": 3.3,
+        "kind": "estimated",
+        "source": null
+      },
+      "inputs": [
+        "language",
+        "third_person",
+        "wrist",
+        "proprio"
+      ],
+      "arms": "single and bimanual",
+      "license": "Apache-2.0 (code); Gemma Terms of Use",
+      "open_weights": true,
+      "memory": {
+        "inference": {
+          "gb": 8,
+          "bound": "min",
+          "source": "3"
+        },
+        "lora": {
+          "gb": 22.5,
+          "bound": "min",
+          "source": "3"
+        },
+        "full": {
+          "gb": 70,
+          "bound": "min",
+          "source": "3"
+        }
+      },
+      "checkpoint_metadata": {
+        "revision": "ad9d6fd7570f2cfb453024cbf54df2f6352952f283bcee7439c961a9c7ba30aa",
+        "url": "https://console.cloud.google.com/storage/browser/openpi-assets/checkpoints/pi05_base/params/",
+        "format": "Orbax",
+        "parameter_count": null,
+        "label": "Published parameter tree",
+        "file_count": 20,
+        "bytes": 12441721931
+      }
+    },
+    {
+      "id": "smolvla",
+      "family": "hf",
+      "series": "SmolVLA",
+      "name": "SmolVLA",
+      "summary": "SmolVLM-2 · flow-matching action expert",
+      "released": "2025-06",
+      "hf_repo": "lerobot/smolvla_base",
+      "params": {
+        "value": 0.45,
+        "kind": "stated",
+        "source": "4"
+      },
+      "inputs": [
+        "language",
+        "third_person",
+        "wrist",
+        "proprio"
+      ],
+      "arms": "single",
+      "license": "Apache-2.0",
+      "open_weights": true,
+      "checkpoint_metadata": {
+        "revision": "5e8d12a6e2975b0e5e5fce7c8caf47c371d257b6",
+        "url": "https://huggingface.co/lerobot/smolvla_base/tree/5e8d12a6e2975b0e5e5fce7c8caf47c371d257b6",
+        "format": "Safetensors",
+        "parameter_count": 450046176,
+        "label": "Published model weights",
+        "file_count": 1,
+        "bytes": 906712520
+      }
+    },
+    {
+      "id": "spatialvla",
+      "family": "shailab",
+      "series": "SpatialVLA",
+      "name": "SpatialVLA",
+      "summary": "PaliGemma 2 · Ego3D position encoding",
+      "released": "2025-01",
+      "params": {
+        "value": 4,
+        "kind": "stated",
+        "source": "5"
+      },
+      "inputs": [
+        "language",
+        "third_person"
+      ],
+      "arms": "single",
+      "license": "MIT",
+      "open_weights": true,
+      "checkpoint_metadata": {
+        "revision": "886c4557dfde53b44c0f74fde7d89bf83a26c3cd",
+        "url": "https://huggingface.co/IPEC-COMMUNITY/spatialvla-4b-224-pt/tree/886c4557dfde53b44c0f74fde7d89bf83a26c3cd",
+        "format": "Safetensors",
+        "parameter_count": 4027854731,
+        "label": "Published model weights",
+        "file_count": 2,
+        "bytes": 8055902750
+      }
+    },
+    {
+      "id": "octo-base",
+      "family": "berkeley",
+      "series": "Octo",
+      "name": "Octo-Base",
+      "summary": "Transformer · diffusion action head",
+      "released": "2024-05",
+      "hf_repo": "rail-berkeley/octo-base",
+      "params": {
+        "value": 0.093,
+        "kind": "stated",
+        "source": "9"
+      },
+      "inputs": null,
+      "arms": "single",
+      "license": "MIT",
+      "open_weights": true,
+      "logo_url": "/workbench/assets/publishers/octo-base-4408a2414e.webp",
+      "logo_source": "https://octo-models.github.io/",
+      "checkpoint_metadata": {
+        "revision": "39d6c88fdbbcf6f841481a7d732f68c612d04609",
+        "url": "https://huggingface.co/rail-berkeley/octo-base/tree/39d6c88fdbbcf6f841481a7d732f68c612d04609",
+        "format": "Flax",
+        "parameter_count": null,
+        "label": "Training step 300000",
+        "file_count": 1,
+        "bytes": 809848679
+      }
+    },
+    {
+      "id": "gr00t-n15",
+      "family": "nvidia",
+      "series": "GR00T",
+      "name": "GR00T N1.5",
+      "summary": "Humanoid foundation model",
+      "released": "2025-06",
+      "hf_repo": "nvidia/GR00T-N1.5-3B",
+      "params": {
+        "value": 3,
+        "kind": "stated",
+        "source": "6"
+      },
+      "inputs": null,
+      "arms": "bimanual",
+      "license": "NVIDIA Open Model License",
+      "open_weights": true,
+      "checkpoint_metadata": {
+        "revision": "869830fc749c35f34771aa5209f923ac57e4564e",
+        "url": "https://huggingface.co/nvidia/GR00T-N1.5-3B/tree/869830fc749c35f34771aa5209f923ac57e4564e",
+        "format": "Safetensors",
+        "parameter_count": 2724163520,
+        "label": "Published model weights",
+        "file_count": 3,
+        "bytes": 5448460016
+      }
+    },
+    {
+      "id": "rdt-1b",
+      "family": "tsinghua",
+      "series": "RDT",
+      "name": "RDT-1B",
+      "summary": "Diffusion transformer for bimanual manipulation",
+      "released": "2024-10",
+      "hf_repo": "robotics-diffusion-transformer/rdt-1b",
+      "params": {
+        "value": 1.2,
+        "kind": "stated",
+        "source": "10"
+      },
+      "inputs": null,
+      "arms": "bimanual",
+      "license": "MIT",
+      "open_weights": true,
+      "checkpoint_metadata": {
+        "revision": "eb09036cc64ca4945051acbd1bd581d30a1d7711",
+        "url": "https://huggingface.co/robotics-diffusion-transformer/rdt-1b/tree/eb09036cc64ca4945051acbd1bd581d30a1d7711",
+        "format": "PyTorch",
+        "parameter_count": null,
+        "label": "Published model weights",
+        "file_count": 1,
+        "bytes": 2456755578
+      }
+    },
+    {
+      "id": "xiaomi-robotics-1",
+      "family": "xiaomi",
+      "series": "Xiaomi Robotics",
+      "name": "Xiaomi-Robotics-1",
+      "summary": "Qwen3-VL · diffusion action expert · mobile bimanual",
+      "released": null,
+      "foundation_id": "xiaomi-robotics-1",
+      "hf_repo": "XiaomiRobotics/Xiaomi-Robotics-1-5B",
+      "params": {
+        "value": 5,
+        "kind": "stated",
+        "source": "11"
+      },
+      "inputs": null,
+      "arms": "mobile bimanual",
+      "license": "Apache-2.0",
+      "open_weights": true,
+      "checkpoint_metadata": {
+        "revision": "ee21d524b5c52ac961d941e1bc7d6d92836c3d5e",
+        "url": "https://huggingface.co/XiaomiRobotics/Xiaomi-Robotics-1-5B/tree/ee21d524b5c52ac961d941e1bc7d6d92836c3d5e",
+        "format": "PyTorch",
+        "parameter_count": null,
+        "label": "Published model weights",
+        "file_count": 1,
+        "bytes": 10226684862
+      }
+    },
+    {
+      "id": "mimo-embodied",
+      "family": "xiaomi",
+      "series": "MiMo",
+      "name": "MiMo-Embodied",
+      "summary": "Embodied reasoning and driving",
+      "released": "2025-11",
+      "hf_repo": "XiaomiMiMo/MiMo-Embodied-7B",
+      "params": {
+        "value": 7,
+        "kind": "stated",
+        "source": "7"
+      },
+      "inputs": null,
+      "arms": null,
+      "license": null,
+      "open_weights": true,
+      "logo_url": "/workbench/assets/publishers/mimo-embodied-f2350f5d86.webp",
+      "logo_source": "https://huggingface.co/XiaomiMiMo",
+      "checkpoint_metadata": {
+        "revision": "6857af64ae6066f158106332c2309f8c430be123",
+        "url": "https://huggingface.co/XiaomiMiMo/MiMo-Embodied-7B/tree/6857af64ae6066f158106332c2309f8c430be123",
+        "format": "Safetensors",
+        "parameter_count": 8306217216,
+        "label": "Published model weights",
+        "file_count": 4,
+        "bytes": 17979722224
+      }
+    },
+    {
+      "id": "molmoact2",
+      "family": "ai2",
+      "series": "MolmoAct",
+      "name": "MolmoAct 2",
+      "summary": "Molmo2-ER · flow-matching action expert · action reasoning",
+      "released": null,
+      "foundation_id": "molmoact2",
+      "hf_repo": "allenai/MolmoAct2",
+      "params": {
+        "value": null,
+        "kind": "stated",
+        "source": "12"
+      },
+      "inputs": null,
+      "arms": null,
+      "license": "Apache-2.0",
+      "open_weights": true,
+      "checkpoint_metadata": {
+        "revision": "e432d85f6e039edca44afb93c262f3084ab72a9c",
+        "url": "https://huggingface.co/allenai/MolmoAct2/tree/e432d85f6e039edca44afb93c262f3084ab72a9c",
+        "format": "Safetensors",
+        "parameter_count": 5442196272,
+        "label": "Published model weights",
+        "file_count": 5,
+        "bytes": 21768955912
+      }
+    },
+    {
+      "id": "wall-oss-1",
+      "family": "xsquare",
+      "series": "WALL-OSS",
+      "name": "WALL-OSS-1.0",
+      "summary": "Unified vision-language-action model",
+      "released": "2026-11",
+      "foundation_id": "wall-oss-1",
+      "params": {
+        "value": null,
+        "kind": "stated",
+        "source": "13"
+      },
+      "inputs": null,
+      "arms": null,
+      "license": null,
+      "open_weights": false
+    },
+    {
+      "id": "pi0-droid",
+      "parent_model": "pi0",
+      "family": "pi",
+      "series": "π",
+      "name": "π0-DROID",
+      "summary": "Expert checkpoint trained for the DROID embodiment.",
+      "released": null,
+      "params": {
+        "value": null,
+        "kind": "stated",
+        "source": null
+      },
+      "inputs": null,
+      "arms": null,
+      "license": null,
+      "open_weights": true,
+      "weights_url": "https://console.cloud.google.com/storage/browser/openpi-assets/checkpoints/pi0_droid",
+      "checkpoint_metadata": {
+        "revision": "ada9b43d90409c3e974db041b1b347348bdc6929b72aec721e35505ca8543684",
+        "url": "https://console.cloud.google.com/storage/browser/openpi-assets/checkpoints/pi0_droid/params/",
+        "format": "Orbax",
+        "parameter_count": null,
+        "label": "Published parameter tree",
+        "file_count": 25,
+        "bytes": 12009242099
+      }
+    },
+    {
+      "id": "pi05-droid",
+      "parent_model": "pi05",
+      "family": "pi",
+      "series": "π",
+      "name": "π0.5-DROID",
+      "summary": "DROID expert checkpoint with knowledge insulation.",
+      "released": null,
+      "params": {
+        "value": null,
+        "kind": "stated",
+        "source": null
+      },
+      "inputs": null,
+      "arms": null,
+      "license": null,
+      "open_weights": true,
+      "weights_url": "https://console.cloud.google.com/storage/browser/openpi-assets/checkpoints/pi05_droid",
+      "checkpoint_metadata": {
+        "revision": "8239aa21ef4d6246b58d0d6288c3dce97e5c3760e5b8c8ce36b3c6c1519de8fb",
+        "url": "https://console.cloud.google.com/storage/browser/openpi-assets/checkpoints/pi05_droid/params/",
+        "format": "Orbax",
+        "parameter_count": null,
+        "label": "Published parameter tree",
+        "file_count": 19,
+        "bytes": 12429484138
+      }
+    },
+    {
+      "id": "pi05-libero",
+      "parent_model": "pi05",
+      "family": "pi",
+      "series": "π",
+      "name": "π0.5-LIBERO",
+      "summary": "Expert checkpoint jointly fine-tuned across the four LIBERO suites.",
+      "released": null,
+      "params": {
+        "value": null,
+        "kind": "stated",
+        "source": null
+      },
+      "inputs": null,
+      "arms": null,
+      "license": null,
+      "open_weights": true,
+      "weights_url": "https://console.cloud.google.com/storage/browser/openpi-assets/checkpoints/pi05_libero",
+      "checkpoint_metadata": {
+        "revision": "0562f5bdbe1b2a69fb08b5786a02c413b8fe310aa587634a2dba1400a825d0ab",
+        "url": "https://console.cloud.google.com/storage/browser/openpi-assets/checkpoints/pi05_libero/params/",
+        "format": "Orbax",
+        "parameter_count": null,
+        "label": "Published parameter tree",
+        "file_count": 15,
+        "bytes": 12439083567
+      }
+    },
+    {
+      "id": "molmoact2-droid",
+      "parent_model": "molmoact2",
+      "family": "ai2",
+      "series": "MolmoAct",
+      "name": "MolmoAct 2-DROID",
+      "summary": "Action expert post-trained for the DROID embodiment.",
+      "released": null,
+      "params": {
+        "value": null,
+        "kind": "stated",
+        "source": null
+      },
+      "inputs": null,
+      "arms": null,
+      "license": null,
+      "open_weights": true,
+      "hf_repo": "allenai/MolmoAct2-DROID",
+      "checkpoint_metadata": {
+        "revision": "d8c1abd8a27d8e859455bbe514df2bcc617db0fb",
+        "url": "https://huggingface.co/allenai/MolmoAct2-DROID/tree/d8c1abd8a27d8e859455bbe514df2bcc617db0fb",
+        "format": "Safetensors",
+        "parameter_count": 5442196272,
+        "label": "Published model weights",
+        "file_count": 5,
+        "bytes": 21768955912
+      }
+    },
+    {
+      "id": "xiaomi-robotics-1-robocasa",
+      "parent_model": "xiaomi-robotics-1",
+      "family": "xiaomi",
+      "series": "Xiaomi Robotics",
+      "name": "XR1 RoboCasa",
+      "summary": "Released RoboCasa benchmark checkpoint and its model-card evaluation.",
+      "released": null,
+      "params": {
+        "value": null,
+        "kind": "stated",
+        "source": null
+      },
+      "inputs": null,
+      "arms": null,
+      "license": null,
+      "open_weights": true,
+      "hf_repo": "XiaomiRobotics/Xiaomi-Robotics-1-RoboCasa",
+      "checkpoint_metadata": {
+        "revision": "82b7c2210c1a39fca4a87e681cffbbed134ccde0",
+        "url": "https://huggingface.co/XiaomiRobotics/Xiaomi-Robotics-1-RoboCasa/tree/82b7c2210c1a39fca4a87e681cffbbed134ccde0",
+        "format": "Safetensors",
+        "parameter_count": 5053149696,
+        "label": "Published model weights",
+        "file_count": 3,
+        "bytes": 10106433336
+      }
+    },
+    {
+      "id": "xiaomi-robotics-1-robocasa365",
+      "parent_model": "xiaomi-robotics-1",
+      "family": "xiaomi",
+      "series": "Xiaomi Robotics",
+      "name": "XR1 RoboCasa365",
+      "summary": "Released RoboCasa365 checkpoint and its model-card evaluation.",
+      "released": null,
+      "params": {
+        "value": null,
+        "kind": "stated",
+        "source": null
+      },
+      "inputs": null,
+      "arms": null,
+      "license": null,
+      "open_weights": true,
+      "hf_repo": "XiaomiRobotics/Xiaomi-Robotics-1-RoboCasa365",
+      "checkpoint_metadata": {
+        "revision": "3a6d0293bfa90759d34a7fc48c2c62413cd7bcf4",
+        "url": "https://huggingface.co/XiaomiRobotics/Xiaomi-Robotics-1-RoboCasa365/tree/3a6d0293bfa90759d34a7fc48c2c62413cd7bcf4",
+        "format": "Safetensors",
+        "parameter_count": 5053149696,
+        "label": "Published model weights",
+        "file_count": 3,
+        "bytes": 10106433336
+      }
+    },
+    {
+      "id": "xiaomi-robotics-1-paper",
+      "parent_model": "xiaomi-robotics-1",
+      "family": "xiaomi",
+      "series": "Xiaomi Robotics",
+      "name": "XR1 paper evaluation",
+      "summary": "Results reported in the XR1 study. The paper does not identify an exact downloadable checkpoint for these trials.",
+      "released": null,
+      "params": {
+        "value": null,
+        "kind": "stated",
+        "source": null
+      },
+      "inputs": null,
+      "arms": null,
+      "license": null,
+      "open_weights": false
+    },
+    {
+      "id": "pi05-libero-lerobot",
+      "parent_model": "pi05",
+      "family": "pi",
+      "series": "π",
+      "name": "π0.5-LIBERO · LeRobot",
+      "summary": "Hugging Face fine-tuned the OpenPI LIBERO checkpoint for 6,000 additional steps on all four suites.",
+      "released": null,
+      "params": {
+        "value": null,
+        "source": null,
+        "kind": "stated"
+      },
+      "inputs": null,
+      "arms": null,
+      "license": "gemma",
+      "open_weights": true,
+      "weights_url": "https://huggingface.co/lerobot/pi05_libero_finetuned_v044",
+      "checkpoint_metadata": {
+        "revision": "7152f13e34c6c115d808aea0e5d08aca74eac14b",
+        "url": "https://huggingface.co/lerobot/pi05_libero_finetuned_v044/tree/7152f13e34c6c115d808aea0e5d08aca74eac14b",
+        "format": "Safetensors",
+        "parameter_count": 3616757520,
+        "label": "LeRobot model weights",
+        "file_count": 1,
+        "bytes": 7473096344
+      }
+    }
+  ],
+  "sources": [
+    {
+      "id": "1",
+      "title": "OpenVLA: An Open-Source Vision-Language-Action Model",
+      "url": "https://arxiv.org/abs/2406.09246",
+      "kind": "arxiv",
+      "arxiv": "2406.09246",
+      "reporter": "self"
+    },
+    {
+      "id": "2",
+      "title": "OpenVLA-OFT: Fine-Tuning Vision-Language-Action Models",
+      "url": "https://arxiv.org/abs/2502.19645",
+      "kind": "arxiv",
+      "arxiv": "2502.19645",
+      "reporter": "self"
+    },
+    {
+      "id": "3",
+      "title": "openpi README · LIBERO results and GPU requirements",
+      "url": "https://github.com/Physical-Intelligence/openpi",
+      "kind": "github",
+      "repo": "Physical-Intelligence/openpi",
+      "path": "README.md",
+      "reporter": "self"
+    },
+    {
+      "id": "4",
+      "title": "SmolVLA: A Vision-Language-Action Model for Affordable Robotics",
+      "url": "https://arxiv.org/abs/2506.01844",
+      "kind": "arxiv",
+      "arxiv": "2506.01844",
+      "reporter": "self"
+    },
+    {
+      "id": "5",
+      "title": "SpatialVLA: Exploring Spatial Representations for VLA Models",
+      "url": "https://arxiv.org/abs/2501.15830",
+      "kind": "arxiv",
+      "arxiv": "2501.15830",
+      "reporter": "self"
+    },
+    {
+      "id": "6",
+      "title": "nvidia/GR00T-N1.5-3B model card",
+      "url": "https://huggingface.co/nvidia/GR00T-N1.5-3B",
+      "kind": "huggingface",
+      "repo": "nvidia/GR00T-N1.5-3B",
+      "reporter": "self"
+    },
+    {
+      "id": "7",
+      "title": "XiaomiMiMo/MiMo-Embodied-7B model card",
+      "url": "https://huggingface.co/XiaomiMiMo/MiMo-Embodied-7B",
+      "kind": "huggingface",
+      "repo": "XiaomiMiMo/MiMo-Embodied-7B",
+      "reporter": "self"
+    },
+    {
+      "id": "8",
+      "title": "π0: A Vision-Language-Action Flow Model for General Robot Control",
+      "url": "https://arxiv.org/abs/2410.24164",
+      "kind": "arxiv",
+      "arxiv": "2410.24164",
+      "reporter": "self"
+    },
+    {
+      "id": "9",
+      "title": "Octo: An Open-Source Generalist Robot Policy",
+      "url": "https://arxiv.org/abs/2405.12213",
+      "kind": "arxiv",
+      "arxiv": "2405.12213",
+      "reporter": "self"
+    },
+    {
+      "id": "10",
+      "title": "robotics-diffusion-transformer/rdt-1b model card",
+      "url": "https://huggingface.co/robotics-diffusion-transformer/rdt-1b",
+      "kind": "huggingface",
+      "repo": "robotics-diffusion-transformer/rdt-1b",
+      "reporter": "self"
+    },
+    {
+      "id": "11",
+      "title": "XiaomiRobotics/Xiaomi-Robotics-1-5B model card",
+      "url": "https://huggingface.co/XiaomiRobotics/Xiaomi-Robotics-1-5B",
+      "kind": "huggingface",
+      "repo": "XiaomiRobotics/Xiaomi-Robotics-1-5B",
+      "reporter": "self"
+    },
+    {
+      "id": "12",
+      "title": "allenai/MolmoAct2 model card",
+      "url": "https://huggingface.co/allenai/MolmoAct2",
+      "kind": "huggingface",
+      "repo": "allenai/MolmoAct2",
+      "reporter": "self"
+    },
+    {
+      "id": "13",
+      "title": "WALL-OSS-1.0 release",
+      "url": "https://x2robot.com/blogs/wall-oss-1-en/",
+      "kind": "page",
+      "reporter": "self"
+    },
+    {
+      "id": "15",
+      "kind": "github",
+      "repo": "Physical-Intelligence/openpi",
+      "path": "examples/libero/README.md",
+      "url": "https://github.com/Physical-Intelligence/openpi/blob/main/examples/libero/README.md#results",
+      "title": "openpi · LIBERO evaluation results",
+      "reporter": "self"
+    },
+    {
+      "id": "16",
+      "kind": "arxiv",
+      "arxiv": "2607.15330",
+      "url": "https://arxiv.org/abs/2607.15330",
+      "title": "Xiaomi-Robotics-1 · RoboCasa and RoboCasa365 evaluations",
+      "reporter": "self"
+    },
+    {
+      "id": "17",
+      "kind": "arxiv",
+      "arxiv": "2605.02881",
+      "url": "https://arxiv.org/abs/2605.02881",
+      "title": "MolmoAct2 · MolmoSpace evaluation",
+      "reporter": "self"
+    },
+    {
+      "id": "18",
+      "kind": "huggingface",
+      "repo": "XiaomiRobotics/Xiaomi-Robotics-1-RoboCasa",
+      "url": "https://huggingface.co/XiaomiRobotics/Xiaomi-Robotics-1-RoboCasa",
+      "title": "Xiaomi RoboCasa checkpoint · evaluation reference",
+      "reporter": "self"
+    },
+    {
+      "id": "19",
+      "kind": "huggingface",
+      "repo": "XiaomiRobotics/Xiaomi-Robotics-1-RoboCasa365",
+      "url": "https://huggingface.co/XiaomiRobotics/Xiaomi-Robotics-1-RoboCasa365",
+      "title": "Xiaomi RoboCasa365 checkpoint · evaluation reference",
+      "reporter": "self"
+    },
+    {
+      "id": "20",
+      "kind": "robodojo",
+      "url": "https://robodojo-benchmark.com/leaderboard",
+      "title": "RoboDojo · official simulation, physical and agent leaderboards",
+      "reporter": "third"
+    },
+    {
+      "id": "21",
+      "kind": "github",
+      "repo": "huggingface/lerobot",
+      "path": "docs/source/libero.mdx",
+      "title": "Hugging Face LeRobot · π0.5 LIBERO reproduction",
+      "url": "https://huggingface.co/docs/lerobot/en/libero#reproducing-published-results",
+      "reporter": "third"
+    }
+  ],
+  "results": [
+    {
+      "model": "openvla",
+      "benchmark": "libero",
+      "source": "1",
+      "protocol": "reference",
+      "values": {
+        "spatial": 84.7,
+        "object": 88.4,
+        "goal": 79.2,
+        "long": 53.7,
+        "average": 76.5
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2406.09246v3#A5.T12",
+        "source_revision": "arXiv v3",
+        "source_sha256": "2c2704e9b3a7fab81c06a6f0ccacd47628ceded5ba6705769c09ad3975caa416",
+        "locator": "Table 12 · LIBERO success rate",
+        "reported_model": "OpenVLA fine-tuned (ours)"
+      },
+      "snapshot_at": 1795647050.529908,
+      "protocol_note": "Each suite contains 500 trials per seed, averaged across three seeds.",
+      "counts": {
+        "spatial": {
+          "episodes": 1500
+        },
+        "object": {
+          "episodes": 1500
+        },
+        "goal": {
+          "episodes": 1500
+        },
+        "long": {
+          "episodes": 1500
+        },
+        "average": {
+          "episodes": 6000
+        }
+      }
+    },
+    {
+      "model": "octo-base",
+      "benchmark": "libero",
+      "source": "1",
+      "protocol": "reference",
+      "values": {
+        "spatial": 78.9,
+        "object": 85.7,
+        "goal": 84.6,
+        "long": 51.1,
+        "average": 75.1
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2406.09246v3#A5.T12",
+        "source_revision": "arXiv v3",
+        "source_sha256": "2c2704e9b3a7fab81c06a6f0ccacd47628ceded5ba6705769c09ad3975caa416",
+        "locator": "Table 12 · LIBERO success rate",
+        "reported_model": "Octo fine-tuned"
+      },
+      "snapshot_at": 1795647050.529933,
+      "protocol_note": "Each suite contains 500 trials per seed, averaged across three seeds.",
+      "third_party": true,
+      "counts": {
+        "spatial": {
+          "episodes": 1500
+        },
+        "object": {
+          "episodes": 1500
+        },
+        "goal": {
+          "episodes": 1500
+        },
+        "long": {
+          "episodes": 1500
+        },
+        "average": {
+          "episodes": 6000
+        }
+      }
+    },
+    {
+      "model": "pi05-libero",
+      "benchmark": "libero",
+      "source": "15",
+      "protocol": "deviation",
+      "values": {
+        "spatial": 98.8,
+        "object": 98.2,
+        "goal": 98.0,
+        "long": 92.4,
+        "average": 96.85
+      },
+      "evidence": {
+        "evidence_url": "https://github.com/Physical-Intelligence/openpi/blob/2d70d966582e711128ad8358d8dbf23d2cc3d658/examples/libero/README.md#results",
+        "source_revision": "commit 2d70d966582e711128ad8358d8dbf23d2cc3d658",
+        "source_sha256": "a2caaf5459c4b01837b73aa93a6f69e8cdf10385b39c34eba36afa85f83fafe9",
+        "locator": "Results · π0.5 @ 30k (finetuned)",
+        "reported_model": "π0.5 @ 30k (finetuned)"
+      },
+      "snapshot_at": 1795647050.5299451,
+      "deviation": "A single policy was trained jointly on all four LIBERO suites."
+    },
+    {
+      "model": "xiaomi-robotics-1-paper",
+      "benchmark": "robocasa",
+      "source": "16",
+      "protocol": "deviation",
+      "values": {
+        "average": 74.5
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2607.15330v2#S3.T2",
+        "source_revision": "arXiv v2",
+        "source_sha256": "ec8a8e7853ce5fb1a8704d324bd498d089f0bc49fe9306e8f98197ccce0eaa91",
+        "locator": "Table 2 · RoboCasa",
+        "reported_model": "Xiaomi-Robotics-1 (Ours)"
+      },
+      "snapshot_at": 1795647050.52996,
+      "deviation": "RoboCasa paper comparison; the paper does not identify a matching checkpoint hash or replay seed.",
+      "counts": {
+        "average": {
+          "episodes": 2400
+        }
+      }
+    },
+    {
+      "model": "pi05",
+      "benchmark": "robocasa",
+      "source": "16",
+      "protocol": "deviation",
+      "values": {
+        "average": 62.1
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2607.15330v2#S3.T2",
+        "source_revision": "arXiv v2",
+        "source_sha256": "ec8a8e7853ce5fb1a8704d324bd498d089f0bc49fe9306e8f98197ccce0eaa91",
+        "locator": "Table 2 · RoboCasa",
+        "reported_model": "π 0.5 [ 5 ]"
+      },
+      "snapshot_at": 1795647050.529966,
+      "deviation": "RoboCasa paper comparison; the paper does not identify a matching checkpoint hash or replay seed.",
+      "third_party": true
+    },
+    {
+      "model": "pi0-fast",
+      "benchmark": "robocasa",
+      "source": "16",
+      "protocol": "deviation",
+      "values": {
+        "average": 63.6
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2607.15330v2#S3.T2",
+        "source_revision": "arXiv v2",
+        "source_sha256": "ec8a8e7853ce5fb1a8704d324bd498d089f0bc49fe9306e8f98197ccce0eaa91",
+        "locator": "Table 2 · RoboCasa",
+        "reported_model": "π 0 -FAST [ 58 ]"
+      },
+      "snapshot_at": 1795647050.529969,
+      "deviation": "RoboCasa paper comparison; the paper does not identify a matching checkpoint hash or replay seed.",
+      "third_party": true
+    },
+    {
+      "model": "xiaomi-robotics-1-paper",
+      "benchmark": "robocasa365",
+      "source": "16",
+      "protocol": "deviation",
+      "values": {
+        "average": 57.4,
+        "atomic": 80.2,
+        "composite-seen": 57.1,
+        "composite-unseen": 32.1
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2607.15330v2#S3.T3",
+        "source_revision": "arXiv v2",
+        "source_sha256": "ec8a8e7853ce5fb1a8704d324bd498d089f0bc49fe9306e8f98197ccce0eaa91",
+        "locator": "Table 3 · RoboCasa365",
+        "reported_model": "Xiaomi-Robotics-1 (Ours)"
+      },
+      "snapshot_at": 1795647050.529972,
+      "deviation": "RoboCasa paper comparison; the paper does not identify a matching checkpoint hash or replay seed."
+    },
+    {
+      "model": "pi05",
+      "benchmark": "robocasa365",
+      "source": "16",
+      "protocol": "deviation",
+      "values": {
+        "average": 16.9,
+        "atomic": 39.6,
+        "composite-seen": 7.1,
+        "composite-unseen": 1.2
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2607.15330v2#S3.T3",
+        "source_revision": "arXiv v2",
+        "source_sha256": "ec8a8e7853ce5fb1a8704d324bd498d089f0bc49fe9306e8f98197ccce0eaa91",
+        "locator": "Table 3 · RoboCasa365",
+        "reported_model": "π 0.5 [ 5 ]"
+      },
+      "snapshot_at": 1795647050.529981,
+      "deviation": "RoboCasa paper comparison; the paper does not identify a matching checkpoint hash or replay seed.",
+      "third_party": true
+    },
+    {
+      "model": "molmoact2-droid",
+      "benchmark": "molmospace",
+      "source": "17",
+      "protocol": "reference",
+      "values": {
+        "pick": 43.7,
+        "pick-place": 26.7,
+        "open": 9.5,
+        "close": 70.8,
+        "average": 37.7
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2605.02881v2#S6.T4",
+        "source_revision": "arXiv v2",
+        "source_sha256": "661ac228ae5a664c6d4af4af5884c20340e6f4c436b1adf0a4f0b5f1b0fa75dd",
+        "locator": "Table 4 · MolmoSpace DROID transfer",
+        "reported_model": "MolmoAct2-DROID"
+      },
+      "snapshot_at": 1795647050.52999
+    },
+    {
+      "model": "pi0-droid",
+      "benchmark": "molmospace",
+      "source": "17",
+      "protocol": "reference",
+      "values": {
+        "pick": 16.2,
+        "pick-place": 12.5,
+        "open": 11.0,
+        "close": 53.1,
+        "average": 23.2
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2605.02881v2#S6.T4",
+        "source_revision": "arXiv v2",
+        "source_sha256": "661ac228ae5a664c6d4af4af5884c20340e6f4c436b1adf0a4f0b5f1b0fa75dd",
+        "locator": "Table 4 · MolmoSpace DROID transfer",
+        "reported_model": "π 0 -DROID ( Black et al., 2024 )"
+      },
+      "snapshot_at": 1795647050.53,
+      "third_party": true
+    },
+    {
+      "model": "pi05-droid",
+      "benchmark": "molmospace",
+      "source": "17",
+      "protocol": "reference",
+      "values": {
+        "pick": 36.4,
+        "pick-place": 13.6,
+        "open": 22.7,
+        "close": 65.1,
+        "average": 34.5
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2605.02881v2#S6.T4",
+        "source_revision": "arXiv v2",
+        "source_sha256": "661ac228ae5a664c6d4af4af5884c20340e6f4c436b1adf0a4f0b5f1b0fa75dd",
+        "locator": "Table 4 · MolmoSpace DROID transfer",
+        "reported_model": "π 0.5 -DROID ( Intelligence et al., 2025 )"
+      },
+      "snapshot_at": 1795647050.5300102,
+      "third_party": true
+    },
+    {
+      "model": "xiaomi-robotics-1-robocasa",
+      "benchmark": "robocasa",
+      "source": "18",
+      "protocol": "reference",
+      "values": {
+        "average": 74.21
+      },
+      "evidence": {
+        "evidence_url": "https://huggingface.co/XiaomiRobotics/Xiaomi-Robotics-1-RoboCasa/blob/82b7c2210c1a39fca4a87e681cffbbed134ccde0/README.md#robocasa-evaluation",
+        "source_revision": "rev 82b7c2210c1a39fca4a87e681cffbbed134ccde0",
+        "source_sha256": "528e70a1bf1b87c821fe882d9d6e825a57ff9a154a5579ca92870ad8d1c97ed6",
+        "locator": "Model card · RoboCasa evaluation · Reference result",
+        "reported_model": "XiaomiRobotics/Xiaomi-Robotics-1-RoboCasa"
+      },
+      "snapshot_at": 1795647050.5300212,
+      "counts": {
+        "average": {
+          "episodes": 2400,
+          "successes": 1781
+        }
+      }
+    },
+    {
+      "model": "xiaomi-robotics-1-robocasa365",
+      "benchmark": "robocasa365",
+      "source": "19",
+      "protocol": "reference",
+      "values": {
+        "average": 57.28
+      },
+      "evidence": {
+        "evidence_url": "https://huggingface.co/XiaomiRobotics/Xiaomi-Robotics-1-RoboCasa365/blob/3a6d0293bfa90759d34a7fc48c2c62413cd7bcf4/README.md#robocasa365-evaluation",
+        "source_revision": "rev 3a6d0293bfa90759d34a7fc48c2c62413cd7bcf4",
+        "source_sha256": "88653e93cdf2ab49c5a6e5a8172d92c8ea3cbb55251b746870e42a0155d91539",
+        "locator": "Model card · RoboCasa365 evaluation · Reference result",
+        "reported_model": "XiaomiRobotics/Xiaomi-Robotics-1-RoboCasa365"
+      },
+      "snapshot_at": 1795647050.530025,
+      "counts": {
+        "average": {
+          "episodes": 2500,
+          "successes": 1432
+        }
+      }
+    },
+    {
+      "model": "openvla-oft",
+      "benchmark": "libero",
+      "source": "2",
+      "protocol": "reference",
+      "values": {
+        "spatial": 97.6,
+        "object": 98.4,
+        "goal": 97.9,
+        "long": 94.5,
+        "average": 97.1
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2502.19645v2#S5.T1",
+        "source_revision": "arXiv v2",
+        "source_sha256": "4f8fdc96a3777b7c74a992b17cda1055fd9ad89ec9b3ae0bea589f2cbea2ab13",
+        "locator": "Table I · filtered demonstrations, third-person and wrist views",
+        "reported_model": "OpenVLA-OFT (OpenVLA (fine-tuned) + PD&AC, Cont-L1) (ours)"
+      },
+      "snapshot_at": 1795647050.530028,
+      "protocol_note": "One policy per suite; filtered demonstrations; third-person and wrist views, optional proprioception. The authors report 500 trials per suite (10 tasks × 50 episodes).",
+      "counts": {
+        "spatial": {
+          "episodes": 500
+        },
+        "object": {
+          "episodes": 500
+        },
+        "goal": {
+          "episodes": 500
+        },
+        "long": {
+          "episodes": 500
+        },
+        "average": {
+          "episodes": 2000
+        }
+      }
+    },
+    {
+      "model": "pi0",
+      "benchmark": "libero",
+      "source": "2",
+      "protocol": "deviation",
+      "values": {
+        "spatial": 96.8,
+        "object": 98.8,
+        "goal": 95.8,
+        "long": 85.2,
+        "average": 94.2
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2502.19645v2#S5.T1",
+        "source_revision": "arXiv v2",
+        "source_sha256": "4f8fdc96a3777b7c74a992b17cda1055fd9ad89ec9b3ae0bea589f2cbea2ab13",
+        "locator": "Table I · filtered demonstrations, third-person and wrist views",
+        "reported_model": "π 0 (fine-tuned) [ 3 ]"
+      },
+      "snapshot_at": 1795647050.53004,
+      "third_party": true,
+      "deviation": "Secondary comparison in Table I. The 500-trial statement applies to the authors’ OpenVLA experiments. This row does not establish the baseline’s evaluation denominator or exact checkpoint."
+    },
+    {
+      "model": "pi0-fast",
+      "benchmark": "libero",
+      "source": "2",
+      "protocol": "deviation",
+      "values": {
+        "spatial": 96.4,
+        "object": 96.8,
+        "goal": 88.6,
+        "long": 60.2,
+        "average": 85.5
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2502.19645v2#S5.T1",
+        "source_revision": "arXiv v2",
+        "source_sha256": "4f8fdc96a3777b7c74a992b17cda1055fd9ad89ec9b3ae0bea589f2cbea2ab13",
+        "locator": "Table I · filtered demonstrations, third-person and wrist views",
+        "reported_model": "π 0 + FAST (fine-tuned) [ 38 ]"
+      },
+      "snapshot_at": 1795647050.53005,
+      "third_party": true,
+      "deviation": "Secondary comparison in Table I. The 500-trial statement applies to the authors’ OpenVLA experiments. This row does not establish the baseline’s evaluation denominator or exact checkpoint."
+    },
+    {
+      "model": "smolvla",
+      "benchmark": "libero",
+      "source": "4",
+      "protocol": "deviation",
+      "values": {
+        "spatial": 90.0,
+        "object": 96.0,
+        "goal": 92.0,
+        "long": 71.0,
+        "average": 87.3
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2506.01844v1#S4.T2",
+        "source_revision": "arXiv v1",
+        "source_sha256": "17df10c0a01c0afb0479a736807250be0af3598f055a806f62be9783c209de11",
+        "locator": "Table 2 · LIBERO, SmolVLA 0.45B without VLA pretraining",
+        "reported_model": "SmolVLA (0.45B)"
+      },
+      "snapshot_at": 1795647050.530061,
+      "deviation": "10 trials per task across four suites; joint 40-task dataset; 0.45B model without VLA pretraining.",
+      "counts": {
+        "spatial": {
+          "episodes": 100
+        },
+        "object": {
+          "episodes": 100
+        },
+        "goal": {
+          "episodes": 100
+        },
+        "long": {
+          "episodes": 100
+        },
+        "average": {
+          "episodes": 400
+        }
+      }
+    },
+    {
+      "model": "smolvla",
+      "benchmark": "metaworld",
+      "source": "4",
+      "protocol": "reference",
+      "values": {
+        "easy": 82.5,
+        "medium": 41.8,
+        "hard": 45.0,
+        "very-hard": 60.0,
+        "average": 57.3
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2506.01844v1#S4.T2",
+        "source_revision": "arXiv v1",
+        "source_sha256": "17df10c0a01c0afb0479a736807250be0af3598f055a806f62be9783c209de11",
+        "locator": "Table 2 · Meta-World, SmolVLA 0.45B without VLA pretraining",
+        "reported_model": "SmolVLA (0.45B)"
+      },
+      "snapshot_at": 1795647050.5300748,
+      "counts": {
+        "average": {
+          "episodes": 500
+        }
+      }
+    },
+    {
+      "model": "spatialvla",
+      "benchmark": "libero",
+      "source": "5",
+      "protocol": "reference",
+      "values": {
+        "spatial": 88.2,
+        "object": 89.9,
+        "goal": 78.6,
+        "long": 55.5,
+        "average": 78.1
+      },
+      "evidence": {
+        "evidence_url": "https://arxiv.org/html/2501.15830v5#S4.T3",
+        "source_revision": "arXiv v5",
+        "source_sha256": "7bf1c93c86cfddbb5d7d99a3b71d18b6220637d11f61418614a9d046f82320f9",
+        "locator": "Table III · LIBERO success rate",
+        "reported_model": "SpatialVLA fine-tuned"
+      },
+      "snapshot_at": 1795647050.5300858,
+      "protocol_note": "Each suite contains 500 trials per seed, averaged across three seeds.",
+      "counts": {
+        "spatial": {
+          "episodes": 1500
+        },
+        "object": {
+          "episodes": 1500
+        },
+        "goal": {
+          "episodes": 1500
+        },
+        "long": {
+          "episodes": 1500
+        },
+        "average": {
+          "episodes": 6000
+        }
+      }
+    },
+    {
+      "model": "pi05-libero-lerobot",
+      "benchmark": "libero",
+      "source": "21",
+      "protocol": "deviation",
+      "third_party": true,
+      "deviation": "One LeRobot checkpoint was trained jointly across all four suites for 6,000 additional steps. The table reports no per-suite trial count.",
+      "values": {
+        "spatial": 97,
+        "object": 99,
+        "goal": 98,
+        "long": 96,
+        "average": 97.5
+      },
+      "evidence": {
+        "evidence_url": "https://github.com/huggingface/lerobot/blob/d100b030d860c48019b89524e5eb2d34bf54cc7b/docs/source/libero.mdx#results",
+        "source_revision": "commit d100b030d860c48019b89524e5eb2d34bf54cc7b",
+        "source_sha256": "0dcd495d145d024322612e37f626763254e702c107587f115fa987dedd9629ed",
+        "locator": "Results · LeRobot reproduction after 6,000 additional fine-tuning steps",
+        "reported_model": "Pi0.5 (LeRobot)"
+      },
+      "snapshot_at": 1795683783.017092
+    }
+  ],
+  "computers": {
+    "simulation": {
+      "label": "Simulation Computer",
+      "card": "RTX 3090 · 24 GiB",
+      "capacity_gib": 24
+    },
+    "onboard": {
+      "label": "Onboard Computer",
+      "card": "Jetson AGX Orin · 64 GiB shared",
+      "capacity_gib": 64
+    }
+  }
+}

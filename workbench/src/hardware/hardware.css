@@ -1,0 +1,11 @@
+.hardware-inventory { display: grid; gap: 14px; }
+.hardware-toolbar, .hardware-row { display: flex; gap: 10px; align-items: center; }
+.hardware-toolbar { justify-content: space-between; flex-wrap: wrap; }
+.hardware-row { border-top: 1px solid var(--rule); padding-top: 12px; flex-wrap: wrap; }
+.hardware-row > div { display: grid; gap: 4px; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.hardware-row small { color: var(--muted); }
+
+.hardware-observation { margin-block: .5rem; overflow-wrap: anywhere; }
+.hardware-observation summary { cursor: pointer; padding-block: .5rem; }
+.hardware-observation dl > div { display: flex; justify-content: space-between; gap: 1rem; }
+.hardware-observation dd { font-variant-numeric: tabular-nums; }

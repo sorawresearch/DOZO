@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "home": "/opt/dozo/foundation",
+  "download_workers": 3
+}

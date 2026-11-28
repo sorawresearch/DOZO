@@ -1,0 +1,7 @@
+{
+  "max_sources": 128,
+  "max_request_bytes": 16384,
+  "max_measurements": 32,
+  "max_vector_length": 64,
+  "max_ttl_s": 300
+}

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hardware header</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.hn-tab{height:46px;display:inline-flex;align-items:center;gap:9px;font:500 15px/1 Figtree,sans-serif;border-bottom:2px solid transparent;white-space:nowrap;text-decoration:none}
+.hn-btn{height:34px;padding:0 13px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;text-decoration:none}
+.hn-pri{height:36px;padding:0 15px;border:0;border-radius:12px;background:#EDE9E0;color:#151412;font:600 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;text-decoration:none}
+.hn-badge{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font:600 11px/1 'JetBrains Mono',monospace}
+</style>
+</helmet>
+<header style="box-sizing: border-box; width: 100%; color: #EDE9E0; font-family: Figtree, system-ui, sans-serif; border-bottom: 1px solid #EDE9E017; display: flex; flex-direction: column; gap: 4px; padding-top: 16px">
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px">
+    <span style="display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 11px; background: linear-gradient(135deg, #2A2E4E, #1E2038); box-shadow: inset 0 0 0 1px #A5B1FF33"><dc-import name="Icon" n="arm" s="22" c="#A5B1FF" hint-size="22px,22px"></dc-import></span>
+    <div style="display: flex; flex-direction: column; min-width: 0; flex: 1 1 360px">
+      <h1 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600">Hardware</h1>
+      <span style="font-size: 13px; line-height: 18px; color: #8E8980">{{ desc }}</span>
+    </div>
+    <span class="hn-btn"><dc-import name="Icon" n="scan" s="16" hint-size="16px,16px"></dc-import>Scan for devices</span>
+    <a class="hn-pri" href="HWSources.dc.html"><dc-import name="Icon" n="plus" s="16" w="2" c="#151412" hint-size="16px,16px"></dc-import>Add to library</a>
+  </div>
+  <nav aria-label="Hardware" style="display: flex; gap: 26px; margin-top: 6px">
+    <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3">
+      <a class="hn-tab" href="{{ t.href }}" style="color: {{ t.fg }}; border-bottom-color: {{ t.line }}"><dc-import name="Icon" n="{{ t.icon }}" s="18" c="{{ t.ic }}" hint-size="18px,18px"></dc-import>{{ t.label }}<span class="hn-badge" style="background: {{ t.bb }}; color: {{ t.bf }}">{{ t.badge }}</span></a>
+    </sc-for>
+  </nav>
+</header>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"a":{"editor":"enum","default":"library","options":["library","devices","sources","none"]},"d":{"editor":"text","default":"Robots, sensors and other lab hardware, with their models."},"$preview":{"width":1128,"height":120}}'>
+class Component extends DCLogic {
+  // Library: every model the lab can use. My devices: the hardware actually connected, each built
+  // from a library model, with its live switch. Sources: where library models come from.
+  renderVals() {
+    var a = this.props.a || 'library';
+    var T = function (id, label, icon, href, badge, warn) {
+      var on = id === a;
+      return { label: label, icon: icon, href: href, fg: on ? '#EDE9E0' : '#8E8980', ic: on ? '#A5B1FF' : '#8E8980', line: on ? '#A5B1FF' : 'transparent',
+        badge: badge, bb: warn ? '#E0B86524' : '#EDE9E014', bf: warn ? '#E0B865' : '#B3AEA4' };
+    };
+    return {
+      desc: this.props.d || '',
+      tabs: [T('library', 'Library', 'layers', 'HWLibrary.dc.html', '11'), T('devices', 'My devices', 'signal', 'HWDevices.dc.html', '1 not found', true), T('sources', 'Sources', 'link', 'HWSources.dc.html', '5')]
+    };
+  }
+}
+</script>
+</body>
+</html>

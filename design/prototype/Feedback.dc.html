@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dialogs, notices and empty states</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.cap{font-size:11px;line-height:16px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8E8980}
+.stage{background:#0A0A09;border:1px solid #EDE9E017;border-radius:16px;padding:32px;display:flex;align-items:center;justify-content:center;min-height:100%}
+.dlg{width:100%;background:#201F1D;border:1px solid #EDE9E02E;border-radius:16px;box-shadow:0 2px 2px rgba(0,0,0,.2),0 24px 64px rgba(0,0,0,.6);display:flex;flex-direction:column}
+.btn{height:36px;padding:0 14px;border:1px solid #EDE9E02E;border-radius:12px;background:#292826;color:#EDE9E0;font:500 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.btnp{height:36px;padding:0 14px;border:0;border-radius:12px;background:#EDE9E0;color:#151412;font:600 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.btnd{height:36px;padding:0 14px;border:0;border-radius:12px;background:#EC8079;color:#151412;font:600 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.x{width:28px;height:28px;border:0;border-radius:8px;background:transparent;color:#8E8980;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:none}
+.in{height:40px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:12px;background:#100F0E;color:#EDE9E0;font:400 14px/1 Figtree,sans-serif;width:100%}
+.toast{background:#292826;border:1px solid #EDE9E02E;border-radius:12px;box-shadow:0 2px 2px rgba(0,0,0,.2),0 12px 32px rgba(0,0,0,.5);padding:12px 12px 12px 14px;display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:18px}
+.ban{border-radius:12px;padding:10px 14px;display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:20px}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.sk{background:#EDE9E014;border-radius:6px;height:12px}
+</style>
+</helmet>
+<div style="width: 1440px; min-height: 2100px; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif; font-size: 14px; line-height: 20px; padding: 64px 72px 72px; display: flex; flex-direction: column; gap: 40px">
+
+  <header style="display: flex; flex-direction: column; gap: 12px">
+    <span class="m" style="font-size: 13px; color: #A5B1FF">FEEDBACK</span>
+    <h1 style="margin: 0; font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: -0.01em">Dialogs, alerts and empty states</h1>
+    <p style="margin: 0; max-width: 760px; font-size: 16px; line-height: 24px; color: #B3AEA4">Overlays use the Popover fill, a prominent border and a shadow. Reserve shadows for overlays. Destructive actions use a solid Rose button. Other confirmations use Ivory. Pair each status icon with a text label.</p>
+  </header>
+
+  <div style="display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px">
+
+    <div style="grid-column: span 4; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Confirm deletion · Recoverable</span>
+      <div class="stage"><div class="dlg" role="alertdialog" aria-labelledby="d1t" style="padding: 20px; gap: 12px">
+        <div style="display: flex; align-items: flex-start; gap: 12px"><span style="width: 36px; height: 36px; border-radius: 10px; background: #EC807924; color: #EC8079; display: inline-flex; align-items: center; justify-content: center; flex: none"><dc-import name="Icon" n="trash" s="18" hint-size="18px,18px"></dc-import></span><div style="flex: 1 1 0; display: flex; flex-direction: column; gap: 4px"><h2 id="d1t" style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">Move run to Trash?</h2><span class="m" style="font-size: 13px; color: #B3AEA4">Yellow cube grasp · 8f3c21</span></div><button class="x" aria-label="Close"><dc-import name="Icon" n="close" s="16" hint-size="16px,16px"></dc-import></button></div>
+        <p style="margin: 0; color: #B3AEA4">The run and its recordings will be hidden from the monitor. You can restore them from Trash.</p>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; padding-top: 8px"><button class="btn">Cancel</button><button class="btnd">Move to Trash</button></div>
+      </div></div>
+    </div>
+
+    <div style="grid-column: span 4; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Confirm action · Irreversible action in progress</span>
+      <div class="stage"><div class="dlg" role="alertdialog" aria-labelledby="d2t" style="padding: 20px; gap: 12px">
+        <div style="display: flex; align-items: flex-start; gap: 12px"><span style="width: 36px; height: 36px; border-radius: 10px; background: #E0B86524; color: #E0B865; display: inline-flex; align-items: center; justify-content: center; flex: none"><dc-import name="Icon" n="warn" s="18" hint-size="18px,18px"></dc-import></span><div style="flex: 1 1 0; display: flex; flex-direction: column; gap: 4px"><h2 id="d2t" style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">Cancel this run?</h2><span class="m" style="font-size: 13px; color: #B3AEA4">openvla-7b-lora · r0412 · step 8,400</span></div></div>
+        <p style="margin: 0; color: #B3AEA4">Training stops after the current step. The step 8,400 checkpoint is kept; later steps are not saved.</p>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; padding-top: 8px"><button class="btn">Keep running</button><button class="btnd" disabled style="opacity: 0.7"><dc-import name="Icon" n="running" s="14" w="2.2" hint-size="14px,14px"></dc-import>Sending…</button></div>
+      </div></div>
+    </div>
+
+    <div style="grid-column: span 4; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Device connection menu and tooltip</span>
+      <div class="stage" style="flex-direction: column; gap: 16px; align-items: stretch"><div class="dlg" role="menu" aria-label="Device connections" style="padding: 6px; background: #292826">
+        <span class="lbl" style="padding: 8px 10px 6px">Device connections</span>
+        <div role="menuitem" style="height: 36px; border-radius: 8px; padding: 0 10px; display: flex; align-items: center; gap: 10px"><span style="color: #B3AEA4; display: inline-flex"><dc-import name="Icon" n="chip" s="16" hint-size="16px,16px"></dc-import></span><span style="flex: 1 1 0">Onboard Computer</span><dc-import name="Badge" s="online" hint-size="70px,22px"></dc-import></div>
+        <div role="menuitem" style="height: 36px; border-radius: 8px; padding: 0 10px; display: flex; align-items: center; gap: 10px; background: #EDE9E010"><span style="color: #B3AEA4; display: inline-flex"><dc-import name="Icon" n="depth" s="16" hint-size="16px,16px"></dc-import></span><span style="flex: 1 1 0">RealSense D455</span><dc-import name="Badge" s="online" hint-size="70px,22px"></dc-import></div>
+        <div role="menuitem" style="height: 36px; border-radius: 8px; padding: 0 10px; display: flex; align-items: center; gap: 10px"><span style="color: #B3AEA4; display: inline-flex"><dc-import name="Icon" n="arm" s="16" hint-size="16px,16px"></dc-import></span><span style="flex: 1 1 0">Arm B · Left</span><dc-import name="Badge" s="online" hint-size="70px,22px"></dc-import></div>
+        <div role="menuitem" style="height: 36px; border-radius: 8px; padding: 0 10px; display: flex; align-items: center; gap: 10px"><span style="color: #B3AEA4; display: inline-flex"><dc-import name="Icon" n="arm" s="16" hint-size="16px,16px"></dc-import></span><span style="flex: 1 1 0">Arm A · Right</span><dc-import name="Badge" s="offline" hint-size="84px,22px"></dc-import></div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px"><button class="btn" disabled style="opacity: 0.5"><dc-import name="Icon" n="trash" s="14" hint-size="14px,14px"></dc-import></button><span role="tooltip" style="background: #EDE9E0; color: #151412; font-size: 12px; line-height: 16px; font-weight: 500; padding: 6px 10px; border-radius: 8px">A simulator or camera publisher is still writing</span></div></div>
+    </div>
+
+    <div style="grid-column: span 7; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Form dialog · Create a dataset</span>
+      <div class="stage"><div class="dlg" role="dialog" aria-labelledby="d3t">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid #EDE9E017"><h2 id="d3t" style="margin: 0; flex: 1 1 0; font-size: 17px; line-height: 24px; font-weight: 600">Create dataset</h2><button class="x" aria-label="Close"><dc-import name="Icon" n="close" s="16" hint-size="16px,16px"></dc-import></button></div>
+        <div style="padding: 20px; display: flex; flex-direction: column; gap: 16px">
+          <div style="display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px">
+            <label style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; font-weight: 500">Dataset name</span><input class="in" type="text" placeholder="e.g. Yellow cube grasp trials" value="Yellow cube grasp trials"></label>
+            <label style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; font-weight: 500">Data channel</span><span class="in" style="display: flex; align-items: center; justify-content: space-between">Joint control<dc-import name="Icon" n="down" s="16" hint-size="16px,16px"></dc-import></span></label>
+          </div>
+          <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px">
+            <legend style="padding: 0; font-size: 13px; font-weight: 500">Source runs</legend>
+            <span class="lbl">Choose the complete set of recorded trajectories for this version.</span>
+            <label class="in" style="display: flex; align-items: center; gap: 8px; color: #8E8980"><dc-import name="Icon" n="search" s="16" hint-size="16px,16px"></dc-import>Search eligible runs</label>
+            <div style="border: 1px solid #EDE9E017; border-radius: 12px; overflow: hidden">
+              <label style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: #A5B1FF14; cursor: pointer"><input type="checkbox" checked style="accent-color: #A5B1FF; width: 16px; height: 16px"><span style="flex: 1 1 0">Yellow cube grasp<span class="m lbl" style="padding-left: 8px">8f3c21</span></span><span class="lbl">Isaac Sim · Agentic Policy Base</span></label>
+              <label style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid #EDE9E010; background: #A5B1FF14; cursor: pointer"><input type="checkbox" checked style="accent-color: #A5B1FF; width: 16px; height: 16px"><span style="flex: 1 1 0">Yellow cube grasp<span class="m lbl" style="padding-left: 8px">71ab09</span></span><span class="lbl">MuJoCo · Example visual policy target + grasp controller</span></label>
+              <label style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid #EDE9E010; cursor: pointer"><input type="checkbox" style="accent-color: #A5B1FF; width: 16px; height: 16px"><span style="flex: 1 1 0">Pack objects into a box<span class="m lbl" style="padding-left: 8px">c02e7d</span></span><span class="lbl">RoboDojo · Agentic Policy Base</span></label>
+            </div>
+          </fieldset>
+          <div role="status" class="ban" style="background: #E0B86514; border: 1px solid #E0B86566; color: #E0B865"><span style="display: inline-flex; padding-top: 3px"><dc-import name="Icon" n="warn" s="14" w="2" hint-size="14px,14px"></dc-import></span><span style="flex: 1 1 0; color: #EDE9E0">2 previously selected runs are no longer in the active archive.</span><button style="border: 0; background: transparent; color: #E0B865; font: 600 13px Figtree, sans-serif; cursor: pointer; padding: 0">Use available sources</button></div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-top: 1px solid #EDE9E017"><span class="m lbl" style="flex: 1 1 0">2 / 256 sources</span><button class="btn">Cancel</button><button class="btnp">Save version</button></div>
+      </div></div>
+    </div>
+
+    <div style="grid-column: span 5; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Details dialog · Data lineage</span>
+      <div class="stage"><div class="dlg" role="dialog" aria-labelledby="d4t">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid #EDE9E017"><h2 id="d4t" style="margin: 0; flex: 1 1 0; font-size: 17px; line-height: 24px; font-weight: 600">Run details</h2><button class="x" aria-label="Close"><dc-import name="Icon" n="close" s="16" hint-size="16px,16px"></dc-import></button></div>
+        <div style="padding: 8px 20px 4px">
+          <span class="cap" style="display: block; padding: 10px 0 4px">Job lineage</span>
+          <sc-for list="{{ lineage }}" as="l" hint-placeholder-count="7">
+            <div style="display: flex; gap: 16px; padding: 9px 0; border-top: 1px solid #EDE9E010"><span class="lbl" style="flex: 0 0 132px; line-height: 20px">{{ l.k }}</span><span class="m" style="flex: 1 1 0; min-width: 0; font-size: 13px; overflow-wrap: anywhere">{{ l.v }}</span><button class="x" aria-label="Copy value" style="width: 20px; height: 20px"><dc-import name="Icon" n="copy" s="13" hint-size="13px,13px"></dc-import></button></div>
+          </sc-for>
+        </div>
+        <div style="display: flex; gap: 8px; padding: 14px 20px; border-top: 1px solid #EDE9E017"><button class="btn"><dc-import name="Icon" n="download" s="14" hint-size="14px,14px"></dc-import>Manifest</button><button class="btn"><dc-import name="Icon" n="download" s="14" hint-size="14px,14px"></dc-import>Download checkpoint</button></div>
+      </div></div>
+    </div>
+
+    <div style="grid-column: span 6; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Command palette · ⌘K</span>
+      <div class="stage"><div class="dlg" role="dialog" aria-label="Command palette" style="background: #292826">
+        <div style="display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid #EDE9E017"><span style="color: #8E8980; display: inline-flex"><dc-import name="Icon" n="search" s="18" hint-size="18px,18px"></dc-import></span><span style="flex: 1 1 0; font-size: 16px">bowl<span style="display: inline-block; width: 1px; height: 18px; background: #A5B1FF; vertical-align: -3px; margin-left: 1px"></span></span><span class="m lbl" style="border: 1px solid #EDE9E02E; border-radius: 6px; padding: 1px 6px">esc</span></div>
+        <div style="padding: 6px">
+          <span class="lbl" style="display: block; padding: 8px 10px 4px">Benchmark tasks</span>
+          <div style="height: 40px; border-radius: 8px; padding: 0 10px; display: flex; align-items: center; gap: 10px; background: #A5B1FF24"><span style="color: #A5B1FF; display: inline-flex"><dc-import name="Icon" n="target" s="16" hint-size="16px,16px"></dc-import></span><span style="flex: 1 1 0">Bowl on the stove</span><span class="lbl">LIBERO Spatial · T8</span><span class="m lbl">↵</span></div>
+          <div style="height: 40px; border-radius: 8px; padding: 0 10px; display: flex; align-items: center; gap: 10px"><span style="color: #8E8980; display: inline-flex"><dc-import name="Icon" n="target" s="16" hint-size="16px,16px"></dc-import></span><span style="flex: 1 1 0">Bowl in the top drawer of the wooden cabinet</span><span class="lbl">LIBERO Spatial · T5</span></div>
+          <span class="lbl" style="display: block; padding: 10px 10px 4px">Runs</span>
+          <div style="height: 40px; border-radius: 8px; padding: 0 10px; display: flex; align-items: center; gap: 10px"><span style="color: #8E8980; display: inline-flex"><dc-import name="Icon" n="gauge" s="16" hint-size="16px,16px"></dc-import></span><span class="m" style="flex: 1 1 0; font-size: 13px">libero-spatial-10 · r0412@8.4k</span><dc-import name="Badge" s="running" hint-size="84px,22px"></dc-import></div>
+          <span class="lbl" style="display: block; padding: 10px 10px 4px">Actions</span>
+          <div style="height: 40px; border-radius: 8px; padding: 0 10px; display: flex; align-items: center; gap: 10px"><span style="color: #8E8980; display: inline-flex"><dc-import name="Icon" n="play" s="16" hint-size="16px,16px"></dc-import></span><span style="flex: 1 1 0">Run benchmark…</span></div>
+        </div>
+      </div></div>
+    </div>
+
+    <div style="grid-column: span 6; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Toasts · Up to three in the bottom right</span>
+      <div class="stage" style="flex-direction: column; gap: 10px; align-items: stretch; padding: 32px 72px">
+        <div class="toast" role="status"><span style="color: #86C9A4; display: inline-flex; padding-top: 2px"><dc-import name="Icon" n="ok" s="16" hint-size="16px,16px"></dc-import></span><span style="flex: 1 1 0"><span style="font-weight: 600; display: block">Moved to Trash</span><span style="color: #B3AEA4">Yellow cube grasp · 8f3c21</span></span><button style="border: 0; background: transparent; color: #EDE9E0; font: 600 13px Figtree, sans-serif; cursor: pointer; padding: 0 4px">Undo</button><button class="x" aria-label="Dismiss" style="width: 20px; height: 20px"><dc-import name="Icon" n="close" s="14" hint-size="14px,14px"></dc-import></button></div>
+        <div class="toast" role="status"><span style="color: #A5B1FF; display: inline-flex; padding-top: 2px"><dc-import name="Icon" n="running" s="16" w="2" hint-size="16px,16px"></dc-import></span><span style="flex: 1 1 0"><span style="font-weight: 600; display: block">Run submitted</span><span style="color: #B3AEA4">Isaac Sim · Yellow cube grasp is starting on the Simulation Computer.</span></span><button style="border: 0; background: transparent; color: #EDE9E0; font: 600 13px Figtree, sans-serif; cursor: pointer; padding: 0 4px">View</button></div>
+        <div class="toast" role="alert" style="border-color: #EC807966"><span style="color: #EC8079; display: inline-flex; padding-top: 2px"><dc-import name="Icon" n="fail" s="16" hint-size="16px,16px"></dc-import></span><span style="flex: 1 1 0"><span style="font-weight: 600; display: block">Launch failed</span><span style="color: #B3AEA4">Record update failed (HTTP 503). Nothing was changed.</span></span><button style="border: 0; background: transparent; color: #EDE9E0; font: 600 13px Figtree, sans-serif; cursor: pointer; padding: 0 4px">Retry</button><button class="x" aria-label="Dismiss" style="width: 20px; height: 20px"><dc-import name="Icon" n="close" s="14" hint-size="14px,14px"></dc-import></button></div>
+      </div>
+    </div>
+
+    <div style="grid-column: span 12; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Inline banners · Scroll with page content</span>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+        <div class="ban" role="status" style="background: #8DB9E814; border: 1px solid #8DB9E866"><span style="color: #8DB9E8; display: inline-flex; padding-top: 3px"><dc-import name="Icon" n="lock" s="14" hint-size="14px,14px"></dc-import></span><span>Read-only access. An operator can create dataset versions.</span></div>
+        <div class="ban" role="status" style="background: #86C9A414; border: 1px solid #86C9A466"><span style="color: #86C9A4; display: inline-flex; padding-top: 3px"><dc-import name="Icon" n="ok" s="14" hint-size="14px,14px"></dc-import></span><span style="flex: 1 1 0">Table refitted · 1.8 mm RMSE · Fit 09:41:12</span></div>
+        <div class="ban" role="status" style="background: #E0B86514; border: 1px solid #E0B86566"><span style="color: #E0B865; display: inline-flex; padding-top: 3px"><dc-import name="Icon" n="warn" s="14" w="2" hint-size="14px,14px"></dc-import></span><span style="flex: 1 1 0">Comparison run unavailable or incompatible with this training run.</span><button style="border: 0; background: transparent; color: #E0B865; font: 600 13px Figtree, sans-serif; cursor: pointer; padding: 0">Choose another</button></div>
+        <div class="ban" role="alert" style="background: #EC807914; border: 1px solid #EC807966"><span style="color: #EC8079; display: inline-flex; padding-top: 3px"><dc-import name="Icon" n="fail" s="14" hint-size="14px,14px"></dc-import></span><span style="flex: 1 1 0">Simulation catalog unavailable · HTTP 503</span><button style="border: 0; background: transparent; color: #EC8079; font: 600 13px Figtree, sans-serif; cursor: pointer; padding: 0">Retry</button></div>
+      </div>
+    </div>
+
+    <div style="grid-column: span 4; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Empty state · First use</span>
+      <div class="card" style="padding: 36px 24px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; min-height: 100%">
+        <span style="width: 48px; height: 48px; border-radius: 14px; background: #201F1D; border: 1px solid #EDE9E017; color: #B3AEA4; display: inline-flex; align-items: center; justify-content: center"><dc-import name="Icon" n="data" s="24" hint-size="24px,24px"></dc-import></span>
+        <span style="font-size: 17px; line-height: 24px; font-weight: 600">Build a dataset from runs</span>
+        <span style="color: #B3AEA4; max-width: 300px">Select completed trajectories to save their transitions, source fingerprints and train/validation split.</span>
+        <button class="btnp" style="margin-top: 6px"><dc-import name="Icon" n="plus" s="16" w="2" hint-size="16px,16px"></dc-import>Create dataset</button>
+      </div>
+    </div>
+    <div style="grid-column: span 4; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Empty state · No matching results</span>
+      <div class="card" style="padding: 36px 24px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; min-height: 100%">
+        <span style="width: 48px; height: 48px; border-radius: 14px; background: #201F1D; border: 1px solid #EDE9E017; color: #B3AEA4; display: inline-flex; align-items: center; justify-content: center"><dc-import name="Icon" n="search" s="24" hint-size="24px,24px"></dc-import></span>
+        <span style="font-size: 17px; line-height: 24px; font-weight: 600">No records match these filters.</span>
+        <span style="color: #B3AEA4; max-width: 300px">Searched 214 runs for “drawer” in MuJoCo.</span>
+        <button class="btn" style="margin-top: 6px">Clear filters</button>
+      </div>
+    </div>
+    <div style="grid-column: span 4; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Empty state · Waiting for data</span>
+      <div class="card" style="padding: 36px 24px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; min-height: 100%">
+        <span style="width: 48px; height: 48px; border-radius: 14px; background: #A5B1FF24; color: #A5B1FF; display: inline-flex; align-items: center; justify-content: center"><dc-import name="Icon" n="running" s="24" w="1.8" hint-size="24px,24px"></dc-import></span>
+        <span style="font-size: 17px; line-height: 24px; font-weight: 600">Waiting for run frames</span>
+        <span style="color: #B3AEA4; max-width: 300px">Benchmark running. Results appear as tasks are evaluated.</span>
+        <span class="m lbl" style="margin-top: 6px">queued 00:00:42 ago</span>
+      </div>
+    </div>
+
+    <div style="grid-column: span 6; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Loading · Skeleton</span>
+      <div class="card" style="padding: 20px; display: flex; flex-direction: column; gap: 16px" aria-busy="true">
+        <span class="lbl" role="status">Loading training records</span>
+        <div style="display: flex; gap: 12px; align-items: center"><span class="sk" style="width: 10px; height: 10px; border-radius: 999px"></span><span class="sk" style="width: 220px; height: 16px"></span><span class="sk" style="width: 72px; height: 22px; border-radius: 999px"></span><span style="flex: 1 1 0"></span><span class="sk" style="width: 96px"></span></div>
+        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px"><div style="display: flex; flex-direction: column; gap: 10px"><span class="sk" style="width: 60%"></span><span class="sk" style="width: 80%; height: 24px"></span></div><div style="display: flex; flex-direction: column; gap: 10px"><span class="sk" style="width: 50%"></span><span class="sk" style="width: 70%; height: 24px"></span></div><div style="display: flex; flex-direction: column; gap: 10px"><span class="sk" style="width: 65%"></span><span class="sk" style="width: 55%; height: 24px"></span></div><div style="display: flex; flex-direction: column; gap: 10px"><span class="sk" style="width: 45%"></span><span class="sk" style="width: 75%; height: 24px"></span></div></div>
+        <span class="sk" style="height: 96px; border-radius: 10px"></span>
+      </div>
+    </div>
+    <div style="grid-column: span 6; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Error · Section unavailable</span>
+      <div class="card" style="padding: 28px 24px; display: flex; gap: 16px; align-items: flex-start; min-height: 100%">
+        <span style="width: 48px; height: 48px; border-radius: 14px; background: #EC807924; color: #EC8079; display: inline-flex; align-items: center; justify-content: center; flex: none"><dc-import name="Icon" n="spatial" s="24" hint-size="24px,24px"></dc-import></span>
+        <div style="display: flex; flex-direction: column; gap: 8px; flex: 1 1 0">
+          <span style="font-size: 17px; line-height: 24px; font-weight: 600">WebGL unavailable on this browser</span>
+          <span style="color: #B3AEA4">The spatial view needs WebGL to draw the point cloud and arm models. Camera feed, joint feedback and telemetry still work.</span>
+          <div style="display: flex; gap: 8px; padding-top: 6px"><button class="btn"><dc-import name="Icon" n="retry" s="14" hint-size="14px,14px"></dc-import>Try again</button><button class="btn"><dc-import name="Icon" n="video" s="14" hint-size="14px,14px"></dc-import>Open camera feed</button></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2700}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var L = function (k, v) { return { k: k, v: v }; };
+    return {
+      lineage: [
+        L('Job', 'r0412 · 8f3c21a0'), L('Dataset', 'Yellow cube grasp trials · v7'), L('Initialization', 'Fine-tune · r0398 step 6,000'), L('Device', 'RTX 3090 · GPU 0'),
+        L('Dataset fingerprint', 'sha256 9c41d7aa…5be2e2d0'), L('Settings revision', '14'), L('Submitted', '2026-11-24 05:31:02 UTC')
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

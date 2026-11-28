@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /dozo/assistant/runtime
+    schedule:
+      interval: weekly
+    versioning-strategy: increase
+    allow:
+      - dependency-name: "@earendil-works/pi-agent-core"
+      - dependency-name: "@earendil-works/pi-ai"
+    groups:
+      research-assistant-runtime:
+        patterns:
+          - "@earendil-works/pi-agent-core"
+          - "@earendil-works/pi-ai"
+  - package-ecosystem: npm
+    directory: /workbench
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: "fumadocs-core"

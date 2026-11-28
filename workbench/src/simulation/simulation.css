@@ -1,0 +1,333 @@
+/* Simulation, run replay and Run history. Source: design/prototype/Simulation.dc.html, RunDetail.dc.html, Runs.dc.html. */
+:is(.simulation, .run-history) .muted { color: var(--muted); }
+:is(.simulation, .run-history) .faint { color: var(--faint); }
+.t-success { color: var(--success); }
+.t-danger { color: var(--danger); }
+.t-warn { color: var(--warn); }
+.t-accent { color: var(--accent); }
+.t-neutral.label, .t-neutral { color: var(--faint); }
+.simulation .banner strong { display: block; font-weight: 600; }
+.banner-note { display: block; color: var(--muted); }
+
+/* Catalog controls can include a leading icon. */
+.sim-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.sim-select .dozo-select {
+  appearance: none;
+  width: 100%;
+  height: var(--control-lg);
+  padding: 0 12px 0 38px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-element);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  text-overflow: ellipsis;
+}
+.sim-select .dozo-select:disabled { opacity: 0.5; cursor: not-allowed; }
+.sim-select > .icon {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+  color: var(--muted);
+}
+.sim-select.plain .dozo-select { padding-left: 12px; font-size: 13px; }
+.sim-select.sm .dozo-select {
+  height: var(--control-md);
+  padding: 0 10px 0 12px;
+  border-radius: 10px;
+  background: var(--surface-raised);
+  font-size: 13px;
+  font-weight: 500;
+}
+.sim-select.sm.mono .dozo-select { font-family: var(--mono); font-weight: 400; max-width: 340px; }
+
+/* Page layout */
+.sim-layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+.sim-setup {
+  flex: 1 0 320px;
+  max-width: 400px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.sim-setup .btn.primary { width: 100%; }
+.task-description {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+}
+.sim-main {
+  flex: 999 1 520px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sim-aside {
+  flex: 1 0 320px;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sim-lower {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.sim-lower > * { min-width: 0; }
+
+/* Run monitor */
+.sim-monitor {
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.run-detail .sim-monitor { padding: 16px; gap: 12px; }
+.sim-monitor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.sim-monitor-head .sim-select { flex: 0 1 auto; }
+.inspected-context { margin: -6px 0 0; }
+.sim-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: center;
+}
+.run-detail .sim-views { flex-direction: row-reverse; justify-content: space-between; }
+.live-dot { width: 7px; height: 7px; background: var(--danger); }
+.sim-frame {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--radius-element);
+  border: 1px solid var(--rule);
+  background: repeating-linear-gradient(135deg, var(--surface-raised) 0 10px, var(--surface) 10px 20px);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sim-frame > :is(img, .dozo-player) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--bg);
+  display: block;
+}
+.sim-frame-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--faint);
+}
+.frame-chip {
+  position: absolute;
+  font: 400 11px/16px var(--mono);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.frame-chip.tl { left: 10px; top: 10px; }
+.frame-chip.br { right: 10px; bottom: 10px; }
+.frame-chip.live { color: var(--danger); }
+.frame-chip.live .dot { width: 6px; height: 6px; background: var(--danger); }
+.sim-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 12px;
+}
+.sim-pair figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+
+/* Replay controls with the stage timeline */
+.replay-stages {
+  min-height: 30px;
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  gap: 2px;
+}
+.replay-stages > button {
+  flex: 1 1 0;
+  min-width: 0;
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 20px;
+  padding: 0 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.replay-stages > button[data-on="true"] { background: var(--accent); color: var(--on-primary); }
+/* Telemetry, outcome, stage history and run files */
+.facts-card {
+  padding: 16px 20px 8px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.facts-card > .h2,
+.card-title { padding-bottom: 10px; }
+.card-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+}
+.card-title .h2 { flex: 1 1 auto; }
+.card-title .btn { align-self: center; }
+.facts-card > p.label,
+.facts-card > .banner,
+.facts-card > .run-files,
+.facts-card > .skeleton { margin: 0 0 12px; }
+.facts { margin: 0; }
+.facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--rule-soft);
+}
+.facts dt { color: var(--muted); }
+.facts dd {
+  margin: 0;
+  font-size: 13px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.run-details {
+  border-top: 1px solid var(--rule);
+  padding: 10px 0;
+  font-size: 13px;
+}
+.run-details summary { cursor: pointer; font-weight: 500; }
+.run-details > :not(summary) { margin-top: 10px; }
+.run-details p { margin-bottom: 0; color: var(--muted); }
+.run-details code { display: block; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
+.run-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.run-files .btn.sm { height: 28px; }
+.stage-history { list-style: none; margin: 0; padding: 0 0 4px; }
+.stage-history li { display: flex; gap: 12px; padding-bottom: 12px; position: relative; }
+.stage-history li > div { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.stage-history li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 18px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--stroke);
+}
+.stage-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-top: 5px;
+  border-radius: 999px;
+  border: 2px solid var(--faint);
+  background: var(--surface);
+}
+.stage-row { display: flex; justify-content: space-between; gap: 12px; }
+.stage-name { font-weight: 500; }
+.stage-history [data-kind="now"] .stage-dot { border-color: var(--accent); background: var(--accent); }
+.stage-history [data-kind="bad"] .stage-dot { border-color: var(--danger); background: var(--danger); }
+.stage-history [data-kind="bad"] .stage-name { color: var(--danger); }
+.history-loading { display: flex; flex-direction: column; gap: 10px; padding: 16px 20px; }
+.facts-card .history-loading { padding: 0 0 12px; }
+
+/* Run replay header */
+.run-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.run-title h1 { min-width: 0; overflow-wrap: anywhere; }
+.run-outcome { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+.run-detail .page-title { flex: 1 1 260px; gap: 2px; }
+.run-detail .page-title > .label { white-space: normal; overflow-wrap: anywhere; }
+
+/* Run history */
+.history-search { flex: 0 1 320px; min-width: 180px; }
+.history-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+.history-card { overflow: hidden; }
+.history-table { min-width: 900px; font-size: 14px; }
+.history-table th { padding: 12px 20px 10px; }
+.history-table td { padding: 8px 20px; height: 56px; }
+.history-table td:first-child { width: 30%; }
+.history-run {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.history-run .mono { white-space: nowrap; }
+.history-run strong { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.history-run .icon { color: var(--faint); }
+a.history-run:hover strong,
+a.history-run:hover .icon { color: var(--accent); }
+.history-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.history-cell.state { align-items: flex-start; gap: 4px; }
+.history-cell .clip { max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.history-time { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.history-actions { display: inline-flex; justify-content: flex-end; gap: 6px; }
+.history-actions a.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.history-paging {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--rule);
+}
+.history-paging > span { flex: 1 1 0; }
+.seg .label.num { margin-left: 2px; }
+
+/* Archive analysis */
+.analysis-card { overflow: hidden; }
+.analysis-card .card-head .label { flex: 0 1 auto; }
+.analysis-table { min-width: 860px; font-size: 14px; }
+.analysis-table th { padding: 10px 20px; }
+.analysis-table td { padding: 8px 20px; height: 44px; }
+.analysis-table .mono { font-size: 13px; }
+.pass-rate { display: flex; align-items: center; gap: 10px; min-width: 140px; }
+.pass-rate .progress { flex: 1 1 0; }
+.pass-rate > .mono { flex: 0 0 64px; text-align: right; }
+.analysis-note { margin: 0; padding: 12px 20px; border-top: 1px solid var(--rule); }
+
+@media (max-width: 719px) {
+  .sim-setup, .sim-aside { max-width: none; flex-basis: 100%; }
+  .sim-monitor { padding: 14px; }
+  .facts-card { padding: 14px 16px 6px; }
+  .history-search { flex: 1 1 100%; }
+  .run-history .page-header .sim-select { flex: 1 1 auto; }
+  .sim-select.sm.mono .dozo-select { max-width: none; }
+  .sim-monitor-head .sim-select { flex: 1 1 100%; }
+  .run-detail .sim-views { flex-direction: column; align-items: flex-start; }
+}

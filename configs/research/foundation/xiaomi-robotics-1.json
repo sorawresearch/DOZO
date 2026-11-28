@@ -1,0 +1,183 @@
+{
+  "id": "xiaomi-robotics-1",
+  "label": "Xiaomi-Robotics-1",
+  "description": "Xiaomi's 5B vision-language-action model combines Qwen3-VL with a diffusion action expert for mobile bimanual manipulation.",
+  "availability_note": "The publisher has released the post-training workflow. The report describes pretraining on more than 100,000 hours of UMI trajectories. The public code revision contains only the post-training recipe.",
+  "source": {
+    "url": "https://github.com/XiaomiRobotics/Xiaomi-Robotics-1",
+    "revision": "0dd7aef8dc87296246aae812a1f59ccb708e5546",
+    "license": "Apache-2.0"
+  },
+  "weights": [
+    {
+      "id": "xr1-5b",
+      "provider": "hf",
+      "repo": "XiaomiRobotics/Xiaomi-Robotics-1-5B",
+      "revision": "ee21d524b5c52ac961d941e1bc7d6d92836c3d5e",
+      "url": "https://huggingface.co/XiaomiRobotics/Xiaomi-Robotics-1-5B/tree/ee21d524b5c52ac961d941e1bc7d6d92836c3d5e",
+      "description": "Official post-trained 5B policy. The native trainer loads the module state dictionary from model_states.pt and requires every parameter key to match.",
+      "license": "Apache-2.0",
+      "files": [
+        "model_states.pt"
+      ],
+      "bytes": 10226684862,
+      "sha256": {
+        "model_states.pt": "94d55a79122050a654b379664b644e874ff90d64ccd30a6a633f816555bcecf7"
+      },
+      "publisher_inventory_sha256": "b525c112313f7f85b722db8c070df929947f5bc0a50407765ce3eef5d31b3e01",
+      "verified_files_sha256": "dc229fe8f27c13d843a60fe1a84e3320ec9c67604ff5176d4bd6339e3d0b2038"
+    },
+    {
+      "id": "qwen3-vl-processor",
+      "provider": "hf",
+      "repo": "Qwen/Qwen3-VL-4B-Instruct",
+      "revision": "ebb281ec70b05090aa6165b016eac8ec08e71b17",
+      "url": "https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct/tree/ebb281ec70b05090aa6165b016eac8ec08e71b17",
+      "description": "Architecture, tokenizer, chat template and image/video processors used to construct XR1. The VLM tensor parameters are already in the XR1 checkpoint.",
+      "license": "Apache-2.0",
+      "files": [
+        "config.json",
+        "preprocessor_config.json",
+        "video_preprocessor_config.json",
+        "tokenizer_config.json",
+        "tokenizer.json",
+        "merges.txt",
+        "vocab.json",
+        "chat_template.json"
+      ],
+      "publisher_inventory_sha256": "b9a29c591ed777366d21e5d877fdc29644aec1f450618adbf5ad4ed3af01ce4b",
+      "bytes": 11499725,
+      "verified_files_sha256": "4c7386be961e50c46c2a873e63e4abdce97a87a89e4fb0c12f297558621cb9c2"
+    }
+  ],
+  "stages": {
+    "finetune": {
+      "description": "Fine-tune the released XR1 checkpoint with the publisher's Lightning and DeepSpeed post-training recipe.",
+      "weight": "xr1-5b",
+      "required_weights": [
+        "qwen3-vl-processor"
+      ],
+      "inputs": "A local XR1 directory with annotation JSONs in json/ and the three synchronized MP4 views in videos/. Each annotated frame supplies bimanual state, end-effector poses, grippers, waist and base actions. The loader packs normalized relative actions as [B,30,60] and state as [B,1,60].",
+      "hardware": "CUDA, bf16, FlashAttention 2 and DeepSpeed ZeRO-2. The two FP32 Adam moments of the trainable Qwen language-block matrix weights alone require 27.07 GiB across participating GPUs. Model weights, other trainable layers, gradients and activations increase the total. A single 24 GiB RTX 3090 cannot fit this recipe.",
+      "min_gpus": 1,
+      "min_total_memory_gib": 27.0703125,
+      "checkpoint_globs": [
+        "project_dozo/finetune/*.ckpt/checkpoint/*model_states.pt"
+      ],
+      "sample_settings": {
+        "batch_size": 1,
+        "max_steps": 10000,
+        "save_interval": 10000
+      },
+      "settings_help": {
+        "batch_size": "Per-GPU batch size in examples. Use 1 for initial bring-up. The upstream washer experiment uses 48.",
+        "max_steps": "Total optimizer updates. The upstream default is 10000. For a short acceptance run use 2 with save_interval 2.",
+        "save_interval": "Number of optimizer updates between native checkpoints. Use a value between 1 and max_steps.",
+        "statistics": "Optional path relative to the dataset root, such as normalize.json, containing training-split mean/std [30,60] and q01/q99 [1,60]. If omitted, DOZO computes those arrays from the bound episodes before training using the upstream implementation."
+      },
+      "job_parameters": [
+        "batch_size",
+        "max_steps",
+        "save_interval"
+      ],
+      "metrics": [
+        {
+          "key": "loss",
+          "label": "XR1 training objective",
+          "group": "Optimization",
+          "unit": "",
+          "description": "Rank-zero batch objective combining flow, frequency, action-choice and score losses at the completed optimizer step.",
+          "featured": true
+        },
+        {
+          "key": "loss_mse",
+          "label": "Flow matching MSE",
+          "group": "Optimization",
+          "unit": "",
+          "description": "Masked weighted mean squared difference between predicted and reference flow on enabled action dimensions.",
+          "featured": true
+        },
+        {
+          "key": "loss_freq",
+          "label": "Frequency loss",
+          "group": "Optimization",
+          "unit": "",
+          "description": "Weighted absolute difference of temporal Fourier coefficients on valid action dimensions.",
+          "featured": false
+        },
+        {
+          "key": "loss_l1",
+          "label": "Best-choice action L1",
+          "group": "Optimization",
+          "unit": "",
+          "description": "Mean absolute action error for the lowest-error candidate of the five action choices.",
+          "featured": false
+        },
+        {
+          "key": "loss_score",
+          "label": "Choice-score MSE",
+          "group": "Optimization",
+          "unit": "",
+          "description": "Mean squared error between predicted candidate scores and detached absolute action errors.",
+          "featured": false
+        },
+        {
+          "key": "token",
+          "label": "Packed tokens",
+          "group": "Resources",
+          "unit": "tokens",
+          "description": "Number of input tokens in the rank-zero packed batch.",
+          "featured": false
+        },
+        {
+          "key": "learning_rate",
+          "label": "Learning rate",
+          "group": "Optimization",
+          "unit": "",
+          "description": "Learning rate reported by the first native optimizer parameter group.",
+          "featured": false
+        }
+      ]
+    }
+  },
+  "runtime_imports": [
+    "torch",
+    "torchvision",
+    "transformers",
+    "lightning",
+    "deepspeed",
+    "flash_attn",
+    "mmengine",
+    "omegaconf",
+    "hydra",
+    "decord",
+    "liger_kernel",
+    "mibot.models",
+    "mibot.data",
+    "mibot.server.runtime.client"
+  ],
+  "runtime_setup": [
+    "On Linux x86_64 with the CUDA 12.6 toolkit, run bash dozo/robot_learning/training/publisher/setup/xiaomi_robotics_1.sh from DOZO after preparing the pinned source. The setup accepts PYTHON_BIN and CUDA_HOME, validates the published FlashAttention wheel digest and verifies matching Python development headers for Triton. When those headers are missing on Ubuntu, the setup extracts the exact distro package into the venv include directory.",
+    "Use an isolated Linux Python 3.12 environment and a matching CUDA toolkit. Install xr1/assets/requirements.txt from the pinned checkout, including PyTorch 2.8.0, Lightning 2.5.3, DeepSpeed 0.18.9 and Transformers 4.57.1.",
+    "Install FlashAttention 2 for the exact Python, CUDA, PyTorch and C++ ABI tuple. The DOZO launcher imports mibot from the pinned xr1 directory.",
+    "The official XR1 demo dataset is XiaomiRobotics/xr1_post_train_demo at e47cda40a259eb5b2cff49b0e8d398b9f80848ee. Bind the snapshot root containing json/ and videos/ as the dataset.",
+    "The publisher pins Decord 0.6.0. Its Linux wheel filename declares py3 while its internal WHEEL metadata declares cp36-cp36m. On the 3090, uv pip check reports this tag discrepancy. The CPython 3.12 runtime successfully decoded all three real demo MP4 views with the native JsonDataset."
+  ],
+  "runtime_pythonpath": [
+    "xr1"
+  ],
+  "references": [
+    {
+      "label": "Publisher's post-training and inference instructions",
+      "url": "https://github.com/XiaomiRobotics/Xiaomi-Robotics-1/blob/0dd7aef8dc87296246aae812a1f59ccb708e5546/xr1/README.md"
+    },
+    {
+      "label": "Official DeepSpeed post-training recipe",
+      "url": "https://github.com/XiaomiRobotics/Xiaomi-Robotics-1/blob/0dd7aef8dc87296246aae812a1f59ccb708e5546/xr1/configs/trainer/deepspeed.yaml"
+    },
+    {
+      "label": "Official raw dataset schema and post-training demonstration",
+      "url": "https://huggingface.co/datasets/XiaomiRobotics/xr1_post_train_demo/tree/e47cda40a259eb5b2cff49b0e8d398b9f80848ee"
+    }
+  ]
+}

@@ -1,0 +1,711 @@
+/* Panel contents: instruments, camera feed, arms, experiment log, device status and charts.
+   Source: design/prototype/Workcell.dc.html, Panels.dc.html and Chart.dc.html. */
+.instrument,
+.camera-panel,
+.arms,
+.tasklist,
+.health {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.arms,
+.tasklist,
+.health {
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.tone-success {
+  color: var(--success);
+}
+.tone-warn {
+  color: var(--warn);
+}
+.tone-danger {
+  color: var(--danger);
+}
+
+/* Instruments: line tabs plus detach. */
+.instrument-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 8px;
+  border-bottom: 1px solid var(--rule);
+}
+.instrument-tabs .line-tabs {
+  flex: 1 1 0;
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 0;
+  padding: 0 6px;
+  border-bottom: 0;
+}
+.instrument-tabs .line-tabs > button {
+  flex: none;
+  height: 38px;
+  padding: 0 8px;
+  font-size: 13px;
+  border-radius: 0;
+}
+.instrument-detached {
+  margin: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.instrument-detached p {
+  margin: 0;
+}
+
+/* Camera feed */
+.camera-panel {
+  padding: 10px;
+  gap: 10px;
+}
+.camera-tools {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.camera-tools .seg > button {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.quality-select {
+  margin-left: auto;
+  height: 32px;
+  font: 12px var(--mono);
+  background: var(--bg);
+}
+.camera-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: repeating-linear-gradient(
+    135deg,
+    var(--surface-raised) 0 10px,
+    color-mix(in srgb, var(--surface-raised) 55%, var(--surface)) 10px 20px
+  );
+}
+.camera-screen img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  background: var(--bg);
+}
+.camera-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px;
+  text-align: center;
+  color: var(--muted);
+  font: 12px/16px var(--mono);
+}
+.camera-placeholder small {
+  color: var(--faint);
+  font-size: 11px;
+}
+.frame-rate {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  color: var(--success);
+  font: 11px/18px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.sensor-line {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.sensor-line:hover {
+  color: var(--text);
+}
+
+/* Arms: joint table and tool cells */
+.joint-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.joint-table th,
+.joint-table td {
+  padding: 7px 4px;
+  text-align: right;
+  font-weight: 400;
+}
+.joint-table :is(th, td):first-child {
+  padding-left: 14px;
+}
+.joint-table :is(th, td):last-child {
+  padding-right: 14px;
+}
+.joint-table thead th {
+  width: auto;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--faint);
+}
+.joint-table thead th:first-child {
+  width: 82px;
+}
+.joint-table tbody tr {
+  border-top: 1px solid var(--rule-soft);
+}
+.joint-table tbody th {
+  text-align: left;
+  font-size: 13px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.joint-table tbody th small {
+  display: block;
+  font-size: 11px;
+}
+.joint-table td {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.joint-table tr[data-live="false"] td {
+  color: var(--faint);
+}
+.arm-cells {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin-top: auto;
+  background: var(--rule);
+  border-top: 1px solid var(--rule);
+}
+.arm-cells > div {
+  background: var(--surface);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.arm-cells > .wide {
+  grid-column: 1 / -1;
+}
+.arm-cells .num {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.arm-cells > .arm-tool {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+.arm-tool > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.tool-plane {
+  position: relative;
+  flex: none;
+  width: 44px;
+  aspect-ratio: 1;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background:
+    linear-gradient(90deg, transparent calc(50% - 0.5px), var(--stroke) 50%, transparent calc(50% + 0.5px)),
+    linear-gradient(transparent calc(50% - 0.5px), var(--stroke) 50%, transparent calc(50% + 0.5px)),
+    var(--bg);
+}
+.tool-plane span {
+  position: absolute;
+  left: 54%;
+  top: 0;
+  font: 8px/10px var(--mono);
+  color: var(--faint);
+}
+.tool-plane i {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--series-2);
+  outline: 2px solid var(--bg);
+}
+.arm-tool:nth-child(2) .tool-plane i {
+  background: var(--series-1);
+}
+
+/* Task and experiment log */
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.task-select {
+  width: 100%;
+  background: var(--bg);
+}
+.task-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.task-title strong {
+  flex: 1 1 0;
+  min-width: 0;
+  font-weight: 600;
+}
+.task-title strong .label {
+  padding-left: 8px;
+  font-weight: 400;
+}
+.task-chain {
+  font-size: 12px;
+  color: var(--muted);
+}
+.task-chain b {
+  font-weight: 500;
+  color: var(--accent);
+}
+.compare-action {
+  justify-content: center;
+}
+.task-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.task-pair a {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+}
+.task-pair img {
+  width: 100%;
+  display: block;
+  border-radius: var(--radius-inner);
+  border: 1px solid var(--rule);
+}
+.task-pair small {
+  grid-column: 1 / -1;
+}
+.task-log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-log li {
+  display: flex;
+  gap: 12px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--rule-soft);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+.task-log time {
+  flex: 0 0 64px;
+  color: var(--faint);
+}
+.task-log li[data-latest="true"] span {
+  color: var(--text);
+}
+
+/* Device status and temperatures */
+.health-list {
+  margin: 0;
+}
+.health-list div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--rule-soft);
+  font-size: 13px;
+}
+.health-list div:first-child {
+  border-top: 0;
+}
+.health-list dt {
+  color: var(--muted);
+}
+.health-list dd {
+  margin: 0;
+  text-align: right;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.temperatures {
+  border-top: 1px solid var(--rule);
+  padding-bottom: 6px;
+}
+.temperatures h3 {
+  margin: 0;
+  padding: 10px 14px 2px;
+}
+.temperatures p {
+  margin: 0;
+  padding: 6px 14px 4px;
+}
+.temp-row {
+  display: grid;
+  grid-template-columns: 64px 1fr 72px;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 14px;
+  font-size: 13px;
+}
+.temp-row > span:first-child {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.temp-row > .mono {
+  text-align: right;
+}
+.temp-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--rule);
+  overflow: hidden;
+}
+.temp-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  width: 100%;
+  background: linear-gradient(90deg, #418ee7 0%, #67bdce 40%, #eca94e 70%, #e76045 90%, #d73941 100%);
+}
+.temp-row[data-hot="true"] > .mono {
+  color: var(--warn);
+}
+
+/* Metric chart card */
+.chart {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 10px;
+}
+.chart-head {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+}
+.chart-name {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.chart-path {
+  font: 12px/16px var(--mono);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chart-path > span {
+  color: var(--faint);
+}
+.chart-unit {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+/* A window title already names its chart. */
+:is(.panel, .solo, .expanded) > .chart .chart-path {
+  display: none;
+}
+.chart-readouts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 4px;
+  margin: 0 0 0 auto;
+  font: 12px/16px var(--mono);
+}
+.chart-readouts > div {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 4px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.chart-readouts > div:is(:hover, :focus-within) {
+  background: var(--rule-soft);
+}
+.chart-readouts dt {
+  color: var(--faint);
+}
+.chart-readouts button {
+  height: auto;
+  padding: 0;
+  gap: 6px;
+  color: inherit;
+  font: inherit;
+}
+.chart-readouts button::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.chart-readouts i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}
+.chart-readouts dd {
+  margin: 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.chart-readouts small {
+  margin-left: 3px;
+  font-size: 11px;
+  color: var(--faint);
+}
+.chart-readouts .chart-delta {
+  margin-left: 6px;
+}
+.chart-readouts > div[data-hidden="true"] :is(dt, dd) {
+  color: var(--disabled);
+  text-decoration: line-through;
+}
+.chart-readouts > div[data-hidden="true"] i {
+  background: transparent !important;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.plot {
+  position: relative;
+  flex: 1;
+  min-height: 48px;
+  overflow: hidden; /* uPlot resizes a frame after its container */
+}
+.plot .uplot {
+  position: absolute;
+  inset: 0;
+}
+/* A short floating window still needs space for its plot. Its title bar already
+   identifies the metric and host; keep the legend and History control on one row. */
+.panel:has(> .chart) { container: telemetry-panel / size; }
+@container telemetry-panel (max-height: 185px) {
+  .chart { gap: 3px; padding: 3px 8px 4px; }
+  .chart[data-freshness="live"] { gap: 0; padding-top: 0; }
+  .chart-head { display: grid; grid-template-columns: 1fr auto; gap: 0 4px; align-items: center; }
+  .chart[data-freshness="live"] .chart-name { display: none; }
+  .chart-name { grid-column: 1 / -1; }
+  .chart-readouts { grid-column: 1; grid-row: 1; justify-content: flex-start; margin: 0; gap: 0 3px; font-size: 11px; }
+  .chart:not([data-freshness="live"]) .chart-readouts { grid-row: 2; }
+  .chart-head .chart-history-button { grid-column: 2; grid-row: 1; font-size: 0; width: 24px; justify-content: center; }
+  .chart-readouts > div { gap: 3px; padding: 1px 0; }
+  .chart-readouts .chart-delta { display: none; }
+}
+.chart .u-over {
+  cursor: crosshair;
+}
+.chart .u-cursor-x {
+  border-color: var(--faint);
+}
+.chart-tooltip {
+  position: absolute;
+  z-index: 2;
+  left: clamp(4px, calc(var(--cursor-x, 50%) + 12px), max(4px, 100% - 160px));
+  bottom: 28px;
+  display: grid;
+  gap: 2px;
+  min-width: min(140px, 85%);
+  max-width: 90%;
+  padding: 8px 10px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-inner);
+  background: var(--popover);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font: 11px/16px var(--mono);
+  pointer-events: none;
+}
+.chart-tooltip[data-left="true"] {
+  left: auto;
+  right: clamp(4px, calc(100% - var(--cursor-x, 50%) + 8px), max(4px, 100% - 160px));
+}
+.chart-tooltip time {
+  color: var(--faint);
+}
+.chart-tooltip > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.chart-tooltip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}
+.chart-tooltip b {
+  margin-left: auto;
+  padding-left: 8px;
+  font-weight: 500;
+}
+.chart-empty {
+  position: absolute;
+  left: 50%;
+  top: 58%;
+  transform: translate(-50%, -50%);
+  color: var(--faint);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Simulation Computer telemetry card on the simulation page */
+.rtx-telemetry {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.rtx-telemetry .card-head {
+  padding-bottom: 0;
+}
+.rtx-telemetry .chart-path,
+.rtx-telemetry .chart:not([data-freshness="stale"]) .chart-name {
+  display: none;
+}
+.chart-stale {
+  color: var(--warn);
+  white-space: nowrap;
+}
+.rtx-telemetry > .chart {
+  flex: none;
+  height: clamp(190px, 20vw, 250px);
+  padding-inline: 20px;
+}
+.rtx-memory {
+  margin-left: auto;
+}
+
+@container instrument-window (max-width: 340px) {
+  .joint-table thead th:first-child {
+    width: 66px;
+  }
+  .joint-table :is(th, td):first-child {
+    padding-left: 10px;
+  }
+  .joint-table td {
+    font-size: 11px;
+  }
+  .arm-cells {
+    grid-template-columns: 1fr;
+  }
+  .chart-readouts {
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+}
+.arm-tool > div:first-child {
+  flex: 1 1 0;
+}
+.arm-cells .faint {
+  color: var(--faint);
+}
+@container instrument-window (max-width: 360px) {
+  .camera-tools {
+    flex-wrap: nowrap;
+  }
+  .camera-tools .quality-select {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 11px;
+    padding: 0 6px;
+  }
+  .camera-panel .sensor-line {
+    display: none;
+  }
+}
+.chart-history-button { display: inline-flex; align-items:center; gap:4px; padding: 2px 3px; border:0; background:transparent; color:var(--faint); font-size:11px; cursor:pointer; }
+.chart-history-button:hover, .chart-history-button:focus-visible { color:var(--text); }
+.history-window { display:flex; align-items:end; gap:7px; flex-wrap:wrap; }
+.history-window label { display:grid; gap:5px; font-size:12px; color:var(--faint); }
+.history-window input { color:var(--text); background:var(--surface); border:1px solid var(--stroke); border-radius:6px; padding:5px; }
+.dialog .history-window ~ .chart { min-height:220px; }
+.dialog .history-window ~ .chart .plot { min-height:150px; }
+.rtx-telemetry .card-head { flex-wrap:wrap; }
+.rtx-telemetry .card-head [role=combobox] { width:auto; }
+.health-list .device-last-seen { display:block; font-weight:400; color:var(--faint); font-size:10px; }
+
+.chart-tail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  stroke-width: 1.5px;
+}
+
+.monitor-selectors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 12px 0;
+}
+.monitor-selectors [role=combobox], .panel-source [role=combobox] {
+  width: 100%;
+  min-width: 0;
+}
+.panel-source { margin: 6px 8px; }
+.monitor-message { margin: 10px 14px; color: var(--muted); font-size: 12px; }
+.device-measurements dd { overflow-wrap: anywhere; }
+
+.panel-title .chart-host-switch {
+  width: auto;
+  min-height: 24px;
+  height: 24px;
+  padding: 0 4px;
+  gap: 4px;
+  font-size: 11px;
+}
+.chart-host-switch + strong .chart-path > span { display: none; }

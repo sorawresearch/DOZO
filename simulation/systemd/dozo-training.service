@@ -1,0 +1,18 @@
+[Unit]
+Description=DOZO by CyPhAI Labs — CPU training workers
+After=local-fs.target
+
+[Service]
+Environment=DOZO_ROOT=/opt/dozo/current
+Type=simple
+User=dozo
+WorkingDirectory=/opt/dozo/current/runtime
+ExecStart=/opt/dozo/current/runtime/.venv/bin/python -m dozo.training.worker --root /opt/dozo/current
+# Let the supervisor drain its children before systemd enforces the stop timeout.
+KillMode=mixed
+TimeoutStopSec=12
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Run history</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.ib{width:32px;height:32px;border:1px solid #EDE9E017;border-radius:10px;background:transparent;color:#B3AEA4;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:none}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:12px}
+.seg>*{height:28px;padding:0 12px;border:0;border-radius:9px;background:transparent;color:#B3AEA4;font:500 13px/1 Figtree,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.seg>.on{background:#292826;color:#EDE9E0}
+.h2{margin:0;font-size:15px;line-height:22px;font-weight:600}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;min-height:64px;border-bottom:1px solid #EDE9E017}
+.tr{display:grid;grid-template-columns:minmax(220px,1.5fr) minmax(220px,1.4fr) 150px 130px 84px;gap:16px;align-items:center;padding:0 20px;min-height:56px;border-top:1px solid #EDE9E010}
+.ar{display:grid;grid-template-columns:minmax(200px,1.4fr) minmax(200px,1.3fr) 64px 110px minmax(140px,1fr);gap:16px;align-items:center;padding:0 20px;min-height:44px;border-top:1px solid #EDE9E010}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="runs" hint-size="248px,900px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 56px; display: flex; flex-direction: column; gap: 20px">
+    <header class="top">
+      <h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Run history</h1>
+      <div class="seg" role="tablist"><button role="tab" aria-selected="true" class="on">Runs<span class="m lbl">214</span></button><button role="tab" aria-selected="false"><dc-import name="Icon" n="trash" s="13" hint-size="13px,13px"></dc-import>Trash<span class="m lbl">6</span></button></div>
+      <div style="flex: 1 1 0"></div>
+      <label style="flex: 0 1 320px; height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #EDE9E02E; border-radius: 12px; background: #181716; color: #8E8980"><dc-import name="Icon" n="search" s="16" hint-size="16px,16px"></dc-import><input type="search" placeholder="Search runs, tasks, sources…" aria-label="Search runs" style="flex: 1 1 0; min-width: 0; border: 0; outline: 0; background: transparent; color: #EDE9E0; font: 400 14px Figtree, sans-serif"></label>
+      <button class="btn">All simulators<dc-import name="Icon" n="down" s="14" hint-size="14px,14px"></dc-import></button>
+      <a class="btn" href="Simulation.dc.html"><dc-import name="Icon" n="play" s="13" w="2" hint-size="13px,13px"></dc-import>New run</a>
+    </header>
+
+    <section class="card" style="overflow: hidden">
+      <div style="overflow-x: auto"><div style="min-width: 900px">
+        <div class="tr lbl" style="min-height: 40px; border-top: 0"><span>Run / task</span><span>Simulator</span><span>State / outcome</span><span style="text-align: right">Updated</span><span style="text-align: right">Actions</span></div>
+        <sc-for list="{{ rows }}" as="r" hint-placeholder-count="9">
+          <div class="tr">
+            <a href="RunDetail.dc.html" style="display: flex; flex-direction: column; min-width: 0"><span style="display: inline-flex; align-items: center; gap: 6px; font-weight: 500">{{ r.task }}<span style="color: #8E8980; display: inline-flex"><dc-import name="Icon" n="external" s="13" hint-size="13px,13px"></dc-import></span></span><span class="m lbl">{{ r.id }}</span></a>
+            <span style="display: flex; flex-direction: column; min-width: 0"><span>{{ r.sim }}</span><span class="lbl" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.sub }}</span></span>
+            <span style="display: flex; flex-direction: column; gap: 4px; align-items: flex-start"><dc-import name="Badge" s="{{ r.state }}" hint-size="96px,22px"></dc-import><span class="lbl" style="color: {{ r.oc }}">{{ r.outcome }}</span></span>
+            <span class="m" style="text-align: right; font-size: 13px; color: #B3AEA4">{{ r.t }}</span>
+            <span style="display: flex; justify-content: flex-end; gap: 6px"><button class="ib" aria-label="Create dataset from run"><dc-import name="Icon" n="data" s="14" hint-size="14px,14px"></dc-import></button><button class="ib" aria-label="Move to Trash" disabled="{{ r.lock }}" style="opacity: {{ r.op }}"><dc-import name="Icon" n="trash" s="14" hint-size="14px,14px"></dc-import></button></span>
+          </div>
+        </sc-for>
+      </div></div>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid #EDE9E017"><span class="m lbl" style="flex: 1 1 0">1–9 of 214 runs</span><button class="btn" disabled style="opacity: 0.4">Previous</button><button class="btn">Next</button></div>
+    </section>
+
+    <section class="card" style="overflow: hidden">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 20px">
+        <h2 class="h2">Archive analysis</h2>
+        <div class="seg" role="tablist"><button role="tab" aria-selected="true" class="on">Task outcomes</button><button role="tab" aria-selected="false">Field coverage</button></div>
+        <span class="lbl">148 of 214 visible runs have a scored task outcome.</span>
+        <div style="flex: 1 1 0"></div>
+        <button class="btn"><dc-import name="Icon" n="download" s="14" hint-size="14px,14px"></dc-import>Export run data (CSV)</button>
+      </div>
+      <div style="overflow-x: auto"><div style="min-width: 860px">
+        <div class="ar lbl" style="min-height: 36px"><span>Task / simulator</span><span>Method / model</span><span style="text-align: right">Runs</span><span style="text-align: right">Passed / scored</span><span>Pass rate</span></div>
+        <sc-for list="{{ out }}" as="o" hint-placeholder-count="6">
+          <div class="ar">
+            <span style="display: flex; flex-direction: column"><span>{{ o.task }}</span><span class="lbl">{{ o.sim }}</span></span>
+            <span style="display: flex; flex-direction: column"><span>{{ o.method }}</span><span class="m lbl">{{ o.model }}</span></span>
+            <span class="m" style="text-align: right; font-size: 13px">{{ o.runs }}</span>
+            <span class="m" style="text-align: right; font-size: 13px; color: #B3AEA4">{{ o.ps }}</span>
+            <span style="display: flex; align-items: center; gap: 10px"><span style="flex: 1 1 0; height: 6px; border-radius: 999px; background: #EDE9E017; display: block"><span style="display: block; height: 6px; border-radius: 999px; width: {{ o.w }}; background: #A5B1FF"></span></span><span class="m" style="flex: 0 0 64px; text-align: right; font-size: 13px; color: {{ o.rc }}">{{ o.rate }}</span></span>
+          </div>
+        </sc-for>
+      </div></div>
+      <p class="lbl" style="margin: 0; padding: 12px 20px; border-top: 1px solid #EDE9E017">Each rate uses the scored runs in that row. Previews and budget-limited trials remain in the run count.</p>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var R = function (task, id, sim, sub, state, outcome, oc, t, lock) { return { task: task, id: id, sim: sim, sub: sub, state: state, outcome: outcome, oc: oc, t: t, lock: !!lock, op: lock ? 0.35 : 1 }; };
+    var ok = '#86C9A4', no = '#EC8079', na = '#8E8980';
+    var O = function (task, sim, method, model, runs, p, s) { var un = !s; return { task: task, sim: sim, method: method, model: model, runs: runs, ps: un ? '—' : p + ' / ' + s, w: un ? '0%' : Math.round(p / s * 100) + '%', rate: un ? 'Unscored' : (p / s * 100).toFixed(1) + '%', rc: un ? '#8E8980' : '#EDE9E0' }; };
+    return {
+      rows: [
+        R('Yellow cube grasp', '8f3c21a0', 'Isaac Sim', 'Agentic Policy Base · gpt-6.1-sol · Web', 'running', 'Stage · lift', '#A5B1FF', '09:58:41', true),
+        R('Pack objects into a box', 'c02e7d19', 'RoboDojo (Isaac Sim)', 'Agentic Policy Base · gpt-6.1-sol · Web', 'finished', 'Native success · true', ok, '09:12:07'),
+        R('D455 workcell reconstruction', '5d90aa42', 'Isaac Sim', 'Example visual policy target localization · gpt-6-astra · CLI', 'unfinalized', 'Target difference · 3.2 mm', na, '08:47:55'),
+        R('Yellow cube grasp', '71ab0933', 'MuJoCo', 'Example visual policy target + grasp controller · gpt-6-astra · Web', 'failed', 'Termination · table contact', no, 'Nov 23 22:14'),
+        R('Build a tower', 'e44cd2b7', 'RoboDojo (Isaac Sim)', 'Example visual policy · gpt-6.1-terra · Web', 'interrupted', 'Unscored', na, 'Nov 23 19:02'),
+        R('Yellow cube grasp', '0dedfd75', 'Isaac Sim', 'Open-jaw control · No model · CLI', 'finished', 'Lift 0.0 mm · not held', no, 'Nov 23 17:40'),
+        R('Put bottles in the bin', '0f0c36f1', 'RoboDojo (Isaac Sim)', 'Camera preview (30 s) · No model · Web', 'preview', 'Unscored', na, 'Nov 23 16:21'),
+        R('Classify objects by language', '6bfee8a4', 'RoboDojo (Isaac Sim)', 'Agentic Policy Base · gpt-6.1-sol · Web', 'finished', 'Native success · true', ok, 'Nov 23 15:03'),
+        R('Yellow cube grasp', 'c2dbc46e', 'MuJoCo', 'Example visual policy target + grasp controller · gpt-6-astra · CLI', 'finished', 'Lift 41.2 mm · held 2.0 s', ok, 'Nov 23 13:48')
+      ],
+      out: [
+        O('Yellow cube grasp', 'Isaac Sim · grasp rev 4', 'Agentic Policy Base', 'gpt-6.1-sol', 42, 31, 38),
+        O('Yellow cube grasp', 'Isaac Sim · grasp rev 4', 'Example visual policy target + grasp controller', 'gpt-6-astra', 36, 22, 34),
+        O('Yellow cube grasp', 'MuJoCo · Legacy protocol', 'Example visual policy target + grasp controller', 'gpt-6-astra', 28, 15, 27),
+        O('Pack objects into a box', 'RoboDojo (Isaac Sim)', 'Agentic Policy Base', 'gpt-6.1-sol', 14, 6, 10),
+        O('Build a tower', 'RoboDojo (Isaac Sim)', 'Example visual policy', 'gpt-6.1-terra', 12, 2, 10),
+        O('Fold clothes', 'RoboDojo (Isaac Sim)', 'Agentic Policy Base', 'gpt-6.1-sol', 10, 0, 0)
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

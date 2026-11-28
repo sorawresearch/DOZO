@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Family mark</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<span title="{{ name }}" style="display: inline-flex; flex: none; align-items: center; justify-content: center; width: {{ px }}; height: {{ px }}; border-radius: {{ radius }}; background: {{ bg }}; box-shadow: inset 0 0 0 1px #FFFFFF1F, inset 0 1px 0 #FFFFFF2E; color: {{ fg }}; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-weight: 700; font-size: {{ fs }}; letter-spacing: {{ ls }}; line-height: 1; vertical-align: middle; overflow: hidden">
+  <sc-if value="{{ ours }}" hint-placeholder-val="{{ false }}"><dc-import name="Mark" s="{{ markSize }}" v="plain" hint-size="20px,20px"></dc-import></sc-if>
+  <sc-if value="{{ !ours }}" hint-placeholder-val="{{ true }}"><span>{{ glyph }}</span></sc-if>
+</span>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"f":{"editor":"enum","default":"pi","options":["pi","stanford","berkeley","hf","nvidia","tsinghua","shailab","xiaomi","dozo","unknown"]},"s":{"editor":"int","default":28,"min":16,"max":120},"$preview":{"width":64,"height":64}}'>
+class Component extends DCLogic {
+  // A family's mark. The live page shows the organization's avatar from its Hugging Face page once
+  // it is cached; until then, and in this prototype, a monogram in the family's colors.
+  renderVals() {
+    var F = {
+      pi:       ['Physical Intelligence', 'π',   'linear-gradient(135deg, #D9A6DE 0%, #C99BD0 40%, #8E5C9A 100%)', '#1A1420'],
+      stanford: ['Stanford',              'St',  'linear-gradient(135deg, #F0B48F 0%, #E39A72 45%, #B0603F 100%)', '#1E140F'],
+      berkeley: ['UC Berkeley',           'UCB', 'linear-gradient(135deg, #9CCDEB 0%, #6FB1D6 45%, #3C7DA6 100%)', '#0E1820'],
+      hf:       ['Hugging Face',          'HF',  'linear-gradient(135deg, #F2DC9A 0%, #D8C07E 45%, #A88A3E 100%)', '#1C170B'],
+      nvidia:   ['NVIDIA',                'NV',  'linear-gradient(135deg, #A9DEC0 0%, #86C9A4 45%, #4C9370 100%)', '#0E1A13'],
+      tsinghua: ['Tsinghua University',   'TH',  'linear-gradient(135deg, #C3CBFF 0%, #A5B1FF 45%, #5D68B8 100%)', '#12152A'],
+      shailab:  ['Shanghai AI Lab',       'SH',  'linear-gradient(135deg, #95DCCF 0%, #6FC2B2 45%, #3A8C7D 100%)', '#0C1A17'],
+      xiaomi:   ['Xiaomi',                'Mi',  'linear-gradient(135deg, #FFB27A 0%, #F08A4B 45%, #C25A22 100%)', '#FFFFFF'],
+      dozo:     ['CyPhAI Labs · DOZO',    'D',   'linear-gradient(135deg, #2A2E4E 0%, #1E2038 60%, #151627 100%)', '#EDE9E0'],
+      unknown:  ['Unknown organization',  '?',   'linear-gradient(135deg, #3A3835 0%, #292826 100%)', '#B3AEA4']
+    };
+    var f = F[this.props.f] || F.unknown, s = Number(this.props.s) || 28, g = f[1];
+    return {
+      name: f[0], glyph: g, bg: f[2], fg: f[3], ours: this.props.f === 'dozo',
+      px: s + 'px', radius: Math.round(s * 0.28) + 'px', markSize: Math.round(s * 0.7),
+      fs: Math.round(s * (g.length > 2 ? 0.3 : g.length > 1 ? 0.38 : 0.54)) + 'px', ls: g.length > 1 ? '-0.02em' : '0'
+    };
+  }
+}
+</script>
+</body>
+</html>

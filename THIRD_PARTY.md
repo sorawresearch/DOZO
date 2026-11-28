@@ -1,0 +1,19 @@
+# Third-party software, models and data
+
+The root [Apache License 2.0](LICENSE) covers the original DOZO code and documentation. Upstream projects have their own terms. A normal clone contains Git references for the submodules. Read the terms for the revision you intend to use or distribute. The [source inventory](configs/project/versions.json) records the exact commits and dataset revisions for the optional integrations.
+
+| Component | Source and scope |
+| --- | --- |
+| RoboDojo | The optional dataset inventory identifies the publisher and revision. Consult its [dataset card](https://huggingface.co/datasets/RoboDojo-Benchmark/RoboDojo) for asset and demonstration terms. |
+| Isaac Lab | The optional simulator build installs the [pinned Isaac Lab source](https://github.com/yuechen0614/IsaacLab/tree/afca7b09d60d8beb9c1cb28b43066499940b969b). Preserve its notices when packaging the simulator. NVIDIA Isaac Sim has separate terms. |
+| OpenVLA | The pinned [code license](https://github.com/openvla/openvla/blob/c8f03f48af692657d3060c19588038c7220e9af9/LICENSE) is MIT. Check the model card and base-model terms for the weights selected for training or inference. |
+| Waveshare | The [RoArm SDK](https://github.com/waveshareteam/waveshare_roarm_sdk/blob/d9893632aa7f5a9cb283136ab024faf3143ea7db/LICENSE) ships under AGPL-3.0. The separate [RoArm ROS description package](https://github.com/waveshareteam/roarm_ws/blob/40dbd84b553695212fab713e8465f817ba95454d/src/roarm_main/roarm_description/package.xml), used for the workbench meshes, declares MIT. Check other ROS packages individually. |
+| Pi agent and provider SDKs | The server worker bundles the MIT-licensed `@earendil-works/pi-agent-core` and `@earendil-works/pi-ai` plus their Pi schema and telemetry dependencies. All four use 1.7.0. The build includes the [upstream license](dozo/assistant/runtime/pi-LICENSE) in `ra-worker-licenses.md`. [Pinned source](https://github.com/earendil-works/pi/tree/fb0fe823539f6d04850f6e34748c01f01f212e1f) |
+| Assistant build tooling | Vite 8.3.8 (MIT) builds the worker. The [runtime lock](dozo/assistant/runtime/package-lock.json) records exact build dependencies. |
+| PDF extraction | The gateway's paper reader uses PyMuPDF. The publisher offers AGPL and commercial licensing. Review the applicable terms when distributing or operating a gateway with this dependency. [PyMuPDF licensing](https://pymupdf.readthedocs.io/en/latest/about.html#license-and-copyright) |
+| Models, datasets and simulated assets | Follow the publisher and revision stored with each artifact. A code license or a successful Hub download does not establish permission to redistribute weights, recordings, textures or a dataset. Sample assets with their own notices keep those notices. |
+| Publisher marks | Names and logos in the workbench identify the listed model publishers. The corresponding trademarks and third-party images belong to their respective owners. |
+
+Keep upstream notices and attribution with the corresponding material when packaging dependencies or derived assets. The workbench and assistant locks record additional dependency versions. Use each dependency's own license for its code. Review the site profile and historical verification files before publishing a checkout that contains laboratory-specific records.
+
+The first-party `dozo-radial-step` and `dozo-band-controller` example wheels include the Apache 2.0 text and SPDX expression. Their licensed artifacts use wheel build tag `1`, for example `dozo_radial_step-1.0.0-1-py3-none-any.whl`. Existing experiment pins still select version `1.0.0`. The original untagged wheels have distinct bytes and did not carry the license metadata. For the bundled radial adapter, a release upgrade checks the installed entry point and module digest before installing the licensed build offline. Archive the exact wheel and its checksum when recording an experiment.

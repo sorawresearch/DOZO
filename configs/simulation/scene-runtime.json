@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "image_size_px": [
+    512,
+    384
+  ],
+  "fps": 12,
+  "physics_hz": 120,
+  "preview_frames": 24,
+  "demo_frames": 16,
+  "episodes": [
+    {
+      "id": "episode_000",
+      "split": "train",
+      "seed": 31
+    },
+    {
+      "id": "episode_001",
+      "split": "train",
+      "seed": 52
+    },
+    {
+      "id": "episode_002",
+      "split": "validation",
+      "seed": 77
+    }
+  ],
+  "settle_steps": 90,
+  "warmup_renders": 8,
+  "base_sweep_rad": [
+    0.4,
+    0.65
+  ],
+  "base_start_offset_rad": [
+    -0.16,
+    0.16
+  ],
+  "min_observed_travel_m": 0.015,
+  "camera_direction": [
+    0.44,
+    1.12,
+    1.14
+  ],
+  "camera_fovy_deg": 43,
+  "min_view_radius_m": 0.38,
+  "preview_safety_timeout_s": 420,
+  "grasp_policy_timeout_s": 3600,
+  "container_cleanup": {
+    "command_timeout_s": 20,
+    "retry_delay_s": 2
+  },
+  "dynamic_box_density_kg_m3": 600,
+  "jpeg_quality": 84,
+  "dome_intensity": 440,
+  "distant_intensity": 900,
+  "ground_span_m": 24,
+  "ground_color_linear": [
+    0.06,
+    0.073,
+    0.081
+  ],
+  "policy": {
+    "steps": 16,
+    "timeout_s": 600,
+    "response_timeout_s": 210,
+    "max_translation_m": 0.025,
+    "max_rotation_rad": 0.15,
+    "max_joint_step_rad": 0.18,
+    "orientation_weight_m": 0.12,
+    "ik_damping_m": 0.008,
+    "left_excursion_min_m": 0.015,
+    "return_error_max_m": 0.008
+  },
+  "task_id": "roarm.sweep-left-return.v1"
+}

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RA widget</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:999px;font:500 12px/1 Figtree,sans-serif;white-space:nowrap}
+.ib{width:30px;height:30px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.fab{width:52px;height:52px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#A5B1FF,#6F7BD9);box-shadow:0 10px 28px #000000AA,inset 0 1px 0 #FFFFFF55;position:relative;flex:none}
+.state{display:flex;flex-direction:column;align-items:center;gap:10px;width:150px;text-align:center}
+</style>
+</helmet>
+<div style="width: 1440px; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px; background: #100F0E">
+  <!-- The page underneath: the arena overview, as an operator sees it -->
+  <div style="position: relative; height: 1000px; overflow: hidden">
+    <div style="position: absolute; left: 0; right: 0; top: -650px; pointer-events: none"><dc-import name="ArenaMatrix" tip="false" hint-size="1440px,2200px"></dc-import></div>
+    <div style="position: absolute; left: 0; top: 0; width: 248px; height: 1000px; overflow: hidden; background: #141312; border-right: 1px solid #EDE9E017; z-index: 3"><dc-import name="Sidebar" active="arena" hint-size="248px,980px"></dc-import></div>
+
+    <!-- Selection on the page: ask about exactly this -->
+    <div style="position: absolute; left: {{ selX }}; top: {{ selY }}; width: 158px; height: 52px; border-radius: 11px; box-shadow: 0 0 0 2px #A5B1FF, 0 0 0 6px #A5B1FF33"></div>
+    <div style="position: absolute; left: {{ pillX }}; top: {{ pillY }}; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 6px; border-radius: 999px; background: #292826; border: 1px solid #A5B1FF66; box-shadow: 0 10px 24px #000000AA; font-size: 13px; font-weight: 500">
+      <span style="display: inline-flex; width: 24px; height: 24px; border-radius: 999px; align-items: center; justify-content: center; background: linear-gradient(135deg, #A5B1FF, #6F7BD9)"><dc-import name="Icon" n="spark" s="14" w="2" c="#151412" hint-size="14px,14px"></dc-import></span>Ask RA about this cell<span class="m lbl">⌘J</span>
+    </div>
+
+    <!-- Floating window -->
+    <section aria-label="Research assistant" style="position: absolute; z-index: 20; right: 24px; bottom: 24px; width: 420px; height: 760px; border-radius: 20px; background: #1A1918; border: 1px solid #EDE9E02E; box-shadow: 0 2px 2px #00000040, 0 32px 80px #000000D0; display: flex; flex-direction: column; overflow: hidden">
+      <header style="display: flex; align-items: center; gap: 10px; padding: 12px 12px 10px 14px; border-bottom: 1px solid #EDE9E017">
+        <span style="display: inline-flex; width: 30px; height: 30px; border-radius: 10px; align-items: center; justify-content: center; background: linear-gradient(135deg, #A5B1FF, #6F7BD9)"><dc-import name="Icon" n="spark" s="18" w="2" c="#151412" hint-size="18px,18px"></dc-import></span>
+        <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column"><b style="font-size: 14px; line-height: 18px; display: flex; align-items: center; gap: 4px">π0.5 on RoboDojo Real<dc-import name="Icon" n="down" s="14" c="#8E8980" hint-size="14px,14px"></dc-import></b><span class="lbl">Haiku 5.5 · fast answers for this page</span></div>
+        <span class="ib" title="New conversation"><dc-import name="Icon" n="plus" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import></span>
+        <a class="ib" href="RAChat.dc.html" title="Open in the full page"><dc-import name="Icon" n="expand" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import></a>
+        <span class="ib" title="Minimize"><dc-import name="Icon" n="minimize" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import></span>
+      </header>
+
+      <div style="margin: 10px 12px 0; padding: 9px 10px; border-radius: 12px; background: #A5B1FF0F; border: 1px solid #A5B1FF2E; display: flex; flex-direction: column; gap: 7px">
+        <div style="display: flex; align-items: center; gap: 8px"><dc-import name="Icon" n="eye" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import><span style="flex: 1 1 0; font-size: 13px; font-weight: 500">Reading this page</span><span class="lbl" style="color: #B3AEA4; text-decoration: underline">What is sent</span><span role="switch" aria-checked="true" aria-label="Read this page" style="width: 32px; height: 18px; border-radius: 999px; background: #A5B1FF; display: inline-flex; align-items: center; justify-content: flex-end; padding: 2px"><span style="width: 14px; height: 14px; border-radius: 999px; background: #151412"></span></span></div>
+        <div style="display: flex; flex-wrap: wrap; gap: 5px">
+          <span class="chip" style="background: #201F1D; color: #B3AEA4"><dc-import name="Icon" n="podium" s="12" c="#B3AEA4" hint-size="12px,12px"></dc-import>Model arena · Overview</span>
+          <span class="chip" style="background: #201F1D; color: #B3AEA4">5 columns · 14 rows</span>
+          <span class="chip" style="background: #201F1D; color: #B3AEA4">Has a result</span>
+          <span class="chip" style="background: #A5B1FF24; color: #C3CBFF">Selected · π0.5 × RoboDojo Real</span>
+        </div>
+      </div>
+
+      <div style="flex: 1 1 auto; padding: 14px 14px 8px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; font-size: 13.5px; line-height: 21px">
+        <div style="align-self: flex-end; max-width: 86%; background: #292826; border-radius: 14px 14px 4px 14px; padding: 9px 12px">Why is π0.5 only #5 here when it ranks first on LIBERO?</div>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <span class="lbl" style="display: flex; align-items: center; gap: 6px"><dc-import name="Icon" n="ok" s="14" c="#86C9A4" hint-size="14px,14px"></dc-import>Read the selected cell and 2 sources · 1.1 s</span>
+          <p style="margin: 0">They measure different things. <b>RoboDojo Real</b> scores partial progress on physical ARX X5, Piper and Piper X arms on the publisher's protocol: π0.5 has 22.9 points, 12.8% full success. Its LIBERO result is a simulated fine-tune on another protocol, marked ≠ <span class="m" style="display: inline-flex; padding: 0 4px; border-radius: 5px; background: #A5B1FF24; color: #A5B1FF; font-size: 11px">1</span>.</p>
+          <div style="border: 1px solid #EDE9E017; border-radius: 12px; overflow: hidden; background: #181716">
+            <div style="display: grid; grid-template-columns: 1fr 70px 70px 54px; gap: 0; font-size: 12.5px">
+              <span class="lbl" style="padding: 7px 10px; border-bottom: 1px solid #EDE9E02E">RoboDojo Real</span><span class="lbl" style="padding: 7px 10px; text-align: right; border-bottom: 1px solid #EDE9E02E">Points</span><span class="lbl" style="padding: 7px 10px; text-align: right; border-bottom: 1px solid #EDE9E02E">Success</span><span class="lbl" style="padding: 7px 10px; text-align: right; border-bottom: 1px solid #EDE9E02E">Rank</span>
+              <span style="padding: 7px 10px">SLA-Preview</span><span class="m" style="padding: 7px 10px; text-align: right">42.3</span><span class="m" style="padding: 7px 10px; text-align: right; color: #8E8980">—</span><span class="m" style="padding: 7px 10px; text-align: right; color: #F2DC9A">#1</span>
+              <span style="padding: 7px 10px; background: #A5B1FF0F">π0.5 · RoboDojo</span><span class="m" style="padding: 7px 10px; text-align: right; background: #A5B1FF0F">22.9</span><span class="m" style="padding: 7px 10px; text-align: right; background: #A5B1FF0F">12.8%</span><span class="m" style="padding: 7px 10px; text-align: right; color: #F2DC9A; background: #A5B1FF0F">#5</span>
+              <span style="padding: 7px 10px">π0 · RoboDojo</span><span class="m" style="padding: 7px 10px; text-align: right">5.8</span><span class="m" style="padding: 7px 10px; text-align: right; color: #8E8980">—</span><span class="m" style="padding: 7px 10px; text-align: right; color: #F2DC9A">#11</span>
+            </div>
+          </div>
+          <div style="display: flex; gap: 8px">
+            <a href="ArenaModel.dc.html" style="flex: 1 1 0; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #EDE9E017; border-radius: 10px; background: #181716"><span style="width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, #D9A6DE, #8E5C9A); color: #1A1420; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px">π</span><span style="display: flex; flex-direction: column; min-width: 0"><b style="font-size: 12.5px; line-height: 16px">π0.5</b><span class="lbl" style="font-size: 11px">Model page</span></span></a>
+            <a href="Arena.dc.html" style="flex: 1 1 0; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #EDE9E017; border-radius: 10px; background: #181716"><dc-import name="Icon" n="star" s="18" c="#D8C07E" hint-size="18px,18px"></dc-import><span style="display: flex; flex-direction: column; min-width: 0"><b style="font-size: 12.5px; line-height: 16px">RoboDojo Real</b><span class="lbl" style="font-size: 11px">Leaderboard · 14</span></span></a>
+          </div>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto">
+          <span class="chip" style="height: 28px; background: transparent; border: 1px solid #EDE9E02E; color: #B3AEA4">Compare with π0</span>
+          <span class="chip" style="height: 28px; background: transparent; border: 1px solid #EDE9E02E; color: #B3AEA4">Which of these fit LoRA here?</span>
+          <span class="chip" style="height: 28px; background: transparent; border: 1px solid #EDE9E02E; color: #B3AEA4">Continue in the full page</span>
+        </div>
+      </div>
+
+      <div style="padding: 8px 12px 12px">
+        <div style="border: 1px solid #EDE9E02E; border-radius: 14px; background: #100F0E; padding: 8px 8px 8px 12px; display: flex; align-items: center; gap: 6px">
+          <span style="flex: 1 1 0; color: #8E8980; font-size: 13.5px">Ask about this page…</span>
+          <span class="ib"><dc-import name="Icon" n="attach" s="16" c="#8E8980" hint-size="16px,16px"></dc-import></span>
+          <span style="width: 32px; height: 32px; border-radius: 10px; background: #EDE9E0; display: inline-flex; align-items: center; justify-content: center"><dc-import name="Icon" n="send" s="16" w="2" c="#151412" hint-size="16px,16px"></dc-import></span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Launcher states -->
+  <div style="border-top: 1px solid #EDE9E017; padding: 28px 40px 32px; display: flex; flex-direction: column; gap: 22px; background: #121110">
+    <div style="display: flex; align-items: baseline; gap: 12px"><b style="font-size: 16px">The launcher on every page</b><span class="lbl" style="font-size: 13px">Bottom right, 24 px from the edges, above toasts and trays. ⌘J opens it from anywhere. Settings can move it left or hide it.</span></div>
+    <div style="display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap">
+      <div class="state"><span class="fab"><dc-import name="Icon" n="spark" s="24" w="2" c="#151412" hint-size="24px,24px"></dc-import></span><b style="font-size: 13px">Idle</b><span class="lbl">Opens the window on the last conversation for this page</span></div>
+      <div class="state"><div style="display: flex; align-items: center; gap: 10px"><span style="height: 36px; padding: 0 12px; border-radius: 10px; background: #292826; border: 1px solid #EDE9E02E; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap">Ask RA<span class="m lbl">⌘J</span></span><span class="fab" style="box-shadow: 0 0 0 4px #A5B1FF33, 0 10px 28px #000000AA"><dc-import name="Icon" n="spark" s="24" w="2" c="#151412" hint-size="24px,24px"></dc-import></span></div><b style="font-size: 13px">Hover</b><span class="lbl">Shows the name and shortcut</span></div>
+      <div class="state"><span class="fab"><svg width="64" height="64" viewBox="0 0 64 64" style="position: absolute; left: -6px; top: -6px"><circle cx="32" cy="32" r="30" fill="none" stroke="#A5B1FF33" stroke-width="3"></circle><path d="M32 2 A30 30 0 0 1 61 39" fill="none" stroke="#A5B1FF" stroke-width="3" stroke-linecap="round"></path></svg><dc-import name="Icon" n="spark" s="24" w="2" c="#151412" hint-size="24px,24px"></dc-import></span><b style="font-size: 13px">Working</b><span class="lbl">A ring while a task runs, also when the window is closed</span></div>
+      <div class="state"><span class="fab"><dc-import name="Icon" n="spark" s="24" w="2" c="#151412" hint-size="24px,24px"></dc-import><span style="position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: #E0B865; color: #151412; border: 2px solid #121110; font: 700 11px/16px 'JetBrains Mono', monospace; text-align: center">1</span></span><b style="font-size: 13px">Needs approval</b><span class="lbl">An action waits for you. The window opens on it.</span></div>
+      <div class="state"><span class="fab"><dc-import name="Icon" n="spark" s="24" w="2" c="#151412" hint-size="24px,24px"></dc-import><span style="position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border-radius: 999px; background: #EDE9E0; border: 2px solid #121110"></span></span><b style="font-size: 13px">New answer</b><span class="lbl">A finished task you have not read</span></div>
+      <div class="state" style="width: 260px"><div style="width: 230px; height: 70px; border-radius: 14px; border: 1px solid #EDE9E02E; background: #1A1918; display: flex; align-items: center; gap: 10px; padding: 0 12px"><span style="width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(135deg, #A5B1FF, #6F7BD9); display: inline-flex; align-items: center; justify-content: center"><dc-import name="Icon" n="spark" s="15" w="2" c="#151412" hint-size="15px,15px"></dc-import></span><span style="display: flex; flex-direction: column; text-align: left; min-width: 0"><b style="font-size: 12.5px; line-height: 16px">Benchmark queued</b><span class="lbl" style="font-size: 11px">π0.5 · Spatial · 1 h 40 min</span></span></div><b style="font-size: 13px">Minimized</b><span class="lbl">The window folds to a one-line card that keeps the task's status</span></div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1260}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // The selection ring sits on the π0.5 × RoboDojo Real cell of the overview underneath.
+    return { selX: '702px', selY: '418px', pillX: '702px', pillY: '482px' };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dozo-example-rgb-linear"
+version = "1.0.0"
+description = "A small RGB action policy illustrating the DOZO extension contract"
+requires-python = ">=3.10"
+dependencies = ["numpy", "Pillow"]
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+
+[project.entry-points."dozo.robot_policy.v1"]
+rgb_linear = "rgb_linear_policy:RGBLinearPolicy"
+
+[tool.setuptools]
+py-modules = ["rgb_linear_policy"]

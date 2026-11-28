@@ -1,0 +1,134 @@
+# Transfer a policy from a recorded workcell to simulation and back
+
+## Run your first simulation experiment
+
+Open **Simulation → Scene editor → World transfer**. Use a workspace editor account to record demonstrations, train OpenVLA and test whether it can grasp and hold a yellow cube in a new layout. Both physical arms can remain disconnected.
+
+1. In an empty **Scene editor**, open **World transfer → Load example layout**. You will see a RoArm-M3 and a yellow cube on the ground. Give the scene a name and click **Save scene**. To keep an existing scene, start from **New scene**.
+2. Reopen **World transfer**. Under **New experiment**, select **Use simulated capture** and **Create transfer experiment**. Keep the default variants for the first run. This loads an archived MuJoCo RGB image and aligned depth from this exact layout. Its camera pose and target pixel are known in simulation. [Capture provenance](/docs/examples/world-transfer/provenance.txt) · [Original RGB](/docs/examples/world-transfer/rgb.png) · [Capture JSON](/docs/examples/world-transfer/capture.json)
+3. In **Worlds**, choose **reference → Open scene & demonstrations**. Select the physics engine, then **Run simulation**. Watch the live frame while it runs. When the run completes, check the replay and hold measurements. Return to **World transfer → Worlds**, select an accepted variant, click **Save as scene revision**, then record its demonstrations in the same way.
+4. Open **World transfer → Training**. Add the reference recording to **Training** and the variant recording to **Validation**. Pick a recipe, GPU and wall time. Click **Train OpenVLA on selected worlds**. Reopen this tab to find the training run, curves and checkpoint through **Training runs for this experiment**.
+5. Choose a third, unused accepted layout in **Worlds**. Save its scene revision if needed and click **Test a checkpoint**. Choose the checkpoint from step 4, check **Reserve one sealed trial for this checkpoint and world**, then click **Run policy test**. In **Evaluation & handover**, select the finished run, click **Record simulation evaluation**, then **View run and replay**. A completed run may report **Failed**. That result stays in the record and explains why handover is unavailable.
+
+The example uses a robot at the origin and a cube at XYZ [0.255, 0, 0.0001] m, with ground support, zero rotation and unit scale for both. Select **Use my own capture** to work with another layout. A complete simulated run gives you one observation, separate training and validation inputs, a frozen checkpoint, and a held-out native replay. Training curves measure prediction on demonstrations. The held-out run measures grasp performance.
+
+## Start from an observation
+
+1. Save a scene containing the RoArm-M3, the yellow cube, and its support. Use real dimensions in metres. Select the actual robot and target instances, even when the scene contains two identical arms. Register their geometry in the scene yourself.
+2. In **World transfer → New experiment**, choose the saved robot, cube and support, then select the capture metadata JSON and the matching rectified RGB PNG. The example below describes a simulated 640 × 480 image. Substitute the original timestamp, camera instance, intrinsics and observation origin for your recording. After creation, the **Capture** tab displays the archived observation.
+3. To check a measured surface, also provide the aligned 16-bit depth PNG, its metres per count, an annotated pixel on the target, the robot instance ID, a calibration ID and the rigid color-optical-to-base transform. The selected pixel measures a point on the visible surface. Save the experiment to see its distance to the authored box surface. An RGB-only observation remains available as an image reference.
+4. In **Worlds**, inspect the reference and the seeded XY variants. A rejected layout retains its reasons. Select an accepted variant and save it as a scene before recording. Both engines use the capture projection when they can resolve the camera pose in the scene. Measured captures require camera extrinsics and the base registration described below. Otherwise the native scene camera supplies simulated images.
+
+```json
+{
+  "device_id": "camera-example",
+  "captured_at": "2026-11-26T10:00:00Z",
+  "origin": "simulated",
+  "intrinsics": [[600, 0, 319.5], [0, 600, 239.5], [0, 0, 1]]
+}
+```
+
+RGB has shape `[H,W,3]` and dtype uint8. Depth has shape `[H,W]` and dtype uint16. Pixel indices are zero-based `[column,row]`. Translation in the 4 × 4 `base_from_color` matrix is in metres. Optical coordinates point right, down and forward. DOZO keeps the original PNGs with their SHA-256 hashes. Origin is recorded as declared by the importer. A simulated match and a measured match have distinct statuses.
+
+For a measured D455 capture with an accepted calibration and a matching `camera_serial`, you can also place a known cube from the image. Open **Capture**, check the marked pixel and confirm that it is the centre of the top face. Click **Create reference from measured position**. DOZO recovers XY from the depth sample, checks the top height against the registered support and cube dimensions, and saves a new scene and child family. The parent retains its original placement. A side-face pixel cannot determine this centre.
+
+## Register the physical base frame
+
+The camera calibration maps optical coordinates into the RoArm firmware base. The simulation model has its own asset root. For a measured reference or physical execution, supply an independent `base_registration` object in the capture metadata. Bind the actual `camera_serial` and `robot_device_id`. A previously imported observation without this evidence can still be inspected.
+
+| Field | Meaning |
+|---|---|
+| `schema`, `asset_id`, `robot_device_id` | Use `dozo.roarm.base_registration.v1`, `roarm-m3` and the registered hardware instance. |
+| `from_frame`, `to_frame`, `root_from_firmware` | The frames are `firmware_base` and `urdf_world`. Provide a right-handed rigid 4 × 4 matrix. Applied to a homogeneous point in metres, it produces the point in the asset root. |
+| `fit`, `holdout` | Each list contains measured pairs with `firmware_m` and `root_m`, each XYZ in metres. Fit the transform using at least six spatially distributed point pairs and reserve at least two different pairs for the independent check. |
+
+Collect corresponding points in both frames with a surveyed fixture. Do not generate reference coordinates by applying the matrix being checked. In the world profile, `min_fit_points` and `min_holdout_points` default to 6 and 2. Each group accepts up to 64 points (`max_points_per_group`). Defaults require 10 mm between distinct landmarks (`min_separation_m`), an 80 mm fit span (`min_span_m`) and 15 mm of off-axis and out-of-plane spread (`min_depth_m`). The maximum fit and held-out point errors are 5 mm and 8 mm (`max_fit_error_m`, `max_holdout_error_m`). Identity also requires evidence. A single observed height difference is insufficient to establish the transform.
+
+## Record, train and evaluate
+
+1. Open a world from the experiment and choose **Record robot demonstrations**. Run Isaac Sim or MuJoCo and inspect the contact measurements and replay. Run the open-jaw control on the same layout to check that a missed grasp is scored as a failure.
+2. In **World transfer → Training**, add recordings from different worlds. Select an entire world for training and another for validation. Equivalent layouts and duplicate episodes cannot cross splits. The manifest identifies the original scene, run, episode, digest and sampling partition. `within_capture` means the two partitions share at least one original image. `disjoint_capture_images` establishes separation by image digest only.
+3. Select **OpenVLA 7B · World transfer LoRA**, the GPU and the training budget. Follow the training run to its checkpoint. The default research profile samples up to 24 frames per training episode and 12 per validation episode, with 100 optimizer steps and one gradient accumulation step. The four-step Scene Studio profile is also available for wiring tests. See the [world training profile](../configs/robot_learning/policies/vla/openvla/world-finetune.json).
+4. Open a third world and select **Test a trained policy**. Choose the checkpoint and reserve its sealed trial before launch. The run pins the source geometry, trial plan, checkpoint and world. A failed or interrupted launch consumes the reservation. Editors can inspect the scene, so this is a prospective evaluation with an inspectable layout.
+5. In **Evaluation & handover**, record the native result and reopen its replay, measurements and checkpoint reference. The last second must contain at least 50 mm of lift at every physics step, bilateral finger contact for at least 95% of the steps and zero support contacts. An incomplete window cannot establish a pass. Retain the runs that failed when computing success rates.
+
+The simulator expert uses object state. OpenVLA receives the pre-action RGB image and the instruction. An episode pairs RGB `[T,H,W,3]` with TCP actions `[T,7]`. The first three values specify world-frame translation in metres, the next three rotation increments in radians and the last value the binary jaw command. Physical feedback contains six measured joints. [Scene Studio manual](scene-studio.en.md)
+
+## Prepare the physical trial
+
+A workcell editor or platform administrator can prepare a handover for a registered arm. Choose the exact instance, evaluation and accepted calibration. The package records the capture, camera, checkpoint, world transform, limits and evidence digests. Read its execution blockers. Actual execution requires a passing simulation, measured depth-supported surface agreement, an accepted matching calibration, admitted devices and a commissioned station. The present calibration integration supports the Arm A and D455 pairing. A shifted simulated variant is useful for robustness testing. Before physical handover, evaluate the same frozen checkpoint on the measured reference that matches the actual workcell.
+
+The browser prepares the package. The station owns the action controllers and the local hold-to-run switch. Consult the [commissioning guide](physical-station.en.md) before enabling this stage.
+
+Return the resulting `trial.json` to **Evaluation & handover**. The trial stores original image hashes, model proposals, bounded actions, and encoder readings before and after each acknowledged step. The raw per-step images stay in the station's trial directory. An interrupted command can have an unknown dispatch outcome. The operator assessment records a separate grasp verdict, a supporting PNG, a note and reviewer identity. Completing a motion horizon alone leaves task success unknown.
+
+## Configuration and reproducibility
+
+| Setting | Default | Effect |
+|---|---|---|
+| `count`, `seed`, `offset_xy_m` | 6, 17, 0.025 m | Create six candidates plus the reference. Each XY component is sampled within ±25 mm. The same inputs reproduce the same layouts. |
+| `max_worlds`, `max_offset_m` | 32, 0.15 m | Maximum requested variant count and per-axis sampling bound. |
+| `max_capture_bytes`, `max_image_pixels` | 4 MiB, 4,194,304 | Limit combined original RGB and depth file bytes, and pixels per image. |
+| `support_tolerance_m`, `clearance_m` | 0.001 m each | Support-height tolerance and margin at support edges and obstacles. |
+| `surface_match_tolerance_m` | 0.008 m | Maximum annotated surface-to-box distance for a geometric match. |
+| `reach_min_m`, `reach_max_m` | 0.075–0.45 m | Coarse base-to-target reach bounds. Native simulation checks the motion and contact. |
+| `max_steps`, `max_frame_bytes`, `max_observation_age_s` | 32, 4 MiB, 3 s | Physical steps per trial, largest exposure, and maximum age at dispatch. A one-step trial uses a horizon of one. |
+| `max_translation_m`, `max_rotation_rad`, `max_joint_step_rad` | 0.005 m, 0.04 rad, 0.08 rad | Per-action translation and rotation norm limits, plus the independent physical joint limit. |
+| `min_motion_time_s`, `control_timeout_s`, `model_timeout_s` | 0.5 s, 6 s, 120 s | Minimum motion time, controller deadline and model communication deadline. The observation freshness limit still applies. |
+
+The [world profile](../configs/simulation/worlds.json), [grasp protocol](../configs/simulation/grasp.json) and [physical transfer limits](../configs/project/physical-transfer.json) have distinct scopes. The workspace database at `var/dozo/scenes/worlds/families.sqlite3` persists the capture and append-only evidence. Scene runs, videos, datasets and model weights remain in their existing registries. Reopen the experiment to follow those references. The Research Assistant can propose a new candidate family from a recorded development failure and preserve its parent and hypothesis. [Research Assistant guide](research-assistant.en.md)
+
+World transfer adapts the separation of observation, world variants, frozen policy evaluation and physical handover from Real2Worlds2Real. In this version operators author geometry and annotate a target surface. Image-based reconstruction of arbitrary assets, fitted contact materials and physical robot performance require separate evidence. [Borrowed source](https://github.com/real2worlds2real/real2worlds2real/tree/6c5ef5fc461a3a8830dff810231e2af0f89f1e6f)
+
+## Calibrate and inspect a generated world
+
+In **Scene editor → Real-to-World → Capture**, choose the tabletop cousin profile. A fixed family seed produces repeatable placement, yaw, three cuboid dimensions, yellow finish, support appearance and lighting. Reach, clearance, support and jaw-width checks run before materialization. The immutable reference keeps its captured appearance. Each accepted variant becomes an editable scene revision after materialization.
+
+| Measurement | What to provide | What the result means |
+| --- | --- | --- |
+| Level slide | Separate straight, unforced releases on the same level surface. Each sample has time in seconds and signed position in metres. Put entire releases in either `fit` or `holdout`. | The first three positions initialize each release speed. The fitter estimates one kinetic friction coefficient from the fit set and reports each withheld trajectory's position error in metres. |
+| Passive bounce | Add a `bounce` dataset with independently filmed or simulated drops. Track bottom-to-surface clearance in metres from rest through the first rebound apex. | The fit estimates effective normal restitution. A separate CPU MuJoCo solver searches contact damping using only fitting drops and reports held-out rebound error in metres against the default contact. |
+| Pendulum | An independent passive rig measured in seconds and angle in radians. Supply at least four complete cycles per release and reserve an entire release for validation. | The fit estimates effective dynamic length from oscillation periods, with amplitude correction. Compare with an independently measured geometric length using optional `reference_length_m`. This result describes the pendulum fixture. |
+
+Download the [simulated contact tracks](/docs/examples/world-transfer/contact-tracks.json) and the [actual rotary sensor measurements](/docs/examples/world-transfer/pendulum-tracks.json) to see complete input examples. Each upload identifies its source and declares whether observations were measured or simulated. The [example provenance](/docs/examples/world-transfer/provenance.txt) records attribution and changes to the public data. New fit results and raw observations persist in the selected workspace. The contact and pendulum endpoints are `POST /api/scenes/worlds/physics-fit` and `POST /api/scenes/worlds/pendulum-fit`. List saved checks with `GET /api/scenes/worlds/physics-fits` and open an individual record by appending its calibration ID.
+
+Only accepted contact fits can define a cousin family's material. The target and named support receive the registered friction. MuJoCo uses its pair-specific damping for rebound. Isaac authors the normal restitution on the target and support colliders. Compare each engine against the same physical observation when calibrating for transfer. Camera images alone establish appearance and geometry. Actual movement measurements establish contact parameters. [Public measured pendulum experiment](https://github.com/EnzeXu/Damped_Pendulum_Dataset/tree/cbf82673641ecd65e902ad5c38a048387649a2a0)
+
+## Run the reconstruction and policy experiment in the browser
+
+1. Open **World transfer → Reconstruct from camera observations**. **Reconstruct simulator example** uses six native camera views of a grasp scene and preserves its registered robot pose. For your own photographs or clip, download the board and capture settings, measure the square pitch after printing, fix the board relative to the object, and film from several positions. Upload the settings and media together, or import an observation bundle with known calibrated poses. The receipt reports which views fitted the shape, the withheld-view overlap and, for RGB-D, the depth error. Save the OBJ or USD surface and inspect the scene in the editor.
+2. To create related layouts, save the reference, start a world family and choose **Tabletop cousins**. Fit surface contact using separate sliding and drop tracks. The source label distinguishes measured and simulated observations. In **Physics measurements** you can reopen each fit and its raw input. Rejected or unrelated fits cannot enter a grasp study.
+3. In **Policy improvement studies → Run a new policy study**, select a completed MuJoCo yellow-cube demonstration. Select a reconstructed scene containing one registered RoArm and its target, then an accepted contact fit to include the separate reconstructed-layout test. Optionally choose an existing study with a validated procedure and enable its reuse. Click **Start policy study**. The server reserves GPU 0, runs the agent and learner, freezes all three checkpoints and evaluates them on matched unseen layouts. The simulation-only job continues after the browser is closed.
+4. Reopen the study to compare passes for each layout partition and policy. Select a failed baseline trial and a corrected trial for the same layout/reset. Check minimum held height, simultaneous finger contact and whether the object touched the support. Each replay, numeric joint/contact trace, native scene and model can be downloaded. The agent’s decision and review images explain which failures it chose. [Learning procedure, training parameters and reuse](world-learning.en.md)
+
+Workspace skill recall calls the station library adapted from Real2Worlds2Real. The browser study uses DOZO’s RoArm backend and its fitted RGB policy. The borrowed release describes which original task environments are provided. [Borrowed release scope](https://github.com/real2worlds2real/real2worlds2real/blob/b329d852320776aadfd41ad806c0f7075c2d2f7f/README.md#scope-and-limits)
+
+[Photograph and video capture instructions](photo-reconstruction.en.md)
+
+## Commands on the commissioned station
+
+At the station, after commissioning and sourcing its ROS 2 environment, the operator can use the following example with site-specific files, SSH host alias and interpreter paths. Use a new directory for each trial.
+
+```sh
+cd /opt/dozo/current/workcell-policy
+python3 -m dozo.hardware.deployment.physical_trial \
+  --package /path/to/handover.json --commissioning /path/to/site.json \
+  --output /path/to/new-trial-directory --steps 1 \
+  --research-host research-host --research-root /opt/dozo/current \
+  --research-python /opt/dozo/.openvla-venv/bin/python
+```
+
+## Check the installed research tools
+
+The World transfer tools are pinned to the revision in `configs/simulation/world_transfer.json`. On the research host, open `/opt/dozo/current/runtime` and use its research Python:
+
+```bash
+cd /opt/dozo/current/runtime
+.venv/bin/python -m dozo.scenes.astra install
+.venv/bin/python -m dozo.scenes.astra astra-e2e schemas
+.venv/bin/python -m dozo.scenes.astra real2sim-harness --help
+.venv/bin/python -m dozo.scenes.astra calibrated-scene-reconstruction --help
+.venv/bin/python -m dozo.scenes.astra astra-station --help
+```
+
+The checkout is pinned to `b329d852320776aadfd41ad806c0f7075c2d2f7f` in `tools/world_transfer/` beside the active release. For `/srv/research/current` the tool store is `/srv/research/tools/world_transfer/`. A directory left at `tools/real2worlds2real/` from an earlier install is used until `tools/world_transfer/` exists. A source checkout uses the DOZO directory under `XDG_DATA_HOME` (default `~/.local/share`).

@@ -1,0 +1,283 @@
+/* The projection stays transparent over this backdrop so measured RGB samples keep their
+   sensor colours. Source: design/prototype/Workcell.dc.html. */
+.scene-stage,
+.scene-stage .canvas {
+  background: radial-gradient(
+    ellipse at 45% 42%,
+    var(--surface-raised) 0%,
+    var(--bg) 82%
+  );
+}
+.scene-stage .canvas canvas {
+  outline-offset: -1px;
+}
+
+/* Viewpoints and layers. In the page header on Spatial; floating in a separate window. */
+.scene-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.scene-tools.floating {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+}
+.view-switch > button {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.view-switch > button:disabled {
+  opacity: 0.4;
+}
+.layers-anchor {
+  position: relative;
+  flex: none;
+}
+.scene-layers[aria-expanded="true"] {
+  background: var(--popover);
+}
+.scene-options {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 280px;
+  max-height: calc(100dvh - var(--bar-height) - 24px);
+  overflow: auto;
+  padding: 6px;
+  background: var(--popover);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-pop);
+  font-size: 13px;
+  color: var(--text);
+}
+.scene-options-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+}
+.scene-options-head strong {
+  flex: 1 1 0;
+  font-weight: 600;
+}
+.world-popout {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.world-popout:hover {
+  color: var(--text);
+}
+.layer-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-inner);
+  cursor: pointer;
+}
+.layer-row:hover {
+  background: var(--rule-soft);
+}
+.layer-row input {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+}
+.scene-facts {
+  margin: 6px 0 0;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--rule);
+}
+.scene-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 10px;
+}
+.scene-facts dt {
+  color: var(--muted);
+}
+.scene-facts dd {
+  margin: 0;
+  font-size: 12px;
+}
+.scene-refit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 10px 6px;
+}
+.scene-refit small {
+  font-size: 12px;
+}
+
+/* Readouts and walking hints along the bottom of the world. */
+.scene-readouts {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  pointer-events: none;
+}
+.scene-stage.scene-with-footer .scene-readouts {
+  bottom: calc(28dvh + 6px);
+}
+.scene-foot {
+  flex: 1 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.scene-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--surface) 95%, transparent);
+  color: var(--text);
+  font: 12px/16px var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scene-pill.cloud-live .icon {
+  color: var(--success);
+}
+.scene-pill.tone-warn {
+  color: var(--warn);
+}
+.walk-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+.walk-hint > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+.walk-hint .kbd {
+  color: var(--text);
+}
+.walk-hint button {
+  pointer-events: auto;
+}
+.walk-hint small {
+  color: var(--warn);
+}
+.step-pair {
+  display: inline-flex;
+  gap: 4px;
+}
+@media (max-width: 719px) {
+  .scene-readouts {
+    left: 16px;
+    right: 16px;
+    bottom: calc(72px + env(safe-area-inset-bottom) + 8px);
+  }
+  .scene-stage.scene-with-footer .scene-readouts {
+    bottom: calc(72px + env(safe-area-inset-bottom) + min(28dvh, 220px) + 16px);
+  }
+  .scene-pill.grid-scale,
+  .walk-hint .drag-hint {
+    display: none;
+  }
+  .scene-tools .btn-text {
+    display: none;
+  }
+  .scene-tools .scene-layers {
+    width: var(--control-md);
+    padding: 0;
+  }
+  .scene-options {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    top: auto;
+    width: auto;
+  }
+}
+@media (pointer: coarse) {
+  .walk-hint .key-hint,
+  .walk-hint .mouse-look {
+    display: none;
+  }
+  .step-pair .btn {
+    width: 40px;
+    height: 40px;
+  }
+}
+.view-switch {
+  scrollbar-width: none;
+}
+
+.scene-markers {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 4px;
+  container-type: size;
+  pointer-events: none;
+}
+.flight-deck:has(> .compact-instruments) .scene-markers { --panel-clearance: min(28dvh, 220px); }
+.scene-markers::before { content: ""; height: 6px; }
+.scene-stage:has(.scene-tools.floating) .scene-markers::before { height: 44px; }
+.scene-marker:not(.anchored) { margin-inline-start: 10px; }
+.scene-marker {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  border: 1px solid var(--stroke);
+  border-inline-start: 3px solid currentColor;
+  border-radius: 5px;
+  padding: 3px 6px;
+  font: 12px/1.35 var(--mono);
+}
+.scene-marker[data-state="Online"] { color: var(--success); }
+.scene-marker[data-state="Offline"] { color: var(--danger); }
+.scene-marker strong { font-weight: 600; }
+.scene-marker small { display: block; color: var(--muted); }
+.scene-marker.anchored {
+  max-width: calc(50cqw - 8px);
+  position: absolute;
+  inset: 0 auto auto 0;
+  --offset-x: 0%;
+  --offset-y: 4px;
+  transform: translate(
+    clamp(4px, calc(var(--map-x) + var(--offset-x)), calc(100cqw - 100% - 4px)),
+    clamp(4px, calc(var(--map-y) + var(--offset-y)), calc(100cqh - 100% - var(--panel-clearance, 0px) - 4px))
+  );
+}
+.scene-marker.anchored:is([data-device="arm_B"],[data-stream="arm_B"]) { --offset-x: -100%; }
+.scene-marker.anchored:is([data-device="camera"],[data-stream="camera"]) { --offset-x: -50%; --offset-y: calc(-100% - 5px); }

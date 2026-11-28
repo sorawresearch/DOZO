@@ -1,0 +1,7 @@
+{
+  "mode": "release_ca",
+  "root_validity_days": 3650,
+  "issuer_validity_days": 396,
+  "server_validity_days": 180,
+  "renew_before_days": 21
+}

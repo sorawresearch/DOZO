@@ -1,0 +1,166 @@
+.access-page {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: clamp(16px, 3vw, 42px);
+}
+.access-page .page-header {
+  padding: 0;
+  margin: 0 0 22px;
+}
+.access-tabs,
+.access-tools,
+.access-actions,
+.access-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.access-tabs {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 12px;
+  margin-bottom: 22px;
+}
+.access-tabs .btn[aria-pressed="true"] {
+  background: var(--surface-raised);
+  color: var(--text);
+  border-color: var(--stroke);
+}
+.access-content h2 {
+  font-size: 18px;
+  margin: 18px 0;
+}
+.access-tools {
+  margin: 12px 0 16px;
+}
+.access-tools .input {
+  min-width: 130px;
+  max-width: 260px;
+  flex: 1;
+}
+.access-tools .dozo-select {
+  width: auto;
+  max-width: 170px;
+}
+.access-content .data-table {
+  width: 100%;
+}
+.access-content .data-table td {
+  vertical-align: middle;
+}
+.access-content .data-table th:last-child {
+  min-width: 70px;
+}
+.access-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 12px;
+}
+.access-card {
+  display: grid;
+  align-content: start;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-element);
+  padding: 16px;
+  background: var(--surface);
+}
+.access-card header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.access-card h3 {
+  margin: 0 0 3px;
+  font-size: 16px;
+}
+.access-card small,
+.access-content small {
+  color: var(--muted);
+}
+.access-card ul,
+.access-form ul {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.access-card li,
+.access-form li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.access-card .text-btn {
+  justify-self: start;
+}
+.access-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+.access-tags span,
+.access-card li small {
+  font-size: 12px;
+  padding: 3px 7px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+}
+.access-name small {
+  display: block;
+  font-size: 10px;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.access-content a {
+  color: var(--accent);
+}
+.access-form {
+  display: grid;
+  gap: 14px;
+}
+.access-form p {
+  margin: 0;
+}
+.access-form input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+.access-actions {
+  justify-content: flex-end;
+  padding-top: 8px;
+}
+@media (max-width: 650px) {
+  .access-page {
+    padding: 14px 12px 78px;
+  }
+  .access-tools .input {
+    max-width: 100%;
+  }
+}
+.access-secret {
+  user-select: all;
+  word-break: break-all;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+
+.authenticator-qr {
+  justify-self: center;
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+.authenticator-manual summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+.authenticator-manual[open] p {
+  margin: 10px 0 6px;
+}
+.authenticator-manual .access-secret {
+  display: block;
+}

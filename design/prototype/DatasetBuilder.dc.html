@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Create dataset version</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.btnp{height:40px;padding:0 16px;border:0;border-radius:12px;background:#EDE9E0;color:#151412;font:600 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;white-space:nowrap}
+.h2{margin:0;font-size:15px;line-height:22px;font-weight:600}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;min-height:72px;border-bottom:1px solid #EDE9E017}
+.in{height:40px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:12px;background:#100F0E;color:#EDE9E0;font:400 14px/1 Figtree,sans-serif;width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.fl{font-size:13px;font-weight:500}
+.tr{display:grid;grid-template-columns:24px minmax(180px,1.3fr) minmax(200px,1.4fr) 96px 96px 110px;gap:14px;align-items:center;padding:0 20px;min-height:48px;border-top:1px solid #EDE9E010}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="data" hint-size="248px,900px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 56px; display: flex; flex-direction: column; gap: 20px">
+    <header class="top">
+      <a href="Data.dc.html" aria-label="Back to Datasets" style="width: 32px; height: 32px; border-radius: 10px; border: 1px solid #EDE9E02E; display: inline-flex; align-items: center; justify-content: center; color: #B3AEA4"><dc-import name="Icon" n="left" s="16" hint-size="16px,16px"></dc-import></a>
+      <div style="display: flex; flex-direction: column"><span class="lbl">Datasets · Yellow cube grasp trials</span><h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Create dataset version</h1></div>
+    </header>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+      <div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+        <section class="card" style="padding: 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px">
+          <label style="display: flex; flex-direction: column; gap: 6px"><span class="fl">Dataset name</span><span class="in">Yellow cube grasp trials<span class="m lbl">24 / 100</span></span></label>
+          <label style="display: flex; flex-direction: column; gap: 6px"><span class="fl">Data channel</span><span class="in"><span style="display: inline-flex; align-items: center; gap: 8px"><dc-import name="Icon" n="joint" s="16" hint-size="16px,16px"></dc-import>Joint control</span><dc-import name="Icon" n="down" s="16" hint-size="16px,16px"></dc-import></span><span class="lbl">left/right_joint_1…6 (rad) · measured_gripper · target_gripper</span></label>
+        </section>
+
+        <section class="card" style="overflow: hidden">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 16px 20px">
+            <div style="display: flex; flex-direction: column; gap: 2px; flex: 1 1 260px"><h2 class="h2">Source runs</h2><span class="lbl">Choose the complete set of recorded trajectories for this version.</span></div>
+            <label style="flex: 0 1 260px; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #EDE9E02E; border-radius: 10px; background: #100F0E; color: #8E8980; font-size: 13px"><dc-import name="Icon" n="search" s="14" hint-size="14px,14px"></dc-import>Search eligible runs</label>
+            <button class="btn">Isaac Sim<dc-import name="Icon" n="down" s="14" hint-size="14px,14px"></dc-import></button>
+            <button class="btn">Select all 119</button>
+          </div>
+          <div role="status" style="margin: 0 20px 12px; border: 1px solid #E0B86566; background: #E0B86514; border-radius: 12px; padding: 10px 12px; display: flex; gap: 10px; font-size: 13px; line-height: 18px"><span style="display: inline-flex; padding-top: 2px; color: #E0B865"><dc-import name="Icon" n="warn" s="14" w="2" hint-size="14px,14px"></dc-import></span><span style="flex: 1 1 0">2 previously selected runs are no longer in the active archive. They were in v7 and are now in Trash.</span><button style="border: 0; background: transparent; color: #E0B865; font: 600 13px Figtree, sans-serif; cursor: pointer; padding: 0">Use available sources</button></div>
+          <div style="overflow-x: auto"><div style="min-width: 860px">
+            <div class="tr lbl" style="min-height: 36px"><span></span><span>Task</span><span>Simulator · method</span><span style="text-align: right">Transitions</span><span>Outcome</span><span>In v7</span></div>
+            <sc-for list="{{ rows }}" as="r" hint-placeholder-count="9">
+              <label class="tr" style="background: {{ r.bg }}; cursor: pointer">
+                <input type="checkbox" checked="{{ r.on }}" aria-label="Include run" style="accent-color: #A5B1FF; width: 16px; height: 16px">
+                <span style="display: flex; flex-direction: column"><span>{{ r.task }}</span><span class="m lbl">{{ r.id }}</span></span>
+                <span style="color: #B3AEA4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.sub }}</span>
+                <span class="m" style="text-align: right; font-size: 13px">{{ r.n }}</span>
+                <span style="font-size: 13px; color: {{ r.oc }}">{{ r.out }}</span>
+                <span class="lbl" style="color: {{ r.vc }}">{{ r.in7 }}</span>
+              </label>
+            </sc-for>
+          </div></div>
+          <div style="display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid #EDE9E017"><span class="m lbl" style="flex: 1 1 0">1–9 of 119 eligible runs</span><button class="btn" disabled style="opacity: 0.4">Previous</button><button class="btn">Next</button></div>
+        </section>
+      </div>
+
+      <aside class="card" style="flex: 1 0 300px; max-width: 380px; padding: 20px; display: flex; flex-direction: column; gap: 16px">
+        <div style="display: flex; align-items: baseline; gap: 8px"><h2 class="h2">Version 8</h2><span class="lbl">compared with v7</span></div>
+        <div style="display: flex; flex-direction: column; gap: 6px"><div class="m" style="display: flex; justify-content: space-between; font-size: 13px"><span>106 / 256 sources</span><span class="lbl">41%</span></div><div style="height: 6px; border-radius: 999px; background: #EDE9E017"><div style="width: 41%; height: 6px; border-radius: 999px; background: #EDE9E0"></div></div></div>
+        <div>
+          <sc-for list="{{ sum }}" as="s" hint-placeholder-count="6">
+            <div style="display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid #EDE9E010"><span class="lbl" style="line-height: 20px">{{ s.k }}</span><span class="m" style="font-size: 13px; text-align: right">{{ s.v }}<span style="color: {{ s.c }}; padding-left: 8px">{{ s.d }}</span></span></div>
+          </sc-for>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <span class="fl">Train / validation split</span>
+          <div style="display: flex; height: 8px; border-radius: 999px; overflow: hidden; gap: 2px"><span style="flex: 9 1 0; background: #EDE9E0"></span><span style="flex: 1 1 0; background: #A5B1FF"></span></div>
+          <span class="lbl">90 / 10 by source run. A run never appears in both splits, and runs already in v7 keep their split.</span>
+        </div>
+        <button class="btnp"><dc-import name="Icon" n="tag" s="14" hint-size="14px,14px"></dc-import>Save version</button>
+        <a class="btn" href="Data.dc.html" style="justify-content: center">Cancel</a>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1120}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var ok = '#86C9A4', no = '#EC8079';
+    var R = function (task, id, sub, n, out, pass, on, in7) { return { task: task, id: id, sub: sub, n: n, out: out, oc: pass ? ok : no, on: !!on, bg: on ? '#A5B1FF0F' : 'transparent', in7: in7 === 2 ? 'New' : in7 ? 'Training' : '—', vc: in7 === 2 ? '#A5B1FF' : '#8E8980' }; };
+    var S = function (k, v, d, c) { return { k: k, v: v, d: d || '', c: c || '#86C9A4' }; };
+    return {
+      rows: [
+        R('Yellow cube grasp', '8a1f0c22', 'Isaac Sim · Agentic Policy Base', '196', 'Held 2.0 s', true, true, 2),
+        R('Yellow cube grasp', '3e77b910', 'Isaac Sim · Agentic Policy Base', '188', 'Held 2.0 s', true, true, 2),
+        R('Yellow cube grasp', 'c2dbc46e', 'MuJoCo · Example visual policy target + grasp controller', '204', 'Held 2.0 s', true, true, 1),
+        R('Yellow cube grasp', '71ab0933', 'MuJoCo · Example visual policy target + grasp controller', '142', 'Table contact', false, false, 0),
+        R('Yellow cube grasp', '0dedfd75', 'Isaac Sim · Open-jaw control', '120', 'Not held', false, false, 0),
+        R('Yellow cube grasp', '5b20e1d4', 'Isaac Sim · Example visual policy target + grasp controller', '191', 'Held 2.0 s', true, true, 1),
+        R('Yellow cube grasp', 'f09c33a7', 'Isaac Sim · Agentic Policy Base', '183', 'Held 1.4 s', true, true, 1),
+        R('Yellow cube grasp', '9d4e02bb', 'Isaac Sim · Agentic Policy Base', '201', 'Held 2.0 s', true, true, 2),
+        R('Yellow cube grasp', '27c81f60', 'MuJoCo · Open-jaw control', '118', 'Not held', false, false, 0)
+      ],
+      sum: [
+        S('Transitions', '20,112', '+1,872'), S('Training', '18,101', '+1,685'), S('Validation', '2,011', '+187'),
+        S('Added sources', '12', ''), S('Removed sources', '2', 'in Trash', '#E0B865'), S('Settings revision', '14', '')
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

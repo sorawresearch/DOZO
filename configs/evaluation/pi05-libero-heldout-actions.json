@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "suite": "pi05-libero-heldout-actions",
+  "kind": "offline",
+  "foundation_model": "pi05",
+  "headline_metric": "translation_rmse",
+  "label": "π0.5 · LIBERO held-out continuous actions",
+  "description": "Compare the first predicted 7D command with the recorded target on three fixed frames from a demonstration excluded from the DOZO fine-tune. Translation and rotation errors use native LIBERO controller units.",
+  "tasks": [{"id": "libero_episode_1", "label": "Mug and chocolate pudding"}],
+  "dataset_repo": "physical-intelligence/libero",
+  "dataset_revision": "a4336d589d589045d1c56423ffdf3b88a0e19b1f",
+  "directory": "datasets/pi05-libero-heldout",
+  "episode": {"id": 1, "path": "data/chunk-000/episode_000001.parquet", "bytes": 37414512, "sha256": "6c416803bba7649172e6b3c0cb2c579a570fcb234e41249f7589c52809971916"},
+  "instructions": {"path": "meta/tasks.jsonl", "sha256": "e72ef3cf7ca7a3abe70b3e142a0d1acf2719d2a3f27598869092cc4f1762bb99"},
+  "eligible_training_dataset_sha256": "a7a335c8afc4d70fd270389c338c3b32ed7736b745bfa9408bc3fe630de21407",
+  "tokenizer_sha256": "8986bb4f423f07f8c7f70d0dbe3526fb2316056c17bae71b1ea975e77a168fc6",
+  "frames": [0, 141, 283],
+  "noise_seed": 42,
+  "denoising_steps": 10,
+  "publisher_min_memory_gb_exclusive": 8,
+  "jax_memory_fraction": 0.8
+}

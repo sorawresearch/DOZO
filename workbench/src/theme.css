@@ -1,0 +1,200 @@
+/* Ink, Ivory & Iris. Source: design/prototype/Main.dc.html */
+@font-face {
+  font-family: Figtree;
+  src: url("@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2")
+    format("woff2");
+  font-weight: 300 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2")
+    format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+:root {
+  /* Ink: four steps of warm near-black. */
+  --bg: #100f0e;
+  --surface: #181716;
+  --surface-raised: #201f1d;
+  --popover: #292826;
+  --sidebar: #141312;
+  --rule: #ede9e017;
+  --rule-soft: #ede9e010;
+  --stroke: #ede9e02e;
+  /* Ivory text. The primary button is ivory too. */
+  --text: #ede9e0;
+  --muted: #b3aea4;
+  --faint: #8e8980;
+  --disabled: #5f5b55;
+  --primary: #ede9e0;
+  --primary-hover: #ffffff;
+  --on-primary: #151412;
+  /* Iris marks what is happening now: selection, focus, running. */
+  --accent: #a5b1ff;
+  --accent-hover: #bac3ff;
+  --accent-dim: #a5b1ff24;
+  --accent-soft: #a5b1ff14;
+  --accent-deep: #4a5187;
+  /* Status. Each pairs with a 16% wash. */
+  --success: #86c9a4;
+  --success-dim: #86c9a429;
+  --warn: #e0b865;
+  --warn-dim: #e0b86524;
+  --danger: #ec8079;
+  --danger-dim: #ec807929;
+  --info: #8db9e8;
+  --info-dim: #8db9e824;
+  /* Series, assigned in order to runs and checkpoints. */
+  --series-1: #e39a72;
+  --series-2: #6fb1d6;
+  --series-3: #6fc2b2;
+  --series-4: #c99bd0;
+  --series-5: #d8c07e;
+  --series-6: #e090a8;
+  --series-base: #8e8980;
+  /* Success-rate scale for benchmark matrices. */
+  --scale-1: #1c1d28;
+  --scale-2: #2d3050;
+  --scale-3: #4a5187;
+  --scale-4: #7480c4;
+  --scale-5: #a5b1ff;
+  --chart-grid: #ede9e012;
+  --overlay: #0a0a09cc;
+  --shadow-pop: 0 2px 2px rgb(0 0 0 / 0.2), 0 24px 64px rgb(0 0 0 / 0.6);
+  --radius-inner: 8px;
+  --radius-element: 12px;
+  --radius-container: 16px;
+  --control-sm: 28px;
+  --control-md: 32px;
+  --control-lg: 36px;
+  --row-h: 44px;
+  --sans: Figtree, "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --world-toolbar-offset: 72px;
+  --bar-height: 64px;
+  color-scheme: dark;
+  color: var(--text);
+  background: var(--bg);
+  font: 14px/1.43 var(--sans);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  scrollbar-color: #3a3835 var(--bg);
+}
+/* Paper is for projectors and print. Same roles, light values. */
+:root[data-theme="paper"] {
+  --bg: #f4f1ea;
+  --surface: #fbfaf6;
+  --surface-raised: #efebe3;
+  --popover: #ffffff;
+  --sidebar: #ece8df;
+  --rule: #1a191717;
+  --rule-soft: #1a191710;
+  --stroke: #1a19172e;
+  --text: #1a1917;
+  --muted: #57534c;
+  --faint: #6e6960;
+  --disabled: #a7a299;
+  --primary: #1a1917;
+  --primary-hover: #000000;
+  --on-primary: #f4f1ea;
+  --accent: #4a55a8;
+  --accent-hover: #3b4594;
+  --accent-dim: #4a55a824;
+  --accent-soft: #4a55a814;
+  --accent-deep: #a5b1ff;
+  --success: #2f7a55;
+  --success-dim: #2f7a5524;
+  --warn: #8a6414;
+  --warn-dim: #8a641424;
+  --danger: #b23b33;
+  --danger-dim: #b23b3324;
+  --info: #2d6ca8;
+  --info-dim: #2d6ca824;
+  --series-1: #c4643a;
+  --series-2: #2f7fae;
+  --series-3: #2a8f80;
+  --series-4: #8f5c99;
+  --series-5: #9a7d22;
+  --series-6: #b24c6c;
+  --series-base: #8a857c;
+  --scale-1: #ebe9f3;
+  --scale-2: #cfd3f2;
+  --scale-3: #a5b1ff;
+  --scale-4: #6773c4;
+  --scale-5: #3b4594;
+  --chart-grid: #1a191712;
+  --overlay: #1a191766;
+  --shadow-pop: 0 2px 2px rgb(0 0 0 / 0.06), 0 18px 48px rgb(0 0 0 / 0.16);
+  color-scheme: light;
+  scrollbar-color: #c9c4ba var(--bg);
+}
+:root[data-density="comfortable"] {
+  --row-h: 56px;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+}
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+}
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+:where(a, button, input, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+small {
+  color: var(--muted);
+}
+a {
+  color: var(--accent);
+}
+code,
+kbd,
+samp {
+  font-family: var(--mono);
+}
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"] {
+  accent-color: var(--accent);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+@media (max-width: 719px) {
+  :root {
+    --world-toolbar-offset: 99px;
+  }
+}

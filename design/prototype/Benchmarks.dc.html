@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Benchmarks</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.btnp{height:36px;padding:0 14px;border:0;border-radius:12px;background:#EDE9E0;color:#151412;font:600 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:12px}
+.seg>*{height:28px;padding:0 12px;border:0;border-radius:9px;background:transparent;color:#B3AEA4;font:500 13px/1 Figtree,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.seg>.on{background:#292826;color:#EDE9E0}
+.h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;min-height:64px;border-bottom:1px solid #EDE9E017}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="benchmarks" hint-size="248px,900px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 56px; display: flex; flex-direction: column; gap: 24px">
+
+    <header class="top">
+      <h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Benchmarks</h1>
+      <div class="seg" role="tablist" aria-label="Suite">
+        <button role="tab" aria-selected="true" class="on">LIBERO Spatial · 10</button>
+        <button role="tab" aria-selected="false">LIBERO held-out</button>
+        <button role="tab" aria-selected="false">RoboDojo · 10</button>
+        <button role="tab" aria-selected="false">All suites</button>
+      </div>
+      <div style="flex: 1 1 0"></div>
+      <button class="btn"><dc-import name="Icon" n="filter" s="14" hint-size="14px,14px"></dc-import>8 checkpoints</button>
+      <button class="btn"><dc-import name="Icon" n="download" s="14" hint-size="14px,14px"></dc-import>Export CSV</button>
+      <button class="btnp"><dc-import name="Icon" n="play" s="14" w="2" hint-size="14px,14px"></dc-import>Run benchmark</button>
+    </header>
+
+    <section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px">
+      <div class="card" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 6px">
+        <span class="lbl">Best checkpoint · task success</span>
+        <span class="m" style="font-size: 29px; line-height: 36px; font-weight: 500">87.1%</span>
+        <span class="m" style="font-size: 12px; color: #B3AEA4"><span style="display: inline-block; width: 7px; height: 7px; border-radius: 999px; background: #E39A72; margin-right: 6px"></span>r0412 · step 8,400 · 7 of 10 tasks scored</span>
+      </div>
+      <div class="card" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 6px">
+        <span class="lbl">Gain over base checkpoint</span>
+        <span class="m" style="font-size: 29px; line-height: 36px; font-weight: 500; color: #86C9A4">▲65.0</span>
+        <span class="m" style="font-size: 12px; color: #B3AEA4">points, on the same 7 tasks</span>
+      </div>
+      <div class="card" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 6px">
+        <span class="lbl">Hardest task</span>
+        <span style="font-size: 17px; line-height: 24px; font-weight: 600; padding: 6px 0">Bowl in the top drawer</span>
+        <span class="m" style="font-size: 12px; color: #B3AEA4">best 65% · 13 / 20 episodes</span>
+      </div>
+      <div class="card" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 6px">
+        <span class="lbl">Episodes scored in this suite</span>
+        <span class="m" style="font-size: 29px; line-height: 36px; font-weight: 500">1,540</span>
+        <span class="m" style="font-size: 12px; color: #A5B1FF">60 more planned · evaluating now</span>
+      </div>
+    </section>
+
+    <section class="card" style="overflow: hidden">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 16px 20px">
+        <h2 class="h2">Task matrix</h2>
+        <span class="lbl">Closed-loop task success · 20 initial states per cell · 220 max steps</span>
+        <div style="flex: 1 1 0"></div>
+        <div style="display: flex; align-items: center; gap: 6px" class="m">
+          <span class="lbl">0%</span>
+          <span style="width: 22px; height: 12px; border-radius: 3px; background: #1C1D28; border: 1px solid #EDE9E017"></span>
+          <span style="width: 22px; height: 12px; border-radius: 3px; background: #2D3050"></span>
+          <span style="width: 22px; height: 12px; border-radius: 3px; background: #4A5187"></span>
+          <span style="width: 22px; height: 12px; border-radius: 3px; background: #7480C4"></span>
+          <span style="width: 22px; height: 12px; border-radius: 3px; background: #A5B1FF"></span>
+          <span class="lbl">100%</span>
+        </div>
+        <div class="seg"><button class="on">Success</button><button>Mean steps</button><button>Inference</button></div>
+      </div>
+      <div style="overflow-x: auto; padding: 0 20px 20px">
+        <div style="min-width: 1040px; display: grid; grid-template-columns: 236px repeat(10, minmax(64px, 1fr)) 76px; gap: 4px; align-items: stretch">
+          <span class="lbl" style="padding: 0 0 8px; align-self: end">Checkpoint · policy</span>
+          <sc-for list="{{ cols }}" as="c" hint-placeholder-count="10">
+            <span style="padding: 0 2px 8px; font-size: 11px; line-height: 14px; color: {{ c.fg }}; align-self: end; display: flex; flex-direction: column; gap: 2px"><span class="m" style="color: #8E8980">T{{ c.i }}</span>{{ c.short }}</span>
+          </sc-for>
+          <span class="lbl" style="padding: 0 0 8px; text-align: right; align-self: end">All tasks</span>
+
+          <sc-for list="{{ rows }}" as="r" hint-placeholder-count="8">
+            <div style="display: flex; align-items: center; gap: 10px; min-height: 44px; padding-right: 8px">
+              <span style="width: 8px; height: 8px; border-radius: 999px; background: {{ r.color }}; flex: none"></span>
+              <div style="display: flex; flex-direction: column; min-width: 0">
+                <span class="m" style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.name }}</span>
+                <span class="lbl" style="font-size: 11px; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.sub }}</span>
+              </div>
+            </div>
+            <sc-for list="{{ r.cells }}" as="v" hint-placeholder-count="10">
+              <div class="m" style="min-height: 44px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; background: {{ v.bg }}; color: {{ v.fg }}; border: 1px {{ v.bs }} {{ v.bc }}">{{ v.t }}</div>
+            </sc-for>
+            <div class="m" style="min-height: 44px; display: flex; align-items: center; justify-content: flex-end; font-size: 15px; font-weight: 500">{{ r.avg }}</div>
+          </sc-for>
+        </div>
+      </div>
+    </section>
+
+    <section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; align-items: start">
+      <div class="card" style="padding: 16px 20px 12px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px">
+          <span class="m lbl">T5</span>
+          <h2 class="h2">Bowl in the top drawer of the wooden cabinet</h2>
+          <div style="flex: 1 1 0"></div>
+          <a href="RunDetail.dc.html" style="font-size: 13px; color: #B3AEA4">Open replays ↗</a>
+        </div>
+        <div>
+          <div style="display: grid; grid-template-columns: 1.4fr repeat(3, 1fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid #EDE9E017" class="lbl">
+            <span>Metric</span><span style="text-align: right">Base</span><span style="text-align: right">r0398 · 12k</span><span style="text-align: right">r0412 · 8.4k</span>
+          </div>
+          <sc-for list="{{ detail }}" as="d" hint-placeholder-count="8">
+            <div style="display: grid; grid-template-columns: 1.4fr repeat(3, 1fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid #EDE9E010">
+              <span style="color: #B3AEA4">{{ d.k }}</span><span class="m" style="text-align: right; font-size: 13px; color: #B3AEA4">{{ d.a }}</span><span class="m" style="text-align: right; font-size: 13px">{{ d.b }}</span><span class="m" style="text-align: right; font-size: 13px">{{ d.c }}</span>
+            </div>
+          </sc-for>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <span class="lbl">Trials by initial state · 1 to 20</span>
+          <sc-for list="{{ trials }}" as="t" hint-placeholder-count="2">
+            <div style="display: flex; align-items: center; gap: 12px">
+              <span class="m" style="flex: 0 0 92px; font-size: 12px; color: #B3AEA4">{{ t.name }}</span>
+              <div style="display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); gap: 3px; flex: 1 1 0">
+                <sc-for list="{{ t.cells }}" as="q" hint-placeholder-count="20">
+                  <span title="{{ q.tip }}" style="height: 18px; border-radius: 4px; background: {{ q.bg }}; border: 1px solid {{ q.bc }}"></span>
+                </sc-for>
+              </div>
+              <span class="m" style="flex: 0 0 48px; text-align: right; font-size: 12px">{{ t.sum }}</span>
+            </div>
+          </sc-for>
+          <div style="display: flex; gap: 16px; padding-top: 2px" class="lbl">
+            <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 3px; background: #A5B1FF"></span>Success</span>
+            <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 3px; background: #1C1D28; border: 1px solid #EDE9E02E"></span>Unsuccessful</span>
+            <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 3px; background: #EC807940; border: 1px solid #EC8079"></span>Error</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="padding: 16px 20px 12px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px">
+          <h2 class="h2">RoboDojo · ten tasks</h2>
+          <span class="lbl">Isaac Sim · native success · 10 trials per task</span>
+        </div>
+        <div style="display: flex; gap: 16px" class="lbl">
+          <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 999px; background: #E39A72"></span>Agentic Policy Base · gpt-6.1-sol</span>
+          <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 999px; background: #6FB1D6"></span>Example visual policy · gpt-6-astra</span>
+        </div>
+        <div>
+          <sc-for list="{{ dojo }}" as="j" hint-placeholder-count="10">
+            <div style="display: grid; grid-template-columns: minmax(150px, 1fr) minmax(120px, 1.1fr) 44px 44px; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid #EDE9E010">
+              <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ j.name }}</span>
+              <span style="display: flex; flex-direction: column; gap: 3px">
+                <span style="height: 5px; border-radius: 3px; background: #EDE9E010; display: block"><span style="display: block; height: 5px; border-radius: 3px; width: {{ j.wa }}; background: #E39A72"></span></span>
+                <span style="height: 5px; border-radius: 3px; background: #EDE9E010; display: block"><span style="display: block; height: 5px; border-radius: 3px; width: {{ j.wb }}; background: #6FB1D6"></span></span>
+              </span>
+              <span class="m" style="text-align: right; font-size: 13px; color: {{ j.fa }}">{{ j.a }}</span>
+              <span class="m" style="text-align: right; font-size: 13px; color: #B3AEA4">{{ j.b }}</span>
+            </div>
+          </sc-for>
+        </div>
+        <span class="lbl">Fold clothes is unscored: the native scorer returned no result for any trial, so it is left out of the suite average.</span>
+      </div>
+    </section>
+
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1560}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var short = ['plate ↔ ramekin', 'next to ramekin', 'table center', 'on cookie box', 'top drawer', 'on ramekin', 'next to cookie box', 'on stove', 'next to plate', 'on cabinet'];
+    var cell = function (v) {
+      if (v === 'run') return { t: '11/14', bg: '#A5B1FF14', fg: '#A5B1FF', bs: 'dashed', bc: '#A5B1FF' };
+      if (v == null) return { t: '—', bg: 'transparent', fg: '#5F5B55', bs: 'dashed', bc: '#EDE9E017' };
+      var s = v < 20 ? ['#1C1D28', '#B3AEA4'] : v < 40 ? ['#2D3050', '#EDE9E0'] : v < 60 ? ['#4A5187', '#EDE9E0'] : v < 80 ? ['#7480C4', '#151412'] : ['#A5B1FF', '#151412'];
+      return { t: v + '', bg: s[0], fg: s[1], bs: 'solid', bc: v < 20 ? '#EDE9E017' : s[0] };
+    };
+    var row = function (name, sub, color, vals) {
+      var n = vals.filter(function (v) { return typeof v === 'number'; });
+      var avg = n.reduce(function (a, b) { return a + b; }, 0) / n.length;
+      return { name: name, sub: sub, color: color, cells: vals.map(cell), avg: avg.toFixed(1) + '%' };
+    };
+    var sq = function (pattern) {
+      return pattern.split('').map(function (c, i) {
+        return c === '1' ? { bg: '#A5B1FF', bc: '#A5B1FF', tip: 'Initial state ' + (i + 1) + ' · success' } : c === 'e' ? { bg: '#EC807940', bc: '#EC8079', tip: 'Initial state ' + (i + 1) + ' · error' } : { bg: '#1C1D28', bc: '#EDE9E02E', tip: 'Initial state ' + (i + 1) + ' · unsuccessful' };
+      });
+    };
+    var D = function (k, a, b, c) { return { k: k, a: a, b: b, c: c }; };
+    var J = function (name, a, b) {
+      var un = a == null;
+      return { name: name, a: un ? '—' : a + '/10', b: un ? '—' : b + '/10', wa: un ? '0%' : a * 10 + '%', wb: un ? '0%' : b * 10 + '%', fa: un ? '#8E8980' : '#EDE9E0' };
+    };
+    return {
+      cols: short.map(function (s, i) { return { i: i + 1, short: s, fg: i === 4 ? '#EDE9E0' : '#B3AEA4' }; }),
+      rows: [
+        row('openvla-7b · base', 'Pretrained, no fine-tuning', '#8E8980', [25, 20, 35, 15, 5, 30, 25, 20, 40, 15]),
+        row('r0398 · step 4,000', 'OpenVLA 7B · LoRA · dataset v6', '#6FB1D6', [55, 50, 65, 40, 20, 50, 55, 40, 60, 25]),
+        row('r0398 · step 8,000', 'OpenVLA 7B · LoRA · dataset v6', '#6FB1D6', [75, 70, 85, 60, 35, 70, 70, 55, 80, 35]),
+        row('r0398 · step 12,000', 'OpenVLA 7B · LoRA · dataset v6', '#6FB1D6', [85, 80, 90, 70, 45, 75, 80, 65, 85, 40]),
+        row('r0412 · step 4,000', 'OpenVLA 7B · LoRA · dataset v7', '#E39A72', [70, 65, 80, 55, 35, 65, 65, 50, 70, 35]),
+        row('r0412 · step 8,400', 'OpenVLA 7B · LoRA · dataset v7', '#E39A72', [95, 90, 100, 85, 65, 90, 85, 'run', null, null]),
+        row('agentic_policy_base', 'Tool-using policy · gpt-6.1-sol', '#6FC2B2', [60, 55, 75, 45, 30, 55, 50, 45, 65, 30]),
+        row('Example visual policy', 'Target + grasp controller · gpt-6-astra', '#C99BD0', [45, 40, 60, 35, 15, 45, 40, 30, 55, 20])
+      ],
+      detail: [
+        D('Task success', '5%', '45%', '65%'), D('Successful episodes', '1 / 20', '9 / 20', '13 / 20'), D('Mean steps', '214', '181', '162'), D('Mean inference', '183 ms', '187 ms', '189 ms'),
+        D('Token accuracy', '24.1%', '61.9%', '67.4%'), D('Translation RMSE', '0.142', '0.071', '0.058'), D('Rotation RMSE', '0.210', '0.118', '0.097'), D('Gripper accuracy', '71.0%', '90.2%', '93.6%')
+      ],
+      trials: [
+        { name: 'r0412 · 8.4k', cells: sq('11011101101e11011010'), sum: '13/20' },
+        { name: 'r0398 · 12k', cells: sq('10010100101011001010'), sum: '9/20' }
+      ],
+      dojo: [
+        J('Classify objects', 8, 6), J('Classify objects by language', 7, 5), J('Organize the table', 5, 3), J('Imitate a sorting sequence', 4, 3), J('Arrange the largest number', 3, 1),
+        J('Pack objects into a box', 6, 4), J('Build a tower', 4, 2), J('Declare a mahjong kong', 2, 1), J('Fold clothes', null, null), J('Put bottles in the bin', 7, 6)
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

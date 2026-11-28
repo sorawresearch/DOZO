@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Run replay</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.ib{width:36px;height:36px;border:1px solid #EDE9E02E;border-radius:12px;background:#201F1D;color:#EDE9E0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:none}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:12px}
+.seg>*{height:28px;padding:0 12px;border:0;border-radius:9px;background:transparent;color:#B3AEA4;font:500 13px/1 Figtree,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.seg>.on{background:#292826;color:#EDE9E0}
+.h2{margin:0;font-size:15px;line-height:22px;font-weight:600}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;min-height:72px;border-bottom:1px solid #EDE9E017}
+.ph{position:relative;border-radius:12px;border:1px solid #EDE9E017;background:repeating-linear-gradient(135deg,#201F1D 0 10px,#1B1A19 10px 20px);display:flex;align-items:center;justify-content:center;text-align:center}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="runs" hint-size="248px,900px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 56px; display: flex; flex-direction: column; gap: 16px">
+    <header class="top">
+      <a href="Runs.dc.html" aria-label="Back to Run history" style="width: 32px; height: 32px; border-radius: 10px; border: 1px solid #EDE9E02E; display: inline-flex; align-items: center; justify-content: center; color: #B3AEA4"><dc-import name="Icon" n="left" s="16" hint-size="16px,16px"></dc-import></a>
+      <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Bowl in the top drawer of the wooden cabinet</h1><dc-import name="Badge" s="finished" hint-size="84px,22px"></dc-import><span style="display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: #EC8079"><dc-import name="Icon" n="fail" s="14" hint-size="14px,14px"></dc-import>Unsuccessful</span></div>
+        <span class="m lbl">LIBERO Spatial · T5 · initial state 12 · r0412 step 8,400 · 220 steps · mean inference 189 ms</span>
+      </div>
+      <div style="flex: 1 1 0"></div>
+      <button class="btn"><dc-import name="Icon" n="left" s="14" hint-size="14px,14px"></dc-import>State 11</button>
+      <button class="btn">State 13<dc-import name="Icon" n="right" s="14" hint-size="14px,14px"></dc-import></button>
+      <button class="btn"><dc-import name="Icon" n="link" s="14" hint-size="14px,14px"></dc-import>Run link</button>
+    </header>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+      <div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+        <section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center"><div class="seg"><button class="on">Observation</button><button>Left wrist</button><button>Right wrist</button><button>Reference</button></div><div style="flex: 1 1 0"></div><div class="seg"><button>Single</button><button class="on"><dc-import name="Icon" n="split" s="14" hint-size="14px,14px"></dc-import>Compare with r0398</button></div></div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px">
+            <div class="ph" style="aspect-ratio: 4 / 3"><span class="m lbl">Replay · r0412 step 8,400<br>Observation · 256 × 256</span><span class="m" style="position: absolute; left: 10px; top: 10px; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #100F0ECC; display: inline-flex; align-items: center; gap: 6px"><span style="width: 7px; height: 7px; border-radius: 999px; background: #E39A72"></span>r0412 · unsuccessful</span></div>
+            <div class="ph" style="aspect-ratio: 4 / 3"><span class="m lbl">Replay · r0398 step 12,000<br>same task, same initial state</span><span class="m" style="position: absolute; left: 10px; top: 10px; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #100F0ECC; display: inline-flex; align-items: center; gap: 6px"><span style="width: 7px; height: 7px; border-radius: 999px; background: #6FB1D6"></span>r0398 · success · 171 steps</span></div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 12px">
+            <button class="ib" aria-label="Play"><dc-import name="Icon" n="play" s="16" w="2" hint-size="16px,16px"></dc-import></button>
+            <span class="m" style="font-size: 13px; flex: none">step 142<span style="color: #8E8980"> / 220</span></span>
+            <div style="flex: 1 1 0; position: relative; height: 36px">
+              <div style="position: absolute; left: 0; right: 0; top: 8px; height: 20px; border-radius: 6px; overflow: hidden; display: flex; gap: 2px">
+                <sc-for list="{{ stages }}" as="s" hint-placeholder-count="5"><span title="{{ s.name }}" style="flex: {{ s.f }} 1 0; background: {{ s.bg }}; display: flex; align-items: center; padding: 0 6px; font-size: 11px; color: {{ s.fg }}; white-space: nowrap; overflow: hidden">{{ s.name }}</span></sc-for>
+              </div>
+              <span style="position: absolute; left: 64.5%; top: 2px; width: 2px; height: 32px; background: #EDE9E0; border-radius: 2px"></span>
+            </div>
+            <div class="seg"><button>0.5×</button><button class="on">1×</button><button>2×</button></div>
+          </div>
+        </section>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px">
+          <dc-import name="Chart" t="translation_xyz" g="action/" unit="Commanded end-effector delta · normalized" shape="flat" lo="-0.6" hi="0.7" fmt="f2" seed="91" h="110" xmax="220" hint-size="100%,204px"></dc-import>
+          <dc-import name="Chart" t="gripper" g="action/" unit="Gripper command · 0 open, 1 closed" shape="spike" lo="0" hi="1" fmt="f2" seed="92" h="110" xmax="220" hint-size="100%,204px"></dc-import>
+          <dc-import name="Chart" t="inference_ms" g="timing/" unit="Inference per action" shape="flat" lo="176" hi="204" fmt="ms" seed="93" h="110" xmax="220" hint-size="100%,204px"></dc-import>
+        </div>
+      </div>
+
+      <aside style="flex: 1 0 320px; max-width: 400px; display: flex; flex-direction: column; gap: 12px">
+        <section class="card" style="padding: 16px 20px 8px">
+          <h2 class="h2" style="padding-bottom: 8px">Outcome</h2>
+          <sc-for list="{{ facts }}" as="f" hint-placeholder-count="7">
+            <div style="display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid #EDE9E010"><span style="color: #B3AEA4">{{ f.k }}</span><span class="m" style="font-size: 13px; text-align: right; color: {{ f.c }}">{{ f.v }}</span></div>
+          </sc-for>
+        </section>
+        <section class="card" style="padding: 16px 20px 12px">
+          <div style="display: flex; align-items: baseline; gap: 8px; padding-bottom: 8px"><h2 class="h2">Stage history</h2><span class="m lbl">simulated time</span></div>
+          <sc-for list="{{ hist }}" as="h" hint-placeholder-count="6">
+            <div style="display: flex; gap: 12px; padding: 0 0 12px">
+              <span style="display: flex; flex-direction: column; align-items: center; flex: none; padding-top: 5px"><span style="width: 9px; height: 9px; border-radius: 999px; background: {{ h.dot }}; border: 2px solid {{ h.ring }}"></span><span style="flex: 1 1 0; width: 1px; background: #EDE9E02E; margin-top: 4px; min-height: 18px"></span></span>
+              <span style="flex: 1 1 0; display: flex; flex-direction: column; gap: 2px"><span style="display: flex; justify-content: space-between; gap: 12px"><span style="font-weight: 500; color: {{ h.c }}">{{ h.name }}</span><span class="m lbl">{{ h.t }}</span></span><span class="lbl" style="line-height: 18px">{{ h.note }}</span></span>
+            </div>
+          </sc-for>
+        </section>
+        <section class="card" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 10px">
+          <h2 class="h2">Run files</h2>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px"><span class="btn" style="height: 28px; font-size: 12px"><dc-import name="Icon" n="file" s="13" hint-size="13px,13px"></dc-import>Result JSON</span><span class="btn" style="height: 28px; font-size: 12px"><dc-import name="Icon" n="file" s="13" hint-size="13px,13px"></dc-import>Trajectory</span><span class="btn" style="height: 28px; font-size: 12px"><dc-import name="Icon" n="video" s="13" hint-size="13px,13px"></dc-import>Replay video</span><span class="btn" style="height: 28px; font-size: 12px"><dc-import name="Icon" n="file" s="13" hint-size="13px,13px"></dc-import>Run configuration</span></div>
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1160}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var S = function (name, f, on) { return { name: name, f: f, bg: on ? '#A5B1FF' : '#2D3050', fg: on ? '#151412' : '#B3AEA4' }; };
+    var F = function (k, v, c) { return { k: k, v: v, c: c || '#EDE9E0' }; };
+    var H = function (name, t, note, kind) { var c = kind === 'bad' ? '#EC8079' : '#EDE9E0'; return { name: name, t: t, note: note, c: c, dot: kind === 'now' ? '#A5B1FF' : kind === 'bad' ? '#EC8079' : '#181716', ring: kind === 'now' ? '#A5B1FF' : kind === 'bad' ? '#EC8079' : '#8E8980' }; };
+    return {
+      stages: [S('reach', 46), S('grasp bowl', 38), S('transport', 52), S('open drawer', 44, true), S('place', 40)],
+      facts: [F('Outcome', 'Unsuccessful', '#EC8079'), F('Termination', 'Step limit (220)'), F('Steps', '220'), F('Mean inference', '189 ms'), F('Valid actions', '220 / 220'), F('Gripper accuracy', '93.6%'), F('Same state · r0398', 'Success · 171 steps', '#86C9A4')],
+      hist: [
+        H('reach', '0.0 s', 'Moves above the bowl. 46 steps.'), H('grasp bowl', '2.3 s', 'Closes on the rim at step 61. Both pads in contact.'), H('transport', '4.2 s', 'Carries the bowl to the cabinet front.'),
+        H('open drawer', '6.8 s', 'Handle reached at step 142. Gripper is still holding the bowl.', 'now'), H('place', '9.0 s', 'Drawer opened 31 mm of 120 mm. Bowl released on the cabinet top.', 'bad'), H('Step limit', '11.0 s', 'Run ended at 220 steps without the bowl in the drawer.', 'bad')
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

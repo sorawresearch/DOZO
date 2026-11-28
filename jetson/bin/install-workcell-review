@@ -1,0 +1,57 @@
+#!/usr/bin/python3
+"""Install the desktop account's review link and reload the workcell task feed.
+
+Run bin/install-workcell-review as the desktop user after installing the
+Jetson overlay. Registration writes the user's desktop preferences and works
+over SSH. A physical desktop is needed only when a person opens a review.
+"""
+
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+
+def install():
+    if os.getuid() == 0:
+        sys.exit("Run the installer as the non-root workcell desktop user. It invokes sudo for the system service.")
+    try:
+        from gi.repository import Gio
+    except ImportError:
+        sys.exit("Install the Ubuntu packages python3-gi and gir1.2-glib-2.0, then run this installer with /usr/bin/python3.")
+    if not shutil.which("zenity"):
+        sys.exit("Install the Ubuntu package zenity for local review dialogs, then rerun this installer.")
+
+    root = Path(__file__).resolve().parents[1]
+    entry = "dozo-workcell-review.desktop"
+    unit = "dozo-task-feed.service"
+    for source in (root / "environment" / entry, root / "environment" / unit, root / "bin/dozo-review-wrist"):
+        if not source.is_file():
+            sys.exit("Install the Jetson overlay first. Missing " + str(source))
+    applications = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "applications"
+    applications.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["install", "-m", "0644", root / "environment" / entry, applications / entry], check=True)
+
+    # Use GNOME's account settings directly so an SSH installation needs no running display or session bus.
+    scheme = "dozo-workcell"
+    handler = Gio.DesktopAppInfo.new(entry)
+    if handler is None or not handler.supports_uris():
+        sys.exit("The desktop handler could not be loaded. Check the installed dozo-review-wrist executable.")
+    handler.set_as_default_for_type("x-scheme-handler/" + scheme)
+    selected = Gio.AppInfo.get_default_for_uri_scheme(scheme)
+    if selected is None or selected.get_id() != entry:
+        sys.exit("The current desktop did not select " + entry + " for " + scheme + " links.")
+
+    subprocess.run(["sudo", "install", "-m", "0644", root / "environment" / unit, "/etc/systemd/system/" + unit], check=True)
+    subprocess.run(["sudo", "systemctl", "daemon-reload"], check=True)
+    subprocess.run(["sudo", "systemctl", "enable", unit], check=True)
+    subprocess.run(["sudo", "systemctl", "restart", unit], check=True)
+    subprocess.run(["systemctl", "is-active", "--quiet", unit], check=True)
+    print("Registered the local review handler for the desktop account and verified that dozo-task-feed is active.")
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        print("The handler is ready for the next local desktop session.")
+
+
+if __name__ == "__main__":
+    install()

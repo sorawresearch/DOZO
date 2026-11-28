@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workcell · Spatial</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.pn{background:#181716F2;border:1px solid #EDE9E02E;border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
+.ph{display:flex;align-items:center;gap:8px;padding:10px 10px 10px 14px;border-bottom:1px solid #EDE9E017;font-size:13px;font-weight:600}
+.ib{width:28px;height:28px;border:0;border-radius:8px;background:transparent;color:#8E8980;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:none}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#181716F2;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:12px}
+.seg>*{height:26px;padding:0 10px;border:0;border-radius:9px;background:transparent;color:#B3AEA4;font:500 12px/1 Figtree,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.seg>.on{background:#292826;color:#EDE9E0}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;min-height:64px;padding:0 24px;border-bottom:1px solid #EDE9E017}
+.jr{display:grid;grid-template-columns:72px repeat(6,1fr);gap:6px;align-items:center;padding:7px 14px;border-top:1px solid #EDE9E010}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="spatial" hint-size="248px,900px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <header class="top">
+      <h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Spatial</h1>
+      <div class="seg" aria-label="Viewpoint"><button class="on"><dc-import name="Icon" n="eye" s="13" hint-size="13px,13px"></dc-import>First person</button><button>Overview</button><button>D455</button><button>Top</button></div>
+      <div style="flex: 1 1 0"></div>
+      <button class="btn"><span style="width: 7px; height: 7px; border-radius: 999px; background: #86C9A4"></span>Onboard Computer<dc-import name="Icon" n="down" s="14" hint-size="14px,14px"></dc-import></button>
+      <button class="btn"><dc-import name="Icon" n="layers" s="14" hint-size="14px,14px"></dc-import>Layers</button>
+      <button class="btn"><dc-import name="Icon" n="panel" s="14" hint-size="14px,14px"></dc-import>Panels</button>
+      <button class="btn" aria-label="Enter fullscreen" style="width: 32px; padding: 0; justify-content: center"><dc-import name="Icon" n="fullscreen" s="14" hint-size="14px,14px"></dc-import></button>
+    </header>
+
+    <div style="position: relative; flex: 1 1 auto; min-height: 1080px; background-color: #0C0B0B; background-image: linear-gradient(#EDE9E00A 1px, transparent 1px), linear-gradient(90deg, #EDE9E00A 1px, transparent 1px); background-size: 40px 40px; overflow: hidden">
+      <svg viewBox="0 0 1000 620" preserveAspectRatio="xMidYMid meet" role="img" aria-label="3D scene: table, two RoArm-M3 arms, D455 camera and the measured point cloud" style="position: absolute; left: 12%; top: 6%; width: 76%; height: 62%">
+        <path d="M500 250L860 430L500 610L140 430Z" fill="#181716" stroke="#EDE9E02E" stroke-width="1.5"></path>
+        <path d="M230 385L590 565M320 340L680 520M410 295L770 475M770 385L410 565M680 340L320 520M590 295L230 475" stroke="#EDE9E012" stroke-width="1"></path>
+        <g fill="#6FB1D6" opacity="0.75"><circle cx="452" cy="452" r="2.4"></circle><circle cx="470" cy="440" r="2.4"></circle><circle cx="488" cy="449" r="2.4"></circle><circle cx="506" cy="438" r="2.4"></circle><circle cx="524" cy="447" r="2.4"></circle><circle cx="461" cy="466" r="2.4"></circle><circle cx="479" cy="475" r="2.4"></circle><circle cx="497" cy="463" r="2.4"></circle><circle cx="515" cy="472" r="2.4"></circle><circle cx="533" cy="461" r="2.4"></circle><circle cx="548" cy="452" r="2.4"></circle><circle cx="443" cy="478" r="2.4"></circle><circle cx="560" cy="470" r="2.4"></circle><circle cx="488" cy="488" r="2.4"></circle><circle cx="524" cy="484" r="2.4"></circle></g>
+        <path d="M500 400L530 415V445L500 460L470 445V415Z" fill="#E0B865"></path><path d="M500 430L530 415M500 430V460M500 430L470 415" stroke="#100F0E" stroke-width="1.5"></path>
+        <g stroke="#EDE9E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M300 440V360L380 290L455 372"></path><path d="M700 440V350L610 300L548 380"></path></g>
+        <g fill="#100F0E" stroke="#EDE9E0" stroke-width="3"><circle cx="300" cy="360" r="7"></circle><circle cx="380" cy="290" r="7"></circle><circle cx="700" cy="350" r="7"></circle><circle cx="610" cy="300" r="7"></circle></g>
+        <g stroke="#EDE9E0" stroke-width="5" stroke-linecap="round"><path d="M455 372l-4 22M455 372l20 10M548 380l-18 12M548 380l6 22"></path></g>
+        <path d="M278 440h44M678 440h44" stroke="#EDE9E0" stroke-width="9" stroke-linecap="round"></path>
+        <rect x="462" y="96" width="76" height="24" rx="12" fill="#201F1D" stroke="#A5B1FF" stroke-width="2"></rect><circle cx="482" cy="108" r="5" fill="#A5B1FF"></circle><circle cx="518" cy="108" r="5" fill="#A5B1FF"></circle>
+        <path d="M500 120L404 392M500 120L596 392" stroke="#A5B1FF" stroke-width="1" stroke-dasharray="4 6" opacity="0.6"></path>
+      </svg>
+      <span class="m" style="position: absolute; left: 24%; top: 43%; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #181716; border: 1px solid #EDE9E02E">Arm B · Left</span>
+      <span class="m" style="position: absolute; left: 68%; top: 41%; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #181716; border: 1px solid #EDE9E02E">Arm A · Right</span>
+      <span class="m" style="position: absolute; left: 53%; top: 13%; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #181716; border: 1px solid #A5B1FF66; color: #A5B1FF">D455</span>
+
+      <div style="position: relative; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; padding: 16px; align-items: start; min-height: 1080px; align-content: space-between">
+
+        <section class="pn" style="grid-column: span 3; min-width: 250px">
+          <div class="ph"><span style="flex: 1 1 0">Camera feed</span><button class="ib" aria-label="Open separate window for Camera feed"><dc-import name="Icon" n="external" s="14" hint-size="14px,14px"></dc-import></button><button class="ib" aria-label="Expand Camera feed"><dc-import name="Icon" n="expand" s="14" hint-size="14px,14px"></dc-import></button><button class="ib" aria-label="Close Camera feed"><dc-import name="Icon" n="close" s="14" hint-size="14px,14px"></dc-import></button></div>
+          <div style="padding: 10px; display: flex; flex-direction: column; gap: 10px">
+            <div style="display: flex; gap: 8px; align-items: center"><div class="seg"><button class="on">Color</button><button>Aligned depth</button></div></div>
+            <div style="position: relative; aspect-ratio: 424 / 240; border-radius: 10px; border: 1px solid #EDE9E017; background: repeating-linear-gradient(135deg, #201F1D 0 10px, #1B1A19 10px 20px); display: flex; align-items: center; justify-content: center">
+              <span class="m lbl" style="text-align: center">RealSense D455 · Color<br>424 × 240</span>
+              <span class="m" style="position: absolute; right: 8px; top: 8px; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: #100F0ECC; color: #86C9A4">29.8 fps</span>
+            </div>
+          </div>
+        </section>
+
+        <div style="grid-column: span 5"></div>
+
+        <section class="pn" style="grid-column: span 4; min-width: 300px">
+          <div class="ph"><span style="flex: 1 1 0">Instruments</span><button class="ib" aria-label="Detach"><dc-import name="Icon" n="external" s="14" hint-size="14px,14px"></dc-import></button><button class="ib" aria-label="Close Instruments"><dc-import name="Icon" n="close" s="14" hint-size="14px,14px"></dc-import></button></div>
+          <div style="display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid #EDE9E017; font-size: 13px; font-weight: 500">
+            <span style="padding: 9px 10px; color: #B3AEA4">Status</span><span style="padding: 9px 10px; border-bottom: 2px solid #EDE9E0; margin-bottom: -1px">Arms</span><span style="padding: 9px 10px; color: #B3AEA4">Task</span><span style="padding: 9px 10px; color: #B3AEA4">Trends</span>
+          </div>
+          <div class="jr lbl" style="border-top: 0"><span></span><span style="text-align: right">Base</span><span style="text-align: right">Shldr</span><span style="text-align: right">Elbow</span><span style="text-align: right">Pitch</span><span style="text-align: right">Roll</span><span style="text-align: right">Grip</span></div>
+          <div class="jr m" style="font-size: 12px"><span style="font-family: Figtree, sans-serif; font-size: 13px; display: flex; flex-direction: column">Arm B<span class="lbl" style="font-size: 11px; color: #86C9A4">Live joints</span></span><span style="text-align: right">-12.4°</span><span style="text-align: right">38.1°</span><span style="text-align: right">71.6°</span><span style="text-align: right">-9.0°</span><span style="text-align: right">0.4°</span><span style="text-align: right">22.5°</span></div>
+          <div class="jr m" style="font-size: 12px; color: #5F5B55"><span style="font-family: Figtree, sans-serif; font-size: 13px; color: #EDE9E0; display: flex; flex-direction: column">Arm A<span class="lbl" style="font-size: 11px; color: #EC8079">No feedback</span></span><span style="text-align: right">—</span><span style="text-align: right">—</span><span style="text-align: right">—</span><span style="text-align: right">—</span><span style="text-align: right">—</span><span style="text-align: right">—</span></div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: #EDE9E017; border-top: 1px solid #EDE9E017">
+            <div style="background: #181716; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px"><span class="lbl">Arm B · tool X · Y · Z</span><span class="m" style="font-size: 13px">212 · -46 · 118 mm</span></div>
+            <div style="background: #181716; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px"><span class="lbl">Supply voltage</span><span class="m" style="font-size: 13px">12.1 V<span style="color: #5F5B55"> · — V</span></span></div>
+            <div style="background: #181716; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px"><span class="lbl">Joint feedback rate</span><span class="m" style="font-size: 13px">19.6 Hz</span></div>
+            <div style="background: #181716; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px"><span class="lbl">Base registration</span><span class="m" style="font-size: 13px; color: #E0B865">1 / 2 calibrated</span></div>
+          </div>
+        </section>
+
+        <div style="grid-column: span 12; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; align-items: end">
+          <section class="pn">
+            <div class="ph"><span style="flex: 1 1 0">Task</span><dc-import name="Badge" s="running" hint-size="84px,22px"></dc-import></div>
+            <div style="padding: 12px 14px; display: flex; flex-direction: column; gap: 8px">
+              <span style="font-weight: 600">Yellow cube grasp<span class="m lbl" style="padding-left: 8px">8f3c21</span></span>
+              <span class="lbl">Agentic Policy Base · Isaac Sim · 2026-11-24</span>
+              <span class="m" style="font-size: 12px; color: #B3AEA4">approach → close → <span style="color: #A5B1FF">lift</span></span>
+              <span class="m lbl">42.6 s · lift</span>
+              <button class="btn" style="background: #201F1D; justify-content: center"><dc-import name="Icon" n="split" s="14" hint-size="14px,14px"></dc-import>Compare observations</button>
+            </div>
+          </section>
+          <dc-import name="Chart" t="utilization" g="system/" unit="Onboard Computer · CPU and GPU load %" shape="flat" lo="22" hi="78" fmt="int" seed="71" h="96" xmax="120" xunit=" s" hint-size="100%,190px"></dc-import>
+          <dc-import name="Chart" t="network" g="system/" unit="rx and tx · MiB/s" shape="spike" lo="0.4" hi="9" fmt="f2" seed="72" h="96" xmax="120" xunit=" s" hint-size="100%,190px"></dc-import>
+          <dc-import name="Chart" t="valid_depth" g="camera/" unit="Valid depth % · capture fps" shape="flat" lo="86" hi="97" fmt="f2" seed="73" h="96" xmax="120" xunit=" s" hint-size="100%,190px"></dc-import>
+        </div>
+
+        <div style="grid-column: span 12; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px">
+          <span class="m" style="font-size: 12px; padding: 5px 10px; border-radius: 999px; background: #181716F2; border: 1px solid #EDE9E017; display: inline-flex; align-items: center; gap: 6px"><dc-import name="Icon" n="points" s="13" hint-size="13px,13px"></dc-import>48,212 points</span>
+          <span class="m" style="font-size: 12px; padding: 5px 10px; border-radius: 999px; background: #181716F2; border: 1px solid #EDE9E017; display: inline-flex; align-items: center; gap: 6px; color: #E0B865"><dc-import name="Icon" n="crosshair" s="13" hint-size="13px,13px"></dc-import>Arm B base calibrated · Arm A estimated 285 mm</span>
+          <span class="m" style="font-size: 12px; padding: 5px 10px; border-radius: 999px; background: #181716F2; border: 1px solid #EDE9E017">5 cm grid · table fit 1.8 mm RMSE</span>
+          <div style="flex: 1 1 0"></div>
+          <span class="m lbl" style="display: inline-flex; gap: 14px; flex-wrap: wrap"><span><span style="border: 1px solid #EDE9E02E; border-radius: 5px; padding: 1px 5px; color: #EDE9E0">WASD</span> Move</span><span><span style="border: 1px solid #EDE9E02E; border-radius: 5px; padding: 1px 5px; color: #EDE9E0">Q/E</span> Height</span><span>Drag to look</span></span>
+          <button class="btn"><dc-import name="Icon" n="eye" s="14" hint-size="14px,14px"></dc-import>Mouse look</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

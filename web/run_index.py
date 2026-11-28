@@ -1,0 +1,169 @@
+"""Incrementally index native run metadata. Native files remain the source of truth."""
+from collections import OrderedDict
+from pathlib import Path
+import re
+import threading
+import time
+
+from workbench_native import PART, campaign, directory
+from watchdog.events import FileSystemEventHandler
+from watchdog.observers import Observer
+
+
+class Changes(FileSystemEventHandler):
+    def __init__(self, pending, archives, logs, web_pattern):
+        self.pending = pending
+        self.archives = archives
+        self.logs = logs
+        self.web_pattern = web_pattern
+
+    def on_any_event(self, event):
+        if event.event_type not in ("created", "modified", "deleted", "moved"):
+            return
+        if event.is_directory and event.event_type == "modified":
+            return
+        for raw in (event.src_path, getattr(event, "dest_path", None)):
+            if not raw:
+                continue
+            path = Path(raw)
+            if path.parent == self.logs:
+                if path.suffix in (".log", ".json") and self.web_pattern.fullmatch(path.stem):
+                    self.pending(path.stem)
+            elif path.is_relative_to(self.archives):
+                parts = path.relative_to(self.archives).parts
+                # Deeper camera/frame activity does not affect finalized run cards.
+                if parts and len(parts) <= 3 and re.fullmatch(PART, parts[0]):
+                    self.pending(parts[0])
+
+
+class RunIndex:
+    def __init__(self, root, pattern):
+        root = root.resolve()
+        self.logs = root / "logs"
+        self.archives = root / "var/runs"
+        self.pattern = re.compile(pattern)
+        self.rows = {}
+        self.groups = {}
+        self.dirty = set()
+        self.events_lock = threading.Lock()
+        self.lock = threading.Lock()
+        self.last_scan = None
+        self.trash_stamp = None
+        self.trash = set()
+        self.cards = None
+        self.views = OrderedDict()
+        self.protected = None
+        self.current = None
+        self.volatile = set()
+        self.observer = Observer()
+        self.watched = set()
+        self.events = Changes(self.invalidate, self.archives, self.logs, self.pattern)
+        self.observer.start()
+
+    def invalidate(self, group):
+        with self.events_lock:
+            self.dirty.add(group)
+
+    def close(self):
+        self.observer.stop()
+        self.observer.join()
+
+    def discover(self):
+        names = {p.name for p in self.archives.glob("*") if re.fullmatch(PART, p.name)}
+        names.update(p.stem for p in self.logs.glob("web-*") if self.pattern.fullmatch(p.stem))
+        return names | self.groups.keys()
+
+    def identities(self, group):
+        if self.pattern.fullmatch(group):
+            return [group]
+        parent = self.archives / group
+        if group.startswith("web-") or not directory(parent):
+            return []
+        if campaign(parent):
+            return ["cli~" + group + "~" + p.name for p in parent.iterdir()
+                    if re.fullmatch(PART, p.name) and directory(p)]
+        return ["cli~" + group]
+
+    def snapshot(self, root, current, record, trash_ids, reconcile_seconds):
+        with self.lock:
+            for folder in (self.archives, self.logs):
+                if folder not in self.watched and folder.is_dir():
+                    self.observer.schedule(self.events, str(folder), recursive=(folder == self.archives))
+                    self.watched.add(folder)
+            now = time.monotonic()
+            # Repair missed native events after overflow or an external archive copy.
+            full = self.last_scan is None or now - self.last_scan >= reconcile_seconds
+            dirty = self.discover() if full else set()
+            if full:
+                self.last_scan = now
+            with self.events_lock:
+                dirty.update(self.dirty)
+                self.dirty.clear()
+            if self.current != current[:2]:
+                for job in (self.current[0] if self.current else {}, current[0]):
+                    if self.pattern.fullmatch(str(job.get("id", ""))):
+                        dirty.add(job["id"])
+                self.current = (dict(current[0]), current[1])
+            dirty.update(self.volatile)
+            # Global lease protection is applied at read time so it never contaminates stored rows.
+            neutral = (current[0], current[1], False)
+            changed = self.cards is None or self.protected != current[2]
+            for group in dirty:
+                self.volatile.discard(group)
+                previous = self.groups.pop(group, ())
+                old_rows = {old: self.rows.pop(old) for old in previous}
+                ids = []
+                for identity in self.identities(group):
+                    row = record(root, identity, neutral)
+                    if row is not None:
+                        ids.append(identity)
+                        self.rows[identity] = row
+                        if row["state"] == "unfinalized" and not row["can_trash"]:
+                            self.volatile.add(group)
+                if ids:
+                    self.groups[group] = ids
+                if old_rows != {key: self.rows[key] for key in ids}:
+                    changed = True
+            try:
+                stamp = (self.logs / "web-run-trash").lstat()
+                stamp = (stamp.st_ino, stamp.st_ctime_ns)
+            except FileNotFoundError:
+                stamp = None
+            if self.trash_stamp != stamp:
+                trash = trash_ids(root)
+                changed |= self.trash != trash
+                self.trash_stamp, self.trash = stamp, trash
+            if changed:
+                self.protected = current[2]
+                self.cards = sorted(({**row, "trashed": key in self.trash,
+                                      "can_trash": row["can_trash"] and key not in self.trash and not current[2]}
+                                     for key, row in self.rows.items()),
+                                    key=lambda row: (row["updated_at"], row["id"]), reverse=True)
+                self.views.clear()
+            return self.cards
+
+    def scoped(self, cards, key, build):
+        with self.lock:
+            if cards is not self.cards:
+                return build()
+            if key not in self.views:
+                self.views[key] = build()
+                if len(self.views) > 32:
+                    self.views.popitem(last=False)
+            self.views.move_to_end(key)
+            return self.views[key]
+
+
+# A service normally owns one root. Keep temporary fixture roots and their OS watches bounded.
+_indexes = OrderedDict()
+_index_lock = threading.Lock()
+
+
+def for_root(root, pattern):
+    with _index_lock:
+        if root not in _indexes:
+            if len(_indexes) >= 4:
+                _indexes.popitem(last=False)[1].close()
+            _indexes[root] = RunIndex(root, pattern)
+        _indexes.move_to_end(root)
+        return _indexes[root]

@@ -1,0 +1,108 @@
+{
+  "titles": {
+    "start": "快速入门",
+    "workspace": "账号与设置",
+    "workcell": "空间、相机与标定",
+    "scene-studio": "搭建并运行场景",
+    "photo-reconstruction": "用照片或视频重建场景",
+    "world-learning": "从失败回放学习抓取",
+    "world-transfer": "从工作台到仿真与真机验证",
+    "physical-station": "现场控制站调试与配置",
+    "records": "实验记录与回放",
+    "datasets": "数据集、标注与增强",
+    "data-versions": "数据版本与采样",
+    "training": "训练与监控策略",
+    "foundation": "基础模型与 GPU 选择",
+    "checkpoints": "检查点管理与对比",
+    "benchmarks": "评测检查点",
+    "arena-overview": "解读模型榜单",
+    "arena": "模型榜单、论文与结果提交",
+    "integrations": "接入外部资源",
+    "inference": "注册和测试推理",
+    "assistant": "科研助手 RA",
+    "telemetry": "查看工作站与 GPU 遥测"
+  },
+  "chapters": {
+    "arena-overview": "## 模型榜（Model arena）"
+  },
+  "groups": {
+    "orientation": "入门",
+    "experiments": "工作站与实验",
+    "models": "数据与训练",
+    "evaluation": "评测",
+    "tools": "科研工具"
+  },
+  "reader": {
+    "guide": "使用手册",
+    "topics": "主题",
+    "onPage": "本页目录",
+    "search": "搜索手册",
+    "open": "在 DOZO 中打开",
+    "none": "没有搜索结果",
+    "loading": "正在加载手册…",
+    "error": "手册加载失败",
+    "retry": "重试",
+    "stale": "更新延迟，正在显示上次读取的手册。",
+    "home": "快速入门"
+  },
+  "language": "中文",
+  "searchExample": "训练",
+  "publicSections": {
+    "scene-studio": [
+      "从空地面开始",
+      "管理场景文件",
+      "搜索并导入网上的模型",
+      "isaac-simmujoco-与-isaac-lab-的分工",
+      "openvla-实际读到什么",
+      "在场景页面训练和测试检查点"
+    ],
+    "data-versions": [
+      "建立数据集检查每一条记录的含义",
+      "标注轨迹与设置数据增强配方",
+      "训练微调与判断结果",
+      "测试数值模型检查点"
+    ],
+    "training": [
+      "在网页选择训练设备和时限",
+      "查看训练面板",
+      "如何解读指标",
+      "管理检查点"
+    ],
+    "foundation": [
+      "绑定数据与设置训练参数"
+    ],
+    "benchmarks": [
+      "怎么读指标",
+      "仿真画面动作与回放",
+      "模型榜如何核验本地成绩"
+    ],
+    "integrations": [
+      "试跑自己的模型或算法",
+      "统一接入与验收",
+      "接入一个新的传感器并上报数据",
+      "hub-快照的完整性"
+    ],
+    "inference": [
+      "登记第一个版本",
+      "transformer-和-openvla-权重",
+      "清单字段",
+      "导入自己训练的-pytorch-模型",
+      "配置限额与权限",
+      "http-接口"
+    ],
+    "world-transfer": [
+      "第一次运行仿真实验",
+      "从一份观测建立参考场景",
+      "登记真机基座坐标系",
+      "录示范训练和评测",
+      "准备真机交接",
+      "配置与复现",
+      "校准并检查生成的场景",
+      "从网页完成重建和策略实验"
+    ],
+    "world-learning": [
+      "实验步骤",
+      "运行与复用"
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+dist/
+public/model/
+node_modules/
+!tests/fixtures/rollout-replay.mp4
+handbook-dist/
+.handbook-export-*/

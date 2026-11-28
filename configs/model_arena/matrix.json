@@ -1,0 +1,6 @@
+{
+  "local_snapshot_seconds": 30,
+  "source_refresh_seconds": 86400,
+  "tracked_models": ["openvla"],
+  "default_benchmarks": ["robodojo-sim", "robodojo-real", "libero", "robocasa"]
+}

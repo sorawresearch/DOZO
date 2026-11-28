@@ -1,0 +1,189 @@
+[
+ {
+  "when": "write my lab note",
+  "steps": [
+   [
+    {
+     "tool": "workspace_write_text",
+     "args": {
+      "name": "lab-note.py",
+      "content": "print(\"lab note\")\n"
+     }
+    }
+   ],
+   [
+    {
+     "tool": "present",
+     "args": {
+      "kind": "custom.evidence",
+      "title": "Acquisition metadata",
+      "data": {
+       "camera": "D455",
+       "units": "mm"
+      }
+     }
+    }
+   ],
+   [
+    {
+     "text": "Lab note saved."
+    }
+   ]
+  ]
+ },
+ {
+  "when": "this page",
+  "steps": [
+   [
+    {
+     "text": "This page shows the **model arena overview**: models down the side and benchmarks across the top. I read the visible table you see."
+    }
+   ]
+  ]
+ },
+ {
+  "when": "LIBERO",
+  "steps": [
+   [
+    {
+     "thinking": "The user wants a comparison on LIBERO. Read the published results first, then show them."
+    },
+    {
+     "tool": "arena_results",
+     "args": {
+      "model": "pi0.5",
+      "benchmark": "libero"
+     }
+    }
+   ],
+   [
+    {
+     "tool": "present",
+     "args": {
+      "kind": "plan",
+      "title": "Plan",
+      "data": {
+       "steps": [
+        {
+         "text": "Read published π0.5 LIBERO results",
+         "state": "done"
+        },
+        {
+         "text": "Compare suites",
+         "state": "done"
+        },
+        {
+         "text": "Suggest the next run",
+         "state": "doing"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   [
+    {
+     "tool": "present",
+     "args": {
+      "kind": "chart.line",
+      "title": "Interval width by episodes · 90% success",
+      "data": {
+       "x_label": "episodes",
+       "y_label": "95% interval width, points",
+       "series": [
+        {
+         "name": "Wilson 95%",
+         "points": [
+          [
+           10,
+           38.6
+          ],
+          [
+           50,
+           17.2
+          ],
+          [
+           100,
+           12
+          ],
+          [
+           250,
+           7.5
+          ],
+          [
+           500,
+           5.3
+          ],
+          [
+           1000,
+           3.7
+          ]
+         ]
+        }
+       ]
+      }
+     }
+    }
+   ],
+   [
+    {
+     "tool": "present",
+     "args": {
+      "kind": "metrics",
+      "title": "OpenPI π0.5 · LIBERO",
+      "data": {
+       "items": [
+        {
+         "label": "Average",
+         "value": 96.85,
+         "unit": "%",
+         "note": "four suites"
+        },
+        {
+         "label": "Long",
+         "value": 92.4,
+         "unit": "%",
+         "note": "lowest suite"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   [
+    {
+     "text": "## π0.5 on LIBERO\n\nOpenPI reports **96.85%** on average across the four suites. Long is the hardest at 92.4%.\n\n| Suite | OpenPI | Episodes |\n|---|---|---|\n| Spatial | 98.8 | 500 |\n| Long | 92.4 | 500 |\n\nTen episodes give an interval about $\\pm 19$ points wide, so run the reference protocol:\n\n```python\nfrom scipy.stats import binomtest\nbinomtest(9, 10).proportion_ci(\"wilson\")\n```"
+    }
+   ]
+  ]
+ },
+ {
+  "when": "refresh",
+  "steps": [
+   [
+    {
+     "thinking": "Refreshing changes the arena, so it needs approval."
+    },
+    {
+     "tool": "arena_refresh",
+     "args": {}
+    }
+   ],
+   [
+    {
+     "text": "The refresh was not started."
+    }
+   ]
+  ]
+ },
+ {
+  "when": "*",
+  "steps": [
+   [
+    {
+     "text": "Hello. Ask me about benchmarks, runs or models."
+    }
+   ]
+  ]
+ }
+]

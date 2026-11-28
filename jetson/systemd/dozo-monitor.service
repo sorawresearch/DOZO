@@ -1,0 +1,18 @@
+[Unit]
+Description=DOZO by CyPhAI Labs — read-only workbench telemetry
+Wants=network-online.target
+After=network-online.target tailscaled.service
+
+[Service]
+Environment=DOZO_ROOT=/opt/dozo/current
+Type=simple
+User=dozo
+SupplementaryGroups=dialout
+WorkingDirectory=/opt/dozo/current
+ExecStart=/opt/dozo/current/bin/robot-monitor
+Restart=always
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

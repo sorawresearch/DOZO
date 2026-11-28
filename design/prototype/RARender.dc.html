@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RA result renderers</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.sec{display:flex;align-items:baseline;gap:12px;margin:8px 0 -4px}
+.sec b{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#A5B1FF}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.ch{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #EDE9E017;font-size:13px}
+.ch b{font-weight:600}
+.kind{margin-left:auto;font:500 11px/1 'JetBrains Mono',monospace;color:#8E8980;background:#EDE9E00D;border:1px solid #EDE9E017;border-radius:6px;padding:4px 6px}
+.cb{padding:12px 14px;display:flex;flex-direction:column;gap:9px;font-size:13.5px;line-height:21px}
+.row{display:flex;align-items:center;gap:9px;padding:8px 12px;border-top:1px solid #EDE9E010;font-size:13px}
+.row:first-child{border-top:0}
+.pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;font:500 11.5px/1 Figtree,sans-serif;white-space:nowrap}
+.btn{height:30px;padding:0 11px;border:1px solid #EDE9E02E;border-radius:9px;background:#201F1D;color:#EDE9E0;font:500 12.5px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.code{margin:0;padding:12px 14px;background:#100F0E;font:12px/19px 'JetBrains Mono',monospace;color:#B3AEA4;white-space:pre;overflow:hidden}
+.k{color:#C99BD0}.s{color:#86C9A4}.n{color:#E39A72}.f{color:#8DB9E8}.c{color:#5F5B55}
+table.t{border-collapse:collapse;width:100%;font-size:12.5px}
+table.t th{font-weight:500;color:#8E8980;text-align:right;padding:7px 10px;border-bottom:1px solid #EDE9E02E;white-space:nowrap}
+table.t th:first-child,table.t td:first-child{text-align:left}
+table.t td{padding:7px 10px;border-bottom:1px solid #EDE9E010;text-align:right;font-family:'JetBrains Mono',monospace;white-space:nowrap}
+table.t td:first-child{font-family:Figtree,sans-serif}
+.ent{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid #EDE9E017;border-radius:12px;background:#1D1C1A}
+</style>
+</helmet>
+<div style="width: 1440px; padding: 36px 40px 48px; display: flex; flex-direction: column; gap: 22px; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <header style="display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap">
+    <div style="display: flex; flex-direction: column; gap: 6px; flex: 1 1 600px">
+      <span style="display: flex; align-items: center; gap: 10px"><span style="display: inline-flex; width: 36px; height: 36px; border-radius: 11px; align-items: center; justify-content: center; background: linear-gradient(135deg, #A5B1FF, #6F7BD9)"><dc-import name="Icon" n="spark" s="20" w="2" c="#151412" hint-size="20px,20px"></dc-import></span><h1 style="margin: 0; font-size: 24px; line-height: 30px">Every result renders</h1></span>
+      <span style="color: #B3AEA4; font-size: 14px; max-width: 860px">The agent answers in typed parts. Each part has a <span class="m">kind</span>, a MIME type and its data or a file reference. The browser picks the renderer for the kind. Anything it does not know falls back to a safe raw view with a download, never to raw HTML.</span>
+    </div>
+    <span class="lbl m" style="font-size: 12px">part = { kind, mime, data | file, meta, source }</span>
+  </header>
+
+  <!-- Text -->
+  <div class="sec"><b>Text</b><span class="lbl">Markdown is the default. Math, citations and streaming are part of it.</span></div>
+  <div class="grid">
+    <div class="card"><div class="ch"><dc-import name="Icon" n="language" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Markdown</b><span class="kind">text/markdown</span></div>
+      <div class="cb">
+        <b style="font-size: 15px">Next runs, in order</b>
+        <ol style="margin: 0; padding-left: 20px"><li>LIBERO Spatial at the reference protocol</li><li>LIBERO Long, where published models differ most</li></ol>
+        <span>Use <span class="m" style="background: #EDE9E014; border-radius: 5px; padding: 1px 5px; font-size: 12px">--episodes 50</span> and keep the seed fixed. See the <a style="color: #A5B1FF; text-decoration: underline">arena leaderboard</a>.</span>
+        <span style="border-left: 3px solid #A5B1FF66; padding-left: 10px; color: #B3AEA4">Ten episodes cannot separate 90% from 98.8%.</span>
+      </div></div>
+    <div class="card"><div class="ch"><dc-import name="Icon" n="hash" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Math and citations</b><span class="kind">text/markdown + tex</span></div>
+      <div class="cb">
+        <span>The Wilson interval for <i>k</i> successes in <i>n</i> episodes:</span>
+        <div style="text-align: center; font: italic 17px/30px 'Times New Roman', serif; color: #EDE9E0; padding: 6px 0; background: #100F0E; border-radius: 10px">p̃ ± z·√( p̂(1−p̂)/n + z²/4n² ) / (1 + z²/n)</div>
+        <span>For 9 of 10 this gives 59.6–98.2% <span class="m" style="display: inline-flex; padding: 0 4px; border-radius: 5px; background: #A5B1FF24; color: #A5B1FF; font-size: 11px">2</span>.</span>
+        <div style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: #292826; border: 1px solid #EDE9E02E; font-size: 12.5px"><span class="m" style="padding: 0 4px; border-radius: 5px; background: #A5B1FF24; color: #A5B1FF; font-size: 11px">2</span><span style="flex: 1 1 0">Run vla-0b3e… · benchmark.json · 10 episodes</span><dc-import name="Icon" n="external" s="14" c="#8E8980" hint-size="14px,14px"></dc-import></div>
+      </div></div>
+    <div class="card"><div class="ch"><dc-import name="Icon" n="activity" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Thinking and streaming</b><span class="kind">thinking · text.delta</span></div>
+      <div class="cb">
+        <span class="lbl" style="display: flex; align-items: center; gap: 6px; color: #B3AEA4"><dc-import name="Icon" n="down" s="14" c="#8E8980" hint-size="14px,14px"></dc-import>Thinking · 14 s</span>
+        <div style="border-left: 2px solid #C99BD066; padding-left: 10px; color: #8E8980; font-size: 13px; line-height: 20px">The user's checkpoint has one Spatial run with 10 episodes. OpenPI reports 500. Compare intervals before calling it a gap…</div>
+        <span>The gap is mostly sample size<span style="display: inline-block; width: 8px; height: 16px; background: #A5B1FF; vertical-align: -3px; margin-left: 2px; border-radius: 2px"></span></span>
+        <span class="lbl">Thinking is collapsed once the answer starts. The cursor shows while text streams.</span>
+      </div></div>
+  </div>
+
+  <!-- Agent -->
+  <div class="sec"><b>Agent</b><span class="lbl">How a task shows its work, asks, and stops.</span></div>
+  <div class="grid">
+    <div class="card"><div class="ch"><dc-import name="Icon" n="task" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Plan</b><span class="kind">plan</span></div>
+      <div>
+        <div class="row"><span style="width: 16px; height: 16px; border-radius: 99px; background: #86C9A4"></span><span style="flex: 1 1 0">Read published results</span><span class="lbl">done</span></div>
+        <div class="row"><span style="width: 16px; height: 16px; border-radius: 99px; background: #86C9A4"></span><span style="flex: 1 1 0">Compare with our runs</span><span class="lbl">done</span></div>
+        <div class="row"><span style="width: 16px; height: 16px; border-radius: 99px; border: 2px solid #A5B1FF; border-right-color: transparent"></span><span style="flex: 1 1 0">Draft the report</span><span class="lbl" style="color: #A5B1FF">running</span></div>
+        <div class="row"><span style="width: 16px; height: 16px; border-radius: 99px; border: 1.5px solid #EDE9E04D"></span><span style="flex: 1 1 0; color: #8E8980">Queue the benchmark</span><span class="lbl">needs approval</span></div>
+      </div></div>
+    <div class="card"><div class="ch"><dc-import name="Icon" n="agent" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Tool calls</b><span class="kind">tool.start · tool.end</span></div>
+      <div>
+        <div class="row"><span style="width: 14px; height: 14px; border-radius: 99px; border: 2px solid #A5B1FF; border-right-color: transparent"></span><span class="m" style="font-size: 12px">runs.list</span><span class="lbl" style="flex: 1 1 0">running · 0.4 s</span><span class="pill" style="background: #A5B1FF24; color: #A5B1FF">Stop</span></div>
+        <div class="row"><dc-import name="Icon" n="ok" s="15" c="#86C9A4" hint-size="15px,15px"></dc-import><span class="m" style="font-size: 12px">arena.results</span><span class="lbl" style="flex: 1 1 0">5 values · 0.2 s</span><dc-import name="Icon" n="down" s="14" c="#5F5B55" hint-size="14px,14px"></dc-import></div>
+        <div class="row"><dc-import name="Icon" n="fail" s="15" c="#EC8079" hint-size="15px,15px"></dc-import><span class="m" style="font-size: 12px">web.fetch</span><span class="lbl" style="flex: 1 1 0; color: #EC8079">HTTP 403 · retried once</span><span class="pill" style="background: #EC807929; color: #EC8079">Details</span></div>
+        <div class="row"><dc-import name="Icon" n="ban" s="15" c="#8E8980" hint-size="15px,15px"></dc-import><span class="m" style="font-size: 12px">training.launch</span><span class="lbl" style="flex: 1 1 0">denied by you</span></div>
+        <div class="row"><dc-import name="Icon" n="lock" s="15" c="#E0B865" hint-size="15px,15px"></dc-import><span class="m" style="font-size: 12px">dataset.build</span><span class="lbl" style="flex: 1 1 0">off in settings · not run</span></div>
+      </div></div>
+    <div class="card"><div class="ch"><dc-import name="Icon" n="info" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Approval and questions</b><span class="kind">approval · question</span></div>
+      <div class="cb">
+        <div style="border: 1px solid #E0B86566; border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: #E0B8650D"><span style="display: flex; align-items: center; gap: 7px; font-weight: 600"><dc-import name="Icon" n="warn" s="16" c="#E0B865" hint-size="16px,16px"></dc-import>Queue a benchmark run?</span><span class="lbl" style="font-size: 12.5px">π0.5 · 7be41d · Spatial · 500 episodes · ≈ 1 h 40 min</span><span style="display: flex; gap: 6px"><span class="btn" style="background: #EDE9E0; color: #151412; border: 0; font-weight: 600">Approve</span><span class="btn">Edit</span><span class="btn" style="color: #B3AEA4">Deny</span></span></div>
+        <div style="border: 1px solid #A5B1FF4D; border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px"><span style="font-weight: 600">Which split should the report use?</span><span style="display: flex; flex-wrap: wrap; gap: 6px"><span class="btn" style="border-color: #A5B1FF80; background: #A5B1FF14">Validation · v7</span><span class="btn">Held-out actions</span><span class="btn" style="color: #B3AEA4">Other…</span></span></div>
+      </div></div>
+  </div>
+
+  <!-- Data -->
+  <div class="sec"><b>Data</b><span class="lbl">Tables sort and download. Numbers keep their units.</span></div>
+  <div class="grid">
+    <div class="card"><div class="ch"><dc-import name="Icon" n="table" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Table</b><span class="kind">table · text/csv</span></div>
+      <table class="t"><thead><tr><th>Checkpoint</th><th>Spatial ↓</th><th>Episodes</th><th>95% CI</th></tr></thead>
+        <tbody><tr><td>π0.5 · Fine-tuning</td><td>90.0</td><td>10</td><td style="color: #8E8980">59.6–98.2</td></tr><tr><td>OpenVLA 7B · LoRA</td><td>80.0</td><td>10</td><td style="color: #8E8980">49.0–94.3</td></tr><tr><td>OpenVLA 7B · LoRA</td><td>60.0</td><td>10</td><td style="color: #8E8980">31.3–83.2</td></tr></tbody></table>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px"><span class="lbl" style="flex: 1 1 0">3 of 3 rows · % success rate</span><span class="btn" style="height: 26px">CSV</span><span class="btn" style="height: 26px">Open as table</span></div></div>
+    <div class="card"><div class="ch"><dc-import name="Icon" n="hash" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>JSON</b><span class="kind">application/json</span></div>
+      <pre class="code"><span class="c">▾</span> {
+    <span class="f">"suite"</span>: <span class="s">"libero-spatial"</span>,
+    <span class="f">"episodes"</span>: <span class="n">10</span>,
+    <span class="f">"metrics"</span>: { <span class="f">"success_rate"</span>: <span class="n">0.9</span> },
+  <span class="c">▸</span> <span class="f">"tasks"</span>: [ <span class="c">10 items</span> ],
+  <span class="c">▸</span> <span class="f">"checkpoint"</span>: { <span class="c">2 keys</span> }
+  }</pre>
+      <div style="display: flex; gap: 8px; padding: 8px 12px"><span class="lbl" style="flex: 1 1 0">Collapsed past depth 2 · 4.1 KB</span><span class="btn" style="height: 26px">Copy</span></div></div>
+    <div class="card"><div class="ch"><dc-import name="Icon" n="gauge" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Metrics</b><span class="kind">metrics</span></div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0">
+        <div style="padding: 12px 14px; border-right: 1px solid #EDE9E010; border-bottom: 1px solid #EDE9E010"><span class="lbl">Success</span><div class="m" style="font-size: 24px; line-height: 30px">90.0<span class="lbl" style="font-size: 13px"> %</span></div><span class="lbl">9 of 10 episodes</span></div>
+        <div style="padding: 12px 14px; border-bottom: 1px solid #EDE9E010"><span class="lbl">Translation RMSE</span><div class="m" style="font-size: 24px; line-height: 30px; color: #86C9A4">0.0625</div><span class="lbl">controller units · lower is better</span></div>
+        <div style="padding: 12px 14px; border-right: 1px solid #EDE9E010"><span class="lbl">Peak VRAM</span><div class="m" style="font-size: 24px; line-height: 30px">21.4<span class="lbl" style="font-size: 13px"> GiB</span></div><span class="lbl">of 24 on the RTX 3090</span></div>
+        <div style="padding: 12px 14px"><span class="lbl">Throughput</span><div class="m" style="font-size: 24px; line-height: 30px">109.7<span class="lbl" style="font-size: 13px"> Hz</span></div><span class="lbl">action chunks · A100 reference</span></div>
+      </div></div>
+  </div>
+
+  <!-- Charts -->
+  <div class="sec"><b>Charts</b><span class="lbl">Series colours follow Settings › Appearance. Hover reads values; every chart downloads its data.</span></div>
+  <div class="grid">
+    <div class="card"><div class="ch"><dc-import name="Icon" n="curve" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Line with interval</b><span class="kind">chart.line</span></div>
+      <svg viewBox="0 0 420 170" width="100%" height="170" style="display: block"><g stroke="#EDE9E010"><line x1="34" y1="20" x2="410" y2="20"></line><line x1="34" y1="70" x2="410" y2="70"></line><line x1="34" y1="120" x2="410" y2="120"></line></g><path d="M34 120 C90 60 130 52 180 46 S300 34 410 30 L410 52 C300 58 220 66 180 72 S90 100 34 140Z" fill="#E39A7226"></path><path d="M34 130 C90 80 130 62 180 58 S300 44 410 41" fill="none" stroke="#E39A72" stroke-width="2.2"></path><path d="M34 140 C90 110 140 96 180 90 S300 78 410 72" fill="none" stroke="#6FB1D6" stroke-width="2.2" stroke-dasharray="5 4"></path><g font-family="JetBrains Mono" font-size="10" fill="#8E8980"><text x="4" y="24">100</text><text x="10" y="74">50</text><text x="16" y="124">0</text><text x="34" y="160">0</text><text x="200" y="160">15k</text><text x="380" y="160">30k</text></g></svg>
+      <div style="display: flex; gap: 14px; padding: 0 12px 10px" class="lbl"><span style="display: inline-flex; align-items: center; gap: 5px"><i style="width: 12px; height: 3px; background: #E39A72"></i>π0.5 fine-tune · success</span><span style="display: inline-flex; align-items: center; gap: 5px"><i style="width: 12px; height: 3px; background: #6FB1D6"></i>π0 baseline</span></div></div>
+    <div class="card"><div class="ch"><dc-import name="Icon" n="bars" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Bars by group</b><span class="kind">chart.bar</span></div>
+      <div class="cb" style="gap: 7px">
+        <div style="display: grid; grid-template-columns: 70px 1fr 44px; gap: 8px; align-items: center; font-size: 12.5px"><span>Spatial</span><span style="height: 12px; border-radius: 3px; background: linear-gradient(90deg, #E39A72 98.8%, #EDE9E00D 0)"></span><span class="m">98.8</span>
+          <span>Object</span><span style="height: 12px; border-radius: 3px; background: linear-gradient(90deg, #E39A72 98.2%, #EDE9E00D 0)"></span><span class="m">98.2</span>
+          <span>Goal</span><span style="height: 12px; border-radius: 3px; background: linear-gradient(90deg, #E39A72 98%, #EDE9E00D 0)"></span><span class="m">98.0</span>
+          <span>Long</span><span style="height: 12px; border-radius: 3px; background: linear-gradient(90deg, #E39A72 92.4%, #EDE9E00D 0)"></span><span class="m">92.4</span></div>
+        <span class="lbl">OpenPI π0.5 · LIBERO · % success · 500 episodes per suite</span>
+      </div></div>
+    <div class="card"><div class="ch"><dc-import name="Icon" n="joint" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Action trace</b><span class="kind">trace · float32[T,7]</span></div>
+      <svg viewBox="0 0 420 150" width="100%" height="150" style="display: block"><g stroke="#EDE9E010"><line x1="10" y1="75" x2="410" y2="75"></line></g><path d="M10 75 C60 40 100 40 150 70 S260 120 310 80 S380 50 410 60" fill="none" stroke="#E39A72" stroke-width="1.8"></path><path d="M10 80 C70 90 120 110 170 95 S270 40 330 60 S390 90 410 85" fill="none" stroke="#6FB1D6" stroke-width="1.8"></path><path d="M10 70 C80 72 140 60 200 74 S300 88 410 70" fill="none" stroke="#6FC2B2" stroke-width="1.8"></path><path d="M10 120 L130 120 L132 30 L300 30 L302 120 L410 120" fill="none" stroke="#D8C07E" stroke-width="1.6"></path><line x1="230" y1="14" x2="230" y2="140" stroke="#EDE9E066" stroke-dasharray="3 3"></line></svg>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px; padding: 0 12px 10px" class="lbl"><span>Δx Δy Δz · m</span><span>gripper · 0 open, 1 closed</span><span class="m">t = 112 / 240 · 10 Hz</span></div></div>
+  </div>
+
+  <!-- Media -->
+  <div class="sec"><b>Media</b><span class="lbl">Frames, episodes and depth, with the overlays that explain them.</span></div>
+  <div class="grid">
+    <div class="card"><div class="ch"><dc-import name="Icon" n="image" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Images with boxes</b><span class="kind">image/* + boxes</span></div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px">
+        <div style="position: relative; aspect-ratio: 4/3; border-radius: 8px; background: radial-gradient(120px 80px at 40% 70%, #6B5A48, #2A2622 70%), #2A2622"><span style="position: absolute; left: 28%; top: 44%; width: 34%; height: 34%; border: 2px solid #86C9A4; border-radius: 4px"></span><span class="pill" style="position: absolute; left: 28%; top: calc(44% - 24px); background: #86C9A4; color: #0E1A13">cube 0.94</span></div>
+        <div style="position: relative; aspect-ratio: 4/3; border-radius: 8px; background: radial-gradient(120px 80px at 60% 60%, #4A5A6B, #22262A 70%), #22262A"><span style="position: absolute; left: 46%; top: 36%; width: 30%; height: 40%; border: 2px solid #E0B865; border-radius: 4px"></span><span class="pill" style="position: absolute; left: 46%; top: calc(36% - 24px); background: #E0B865; color: #1C170B">bowl 0.71</span></div>
+      </div><div style="padding: 0 12px 10px" class="lbl">D455 colour · frame 312 and 344 · click for full size</div></div>
+    <div class="card"><div class="ch"><dc-import name="Icon" n="video" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Episode replay</b><span class="kind">video/mp4 + events</span></div>
+      <div style="margin: 10px; aspect-ratio: 16/8; border-radius: 10px; background: linear-gradient(160deg, #2E2B27, #1A1917); position: relative; display: flex; align-items: center; justify-content: center"><span style="width: 44px; height: 44px; border-radius: 999px; background: #EDE9E0E6; display: inline-flex; align-items: center; justify-content: center"><dc-import name="Icon" n="play" s="20" c="#151412" hint-size="20px,20px"></dc-import></span><span class="m pill" style="position: absolute; left: 8px; bottom: 8px; background: #000000AA; color: #EDE9E0">0:07 / 0:24</span></div>
+      <div style="margin: 0 12px 12px; position: relative; height: 18px"><span style="position: absolute; left: 0; right: 0; top: 8px; height: 3px; border-radius: 9px; background: #EDE9E017"></span><span style="position: absolute; left: 0; width: 30%; top: 8px; height: 3px; border-radius: 9px; background: #A5B1FF"></span><span style="position: absolute; left: 22%; top: 4px; width: 10px; height: 10px; border-radius: 99px; background: #86C9A4"></span><span style="position: absolute; left: 58%; top: 4px; width: 10px; height: 10px; border-radius: 99px; background: #EC8079"></span><span class="lbl" style="position: absolute; left: 60%; top: -14px; font-size: 11px">grasp slipped</span></div></div>
+    <div class="card"><div class="ch"><dc-import name="Icon" n="points" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Depth and point cloud</b><span class="kind">depth · ply</span></div>
+      <div style="margin: 10px; aspect-ratio: 16/8; border-radius: 10px; background: radial-gradient(140px 70px at 50% 70%, #E39A72AA, transparent 70%), radial-gradient(260px 120px at 50% 60%, #4A5187, #151627 80%); position: relative"><span class="pill" style="position: absolute; right: 8px; top: 8px; background: #000000AA; color: #EDE9E0">drag to orbit</span></div>
+      <div style="padding: 0 12px 10px" class="lbl">48,212 points · table frame · millimetres · opens in the Spatial viewer</div></div>
+  </div>
+
+  <!-- Code and files -->
+  <div class="sec"><b>Code and files</b><span class="lbl">Code runs only in the sandbox. Edits to the lab are proposed as diffs and wait for approval.</span></div>
+  <div class="grid">
+    <div class="card"><div class="ch"><dc-import name="Icon" n="terminal" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Code</b><span class="kind">code · python</span></div>
+      <pre class="code"><span class="k">from</span> scipy.stats <span class="k">import</span> binomtest
+
+<span class="k">def</span> <span class="f">wilson</span>(k, n):
+    ci = binomtest(k, n).proportion_ci(<span class="s">"wilson"</span>)
+    <span class="k">return</span> ci.low, ci.high
+
+<span class="f">wilson</span>(<span class="n">9</span>, <span class="n">10</span>)  <span class="c"># (0.596, 0.982)</span></pre>
+      <div style="display: flex; gap: 6px; padding: 8px 12px"><span class="lbl" style="flex: 1 1 0">ran in the sandbox · 1.4 s</span><span class="btn" style="height: 26px">Copy</span><span class="btn" style="height: 26px">Output</span></div></div>
+    <div class="card"><div class="ch"><dc-import name="Icon" n="edit" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Proposed change</b><span class="kind">diff</span></div>
+      <pre class="code" style="padding: 10px 0"><span class="c" style="padding: 0 14px">configs/research/workbench.json</span>
+<span style="display: block; padding: 0 14px">  "openvla_lora": {</span><span style="display: block; padding: 0 14px; background: #EC80791F; color: #F0A8A2">-   "rank": 8,</span><span style="display: block; padding: 0 14px; background: #86C9A41F; color: #A8DCBF">+   "rank": 16,</span><span style="display: block; padding: 0 14px">    "alpha": 16,</span></pre>
+      <div style="display: flex; gap: 6px; padding: 8px 12px"><span class="lbl" style="flex: 1 1 0">revision 14 → 15 · applies through Settings</span><span class="btn" style="height: 26px; background: #EDE9E0; color: #151412; border: 0">Apply</span><span class="btn" style="height: 26px">Discard</span></div></div>
+    <div class="card"><div class="ch"><dc-import name="Icon" n="folder" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Files</b><span class="kind">file</span></div>
+      <div>
+        <div class="row"><dc-import name="Icon" n="file" s="16" c="#EC8079" hint-size="16px,16px"></dc-import><span style="flex: 1 1 0">openvla_oft_2502.19645.pdf</span><span class="m lbl">27 MB</span><span class="pill" style="background: #EDE9E014; color: #B3AEA4">Preview</span></div>
+        <div class="row"><dc-import name="Icon" n="table" s="16" c="#86C9A4" hint-size="16px,16px"></dc-import><span style="flex: 1 1 0">pi05_libero_comparison.csv</span><span class="m lbl">1 KB</span><span class="pill" style="background: #EDE9E014; color: #B3AEA4">Table</span></div>
+        <div class="row"><dc-import name="Icon" n="data" s="16" c="#6FB1D6" hint-size="16px,16px"></dc-import><span style="flex: 1 1 0">episode_0042.hdf5</span><span class="m lbl">184 MB</span><span class="pill" style="background: #EDE9E014; color: #B3AEA4">Inspect</span></div>
+        <div class="row"><dc-import name="Icon" n="video" s="16" c="#C99BD0" hint-size="16px,16px"></dc-import><span style="flex: 1 1 0">rollout_seed7.mp4</span><span class="m lbl">9.2 MB</span><span class="pill" style="background: #EDE9E014; color: #B3AEA4">Play</span></div>
+        <div class="row"><span class="lbl m" style="flex: 1 1 0">sha256 is kept for every file · stored under the conversation</span></div>
+      </div></div>
+  </div>
+
+  <!-- DOZO objects -->
+  <div class="sec"><b>Lab objects</b><span class="lbl">A reference to a run, checkpoint, dataset or model renders as a live card from its own API.</span></div>
+  <div class="grid" style="grid-template-columns: repeat(4, minmax(0, 1fr))">
+    <div class="ent"><dc-import name="Icon" n="history" s="20" c="#A5B1FF" hint-size="20px,20px"></dc-import><span style="display: flex; flex-direction: column; flex: 1 1 0; min-width: 0"><b style="font-size: 13px">Benchmark · Spatial</b><span class="lbl">vla-0b3e… · completed · 90.0%</span></span><span class="pill" style="background: #86C9A429; color: #86C9A4">Done</span></div>
+    <div class="ent"><dc-import name="Icon" n="checkpoint" s="20" c="#A5B1FF" hint-size="20px,20px"></dc-import><span style="display: flex; flex-direction: column; flex: 1 1 0; min-width: 0"><b style="font-size: 13px">π0.5 · Fine-tuning</b><span class="lbl">7be41d · dataset v7 · 3.3B</span></span><dc-import name="Icon" n="right" s="16" c="#8E8980" hint-size="16px,16px"></dc-import></div>
+    <div class="ent"><dc-import name="Icon" n="data" s="20" c="#A5B1FF" hint-size="20px,20px"></dc-import><span style="display: flex; flex-direction: column; flex: 1 1 0; min-width: 0"><b style="font-size: 13px">Pick and place · v7</b><span class="lbl">412 episodes · 10 % validation</span></span><dc-import name="Icon" n="right" s="16" c="#8E8980" hint-size="16px,16px"></dc-import></div>
+    <div class="ent"><span style="width: 24px; height: 24px; border-radius: 7px; background: linear-gradient(135deg, #D9A6DE, #8E5C9A); color: #1A1420; display: inline-flex; align-items: center; justify-content: center; font-weight: 700">π</span><span style="display: flex; flex-direction: column; flex: 1 1 0; min-width: 0"><b style="font-size: 13px">π0.5 · arena</b><span class="lbl">#28/60 Sim · #5/14 Real</span></span><span class="m" style="color: #F2DC9A; font-size: 12px">#5</span></div>
+  </div>
+
+  <!-- Edges -->
+  <div class="sec"><b>Limits and fallbacks</b><span class="lbl">Failures say what happened and what is kept.</span></div>
+  <div class="grid">
+    <div class="card"><div class="ch"><dc-import name="Icon" n="warn" s="16" c="#E0B865" hint-size="16px,16px"></dc-import><b>Stopped at a limit</b><span class="kind">stop</span></div>
+      <div class="cb"><span>Stopped after <b>40 steps</b>, the limit for one task. 3 results and 2 files are kept.</span><span style="display: flex; gap: 6px"><span class="btn">Continue 20 more steps</span><span class="btn" style="color: #B3AEA4">Summarize so far</span></span></div></div>
+    <div class="card"><div class="ch"><dc-import name="Icon" n="fail" s="16" c="#EC8079" hint-size="16px,16px"></dc-import><b>Provider error</b><span class="kind">error</span></div>
+      <div class="cb"><span>Anthropic returned <span class="m">529 overloaded</span> twice. The task is paused, not lost.</span><span style="display: flex; gap: 6px"><span class="btn">Retry</span><span class="btn">Continue with GPT-6.1</span></span></div></div>
+    <div class="card"><div class="ch"><dc-import name="Icon" n="file" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b>Unknown kind</b><span class="kind">application/x-rerun</span></div>
+      <div class="cb"><span>No renderer for <span class="m">application/x-rerun</span> yet. Showing its metadata.</span><pre class="code" style="border-radius: 8px; padding: 8px 10px">{ "name": "trajectory.rrd", "size": 3145728 }</pre><span style="display: flex; gap: 6px"><span class="btn">Download</span><span class="btn" style="color: #B3AEA4">Open as text</span></span></div></div>
+  </div>
+
+  <!-- Registry -->
+  <div class="card" style="margin-top: 6px">
+    <div class="ch"><dc-import name="Icon" n="layers" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import><b>Renderer registry</b><span class="lbl" style="margin-left: 8px">kind first, then MIME. New kinds register a component; the fallback never runs scripts or HTML from a result.</span></div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); font-size: 12.5px">
+      <sc-for list="{{ reg }}" as="r" hint-placeholder-count="16">
+        <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid #EDE9E010; border-right: 1px solid #EDE9E010"><span class="m" style="color: #C3CBFF; flex: 0 0 auto">{{ r.k }}</span><span class="lbl" style="flex: 1 1 0; text-align: right">{{ r.v }}</span></div>
+      </sc-for>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var R = function (k, v) { return { k: k, v: v }; };
+    return { reg: [
+      R('text/markdown', 'Markdown · math · citations'), R('thinking', 'Collapsible block'), R('plan', 'Checklist'), R('tool', 'Call row · states'),
+      R('approval', 'Approve · edit · deny'), R('question', 'Option buttons'), R('table · text/csv', 'Sortable table'), R('application/json', 'Tree'),
+      R('metrics', 'Tiles with units'), R('chart.*', 'Line · bar · scatter'), R('trace', 'Action channels [T,D]'), R('image/*', 'Grid · boxes · masks'),
+      R('video/*', 'Player · event marks'), R('depth · ply', 'Spatial viewer'), R('code', 'Highlighted · sandbox output'), R('diff', 'Proposed change'),
+      R('application/pdf', 'Page viewer'), R('text/html', 'Sandboxed frame, no scripts'), R('ref:run · ckpt · dataset · model', 'Live card'), R('*', 'Metadata · download')
+    ] };
+  }
+}
+</script>
+</body>
+</html>

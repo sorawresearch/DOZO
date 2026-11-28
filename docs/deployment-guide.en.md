@@ -1,0 +1,2088 @@
+# DOZO Deployment and Operations Guide
+
+DOZO: An Open Platform for Physical AI Research, by CyPhAI Labs. It carries a capture into simulation, datasets and training, then back to evaluation and a hardware deployment. The research host serves the workbench and the workers. A device station supplies live observations and, once commissioned, runs a deployed trial.
+
+---
+
+<a id="chapter-deployment"></a>
+
+# Install DOZO at your site
+
+[Chinese edition](https://github.com/ray-ruisun/DOZO/blob/main/docs/deployment-guide.zh-CN.md) · [Agent setup and acceptance](https://github.com/ray-ruisun/DOZO/blob/main/docs/agent-deployment.en.md) · [Configuration](#chapter-configuration) · [Release operations](#chapter-project-operations)
+
+## Prepare the roles
+
+DOZO: An Open Platform for Physical AI Research. A capture enters simulation, datasets and training, then returns through evaluation to a hardware deployment. Use a Linux research host for the HTTPS gateway, persistent experiment data and workers. Native simulation and GPU training also need the engine, GPU driver, weights and environment required by the chosen method. A separate device station is optional until that deployment. It supplies observations and, once commissioned, runs the trial. Select an installation directory your service account can manage. Atomic updates require permission to create a sibling directory under its parent. Before upgrading an earlier layout, back up its private state and follow the layout instructions reported by preflight.
+
+## Configure your hosts
+
+From the source checkout run the setup tool. Replace the example IP addresses before use. Omit the station argument for a research-only installation.
+
+```bash
+python3 scripts/setup_site.py --research-host 192.0.2.10 --workcell-host 192.0.2.11
+python3 scripts/setup_site.py --help
+```
+
+The private profile is `configs/project/site.local.json`. Configure reachable addresses, browser origins, operator clients, descriptive device labels and optional USB bindings. Add provider credentials through the provider's local login or the corresponding private environment. For browser sign-in, configure a trusted HTTPS entry for your own host and provision an administrator using the release procedure. [Gateway HTTPS](#chapter-gateway-https)
+
+## Build and inspect the release
+
+Install Python 3.12, Node with npm and Git on the build machine. Fetch the pinned robot description used to prepare the workbench meshes. Inspect [upstream terms](https://github.com/ray-ruisun/DOZO/blob/main/THIRD_PARTY.md) before adding other optional components.
+
+```bash
+git submodule update --init third_party/roarm_ws
+make setup
+make build
+python3 scripts/deploy_project.py simulation --help
+```
+
+Run preflight against the selected research host. Supply the SSH account and a root that belongs to that installation. The following examples assume you have set the two environment variables in your shell.
+
+```bash
+python3 scripts/deploy_project.py simulation --user "$DOZO_USER" --root "$DOZO_ROOT" --preflight
+python3 scripts/deploy_project.py simulation --user "$DOZO_USER" --root "$DOZO_ROOT" --deploy
+```
+
+Open `https://<research-host>:<port>/workbench/`. Installed first-party Python code lives in `runtime/`, experiment runs in `var/runs/`, and private databases, checkpoints, calibration and credentials have their own lifetimes. Use the deployer's backup and validation workflow for upgrades. Keep its receipt with the private installation. Register and enable hardware only after the corresponding device and driver are available. [Physical station](#chapter-physical-station)
+
+
+---
+
+<a id="chapter-site-setup"></a>
+
+# Configure a DOZO installation
+
+[Chinese edition](https://github.com/ray-ruisun/DOZO/blob/main/docs/site-setup.zh-CN.md) · [Deployment](#chapter-deployment)
+
+Run the setup command from the source checkout with Python 3. A simulation-only installation needs a research gateway. Add a station only when you want to collect physical observations.
+
+Use `--research-port` to choose the gateway port (default 8765) and `--studio-port` for the loopback Studio service (default 8769). Each accepts 1 through 65535; choose distinct available ports. Example: `--research-port 18731 --studio-port 18732`.
+
+## Maintain a site with YAML
+
+Copy the [commented example](https://github.com/ray-ruisun/DOZO/blob/main/configs/project/site.example.yaml) to `configs/project/site.local.yaml`. From a Python environment used for setup, run the following commands.
+
+```sh
+uv pip install -r scripts/setup-requirements.txt
+python scripts/setup_site.py --from-file configs/project/site.local.yaml
+```
+
+For an existing private profile, append `--update`. Fields omitted from an update keep their saved values. On initial setup they inherit the distributed defaults. Lists are replaced as a unit. Explicit CLI flags apply last. Validation completes before the owner-only runtime file is replaced. The gateway and the station both read that published JSON profile. Apply edited YAML again to publish changes. The browser's listener settings remain a separate, higher-priority runtime override. Keep credentials outside the YAML. Experiment snapshots and benchmark schemas use JSON so that readers can reproduce their exact inputs.
+
+## Create your site profile
+
+```bash
+python3 scripts/setup_site.py
+python3 web/site_config.py
+```
+
+The first command creates `configs/project/site.local.json` with owner-only permissions. The second validates the effective settings and prints the revision of the browser-visible settings. The initial gateway listens on loopback at port 8765. The station and hardware collectors are disabled. The tracked `configs/project/site.json` supplies reusable defaults. Python services and the native camera collector prefer the local file when present.
+
+To expose the gateway on your LAN, use its actual IPv4 address and the HTTPS origin users will open. In this example, replace the documentation IP and hostname with your own values.
+
+```bash
+python3 scripts/setup_site.py --update \
+  --research-host 192.0.2.40 --browser-origin https://robotics.example:8765 \
+  --label 'research=Simulation server'
+```
+
+`--research-host` also sets the bind address. To bind all interfaces, add `--listen-host '*'`. Advertised peer addresses must be IPv4. Browser origins support HTTPS hostnames and explicit ports. Use the [HTTPS guide](#chapter-gateway-https) to configure trust on client devices.
+
+## Enroll a physical station
+
+First identify the station address, the camera serial printed on the device or reported by its SDK, and each stable serial path under `/dev/serial/by-id/`. Supply just the devices you intend to collect. These environment variables hold the values you identified.
+
+```bash
+python3 scripts/setup_site.py --update \
+  --workcell-host "$STATION_IPV4" --camera-serial "$CAMERA_SERIAL" \
+  --arm-port "arm_A=$ARM_SERIAL_PATH" \
+  --label 'workcell=Optics bench' --label 'camera=Overhead camera' \
+  --label 'arm_A=Bench manipulator'
+```
+
+On a newly commissioned gateway these bindings select the collectors at first use. Subsequent releases retain saved hardware participation. The Hardware library and Spatial controls manage participation after setup. The command itself only writes the profile. It sends no device commands. The two built-in arm channels identify serial driver slots. You can assign your own model IDs, device names and external observation channels in the Hardware library. Optional example hardware and mesh bindings are in [hardware-inventory.example.json](https://github.com/ray-ruisun/DOZO/blob/main/configs/project/hardware-inventory.example.json). Copy and edit the example before importing it on a gateway with an empty inventory.
+
+On the research host, from the installed release directory, a local administrator can import the edited inventory file. Subsequent registration and binding changes are available in **Hardware library**.
+
+```bash
+runtime/.venv/bin/python deploy/hardware_site_inventory.py --root "$PWD" --profile "$INVENTORY_JSON"
+```
+
+| Setting | How to use it |
+| --- | --- |
+| `--label ROLE=NAME` | Set a display name for `research`, `workcell`, `camera`, `arm_A` or `arm_B`. |
+| `--operator-client IPV4` | Explicitly trust an operator device for workflows that require one. The address must be a direct client on a private LAN or tailnet. Repeat for each client. |
+| `--browser-origin HTTPS_URL` | Repeat for each permitted user-facing origin. Supplying origins or operator clients replaces that entire list. |
+| `--from-file PROFILE` | Initialize the local file from a private schema-v1 profile. Existing commissioned hardware bindings are preserved. |
+| `--update` | Modify only the settings supplied in this invocation. Validation runs before the old file is replaced. |
+| `--output PATH` | Write a private profile elsewhere. Pass this path to the release tool with `--site-profile`. |
+
+For a private agent model selection, place your site override in `configs/robot_learning/policies/agentic_robotics/agentic_policy_base/policy.local.json` alongside the shipped `policy.json`. Keep provider credentials in the provider’s local credential store or environment. Keep SSH keys, account passwords, hardware identifiers, calibration captures and site inventories in your private deployment storage. The public release excludes `site.local.json`. Use the matching profile on the gateway and station. When upgrading an existing installation, its saved profile takes precedence over the one sent with the release. To change that profile, update the private file on each affected node, validate it and restart the affected services. Choose the actual release location with `--root` and service account with `--user`.
+
+For example, select a provider and list the model IDs your account can use. Replace both example IDs with real ones. Supply the API credential through the provider environment on the machine that runs inference.
+
+```json
+{
+  "provider": "openai",
+  "model": "your-default-model-id",
+  "models": ["your-default-model-id", "your-second-model-id"]
+}
+```
+
+Persistent model weights, datasets and optional training environments can live outside the active release. The sample OpenVLA recipes look in `/opt/dozo/models` and `/opt/dozo/datasets`, and the foundation runtime uses `/opt/dozo/foundation`. Configure the actual paths and install the selected model dependencies before launching a training recipe. [Foundation model setup](#chapter-foundation-training)
+
+The installer reserves the administrator ID with a randomly generated verifier. First sign-in requires choosing a password on the host console. From the installed release root run the following command. The prompts read it twice without echoing it.
+
+```bash
+runtime/.venv/bin/python deploy/accounts.py --root "$PWD" set-password admin
+```
+
+For the optional SSH calibration collector, set `DOZO_SSH_USER` and `DOZO_WORKCELL_ROOT` to your station service account and installed release directory. The calibration procedure requires measured correspondences and a specific bound device. Spatial display positions are schematic until you supply measured placement.
+
+
+---
+
+<a id="chapter-mujoco-grasp"></a>
+
+# Run the MuJoCo tabletop example
+
+Open **Simulation → MuJoCo → Yellow cube grasp**. Choose the visual target method and a configured model. Watch the native frame and contacts, then open the replay and outcome. One model decision selects an image target. The native grasp controller executes the trajectory. The open-jaw method provides a comparison under the same evaluator.
+
+The experiment requires a compatible engine environment and the bundled arm description. Use the [scene editor](#chapter-scene-studio) to author and version other layouts. A new task needs a compatible controller, measurement contract and evaluator. Choose the Isaac **Agentic Policy Base** entry to exercise repeated tool decisions with feedback. [Research guide](https://github.com/ray-ruisun/DOZO/blob/main/docs/research.en.md)
+
+
+---
+
+<a id="chapter-remote-access"></a>
+
+# Reach your workbench
+
+Use the HTTPS origin for your configured research host, followed by `/workbench/`. For a forwarded address, add the exact browser origin to the private site profile and use a certificate trusted for that name. Keep provider tokens and SSH keys on the host that consumes them. See [HTTPS setup](#chapter-gateway-https) and [deployment](#chapter-deployment). Simulation, live frames and archived replay are available from **Simulation** and **Runs** after sign-in.
+
+
+---
+
+<a id="chapter-jetson-monitor"></a>
+
+# Live arm and camera monitor
+
+Open the [workbench and depth camera guide](#chapter-workbench) for navigation, capture modes, window controls, software versions and build paths. The camera maintains aligned RGB/depth and a measured point cloud. The telemetry collector queries both USB serial ports at 115200 baud. Each port uses exclusive ownership and a five-second wait after opening. By default it sends the read-only T=105 command every half second. Arm B is camera left and Arm A is camera right. The native camera executable and the collector have independent services.
+
+## Daily operation
+
+```bash
+sudo systemctl restart dozo-camera dozo-monitor
+systemctl status dozo-camera dozo-monitor --no-pager
+journalctl -u dozo-camera -u dozo-monitor -n 80 --no-pager
+journalctl -u dozo-camera -u dozo-monitor -f
+```
+
+Release devices before running a separate camera/SDK/control program:
+
+```bash
+sudo systemctl stop dozo-camera dozo-monitor
+# Run the independent program, then restore monitoring.
+sudo systemctl start dozo-camera dozo-monitor
+```
+
+Two independent programs must not read/write the same serial port. Future simultaneous control/monitoring should have one backend own the port and publish telemetry. The current monitor does not provide a motion API.
+
+```bash
+sudo systemctl disable --now dozo-camera dozo-monitor
+# Restore automatic startup:
+sudo systemctl enable --now dozo-camera dozo-monitor
+```
+
+Camera failures trigger service restart. Serial disconnection triggers reconnect attempts. An exclusively occupied port is reported rather than taken from another program. A USB device listing orHTTP 200 alone does not prove valid arm feedback. See [deployment](#chapter-deployment) for source synchronization and compilation.
+
+## Camera adjustments and observed performance
+
+The earlier source is retained on the Jetson as `src/camera_probe.cpp.pre-live-20261117`. The optional preview-fps argument accepts a positive value up to 30(default 5). The persistent launcher requests 15.
+
+1. Continuous capture uses `captures/monitor`; earlier finite tests remain in `captures/initial-30s` and `captures/live`.
+2. Warm-up also aligns depth to color. A fixed publication time grid avoids degrading 15 fps toward 10 fps due to capture jitter.
+3. Full JPEG quality is 80 and the smaller remote stream uses 76. Raw depth is lossless 16-bit PNG.
+4. Writing raw PNG on every preview initially reduced capture toward 24 fps. Continuous mode now writes it every 15 publications, about once per second. It is not necessarily synchronized to an arbitrary latest RGB JPEG; finite capture should be used for quantitative paired-frame recording.
+5. Continuous mode overwrites/atomically replaces files instead of writing unbounded frame logs/video. Finite mode retains per-frame CSV with 17-digit timestamps.
+6. Status separates capture FPS, publication FPS, native frame-number gaps, and GUI frame counts. Point clouds use native SDK deprojection; details are in the scene guide.
+
+A short earlier window measured 29.9 fps capture/15.0 fps publication. At167.40 seconds, 29.35/14.95 fps and 102 depth-frame gaps were recorded; at 28.54 seconds, 2 gaps. After adding point clouds, a 1580-second snapshot measured 27.71/14.46 fps and 3567 gaps. These are cumulative observed windows, not a zero-loss or constant 30 fps claim. File freshness is not a synchronized browser end-to-end latency measurement.
+
+
+## Operational charts
+
+See the [metrics reference](#chapter-monitoring-metrics) and [workbench guide](#chapter-workbench).
+
+
+---
+
+<a id="chapter-workbench"></a>
+
+# DOZO workbench
+
+Sign in at the HTTPS entry for your research host. **Simulation** launches experiments, **Runs** keeps their records, **Data** manages datasets and annotations, **Training** tracks models, and **Spatial** displays enrolled devices. Configure host identity, hardware and access for your own installation. [Install the platform](#chapter-deployment) · [Configure the site](#chapter-configuration)
+
+## Model arena
+
+Open **Evaluation → Model arena**. Every arena page shares one header with four views: **Overview**, **Leaderboards**, **Compare** and **Sources**. A model page keeps the header and adds a breadcrumb back to the overview. **Refresh results** reads the registered sources again. **Run in the lab** opens Benchmarks. [Open the arena](/workbench/#arena)
+
+Rankings open with models tracked by the lab, including registered foundation models, OpenVLA, workspace adapters with matching model IDs, matched models imported into this workspace, visible checkpoint families and their published variants. **Full model list** saves a separate choice for each account and workspace, including leaderboard detail. Official ranks keep the publisher’s original denominator. The research gateway indexes native evaluations every 30 seconds and checks registered publishers and URL-based workspace imports daily, including while all browser tabs are closed.
+
+Open a RoboDojo leaderboard to see the publisher’s dimensions and individual tasks beside the aggregate score and success rate. Use **Task results for model** to switch entries. Other curated benchmarks show the suites published in their source table. Workspace evaluations show the task metrics and observed counts from the run report. Imported tables retain additional columns under their source names.
+
+The overview is a matrix with base models in rows, grouped by publisher, and benchmarks in columns. The featured RoboDojo card names the leader of each track and the highest-ranked arena model. Column bands separate **Official leaderboards** (publisher ranks), **From papers** (arena ranks), **Lab · ours** and **Imported** boards. A row shows its variants' results inside its cells: π0.5's RoboDojo cell is the π0.5 RoboDojo entry, marked with a dot and named on hover. Turn on **Variants as rows** to give each variant its own row. **Has a result** hides rows with no score in the shown columns. **Publisher** and **Fits** narrow the rows. Hover a cell for its value, rank, protocol and source. Click it for the leaderboard or the lab run. Tick two to four models for the **Compare** tray. A dash means no reported result for that model and protocol.
+
+**Colour** shades each cell within its column by default. Choose **0–100** for the absolute scale where the unit has one. The footer lists RoboDojo entries that are not yet arena models, with suggested matches such as RDT → RDT-1B, when **Full model list** is selected. **Hide entrant rows** collapses them.
+
+### Choose the benchmarks you see
+
+Open **Columns**. The default view shows **RoboDojo Sim**, **RoboDojo Real**, **LIBERO** and **RoboCasa**. Check a benchmark to add it. Switch a benchmark's suites on to add individual suites such as LIBERO Long. Drag the chips under **Shown**, or focus one and press the left or right arrow, to reorder within a band. **Save columns** stores your view for your account in this workspace. **Reset to lab default** returns to the workspace default. Workspace editors can choose **Lab default** to set the columns every member without a view of their own starts from. Add a workspace lab suite to show your own checkpoints, in their recorded units, beside the public benchmarks.
+
+### Read a ranking
+
+A gold rank such as **#28/60** is the publisher's own rank in its comparison pool, for official and imported boards. Other columns show an **arena** rank among the rows. By default every result is ranked and a result from another protocol is marked **≠**. Choose **Same protocol only** to rank only results on the reference protocol. Hatched cells were run by a third party. A dashed outline marks our lab. An ochre corner marks a value not yet confirmed. Read the unit below each column. RoboDojo's official policy rank uses its composite score in points. Binary task success is a separate percentage. The simulation and hardware tracks have separate entrants and denominators. In the 18 November 2026 edition, the publisher lists Pi-05 at **28/60** in simulation (11.44 points, 6.93% success) and **5/14** on hardware (22.90 points, 12.80% success). [RoboDojo Sim](https://robodojo-benchmark.com/leaderboard?bench=sim) · [RoboDojo Real](https://robodojo-benchmark.com/leaderboard?bench=real)
+
+Model profiles preserve checkpoint and training differences. For example, the Hugging Face LeRobot LIBERO result of **97.50%** used another 6,000 training steps starting from the π0.5 LIBERO checkpoint. OpenPI reports **96.85%** for its checkpoint. The community Space is another source with its own list of models. [LeRobot evaluation](https://huggingface.co/docs/lerobot/en/libero#reproducing-published-results) · [OpenPI results](https://github.com/Physical-Intelligence/openpi/blob/2d70d966582e711128ad8358d8dbf23d2cc3d658/examples/libero/README.md#results) · [Hugging Face LIBERO leaderboard](https://huggingface.co/spaces/HuggingFaceVLA/libero-vla-leaderboard)
+
+The optional **RoboDojo Agent (Sim)** column follows the publisher’s separate agent competition. Its ranks use the eligible agent submissions and the agent protocol. Open the source to inspect submissions the publisher lists as unranked. [RoboDojo agent leaderboard](https://robodojo-benchmark.com/leaderboard?bench=sim#agent)
+
+### Import a leaderboard or a paper
+
+Open **Sources → Import a leaderboard or paper**, or **Import** on the overview. The import runs in four steps.
+
+1. **Source.** Paste a public HTTPS link: an arXiv paper, a paper PDF, a leaderboard web page with a table, a Hugging Face leaderboard dataset or Space, or a CSV or JSON export. **Recognized as** shows how the link will be read. For a file, select **Upload CSV or JSON** and give its publisher URL. Click **Read source**.
+2. **Read.** The Simulation Computer downloads the source and lists what it found. For an arXiv link it reads the paper's HTML version, where tables keep their captions, merged headers and section rows. An arXiv PDF link or another PDF is read with PyMuPDF and shows the rendered region of the chosen table. Pick the table that holds the results. **Checked** names score cells that are not numbers.
+3. **Match.** Check the model and score columns. Enter the board name, protocol, metric, unit and ranking direction. Map each row to an arena model only when its identity is certain. Exact names are suggested and can be changed. Unmapped rows keep the publisher's name. For example, the OpenVLA-OFT paper's Table I gives π0 at 94.2% and OpenVLA at 76.5% LIBERO average.
+4. **Add.** **Add leaderboard** stores the rows and the original bytes in the active workspace. Nothing is added before this step. Add the board in **Columns** to show it in the overview. On the board's page, **Download source snapshot** returns the stored bytes, **Refresh leaderboard** reads an online source again and keeps the last usable result after a failure, and **Remove leaderboard** deletes it after confirmation. Viewers can read boards and choose columns. Editors can import, refresh and remove. [Open imports](/workbench/?view=imports#arena)
+
+### Inspect a published result
+
+Open a score's citation for the publisher, model row, paper table or model-card section, pinned revision and document SHA-256. Successes and observed episodes appear where supported by the source. For example, Xiaomi reports **74.5%** in its RoboCasa paper and **1,781 successes in 2,400 episodes (74.21%)** for the released evaluation checkpoint. Quoted baselines can have different trial counts from the authors' own experiments. [Paper table 2](https://arxiv.org/html/2607.15330v2#S3.T2) · [Released checkpoint reference result](https://huggingface.co/XiaomiRobotics/Xiaomi-Robotics-1-RoboCasa/blob/82b7c2210c1a39fca4a87e681cffbbed134ccde0/README.md#robocasa-evaluation)
+
+### Check model and GPU requirements
+
+Open the model profile for parameter count, inputs, supported arms, license and linked weights where published. Checkpoint inventory gives its revision, file count, size in decimal GB, and the tensor parameter count when available. The Foundation training section lists the actual pinned code and training assets, supported modes, minimum GPU count and configured memory requirements in GiB. Use the hardware-fit estimates for screening, then inspect the selected recipe and GPU inventory before submission. A reference bound, an estimate and a measured training run answer different questions. [Foundation training guide](#chapter-foundation-training)
+
+### Run a lab benchmark
+
+1. Select the active workspace and a lab suite. The list uses eligible checkpoints that the signed-in account can access. As an editor, choose **Run benchmark**, select the checkpoint and GPU, check the evaluation settings and submit. Follow the run for progress, errors and the saved report.
+2. **LIBERO · held-out action prediction** evaluates OpenVLA's base and adapted predictions against the same pinned demonstration frames. **π0.5 · LIBERO held-out continuous actions** requires a compatible π0.5 LIBERO checkpoint. Its configured protocol evaluates a separate episode at frames 0, 141 and 283 with fixed noise and denoising settings. Translation RMSE uses native controller units, with lower values indicating closer action predictions. These offline scores measure action prediction. Robot task success needs rollout episodes with an evaluator verdict. [OpenVLA protocol](https://github.com/ray-ruisun/DOZO/blob/main/configs/evaluation/libero-heldout-actions.json) · [π0.5 protocol](https://github.com/ray-ruisun/DOZO/blob/main/configs/evaluation/pi05-libero-heldout-actions.json)
+3. Open **Run** or **Report** to inspect the checkpoint, metric and observed sample or episode count. The lab board ranks the latest comparable run per checkpoint within an identical protocol and metric. Earlier attempts remain available, including failures, cancellations and rows with insufficient evidence. Public benchmark scores and workspace evaluation results have separate boards.
+
+### Refresh and review sources
+
+A signed-in viewer can read public measurements and permitted lab results. An editor can select **Refresh results → Pull all now**, follow per-source progress or stop a pull. Sources with table readers re-extract the scores. Other sources update metadata such as model revision or parameter count. A source error preserves its last usable measurements. Packaged publisher snapshots with reproducible evidence can appear in the reference ranking immediately. **Review** records a separate administrator decision to confirm a snapshot, accept a detected change or keep the previous value. **Change log** records the reviewer and decision time.
+
+A changed document revision, document digest or trial count can change which experiments are comparable. Accepting the new score saves its evidence and places it in the contextual results until the reference protocol is registered for that document. A failed or incomplete table leaves the previous scores available and the pull continues with other sources. Newly accepted parameter counts link to their pinned model metadata. A successful pull that finds the field has been withdrawn clears its pending proposal.
+
+Families, logos, source identity, reported values and benchmark protocols live in `configs/model_arena/registry.json`. Table selectors and transport settings live in `configs/model_arena/extractors.json`. Defaults allow 12 seconds per request and up to 4,000,000 bytes per source document. After a successful table pull, the research host preserves the document bytes under `var/dozo/arena/snapshots/<sha256>` and stores the current measurements, pending changes and review history in `var/dozo/arena/state.json`. Closing a browser leaves these records intact.
+
+## Research assistant
+
+Under **Experiments → Research assistant**, compare arena results, inspect runs or draft a workspace file. Press **⌘J** or **Ctrl+J** to open the floating window on another page. [Using the research assistant](#chapter-research-assistant) · [Open assistant](/workbench/#assistant)
+
+## Manage experiments
+
+Open **Run history → Scene recordings** to find authored scene runs across projects. Search by scene name, run ID or state. **Open replay** returns to the exact saved scene version and recording. The **Checkpoints** page shows stored model files, their sizes, training metrics and evaluations linked to each model. Tags, favorites and filters help find a model again. Moving weights to Trash keeps its run history. Permanent deletion is available from Trash for eligible weights and requires a separate confirmation. The **Settings** button opens a dialog over the current workspace. Local display preferences and shared research defaults take effect on manual save. [Scene file and online library guide](#chapter-scene-studio) · [Research defaults](#chapter-research-config)
+
+
+In **Spatial**, the point count reports the depth stream. The neighboring arm status identifies a URDF or STL file that is still loading. The browser retries interrupted downloads and displays the arms when all meshes are ready. The research host serves the model meshes and relays live camera and telemetry requests to the Jetson.
+
+### Register lab hardware
+
+As a platform administrator, open **Device connections → Hardware inventory**. In **Models**, register a model once with its manufacturer, model name and category. In **Devices**, assign an individual specimen its own stable ID, model, experiment role, interface and optional serial or asset tag. A device can be registered offline. An existing model can be removed after its devices have been removed or reassigned.
+
+Choose a known monitor stream to display the device's live status. For a USB device, open **USB discovery**, choose **Refresh** and register the detected device or select its USB observation source when editing a registration. A USB scan reads Linux descriptors on the Jetson; the displayed timestamp records when a device was seen. Its binding includes the physical port, so update the link after moving the cable. An unlinked device shows **Registered**. A custom model records inventory metadata; sensor acquisition, motion and scene geometry each require a compatible driver or asset.
+
+The research host stores records, revision checks and audit events in the account database. Concurrent changes require a refresh. Hardware registration changes inventory metadata only.
+
+## Loading and synchronizing a page
+
+The page frame and table headers appear first. Individual sections fill as their data arrives. Returning to a recently opened catalog reuses the current workspace snapshot until its next check. Reload the browser to request the current page immediately. A temporary service outage keeps the last readable results and the open form. Confirmed permission changes and session expiry clear private data. Idle lists synchronize at their configured intervals. Active runs and device telemetry use their faster update rates.
+
+
+---
+
+<a id="chapter-research-assistant"></a>
+
+# Research assistant
+
+Select **Experiments → Research assistant** in the sidebar (or the phone menu) for the full conversation workspace. The launcher is hidden on the assistant page. Other pages read only personal launcher preferences until you open a conversation. Conversation lists use saved summaries.
+
+Open the floating assistant with the launcher at the lower right, **⌘J** on macOS or **Ctrl+J** on Windows and Linux. **Minimize** returns to the page and keeps your draft. **Maximize** expands the same conversation, and **Restore window** returns it to its floating size. Select **Open full chat** in the window for conversation history and assistant **Settings**. Under **Launcher**, **Floating window position** controls where the open window sits on desktop, and **Assistant figure** chooses the robot shown on the launcher, the window and replies: **Arm bot** (the default) or **Antenna bot**. Its eyes and iris cube show what RA is doing: they look up and the cube turns while it works, and the cube turns amber when an action waits for your approval.
+
+[View the robot figures, states and sizes](https://github.com/ray-ruisun/DOZO/blob/main/design/prototype/RAIcon.dc.html).
+
+## Start a conversation
+
+1. Select your workspace. Under **Settings → Providers**, an editor enables a hosted provider and clicks **Save key**. The gateway uses that credential to fetch the provider’s model list. Check the models workspace members can use.
+2. Under **Models**, select a provider and an enabled model separately for the full page and the floating window, then click **Save**. For **Local**, an editor selects an approved server URL. Enter the exact model ID served by that endpoint. Use the pencil to edit a saved ID.
+3. Open the Model arena and ask “Compare the published LIBERO results for the two selected models. Include protocol, episodes and source.” Open the page context preview in the window to inspect which visible headings, table cells and selection will accompany the message. You can disable page reading for that turn.
+4. Follow the transcript as each tool is requested or completed. Expand a tool to inspect its arguments. A comparison can appear as a sortable table with CSV export, chart, metrics, plan, code, diff, resource link or JSON. A structured format without a dedicated view can be downloaded as JSON.
+5. Reopen the conversation in the same account and workspace to see its results and approval history. Pin to keep it across retention cleanups, branch at a user turn to explore another prompt, or stop the running turn.
+
+Press **Enter** to send or **Shift+Enter** for a new line. In the window, **What is sent** previews the selected context, including up to three visible tables. Select a cell or text and choose **Ask RA about this** to send a question about the selection. A running task continues when the window closes. Personal retention can be 30 days, 180 days or unlimited.
+
+### Connect FLock
+
+FLock is enabled by default under **Settings → Providers**. A workspace editor can enable it again if needed. Enter the workspace's FLock API key in the FLock card and click **Save key**. The card shows a masked key hint. The gateway sends FLock requests to the fixed endpoint `https://api.flock.io/v1`.
+
+Check the FLock model IDs your workspace needs. Select **FLock** under **Full-page conversations**, **The window on a page**, or both. Choose each surface’s model and click **Save**.
+
+The provider card shows the last successful update. At startup the Simulation Computer imports missing directories for enabled hosted providers with saved workspace keys. A single background worker checks every minute and refreshes lists after 24 hours, even with all browsers closed. A failed request retries after five minutes, then doubles its delay up to 24 hours. **Refresh models** checks immediately. Opening settings reads the saved directory. A failed refresh keeps the last successful list for the same key. Replacing or removing a key clears that credential’s directory. An empty list or a disabled model prevents new turns using that model. The first catalog preselects the profile’s chat and window models when available. An editor’s explicit selection takes precedence.
+
+Tools follow their workspace permission. By default, reading a workspace file or fetching a web page asks for approval. Arena comparisons use the same workspace-filtered snapshot as the arena page when available.
+
+## Save and revise a research script
+
+Ask “Create a Python script named summarize.py that calculates mean success by task from this workspace CSV. Show me the proposed content.” RA can find active workspace datasets and files, request a text file by ID, and propose saving a text artifact. Open the tool arguments, read the file name and exact content, then choose **Approve** or **Deny**. The transcript includes a download link and a receipt with file ID, size and SHA-256. The script is also available through **Account & access → Resources**.
+
+To revise the script, ask RA to read its file ID and save a revision. It must name the original ID and its SHA-256. The new file has its own ID. The receipt links the versions and both stay available. Editors can also ask RA to rename, archive or restore a file. File changes always require review. Viewers can inspect permitted data. Roles, current workspace, tool permissions and the login session are checked again before approved actions run.
+
+Artifacts are stored as downloads. RA has no host shell or physical robot control. Execute experiments through the platform's existing simulation, training or hardware workflows. Workspace text tools accept UTF-8 files up to 24,576 bytes by default.
+
+## Settings, cost and recovery
+
+| Scope | Controls |
+| --- | --- |
+| Workspace editor | Enabled providers and models, provider keys, local endpoint, tool permissions, instructions, concurrent tasks, reported spend and steps per task |
+| Personal in this workspace | Models for each surface, thinking preference, output token limit, context, launcher and retention |
+| Deployment operator | Approved local endpoints, worker installation, turn deadline, file and approval limits in the assistant deployment profile |
+
+Use **Save** to apply personal and workspace settings together. If another window saved first, reload and reapply the intended changes. Saving a provider key uses its own button. The server returns the final four characters as a hint for keys longer than eight characters. A configured provider can receive the prompt, selected context and tool results. Keep private material out of shared prompts. Page capture excludes forms and the access and settings pages.
+
+Input-token totals include uncached input, cache reads and cache writes. Spend is an estimate from reported usage and known model prices, shown per member, workspace and UTC day. Unlisted models and local endpoints have no verified price. Concurrent or already issued provider requests may complete after the threshold. Configure a billing cap with the provider for a contractual limit.
+
+An expired approval is denied. A gateway restart interrupts an active turn and preserves previously recorded events. Confirm the receipt or visible file before retrying an interrupted change. Conversations and settings are kept on the Simulation Computer. RA's server directory is `var/dozo/ra` under the configured data root. Workspace files use the standard resource catalog and its audit trail. Back up both along with the rest of the platform's persisted state.
+
+## Runtime maintenance
+
+RA requires Node.js 22.19.0 or newer on the Simulation Computer with the current pinned release. The assistant's readiness indicator checks the installed executable. If the system interpreter is older, install a compatible Node distribution under the laboratory software root, set the gateway service's `DOZO_RA_NODE` to its absolute `bin/node` path and restart the gateway. The authenticated assistant settings response includes `agent.ready`, `agent.node_version` and the runtime floor in `agent.minimum_node_version`.
+
+The project checks for upstream runtime updates weekly and groups the two runtime packages in one review. CI verifies their package checksums, common source revision and runtime requirement before testing chat and tool execution. For a local source inspection, run `python3 dozo/assistant/runtime/upstream.py --checkout /tmp/dozo-ra-source` from the repository, using a new directory. Publishing an accepted update uses the normal platform release procedure.
+
+## Learn from a failed simulation
+
+In a workspace containing a Real-to-World family, ask RA to “show the failed development rollouts in this family.” The **Inspect world development evidence** tool returns accessible development receipts and their native metrics. Prospective evaluation outcomes, physical trials and raw camera images stay outside this tool.
+
+To test a specific hypothesis, ask RA to create a candidate family from a named failed development run. For example, request four layouts with a 0.015 m XY variation and seed 42, and explain which kind of failed approach this variation should address. **Create a candidate world revision** uses the workspace editor's permissions and defaults to **Ask**. DOZO rechecks the native result, retains the exact capture and reference scene, and stores a new immutable family. The candidate records the parent, task, checkpoint and native report digest together with the proposed change and its applicability. Identical retries reopen the same candidate. Review and test it in Scene Studio against independent layouts. A candidate's saved status records a hypothesis; its measured effectiveness belongs to a separate evaluation.
+
+Use **Recall a validated manipulation procedure** to search verified development skill cards visible to your workspace. Include scene and robot tags when known, and narrow the search by manipulation phases or objects.
+
+
+---
+
+<a id="chapter-foundation-training"></a>
+
+# Train a published robot foundation model
+
+Open **Training → Foundation models**. Choose **Pre-training** or **Fine-tuning**, then a model and a registered dataset. The page displays the publisher's implementation, initial weights, data contract, hardware guidance and readiness checks. Open **Training parameters** to change the update count, batch size or save interval for this job. The form validates the overrides against the chosen dataset and selected GPUs. Submit with an editor account in the dataset's workspace. Use the run detail to inspect the native log, stop the worker and retrieve the original checkpoint files after successful training.
+
+| Release | Published training stages in DOZO | Initial model and authoritative implementation |
+| --- | --- | --- |
+| MolmoAct 2 | Pre-training and fine-tuning | The action pretraining stage initializes from Molmo2-ER. Downstream fine-tuning initializes from MolmoAct2. The action tokenizer and processing assets follow the selected stage. [Ai2 experiment code](https://github.com/allenai/molmoact2/tree/6070080a20321b4f498ab30f28e1d09ac465edb7/experiments) · [Molmo2-ER](https://huggingface.co/allenai/Molmo2-ER) · [MolmoAct2](https://huggingface.co/allenai/MolmoAct2) |
+| Xiaomi-Robotics-1 | Fine-tuning | XR1's released post-training code loads the 5B model and a separate pinned visual/text processor. Use native XR1 annotations, synchronized video and action statistics. [Xiaomi implementation](https://github.com/XiaomiRobotics/Xiaomi-Robotics-1/tree/0dd7aef8dc87296246aae812a1f59ccb708e5546/xr1) · [5B checkpoint](https://huggingface.co/XiaomiRobotics/Xiaomi-Robotics-1-5B) |
+| π0.5 | Fine-tuning | The adapter starts from Physical Intelligence's JAX/Orbax checkpoint. Google Cloud Storage object generations pin the distributed model files. Data must match the selected openpi robot and normalization mapping. [Official openpi code and checkpoint table](https://github.com/Physical-Intelligence/openpi/tree/215abfb217dbac7d5f1273282331b9b1866c0479) · [Official base checkpoint](https://console.cloud.google.com/storage/browser/openpi-assets/checkpoints/pi05_base) |
+| WALL-OSS-1.0 | Catalog entry awaiting release | As of 25 November 2026 the publisher announced the full model and separately published RoboDojo Lite checkpoints. The exact flagship weights and a matching public training entry point could not be verified. The page links the distinct Lite releases. [Flagship announcement](https://x2robot.com/blogs/wall-oss-1-en/) · [Publisher model catalog](https://huggingface.co/x-square-robot) |
+
+### Prepare the research host
+
+Use the installed research Python from `/opt/dozo/current/runtime`. The preparation CLI checks out an immutable commit and downloads the files selected by the model registration. Separate training environments let the three native stacks use their own Torch, JAX, CUDA extensions and dataset readers. The run supervisor still owns GPU admission, deadlines, cancellation and workspace permissions. The operator's binding is the point where data becomes available to a workspace.
+
+```sh
+cd /opt/dozo/current/runtime
+.venv/bin/python -m dozo.robot_learning.training.publisher list
+.venv/bin/python -m dozo.robot_learning.training.publisher prepare xiaomi-robotics-1 --stage finetune
+.venv/bin/python -m dozo.robot_learning.training.publisher runtime xiaomi-robotics-1
+.venv/bin/python -m dozo.robot_learning.training.publisher --root /opt/dozo/current bind xiaomi-robotics-1 \
+  --stage finetune --workspace legacy --id xr1-posttrain-demo \
+  --label 'Xiaomi official post-training demo' \
+  --dataset /opt/dozo/foundation/datasets/xr1-posttrain-demo
+.venv/bin/python -m dozo.robot_learning.training.publisher --root /opt/dozo/current status xiaomi-robotics-1 \
+  --stage finetune --workspace legacy --dataset xr1-posttrain-demo
+```
+
+Follow the model's `runtime_setup` instructions before running the runtime check. The command imports the registered dependencies from the isolated environment and writes a receipt. For π0.5 provisioning, the preparation interpreter needs `google-crc32c` to validate composite Google Cloud Storage objects. The runtime verifies all trained inputs against locally sealed SHA-256 digests before starting a native process. Pass `--source-only` to prepare just the algorithm checkout. Use `--settings /path/to/recipe.json` with bind to select model-specific parameters. A changed binding needs a fresh dataset ID. Use separate datasets for held-out evaluation.
+
+| Location or field | Meaning and example |
+| --- | --- |
+| research/foundation-runtime.json | The central runtime profile sets home (the persistent model store, default /opt/dozo/foundation) and download_workers (parallel file transfers, default 3). Back up workspace-owned datasets on independent storage in addition to the DOZO state backup. |
+| sources / environments | Both paths are keyed by model ID and Git commit. The native interpreter lives under environments/MODEL/COMMIT/bin/python. A different commit gets a separate environment. |
+| weights / binding | Weights are keyed by model ID, weight ID and publisher revision. Dataset bindings live in var/dozo/foundation/bindings inside the research installation. They record the workspace, model, stage, absolute dataset path, settings and a digest over relative paths and file contents. |
+| stage settings | Each model registration provides the required input format, hardware guidance, output weight patterns and example training settings. Select physical GPUs and the wall-time budget when submitting. Data layout, camera order, units, action dimensions and normalization are model-specific. |
+| outputs | Each run records both configuration revisions, publisher and dataset identities, actual GPU UUIDs and termination reason. Native files and console logs belong to the run. The archive is complete only after the native trainer succeeds and the registered weight files are present. |
+
+Use the per-model registrations for exact revisions, dependencies and settings. [XR1 registration](https://github.com/ray-ruisun/DOZO/blob/main/configs/research/foundation/xiaomi-robotics-1.json) · [MolmoAct 2 registration](https://github.com/ray-ruisun/DOZO/blob/main/configs/research/foundation/molmoact2.json) · [π0.5 registration](https://github.com/ray-ruisun/DOZO/blob/main/configs/research/foundation/pi05.json) · [WALL release status](https://github.com/ray-ruisun/DOZO/blob/main/configs/research/foundation/wall-oss-1.json)
+
+### Rebuild the native environments
+
+Run these commands from the installed research package. Each installer uses the same model ID and Git revision as the web catalog. On the lab host the default administrator workspace is **Existing lab resources** (ID `legacy`). Operators can register other datasets under their own workspace IDs.
+
+```sh
+cd /opt/dozo/current/runtime
+.venv/bin/python -m dozo.robot_learning.training.publisher prepare pi05 --source-only
+.venv/bin/python -m dozo.robot_learning.training.publisher.setup.native_linux pi05 --uv ~/.local/bin/uv
+.venv/bin/python -m dozo.robot_learning.training.publisher runtime pi05
+.venv/bin/python -m dozo.robot_learning.training.publisher prepare molmoact2 --source-only
+.venv/bin/python -m dozo.robot_learning.training.publisher.setup.native_linux molmoact2 --uv ~/.local/bin/uv
+.venv/bin/python -m dozo.robot_learning.training.publisher runtime molmoact2
+.venv/bin/python -m dozo.robot_learning.training.publisher prepare xiaomi-robotics-1 --source-only
+bash dozo/robot_learning/training/publisher/setup/xiaomi_robotics_1.sh
+```
+
+The `prepare MODEL --stage STAGE` command also downloads and verifies the corresponding weights. XR1 uses its publisher checkpoint and Qwen processor. Ai2 uses different initial weights for the two stages. The full GCS inventory for π0.5 includes its tokenizer. A failed byte comparison identifies the affected file and prevents training.
+
+The research host has an isolated preparation interpreter for the content checks. Recreate it with the following commands.
+
+```sh
+cd /opt/dozo/current/runtime
+prep=/opt/dozo/foundation/tools/prepare
+~/.local/bin/uv venv --allow-existing --python .venv/bin/python "$prep"
+~/.local/bin/uv pip install --python "$prep/bin/python" 'numpy==2.5.5' 'google-crc32c==1.7.1'
+"$prep/bin/python" -m dozo.robot_learning.training.publisher prepare pi05 --stage finetune
+```
+
+### Register a dataset and tune a run
+
+The π0.5 adapter accepts LeRobot v2.0 or v2.1. A registered LIBERO episode supplies two RGB cameras plus an 8-component float32 state and 7-component float32 action. Its native loader creates a ten-step action window. A minimal binding settings file for a two-update infrastructure check follows.
+
+```json
+{"tuning":"lora","steps":2,"batch_size":1,"save_interval":1,"seed":42,"memory_fraction":0.95}
+```
+
+Use `--settings settings.json` when binding this dataset. In the web form, **Steps** controls the number of optimizer updates, **Batch size** controls the global batch and **Save interval** controls periodic checkpoints. **Seed** controls initialization and data order. **Memory fraction** limits JAX’s allocator. **Tuning** selects LoRA or full-parameter training and updates the memory check. The server pins the effective settings to the run and keeps the registered defaults for subsequent runs. Loss on a training trajectory provides an optimization diagnostic. Evaluate generalization on held-out trajectories and tasks.
+
+For Ai2’s separate release-reproduction post-training stage, the publisher uses the intermediate MolmoAct2-Pretrain checkpoint. The DOZO fine-tuning entry starts from the final MolmoAct2 release. [Intermediate checkpoint](https://huggingface.co/allenai/MolmoAct2-Pretrain)
+
+For MolmoAct 2, `microbatch` is the number of examples per device per pass. The global batch must be divisible by microbatch size times GPU count. Its custom LeRobot v3 binding declares `repo_id` (for example `lab/arm-a`), ordered `camera_keys`, `state_key`, `action_key`, `horizon`, `setup_type` and `control_mode`. Those fields describe the data and robot. Register a new version when they change. The publisher pretraining mixture can be selected by setting `mixture` to `pre_post_train` and staging all constituent datasets.
+
+For XR1, `batch_size` counts examples **per GPU** and `max_steps` counts optimizer updates. `save_interval` may range from one through `max_steps`. The optional `statistics` field is a dataset-local file such as `normalize.json`. Its mean and standard deviation arrays have shape [30,60] and its two quantile arrays have shape [1,60]. The native training recipe requires more aggregate memory for just two Adam moments than a single 24 GiB RTX 3090 provides.
+
+## Choose the GPU runtime and verify recovery
+
+DOZO's current VLA queue launches the registered native interpreter and assigns visible devices through its GPU leases. Isaac already has a container launcher. For reproducible training deployments we recommend keeping the driver, admission queue and run database on the Linux host and packaging each method's training environment in a versioned image. A native virtual environment remains useful for an established site runtime or interactive debugging. A container training backend must honor the same run ID, lease, cancellation, logs and checkpoint contracts before routing web jobs to it.
+
+- Pin the image digest, code revision, framework, CUDA runtime, dataset revision and seed on the run. Check the host driver against the image's CUDA requirements. Confirm the GPU model, available memory and a real optimizer step. [CUDA driver compatibility](https://docs.nvidia.com/deploy/cuda-compatibility/latest/why-cuda-compatibility.html)
+- Assign GPU UUIDs from the scheduler. A single assigned card is normally `cuda:0` inside the job. Visibility grants access to the device; other processes can still consume its VRAM. On one 24 GiB card, select batch size, precision, accumulation and adapter tuning according to the actual model. Track peak allocated and reserved memory on representative input sizes.
+- Keep training data and base weights in read-only mounts. Mount the run's checkpoint and log directory with write access for the job's numeric user. Use an image-compatible Python, size shared memory for the data loader and collect stdout, stderr, exit status and GPU metrics under the run ID. Keep the host Docker socket outside the web process. [Docker volumes](https://docs.docker.com/engine/storage/volumes/)
+- On a multi-GPU host, reserve all requested cards together, pass exactly those devices to the job and start one worker per device. Verify NCCL communication, shared memory, global batch size and checkpoint ownership on that hardware. [PyTorch distributed launcher](https://docs.pytorch.org/docs/stable/elastic/run.html) · [NCCL troubleshooting](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/troubleshooting.html)
+
+### Single-GPU acceptance
+
+The included PyTorch probe uses synthetic observations of shape `[64, 14]` and actions of shape `[64, 7]`. It saves model and AdamW state after eight updates. A second process restores the checkpoint and must reproduce the exact weights and loss from the uninterrupted sixteenth update. Use a fresh output directory for each runtime. From a checkout:
+
+```bash
+: "${DOZO_GPU_UUID:?set the allocated GPU UUID}"
+: "${DOZO_TRAIN_PYTHON:?set the native PyTorch interpreter}"
+result=$(mktemp -d)
+for phase in start resume; do
+  CUDA_VISIBLE_DEVICES="$DOZO_GPU_UUID" "$DOZO_TRAIN_PYTHON" scripts/check_cuda_training.py "$phase" "$result/native"
+done
+```
+
+For a container, select an approved PyTorch image by digest and its Python executable. The example assumes the selected image allows the host operator's numeric user to execute Python. Some vendor images restrict interpreter access to an image-specific group. Grant that group to the job when needed and keep the result directory writable by the operator.
+
+```bash
+: "${DOZO_TRAIN_IMAGE:?set the approved image digest}"
+: "${DOZO_IMAGE_PYTHON:?set the interpreter or Python launcher inside the image}"
+for phase in start resume; do
+  docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges \
+    --gpus "device=$DOZO_GPU_UUID" --user "$(id -u):$(id -g)" --shm-size 256m \
+    -e HOME=/tmp -e NVIDIA_DRIVER_CAPABILITIES=compute,utility \
+    -v "$PWD/scripts/check_cuda_training.py:/probe.py:ro" -v "$result:/result" \
+    --entrypoint "$DOZO_IMAGE_PYTHON" "$DOZO_TRAIN_IMAGE" /probe.py "$phase" /result/container
+done
+```
+
+In an installed research release the probe is `deploy/check_cuda_training.py`. The reported memory measures this small setup check. Measure model quality, throughput and memory for the actual model, batch and dataset in a separate experiment.
+
+
+---
+
+<a id="chapter-gateway-https"></a>
+
+# Connect to your HTTPS gateway
+
+Open the browser origin configured for your installation and append `/workbench/`. For a proxy or port forward, allow the exact scheme, hostname and port in the private site profile and provide a certificate covering that hostname or IP. Anonymous HTTP bookmarks redirect to HTTPS. Use HTTPS directly for sign-in, API writes and uploads.
+
+## Establish trust
+
+If your site uses a private CA, obtain its public certificate from the administrator and confirm its fingerprint over an independent trusted channel. Configure client trust for your site using that certificate. The CA private key and gateway private key belong on the installation. Inspect the supplied public certificate with:
+
+```bash
+openssl x509 -in "$DOZO_CA_CERT" -noout -subject -fingerprint -sha256
+```
+
+For a domain you control, a reverse proxy can also serve a publicly trusted certificate. [Installation](#chapter-deployment)
+
+
+---
+
+<a id="chapter-integrations"></a>
+
+# Connect a model, algorithm, dataset or device to DOZO
+
+Open **Experiments → Integrations** on the research computer. Select the workspace first. **Registered adapters** contains executable inference versions, **Hub imports** contains downloaded files, and **Evaluation → Checkpoints** contains weights and metrics produced by training jobs.
+
+## Try a model or algorithm
+
+1. In **Registered adapters**, choose **Register adapter**. Start with the prefilled Cartesian gain example. Select a new lowercase ID and version for your own implementation. Set the manifest's `kind` to `algorithm` for a controller or `model` for a learned mapping.
+2. Specify each input and output by name, dtype, shape, ordered features, physical units and coordinate frame. The included runtime accepts one float32 state vector and returns one float32 action vector. Its dense weights have shape `[output_width, input_width]` and the bias has shape `[output_width]`.
+3. Open the new version. In **Inference input (JSON)** enter the following sample and choose **Run inference**. The supplied gain of 0.5 maps errors in metres in the robot base frame to a proposed displacement of about `[0.02, -0.01]` m in the same frame. The response includes elapsed inference time, runtime release and a digest identifying the manifest. This executes one sample on the research host. The returned numbers are available for inspection.
+
+   ```json
+   {"inputs":{"state":[0.04,-0.02]}}
+   ```
+
+4. To replace weights, change the version and register again. Archive and restore a version from its details. To implement another algorithm in Python, use the installable example, its tests and the version-pinned runtime registration procedure. Vision-language models that take images, tokens or multiple frames use a task-specific runtime. The scene and training pages keep their own supported method/recipe catalogs. [Manifest example](https://github.com/ray-ruisun/DOZO/blob/main/configs/integrations/cartesian-gain.json) · [Runtime developer guide](#chapter-inference-adapters)
+
+## Download from Hugging Face
+
+1. Open **Hub imports → Import from Hub**. Choose **Model** or **Dataset** and enter the public repository ID or repository URL. Select a branch, tag or full commit. DOZO resolves a branch or tag to its immutable commit and verifies the bytes from that commit. [Hugging Face revision semantics](https://huggingface.co/docs/huggingface_hub/guides/download)
+2. For a small first model, enter `hf-internal-testing/tiny-random-bert` and put `model.safetensors` on its own line in **File paths**. For a dataset, select `cornell-movie-review-data/rotten_tomatoes` and `test.parquet`. Leave the paths empty for all supported files. Explicit selections take exact repository paths.
+3. Click **Start import**. The research host owns the transfer. Reopen the page to find the request, its status, bytes, pinned commit and errors. In **Import details**, search the manifest by file path, inspect the SHA-256 or download a verified file. Completed snapshots with the same repository, commit and selection share storage inside that workspace.
+4. If a model repository contains a DOZO adapter manifest, import that JSON file, open the ready import, type its path under **DOZO adapter manifest in this import**, then click **Register from import**. The registered version retains the source commit, file and digest. A Hugging Face Transformers configuration by itself describes a different interface. To use downloaded weights, install the corresponding model runtime and preprocessors; to train on data, map the dataset to the training recipe's episode format.
+5. Cancel an active transfer from its details or delete a terminal import. Current defaults allow 32 GiB and 20,000 files per import, 128 GiB of snapshot data per workspace and a minimum 4 GiB of free space. Choose specific shards for larger repositories. Storage is under `/opt/dozo/current/var/dozo/hub`; each ready import shows its exact directory. The publisher's license and terms apply. This provider currently reads publicly downloadable files and leaves archives packed. [Import limits and file types](https://github.com/ray-ruisun/DOZO/blob/main/configs/project/hub.json)
+
+## Admission and reproducibility
+
+| Component | Identity and input | Output and acceptance test |
+| --- | --- | --- |
+| Inference adapter | Workspace, ID, version, kind, runtime release and validated manifest. State declares feature order, dtype, shape, units and frame. | Check a known input/output pair with a stated tolerance. Confirm the response digest and rejects for wrong shapes or nonfinite values. Save the manifest and reference example with the experiment. |
+| Model weights | Publisher, repo, immutable commit, exact files and hashes. Record a model card, license, required preprocessing, tokenizer/normalization and hardware requirements where applicable. | Verify tensor dimensions and load the weights in a compatible runtime. Use a fixed sample before running a benchmark. A ready import certifies downloaded content; a numerical test checks runtime compatibility. |
+| Training dataset | Pin source files, map one record to an episode and timestep, retain source IDs, capture times, modalities and action semantics. Specify units, frame, image encoding, split and missing-data rules. | Publish a DOZO dataset version through the matching data pipeline. For scene OpenVLA, decoded RGB has shape `[H,W,3]`; pair an instruction and a seven-component action with its source step. Record normalisation, gripper encoding, and train/held-out episode IDs. Keep the original snapshot and conversion version. [Data workflow](#chapter-data-training) · [Scene recording contract](#chapter-scene-studio) |
+| Physical device | In **Device connections → Hardware inventory**, register the manufacturer's model and category, then a device instance with stable ID, role, interface and serial or stable port identity. Link it to a recognized observation source. | For a new driver, specify transport, measurement units, coordinate frame, source timestamp and stale timeout. Test startup, reconnection, absent feedback and missing power readings. USB enumeration establishes controller presence. Verified arm supply and joint feedback are separate measurements. [Monitoring guide](#chapter-monitoring-metrics) |
+| Scene or hardware policy | Map named observations and action features to the exact task schema. Declare camera calibration, action bounds, control frequency and termination rules. | Test in the target simulator and save replay and measured results. A vector returned by standalone inference has no actuator binding. A new device protocol or actuation backend requires a reviewed driver and its own supervised commissioning. |
+
+Workspace viewers can inspect and download. Editors and administrators can register adapters, run inference and manage imports in the active workspace. Platform administrators manage hardware inventory. A device with no observation binding remains registered until its driver supplies evidence. The existing arm sources are `arm_A` (camera right) and `arm_B` (camera left); a USB discovery entry only establishes that the bus enumerated that device.
+
+Runtime and storage settings are versioned in the project. The inference registry is stored in `var/dozo/integrations/adapters.sqlite3`. To add a custom package, pin its distribution version and register its entry point in the research host release. The Hub importer handles data files and weights; Python package installation is a separate release operation. [Runtime configuration](https://github.com/ray-ruisun/DOZO/blob/main/configs/project/adapter-registry.json) · [Hardware inventory and roles](#chapter-project-operations)
+
+## Publish measurements from a new sensor
+
+In **Hardware inventory**, register a model and a device (for example, device ID `bench-scale-01`). Edit the device, choose **External observation publisher** and enter `bench-scale` as the source ID. The binding becomes `external:bench-scale`. Before publishing, include this instance in **Hardware → My devices → Live in system** and save. The device ID selects the URL; the bound source identifies the publisher. A workcell editor or admin can send samples. A workcell viewer can open **Integrations → Hardware telemetry** or read the observations API. Use a synchronized source clock. The research host stores the latest accepted sample across restarts and calculates expiry from capture time.
+
+For an already signed-in HTTP session in Python, send a sample as follows. Set `origin` to your DOZO origin and `session` to your authenticated requests session. In an actual driver, use the capture time and the sensor's measured values.
+
+```python
+import time
+
+sample = {
+    "source": "external:bench-scale",
+    "sampled_at": time.time(),
+    "ttl_s": 5,
+    "frame": "bench",
+    "measurements": {
+        "mass": {"value": 0.42, "unit": "kg"},
+        "force": {"value": [0, 0, 4.12], "unit": "N"},
+    },
+}
+path = "/api/hardware/observations/bench-scale-01"
+response = session.post(origin + path, json=sample, headers={
+    "Origin": origin, "X-Dozo-Workspace": "workcell",
+}, timeout=5)
+response.raise_for_status()
+print(session.get(origin + path, timeout=5).json()["state"])
+```
+
+The example reports a scalar mass and a three-component force in the bench frame. New samples advance the timestamp. Retrying the same sample is idempotent. Keep the names, units, frame and vector widths consistent with the device's binding. Stop publishing for five seconds and refresh: the device becomes **Expired**, with its last measurement available for diagnosis. By default the endpoint accepts at most 32 channels, 64 values per vector, a 16 KiB body and a 300 s expiry. This endpoint stores measurements only. [Hardware limits](https://github.com/ray-ruisun/DOZO/blob/main/configs/project/hardware-observations.json)
+
+### Try a pretrained sentence encoder
+
+Under **Hub imports → Import from Hub**, select **Model** and enter `sentence-transformers/paraphrase-MiniLM-L3-v2`. Use revision `4ca70771034acceecb2e72475f72050fcdde4ddc` and paste these paths, one per line, to import the Safetensors version with its tokenizer and pooling configuration.
+
+```text
+1_Pooling/config.json
+README.md
+config.json
+config_sentence_transformers.json
+model.safetensors
+modules.json
+sentence_bert_config.json
+special_tokens_map.json
+tokenizer.json
+tokenizer_config.json
+vocab.txt
+```
+
+
+### Hub snapshot integrity
+
+Each imported file has a stored SHA-256 digest. The first read verifies the complete file on the same descriptor used to serve it. Subsequent ranges reuse that verification while the file identity, length and modification metadata match. Reusing a pinned snapshot verifies the selection. If verification fails, every ready import referencing that workspace snapshot records the error. Submit the same repository, commit and file selection to repair it. The worker verifies the replacement before restoring the original import references.
+
+See the [robot-learning guide](https://github.com/ray-ruisun/DOZO/blob/main/dozo/robot_learning/README.md) for policy registration, managed training, scene decisions and supervised station capabilities.
+
+
+---
+
+<a id="chapter-inference-adapters"></a>
+
+# Register and test an inference adapter
+
+DOZO's integration registry runs one numerical sample on the research host. Use it to check a model's exported weights or your algorithm's numerical behavior before connecting it to a training, simulation or physical execution path. The registered manifest records input and output semantics, runtime release, creator, creation time and a SHA-256 digest. [Runnable manifest](https://github.com/ray-ruisun/DOZO/blob/main/configs/integrations/cartesian-gain.json)
+
+## Register a first version
+
+1. Sign in and select the workspace that should own the version. Open **Integrations → Registered adapters → Register adapter**.
+2. Start with the Cartesian gain example. It maps signed Cartesian errors in metres to proposed offsets in the same coordinate frame. Save the manifest and open its record.
+3. Enter one input sample and run offline inference. The sample below should produce approximately 0.02 and −0.01 metres. JSON contains decimal representations of float32 results.
+
+```json
+{"inputs":{"state":[0.04,-0.02]}}
+```
+
+For a Hub model, include the inference manifest in its repository, import the JSON file into the same workspace, open the completed import, then select the file and register it. DOZO verifies its file digest and saves the originating repository, immutable commit and file SHA-256. The registry also keeps its own validated manifest, so removing the download later preserves the registered version. Standard Hugging Face model or tokenizer configuration files require a model-specific runtime before they can be used for prediction.
+
+### Transformer and OpenVLA checkpoints
+
+Hub import can store a supported transformer's weight shards and configuration at a pinned commit. The bundled adapter accepts numeric vectors and JSON dense weights. A downloaded safetensors shard, image, prompt or arbitrary transformer checkpoint cannot be passed to this vector endpoint. For the existing OpenVLA track, use its pinned processor, model implementation, checkpoint and normalization statistics. Its native single-image runner preprocesses RGB and instruction tensors and decodes action tokens. For a different VLA, add its reviewed loader to an appropriate compute worker, specify image conventions, tokenization and action scaling, validate a held-out observation against the reference, and wire that runtime into the relevant recipe or scene connector. [OpenVLA runner](https://github.com/ray-ruisun/DOZO/blob/main/dozo/robot_learning/policies/vla/openvla/openvla_inference.py) · [OpenVLA training and evaluation](#chapter-openvla-finetune)
+
+### Manifest fields
+
+| Field | Meaning and example |
+| --- | --- |
+| `schema_version` | Integer schema identifier, currently `1`. |
+| `id`, `version` | A lowercase ID starting with a letter and a numeric major.minor.patch version, e.g. `cartesian-gain` and `1.0.0`. A changed manifest or source needs a new version. |
+| `name`, `kind`, `adapter` | Display name, inventory category (`model` or `algorithm`) and installed runtime ID, e.g. `dense_numpy_v1`. The category is for discovery. The runtime implements prediction. |
+| `inputs`, `outputs` | Each contains one named tensor, e.g. `state` or `action`. Use a fixed shape such as `[2]` with `dtype: "float32"`. Each request contains a single sample. |
+| `features` | Distinct component labels in tensor order, e.g. `["error_x","error_y"]`. |
+| `units`, `frame` | Supply one unit label per component, e.g. `["m","m"]`, and one frame label such as `robot_base`. Use `1` as a string for dimensionless quantities. The caller supplies data in the declared units and coordinate frame. |
+| `parameters` | Runtime-specific JSON. For the dense runtime, `layers` is an ordered array. Each layer supplies `weights[O,I]`, `bias[O]` and `activation`. For example a 2 × 2 diagonal matrix with 0.5 on the diagonal halves both inputs. |
+
+Each dense layer evaluates `W @ x + b` and applies `identity`, `relu` or `tanh`. The last dimension must match the output contract. Booleans, numeric strings, missing components, extra input names, nonfinite numbers and output shape mismatches fail validation. The inference call returns a proposed numerical output, with no route to an actuator.
+
+## Bring a trained PyTorch model
+
+In a DOZO checkout, call the [exporter](https://github.com/ray-ruisun/DOZO/blob/main/examples/adapters/export_torch_dense.py) from your training process with the fitted model already in memory. It accepts a float32 PyTorch Linear or flat Sequential MLP of Linear layers with optional ReLU or Tanh activations. A bias-free layer receives a zero bias. The exported manifest contains trained weights and runs via NumPy on the research host. The only process that requires PyTorch is the exporter. Hooks and unsupported transforms are rejected.
+
+The example assumes your model has two inputs and two outputs. Replace the template's shape, feature names, units and coordinate frame with the actual training contract before exporting; record normalization in your preprocessing or incorporate it in the affine weights.
+
+```python
+import json
+from pathlib import Path
+
+from examples.adapters.export_torch_dense import export_dense
+
+contract = json.loads(Path("configs/integrations/cartesian-gain.json").read_text())
+contract.update(id="learned-offset", name="Learned offset", version="1.0.0")
+manifest = export_dense(trained_model.eval(), contract)
+Path("adapter.json").write_text(json.dumps(manifest, separators=(",", ":"), allow_nan=False))
+```
+
+Register the resulting JSON or include it in a Hub model repository. The [reference test](https://github.com/ray-ruisun/DOZO/blob/main/tests/test_torch_dense_export.py) fits a 2 → 4 → 2 network with SGD, exports its weights in [out, in] order and compares the DOZO prediction with native PyTorch on 32 held-out vectors (absolute and relative tolerance 1e−6). Repeat this comparison on representative data for each new model.
+
+## Implement a new algorithm
+
+The [band controller package](https://github.com/ray-ruisun/DOZO/blob/main/examples/adapters/band-controller) implements a reviewed runtime. It uses a component-wise dead band, proportional gain and maximum absolute step. For its [example manifest](https://github.com/ray-ruisun/DOZO/blob/main/examples/adapters/band-controller/manifest.json), inputs of 0.004 m and −0.3 m yield 0 m and approximately −0.01 m.
+
+1. Implement `label`, `validate(parameters, input_width, output_width, limits)` and `predict(parameters, state)`. Validation must reject unknown, malformed or excessive parameters and incompatible widths. Prediction receives one finite NumPy float32 array of shape `[I]`. Return one finite NumPy float32 array of shape `[O]`. Keep computation bounded and avoid file, network or device side effects. These plugins run inside the research service process. [Example implementation](https://github.com/ray-ruisun/DOZO/blob/main/examples/adapters/band-controller/dozo_band_controller.py)
+2. Declare the runtime ID in the package entry-point group `dozo.inference.v1`. Review the source and dependencies, then build its wheel in a checkout. The following commands assume the builder has setuptools, wheel and NumPy installed. [Package declaration](https://github.com/ray-ruisun/DOZO/blob/main/examples/adapters/band-controller/pyproject.toml)
+
+```bash
+python -m pip wheel --no-deps --no-build-isolation \
+  --wheel-dir /tmp/dozo-reviewed-wheels ./examples/adapters/band-controller
+```
+
+3. Install that reviewed wheel into the research host workbench interpreter. Append the entry below to `enabled_plugins` in the release profile, then deploy the simulation-host overlay through the normal release tool and restart `dozo-sim-viewer.service`. Confirm that the runtime is available in the integration catalog. [Adapter profile](https://github.com/ray-ruisun/DOZO/blob/main/configs/project/adapter-registry.json) · [Deployment workflow](#chapter-project-operations)
+
+```bash
+/opt/dozo/current/runtime/.venv/bin/python -m pip install --no-deps \
+  /tmp/dozo-reviewed-wheels/dozo_band_controller-1.0.0-py3-none-any.whl
+```
+
+```json
+{"id":"band_controller","distribution":"dozo-band-controller","version":"1.0.0"}
+```
+
+4. Register the example manifest in your workspace, test both sides of the dead band and inspect the recorded runtime release. Keep published plugin versions immutable and bump their versions when behavior changes. A registered manifest requires its original runtime release to predict again. Installing a different release keeps the old manifest readable.
+
+### Limits and permissions
+
+| Profile key | Default | Scope |
+| --- | ---: | --- |
+| `max_manifest_bytes` | 1,048,576 | Maximum request size, imported adapter JSON file size and stored canonical manifest size in bytes. |
+| `max_workspace_bytes` | 33,554,432 | Sum of stored manifest bytes per workspace, including archived versions. |
+| `max_versions_per_workspace` | 256 | Maximum number of stored versions per workspace. |
+| `max_vector_width` | 256 | Maximum component count of an input, output or dense hidden layer. |
+| `max_dense_layers` | 8 | Maximum layer count for the bundled dense runtime. |
+| `max_dense_parameters` | 65,536 | Sum of all dense weight and bias elements in one manifest. |
+| `enabled_plugins` | `dozo-radial-step==1.0.0` | Allowlisted package pins on this installation. Each pin supplies the runtime ID, distribution name and exact version. |
+
+Workspace viewers can inspect entries and their manifests. Editors and administrators can register, predict, archive and restore versions. Only platform administrators can permanently delete an archived version, with its exact digest. Switch to the owning workspace before managing its records. Workspace retirement requires removing all owned adapter versions and Hub imports. The durable registry is under `var/dozo/integrations/adapters.sqlite3` in the research deployment root.
+
+### HTTP interface
+
+All routes start at `/api/integrations/adapters`. Mutations use the session cookie, the workbench origin, `Content-Type: application/json` and `X-Workcell-Action: adapter`. Set `X-Dozo-Workspace` to the selected workspace to reject stale-tab requests.
+
+| Method and suffix | Request or response |
+| --- | --- |
+| GET base | Inventory, supported runtimes and their availability, edit access, example manifest. |
+| POST base | Supply the complete manifest or `{"import_id":"hub-…","path":"adapter.json"}`. A new version returns 201. Retrying identical content and provenance returns 200. |
+| GET `/{id}/{version}` | Returns registration metadata and the exact manifest. |
+| POST `/{id}/{version}/predict` | Supply `{"inputs":{"state":[0.04,-0.02]}}`. Returns named outputs, digest, runtime release and elapsed inference time in milliseconds. |
+| POST `/{id}/{version}/archive` or `/restore` | Supply `{}`. Archived versions retain their metadata and parameters. Restore them to run inference again. |
+| POST `/{id}/{version}/delete` | Administrators confirm an archived version with `{"digest":"<full manifest SHA-256>"}`. |
+
+Training recipes and simulated rollouts have separate dataset, action, resource and execution contracts. To connect an adapter to these workflows, validate the relevant observation stream, action ordering, control frequency, unit conversions, coordinate transforms and task evaluation criteria in the corresponding connector. [Recipe registry](https://github.com/ray-ruisun/DOZO/blob/main/dozo/training/recipes.py) · [Simulation modules](https://github.com/ray-ruisun/DOZO/blob/main/dozo/simulation)
+
+## Run a custom three-dimensional algorithm
+
+Open **Integrations → Registered adapters → Register adapter**. Under **Manifest template**, select **Radial Cartesian step** and click **Register version**. Open that version and choose **Run inference** after entering this input.
+
+```json
+{"inputs":{"state":[0.03,0.04,0]}}
+```
+
+This Python plugin uses a spherical deadband and preserves direction. For a position error of length `r`, it proposes a displacement of length `min(max_step_m, gain * max(r - deadband_m, 0))`. The default deadband is 2 mm, the gain is 0.5 and the maximum total step is 10 mm. The example output is approximately `[0.006,0.008,0]` metres. An 8 mm error along X gives 3 mm, and an error inside the deadband gives zero. Both vectors are XYZ float32 values in the robot base frame. Its optional `validate_io(inputs, outputs)` hook checks names, feature order, frame and units during registration and prediction. Inference here only computes a proposed displacement.
+
+The research host release stages the reviewed Python source in `deploy/plugins/radial-step`, installs the pinned package in the workbench virtual environment and checks the installed entry point and source digest. The manifest is available at `configs/integrations/radial-step.json` on the research host. Registering it creates a version in the selected workspace. [Plugin source](https://github.com/ray-ruisun/DOZO/blob/main/examples/adapters/radial-step/dozo_radial_step.py) · [Editable manifest](https://github.com/ray-ruisun/DOZO/blob/main/examples/adapters/radial-step/manifest.json)
+
+
+---
+
+<a id="chapter-scene-studio"></a>
+
+# Scene Studio
+
+From **Run history → Scene recordings**, filter **All experiments** to **Policy test** or search the checkpoint ID, scene name or task outcome. The row links to the training run and the replay. A completed evaluation can show **Task failed** when the simulated robot misses the goal.
+
+Open **Simulation → Scene editor**. Start with an empty floor, drag a robot and props into place, save a revision and run it on the research host. The scene editor and live robot monitor have separate coordinate frames. A saved simulation has its own robot bases, camera and physics history. [Direct RTX workspace](/workbench/?studio=scene#simulation) · [Chinese manual](https://github.com/ray-ruisun/DOZO/blob/main/docs/scene-studio.zh-CN.md)
+
+## Build and run a workcell
+
+1. Click **New scene** and enter a name. The editor opens a Z-up world with an implicit ground plane. Drag **Table platform** to the floor and **RoArm-M3** onto the table. On a touch screen or keyboard, use the asset's place button and the numeric inspector for precise placement. Drag the background to orbit, scroll to zoom, and use the object list to select a partially hidden item.
+2. Add **Yellow cube**. To add the real NVIDIA carton, choose **White corrugated box** in **Asset library**, download the package if prompted, then place it on the table. Use the transform handles to move, rotate or scale the selection. Translation is in world metres. Rotation is roll, pitch, yaw in degrees. The position anchor is the bottom centre before rotation. The RoArm anchor is its URDF base. The robot stays at unit scale to preserve its joint geometry.
+3. Click **Save scene**. Open an earlier arrangement with **Open scene**. Saving edited placements creates another content-addressed revision. A run stores the selected revision, asset pins, simulator settings and selected robot. You can share the URL after opening a saved version.
+4. Under **Scene simulation**, choose **Isaac Sim → Physics preview → Run simulation**. Watch the latest frame from the native simulator. After completion, open the replay, native scene and report. The editor camera only changes your authoring view. The run camera is calculated from the placed objects and the runtime camera profile.
+5. To record labeled data, choose **Record robot demonstrations**, select the robot and click **Run simulation** again. Choose the default seeded sweep or the yellow cube grasp task. The physics engine measures tool displacement. Other robot instances keep their own bases and home positions. When the recording completes, click **Fine-tune OpenVLA**, then **Open training run**. In **Training → Manage runs**, select that checkpoint and **Run benchmark → Scene Studio · held-out motion** to evaluate its predictions on the original held-out episode. [Training dashboard guide](#chapter-training-benchmarks)
+
+This layout reproduces the recorded four-object scene. In the transform inspector, enter the three numbers in X, Y, Z order.
+
+| Asset | Position in m | Rotation in degrees | Scale |
+| --- | --- | --- | --- |
+| Table platform | 0.05, 0, 0 | 0, 0, 0 | 1, 1, 1 |
+| RoArm-M3 | −0.12, −0.04, 0.04 | 0, 0, 10 | 1, 1, 1 |
+| White corrugated box | 0.03, 0.11, 0.05 | 0, 0, 0 | 0.15, 0.15, 0.15 |
+| Yellow cube | 0.11, 0.03, 0.045 | 0, 0, 0 | 1, 1, 1 |
+
+## Manage scene files
+
+Select **Open scene** to search by file name, folder or revision ID. Open the file row for its latest layout, or choose **Details** to rename it, assign a folder, mark it as a favorite, or open a specific entry in **Version history**. Version history shows each snapshot’s exact byte size. Its **JSON** link downloads the saved placements and asset pins. The referenced meshes stay in the asset cache. Click **Save file details** to publish metadata changes. **Save scene** records new geometry and placements as an immutable revision. **Save a copy** starts an independent file from the selected revision or your current draft.
+
+**Move to Trash** hides a file from the active list and blocks new simulation launches for its revisions. Existing simulation links, recordings and training inputs remain readable. Choose **Trash → Details → Restore file** to return it to the workspace. On upgrade, each preexisting snapshot appears as its own file because the older format did not record parent revisions.
+
+Two operators editing the same file cannot silently overwrite each other. On a conflict, the editor keeps the local draft. Use **Save a copy** to keep that draft or reopen the current version through **Open scene**. The research host stores mutable file details and revision pointers in `var/dozo/scenes/files.json` beside its immutable `definitions/` archive. Back up both together.
+
+## Bring in assets from Hugging Face
+
+Open **Simulation → Online library**, or choose **Browse online library** in the scene editor. The default search reads NVIDIA’s current catalog. Enter a public Hugging Face dataset URL or owner/name to switch publishers. Search for `crate black`. The right-hand card shows the publisher image, license, file count and package size. Choose **Preview in 3D** for the highlighted result or click a package row to load its interactive model. Searching, paging and reopening the library show publisher images until you choose a model. Drag with the left mouse button to orbit or with the right button to pan. Use the wheel to zoom. On a touchscreen, drag with one finger to orbit and two to pan or pinch. **Reset preview view** fits the whole model again. The list loads small publisher images only as rows become visible. Packages with missing images show an asset icon. **Download to library** downloads the pinned model to the research host, verifies its files and generates the local editor mesh. Once **In local library** appears, choose **Back to editor** and drag the asset into any scene. A previously installed version is reused. The commit field can pin an earlier release. **Package details** allows manual registration of a specific entry USD. View-only connections can browse and preview. The card first displays a lightweight poster, up to 512 pixels on its longest edge. Choose **Publisher image** to view the original at its supplied resolution.
+
+[Open the CT injection system in DOZO](/workbench/?studio=scene&assets=online&assetSearch=CT_injection_system_a01#simulation). Select a model and orbit to inspect its original colors, texture mapping and surface finishes. **Publisher image** displays the supplied photograph or render. **3D view** restores the interactive camera. **Download to library → Back to editor** makes the model draggable. Both canvases use the same material file from the pinned revision and the same studio lighting. Saving the scene preserves that asset revision.
+
+The research host reads the bound USD materials and fetches their verified source images on demand. Browser textures retain the original aspect ratio and use up to 1,024 pixels on the longest edge by default. Base color, roughness, metalness and normal maps describe different surface properties. Native Isaac reads the original package at full texture resolution. The interactive CT glass uses the authored tint, roughness, opacity and index of refraction mapped to glTF. Exact reflections and transparency depend on the renderer and lighting.
+
+If a source uses an unsupported shader or an image fails to decode, the viewer marks the preview as **Partial material preview**. If the material file cannot load, **Geometry only** and **Retry materials** let you keep inspecting the shape and try the material request again.
+
+A manually registered source with a designated thumbnail also shows that image in the local asset list before installation.
+
+At commit `99bb6c7c1247ff3a1f63e484996336e9e35b9cf8`, the NVIDIA dataset contains 2,919 top-level asset packages. The public card lists 518 GB and CC BY 4.0. It includes corrugated boxes and crates for placement, warehouse fixtures and carts for scene context, and household or industrial items for visual variation. DOZO downloads only the chosen folder, including source layers, material files, textures, licensing and metadata. It checks upstream Git/LFS identities for each file, computes its own SHA-256 inventory, resolves USD dependencies and publishes the package only after inspection. [NVIDIA SimReady Assets](https://huggingface.co/datasets/nvidia/simready-assets)
+
+| Inspected source | Native bounds in m, X by Y by Z | Import evidence |
+| --- | --- | --- |
+| `box_corrugated_white_a10` | 0.4031 × 0.4092 × 0.4168 | 38,887,118 bytes. The composed USD contains a rigid body and collider. A scale of 0.15 produces a roughly 6 cm carton. |
+
+The browser displays a mesh extracted from the actual visible USD geometry, transformed into Z-up metres. Its plain preview material keeps the editor lightweight. Isaac opens the original USD and its authored material and physics layers. Check the package's own license and keep its attribution with redistributed assets. For a manually registered source, the entered size is a provisional bounding box until the inspector measures the geometry.
+
+## Choose an engine
+
+| Path | Role in DOZO |
+| --- | --- |
+| **Isaac Sim** | Primary engine for these USD scenes. The adapter creates an articulated RoArm from URDF, static table, dynamic cube and references the asset stage. The report records whether each imported prop contributed authored rigid bodies or static geometry. Collision and rigid-body properties determine its physics behavior. [Isaac Sim physics](https://docs.isaacsim.omniverse.nvidia.com/latest/physics/simulation_fundamentals.html) |
+| **MuJoCo** | Native MJCF path for scenes using the built-in table, cube and RoArm. Remove imported USD props or start another revision to select MuJoCo. Import of arbitrary vendor USD to this DOZO adapter still requires validation of articulations, collision, inertia and materials. [MuJoCo modeling guide](https://mujoco.readthedocs.io/en/stable/modeling.html) |
+| **Isaac Lab** | Reuse the recorded Isaac stage and read actual articulation state through the Isaac Lab tensor API. For a parallel RL task, define resets, observations, actions, rewards and termination for each replicated environment. [Isaac Lab interactive scenes](https://isaac-sim.github.io/IsaacLab/main/source/how-to/create_scene.html) |
+
+## Replay this scene in Isaac Lab
+
+On the research host, run the following command with the ID of a completed Isaac demonstration. The command reserves the research GPU and opens the archived native stage in the original installation, including its saved `/physicsScene`, object placements, meshes and vendor resources.
+
+```bash
+/opt/dozo/current/bin/dozo-isaaclab-scene "$SCENE_RUN_ID"
+```
+
+The replay uses the bundled `isaacsim.exp.base.python.kit` experience with Isaac Lab’s `SimulationContext` and `Articulation` APIs. The saved USD already contains the joints. Inspect the measured deviations in the replay report.
+
+The command prints a fresh result path under `/opt/dozo/current/var/dozo/scenes/isaaclab/<run-id>.<suffix>/result.json`. The adjacent `isaac.log` contains the simulator output. The adapter binds the existing robot with `spawn=None`, replays the first recorded episode through the native drives, and reads joint positions from Isaac Lab physics tensors. It checks the fixed base against its authored position to within 1 mm and measures the base-joint response. This single-environment example uses an Isaac Lab SimulationContext with CPU PhysX. [Adapter implementation](https://github.com/ray-ruisun/DOZO/blob/main/simulation/isaac/isaaclab_reuse.py)
+
+
+## From native frames to an OpenVLA checkpoint
+
+Each demonstration saves upright native RGB as `uint8 [T,H,W,3]` and action labels as `float32 [T,7]`. Row `t` pairs the frame **before** control with the measured movement over the following sample interval. Columns 0–2 are world-frame TCP translation in metres. Columns 3–5 are the rotation vector of `R_after @ R_before.T` in radians. Column 6 stores gripper state, with −1 open in this capture. The loader maps that open state to OpenVLA's +1 convention. The current demonstration keeps the gripper open throughout.
+
+The capture uses separate episode IDs and seeds for fitting and validation. Normalization uses training-episode actions. The loader selects equally spaced frames inside each episode, verifies input checksums, and stores split assignments, step indices and checkpoint identity. OpenVLA LoRA fits image, instruction and action triples. A completed demonstration measures scripted arm motion. Held-out action agreement measures offline prediction. A learned closed-loop skill would require running the adapted policy in the scene with a task-specific success predicate. [Scene loader](https://github.com/ray-ruisun/DOZO/blob/main/dozo/robot_learning/policies/vla/openvla/openvla_scene.py) · [OpenVLA training parameters and tensors](#chapter-openvla-finetune) · [OpenVLA project](https://openvla.github.io/)
+
+### Verify the recording, checkpoint and scores
+
+From the checkout, use a Python environment with NumPy and Pillow and a network connection to the research host. Pass the recording, training and benchmark IDs in that order. The shell saves the complete JSON receipt in the current directory.
+
+On a trusted computer with the lab root installed, save a private signed-in browser state for this same HTTPS address. Only the workbench session cookie for the selected host is used. The CA file below is the public certificate obtained in the [HTTPS guide](#chapter-gateway-https). Open the link in Chromium, sign in and choose the workspace with access to these runs, then close the browser.
+
+```bash
+umask 077
+mkdir -p "$HOME/.dozo"
+( cd workbench && npx playwright-core open --channel chrome --save-storage "$HOME/.dozo/session.json" "$DOZO_URL/workbench/" )
+```
+
+```bash
+python3 scripts/verify_scene_training.py \
+  --session-state "$HOME/.dozo/session.json" --ca-file DOZO-Lab-Root-CA.crt \
+  "$DOZO_URL" \
+  "$SCENE_RUN_ID" \
+  "$TRAINING_RUN_ID" \
+  "$BENCHMARK_RUN_ID" \
+  > scene-training-receipt.json
+```
+
+
+## Deployment and files
+
+
+From the DOZO source checkout, build the frontend on the development machine or a host with Node installed. Copy the checkout and built `workbench/dist` to the research host before running its overlay command. On the research host, reuse the existing inspector venv when both imports succeed. These commands recreate the missing inspector and update the existing service. Schedule a research service restart between submissions.
+
+```bash
+# Development machine, repository root
+git submodule update --init --recursive
+npm --prefix workbench ci
+npm --prefix workbench run build
+
+# Research host, repository root
+lab_root=/opt/dozo/current
+if [ ! -x "$lab_root/tools/scene-usd/bin/python" ]; then
+  uv venv --python /usr/bin/python3 "$lab_root/tools/scene-usd"
+fi
+uv pip install --python "$lab_root/tools/scene-usd/bin/python" -r dozo/scenes/requirements.lock.txt
+"$lab_root/tools/scene-usd/bin/python" -c 'from pxr import Usd; import numpy, PIL; print(Usd.GetVersion(), numpy.__version__, PIL.__version__)'
+curl -fsSI "$DOZO_URL/workbench/"
+```
+
+Publish changes to the research host using the [research release procedure](https://github.com/ray-ruisun/DOZO/blob/main/docs/project-operations.en.md#publish-and-recover-a-research-release).
+
+| Relative to the research host deployment root | Contents |
+| --- | --- |
+| `configs/{simulation,research,vla,evaluation}/` | Installed scene, training and evaluation configuration. Edit the source checkout and reapply its overlay to reproduce a change. |
+| `cache/scene-studio/kit/` | Dedicated Isaac shader cache for downloaded scenes. The renderer runs offline with read-only inputs, a writable run directory and a fresh Kit home. A first render with an empty cache can take longer. |
+| `var/dozo/scenes/assets/<cache-key>/` | Immutable `package/`, source file and hash inventory in `manifest.json`, measured `geometry.json`, geometry fallback `preview.obj`. |
+| `var/dozo/scenes/discovery/{blobs,meshes}/` | Verified source blobs and reusable material GLBs on the research host. The scene file stores the pinned asset reference. Native simulation reads the installed package. |
+| `var/dozo/scenes/registered.json`, `definitions/` under `var/dozo/scenes/` | Registered source descriptors and saved scene revisions. Each definition includes placements and pinned asset metadata. |
+| `var/dozo/scenes/runs/scene-run-.../` | Frozen `plan.json`, progress, latest JPEG, MP4, trace, report, native scene and per-episode recordings when applicable. |
+| `var/dozo/vla/runs/vla-.../` | Training or benchmark job, exact settings, data manifest, metrics and checkpoint or evaluation artifacts. |
+
+## Configuration reference
+
+All four files use `schema_version: 1`. Values below are the checked-in defaults. Each run archives the effective settings. The scene fine-tuning profile overrides the shared OpenVLA recipe. Checkpoint, LoRA layers, learning rate, quantiles and optimizer details retain their documented meanings. [Base fine-tuning recipe](https://github.com/ray-ruisun/DOZO/blob/main/configs/robot_learning/policies/vla/openvla/finetune.json) · [Recipe and suite registry](https://github.com/ray-ruisun/DOZO/blob/main/configs/research/vla-monitor.json)
+
+### Studio and asset library
+
+[simulation/scene-studio.json](https://github.com/ray-ruisun/DOZO/blob/main/configs/simulation/scene-studio.json)
+
+| Field | Default / example | Meaning |
+| --- | --- | --- |
+| `limits.max_objects` | `64` | Maximum objects per saved layout. Empty scenes and the four-object example both fit. |
+| `limits.max_name_length` | `96` | Maximum scene or registered asset label length in characters. |
+| `limits.max_position_m` | `5` | Maximum absolute coordinate in metres. Floor anchors have nonnegative Z. |
+| `limits.min_scale` | `0.01` | Minimum positive scale per axis for a prop. |
+| `limits.max_scale` | `10` | Maximum scale per prop axis. For example, 0.15 gives 15% of native linear size. |
+| `limits.max_rotation_deg` | `360` | Maximum absolute authored Euler angle per axis. A 90 degree yaw turns about world Z from the zero pose. |
+| `limits.max_package_bytes` | `536870912` | Total uncompressed upstream bytes allowed in one selected folder. Default is 512 MiB. |
+| `limits.max_package_files` | `2048` | Maximum number of files in an imported package, including textures and metadata. |
+| `limits.max_preview_vertices` | `1000000` | Maximum vertex count across visible meshes after traversing USD instances. |
+| `limits.max_preview_usd_bytes` | `67108864` | Maximum combined USD layer size for the interactive preview. A 14 MiB set of geometry layers fits within the 64 MiB limit even when the complete package contains hundreds of MiB of textures. |
+| `limits.max_preview_triangles` | `1000000` | Maximum triangle count after expanding instances and triangulating faces. The publisher image remains available for larger assets. |
+| `limits.max_preview_cache_bytes` | `268435456` | Disk budget for generated GLB previews, 256 MiB by default. When a new preview would exceed it, the least recently requested meshes are evicted first. |
+| `limits.max_preview_texture_bytes` | `268435456` | Maximum combined source bytes for images used by one material preview, before resizing. The CT uses about 240 MiB of source textures, within the default 256 MiB. |
+| `limits.max_preview_texture_edge` | `1024` | Maximum length of either output texture edge in pixels. For example, a 4096 × 2048 image becomes 1024 × 512. Changing this value selects a new material cache variant. |
+| `limits.max_preview_source_cache_bytes` | `402653184` | Separate disk budget for verified source blobs used to prepare previews, 384 MiB. Preview conversion and full installation can reuse these files. |
+| `limits.preview_browser_cache_bytes` | `67108864` | Memory for downloaded GLB files shared by the gallery and editor in one tab (64 MiB). The CT occupies about 23 MiB and fits. Least recently used assets are evicted when space is needed. Reopening a retained model checks its ETag and current access at the gateway; a 304 reuses the body. A change of account, permissions or workspace clears the in-memory cache. |
+| `limits.preview_selection_delay_ms` | `200` | Wait this many milliseconds after selecting a row before fetching its mesh. Moving to another row within the delay cancels the pending fetch. |
+| `limits.max_thumbnail_bytes` | `2097152` | Maximum bytes fetched for one publisher preview image (2 MiB), independently of the model package limit. |
+| `limits.thumbnail_tile_edge` | `128` | Longest side in pixels for asset list images. A 512 × 256 publisher image appears as a 128 × 64 tile. Selecting the asset still opens the full preview. |
+| `limits.thumbnail_poster_edge` | `512` | Maximum side of the right-hand poster, preserving aspect ratio. A 1600 × 900 original fits in 512 × 288 pixels. |
+| `limits.thumbnail_poster_max_bytes` | `98304` | Encoded size limit per poster (96 KiB). High-detail images shrink further to fit. |
+| `limits.thumbnail_poster_quality` | `82` | WebP encoding quality on a scale of 1–100. Hosts without a WebP encoder produce a size-bounded PNG. **Publisher image** always opens the original. |
+| `limits.source_page_size` | `32` | Number of matching package names returned per search page. |
+| `limits.max_source_packages` | `20000` | Limit on indexing the source repository. Search covers all 2,919 names in the pinned NVIDIA release. |
+| `limits.download_workers` | `4` | Concurrent file transfers per selected package. |
+| `limits.network_timeout_s` | `40` | Timeout in seconds for an upstream connection/read. A complete package can take longer. |
+| `limits.inspection_timeout_s` | `120` | Maximum wall time in seconds for the separate OpenUSD inspector after download. |
+| `limits.request_bytes` | `131072` | Largest JSON body accepted for scene changes, in bytes. |
+| `uninstalled_bounds_m` | `[0.1,0.1,0.1]` | Provisional X/Y/Z box in metres for discovered assets until native geometry is inspected. |
+| `inspector_python` | `tools/scene-usd/bin/python` | Interpreter path relative to the research deployment root. |
+
+Each `assets[]` entry has a stable `id`, displayed `label`, `kind` (robot, box, table or usd), native `size_m`, preview `color`, compatible `engines` and optional placement `default_scale`. For example, the carton uses `[0.15,0.15,0.15]`. An external asset adds `source.id`, `label`, HF `repository`, full Git `revision`, folder `package`, USD `entrypoint` relative to that folder, optional relative `thumbnail` and publisher `license`. The box entry is a complete source-registration example. Registered assets live in the data store. The robot home pose comes from the five `scene.home_arm_rad` angles and `motion.open_jaw_rad` in the shared grasp profile. [Robot pose configuration](https://github.com/ray-ruisun/DOZO/blob/main/configs/simulation/grasp.json)
+
+### Simulation and recording
+
+[simulation/scene-runtime.json](https://github.com/ray-ruisun/DOZO/blob/main/configs/simulation/scene-runtime.json)
+
+| Field | Default / example | Meaning |
+| --- | --- | --- |
+| `image_size_px` | `[512,384]` | Native RGB width and height, in that order. A recorded episode stores height before width in its array. |
+| `fps` | `12` | Video frames and recorded action intervals per simulated second. |
+| `physics_hz` | `120` | Native physics frequency. At 120 Hz with 12 fps there are 10 physics steps per action interval. |
+| `preview_frames` | `24` | Frame count of a physics preview. At 12 fps, 24 frames represent two simulated seconds. |
+| `demo_frames` | `16` | Frames and action labels in each demonstration episode. |
+| `episodes` | `episode_000/train/31, episode_001/train/52, episode_002/validation/77` | Each entry sets a unique id, train/validation split and random seed. The seed controls base start angle and excursion. |
+| `settle_steps` | `90` | Physics steps to stabilize the workcell after each reset. |
+| `warmup_renders` | `8` | Isaac render warmup count before recording. |
+| `task_id` | `roarm.sweep-left-return.v1` | The supported versioned sweep task selects the scripted motion, canonical model prompt, world-frame action schema and left/return evaluator. Unsupported IDs and conflicting instruction overrides reject the recording. |
+| `base_sweep_rad` | `[0.4,0.65]` | Range of the seeded outward base-joint angular excursion in radians. |
+| `base_start_offset_rad` | `[-0.16,0.16]` | Random additive base-joint offset from home at reset, in radians. |
+| `min_observed_travel_m` | `0.015` | Required total measured TCP path length for a recorded episode. |
+| `camera_direction` | `[0.44,1.12,1.14]` | World-space direction from the scene centre toward the camera. It is normalized before use. |
+| `camera_fovy_deg` | `43` | Vertical field of view in degrees. Increasing it widens the view. |
+| `min_view_radius_m` | `0.38` | Minimum radius used when framing small or empty scenes. |
+| `preview_safety_timeout_s` | `420` | Maximum wall-clock runtime for either native run mode. |
+| `dynamic_box_density_kg_m3` | `600` | Density for a built-in dynamic cube. Mass scales with its volume. |
+| `jpeg_quality` | `84` | Quality of the current JPEG shown in the live view. |
+| `dome_intensity` | `440` | Isaac environment dome-light intensity. |
+| `distant_intensity` | `900` | Isaac distant-light intensity. |
+| `ground_span_m` | `24` | Ground-plane size parameter in metres for Isaac. |
+| `ground_color_linear` | `[0.06,0.073,0.081]` | Ground RGB values in linear colour space. |
+
+### OpenVLA scene fine-tuning
+
+[scene-finetune.json](https://github.com/ray-ruisun/DOZO/blob/main/configs/robot_learning/policies/vla/openvla/scene-finetune.json)
+
+| Field | Default / example | Meaning |
+| --- | --- | --- |
+| `input` | `scene_demonstrations` | Select the scene-run demonstration loader. The run ID supplies the actual input bytes. |
+| `tasks` | `["scene_motion"]` | Task IDs covered by this recipe. The present recorder emits scene_motion. |
+| `train_frames_per_episode` | `6` | Maximum equally spaced RGB/action pairs per training episode. Two episodes contribute 12 eligible frames to the sampling pool. |
+| `validation_frames_per_episode` | `3` | Maximum equally spaced pairs per held-out episode. |
+| `steps` | `4` | Number of optimizer updates in the smoke fit. |
+| `accumulation_steps` | `1` | Microbatches contributing gradients before an optimizer step. |
+
+### Held-out benchmark
+
+[evaluation/scene-heldout-actions.json](https://github.com/ray-ruisun/DOZO/blob/main/configs/evaluation/scene-heldout-actions.json)
+
+| Field | Default / example | Meaning |
+| --- | --- | --- |
+| `suite` | `scene-heldout-actions` | Stable suite identifier saved with each evaluation. |
+| `label` | `Scene Studio · held-out motion` | User-facing suite name in the training workspace. |
+| `kind` | `offline` | Offline predictions on archived camera observations and instructions. |
+| `input` | `scene_demonstrations` | Selects the scene-capture data contract used by the training run. |
+| `description` | `Compare the original and adapted OpenVLA…` | Explanation displayed to the operator. |
+| `split` | `validation` | The episode partition to score. |
+| `tasks` | `[{"id":"scene_motion","label":"Recorded arm motion"}]` | Each entry has id for evaluation and label for display. |
+
+
+## Diagnose a failed step
+
+| Symptom | Check and recovery |
+| --- | --- |
+| Search finds several root stages | Inspect the publisher's metadata, then use **Package details** to select an explicit USD path relative to its package. For this carton the root is `simready_usd/sm_box_corrugated_white_a10_01.usd`. |
+| Import stops | Read the error for the package size or file-count limit, missing interpreter, checksum mismatch, unavailable layer or unsupported mesh. Verify the commit, license, complete folder and inspector versions. A failed staging directory is removed. Retry downloads after connectivity returns. |
+| Scene changes are rejected | Reload the current catalog revision. Sign in as a platform administrator or select a workspace where your account has the Editor role. Check that a prop is installed, IDs are unique, Z is nonnegative and the robot has unit scale. |
+| Run button is unavailable | Save the current scene, select an engine supported by every object and allow the GPU reservation to finish. Choose a robot instance for demonstration mode. A preview can run on an empty floor. |
+| Native scene or training fails | Open the run log, trace and pinned plan. Check native frame dimensions, asset digests, motion distance and episode splits. Preserve the failed record. Reuse the completed capture for a second training job or create a new scene run if a capture must change. |
+
+From the source checkout, activate a Python environment with NumPy installed, then run `python3 -m unittest discover -s tests -p 'test_scene*.py'` to check scene-level storage, runner and training contracts. `python3 -m unittest discover -s web/tests -p test_scene_api.py` exercises operator and stale-revision handling. After building the frontend, `npm --prefix workbench run test:simulation` runs browser workflows against a disposable fixture. The live links above are the checks with actual GPU, renderer and model artifacts.
+
+## Train and test a checkpoint in the editor
+
+1. Open a saved layout or place a RoArm and props in an empty scene, then **Save scene**. Choose an engine supported by every placed asset. The NVIDIA USD carton used here runs in Isaac.
+2. Under **Scene simulation**, choose **Record robot demonstrations**, the robot and **Run simulation**. When the recording finishes, select it under scene training. Check the training and validation episode/frame counts, click **Fine-tune OpenVLA**, and follow the optimizer step and **Open training run** link. A new revision needs its own demonstration to train from that layout.
+3. Click **Test this checkpoint**, or choose **Test a trained policy**, then choose a **Policy robot** and **Policy checkpoint**. The card shows adapter size, validation errors, data source and checkpoint hash. **Unavailable checkpoints** explains compatibility. A policy trained on another scene can be tested when its action schema is supported.
+4. Click **Run policy test**. The native simulated camera publishes an image before each inference. The browser displays the latest frame and decision number. Model startup can take longer than later decisions. The simulation can advance between browser updates. Open the same link later for the H.264 replay, decision trace, arrays and task score.
+5. For a separate offline comparison select **Training → Run benchmark → Scene Studio · held-out motion**. It evaluates the base and adapted models on identical frames. For a closed-loop trial review actual tool motion and the task verdict in the scene.
+
+For T decisions, the policy archive stores `rgb[T,H,W,3]` as uint8 RGB, `final_rgb[H,W,3]`, predicted and measured actions with shape `[T,7]` and six joint targets per step. Seven action elements mean world-frame translations in metres, rotation-vector increments in radians, and a binary gripper command. Five arm joints approximate the requested pose through damped inverse kinematics. The sixth actuates the jaw. The stable data contract allows compatible scenes to be compared across engines.
+
+The demonstrated task moves the tool left, then returns it to its starting position. This task scores both minimum leftward excursion and final position error. Other instructions require an appropriate task-specific evaluator. A box or cube placed in the scene does not turn this recording into a grasp demonstration.[Release procedures](#chapter-project-operations)
+
+### Verify or resume a run download
+
+The completed run detail now includes `artifact_sha256` for the closed files from preview, demonstration and policy runs. It covers the native scene, replay, trace, plan, final camera frame, report and any published inspection images or policy arrays. The demonstration manifest separately pins every episode NPZ. Jobs created before this change retain their originally recorded hashes. The plan in an older run can still be checked against its canonical JSON digest. Process logs can accumulate shutdown messages.
+
+The research host supports HEAD and byte ranges on episode downloads. For example, copy an episode URL from **Recorded episodes**, inspect its size with `curl -I "$URL"`, resume a partial local file with `curl -f -C - -o episode.npz "$URL"`, and compare `shasum -a 256 episode.npz` with the demonstration manifest. A changed or missing pinned file returns HTTP 409. The file served is the same snapshot the server hashed.
+
+For the sweep task the worker measures each episode from native TCP poses and jaw feedback. A sweep episode must meet the leftward excursion and return thresholds before a training manifest is published. The new manifest records the task ID and both distances. Historical version-1 manifests with the canonical sweep instruction map to this task. Other historical labels remain available for inspection and are ineligible for new training or policy tests. To independently score a recording, run `python -m dozo.scenes.demo_artifacts /path/to/scene-run` from the checkout.
+
+### Yellow cube grasp task
+
+Place a unit-scale RoArm and a yellow cube in reach on a table or the ground. Select **Grasp and hold the yellow cube** in the execution controls. Choose the cube instance explicitly if the scene contains several. The native expert approaches the settled cube, descends, closes, lifts and holds. The expert can use simulator state. A learned policy receives the pre-action RGB image and instruction. Its action consists of a world-frame TCP increment in metres and radians plus a binary jaw.
+
+The final one second of simulation is sampled at every physics step. A passing grasp requires minimum lift of 50 mm above the settled cube centre, bilateral contact on at least 95% of those steps, and zero contacts with the ground or table. An incomplete window has no verdict. The open-jaw control follows the expert trajectory with open fingers and publishes its score and replay without generating training data. Simulator contact measurements belong to this simulated target instance.
+
+The `grasp_policy_timeout_s` setting in `configs/simulation/scene-runtime.json` is a positive wall-clock limit in seconds for a closed-loop grasp policy, at least the per-response timeout. The default is 3600. For example, 1800 permits a 30-minute trial and leaves the simulation hold duration unchanged. Physics and render rates, phase lengths in seconds, gripper limits in radians, and success thresholds come from the existing `configs/simulation/grasp.json`. The run plan pins their values.
+
+For a frozen OpenVLA checkpoint and a materialized transfer world, select **Reserve one sealed trial for this checkpoint and world** before launching the native policy run. DOZO compares the layout against the checkpoint's training and validation sources. The reservation pins the run ID, plan, checkpoint and layout before execution. A failure or interruption keeps its slot. Other frozen checkpoints can each run once on that same world for a paired comparison. Ordinary runs are labeled as development evidence. Workspace editors can inspect the scene, so the reservation records a prospective trial and does not establish researcher blinding.
+
+To import an observation, compare multiple worlds and prepare a frozen checkpoint for a commissioned station, follow the [world transfer guide](#chapter-world-transfer).
+
+
+---
+
+<a id="chapter-world-transfer"></a>
+
+# Transfer a policy from a recorded workcell to simulation and back
+
+## Run your first simulation experiment
+
+Open **Simulation → Scene editor → World transfer**. Use a workspace editor account to record demonstrations, train OpenVLA and test whether it can grasp and hold a yellow cube in a new layout. Both physical arms can remain disconnected.
+
+1. In an empty **Scene editor**, open **World transfer → Load example layout**. You will see a RoArm-M3 and a yellow cube on the ground. Give the scene a name and click **Save scene**. To keep an existing scene, start from **New scene**.
+2. Reopen **World transfer**. Under **New experiment**, select **Use simulated capture** and **Create transfer experiment**. Keep the default variants for the first run. This loads an archived MuJoCo RGB image and aligned depth from this exact layout. Its camera pose and target pixel are known in simulation. [Capture provenance](/docs/examples/world-transfer/provenance.txt) · [Original RGB](/docs/examples/world-transfer/rgb.png) · [Capture JSON](/docs/examples/world-transfer/capture.json)
+3. In **Worlds**, choose **reference → Open scene & demonstrations**. Select the physics engine, then **Run simulation**. Watch the live frame while it runs. When the run completes, check the replay and hold measurements. Return to **World transfer → Worlds**, select an accepted variant, click **Save as scene revision**, then record its demonstrations in the same way.
+4. Open **World transfer → Training**. Add the reference recording to **Training** and the variant recording to **Validation**. Pick a recipe, GPU and wall time. Click **Train OpenVLA on selected worlds**. Reopen this tab to find the training run, curves and checkpoint through **Training runs for this experiment**.
+5. Choose a third, unused accepted layout in **Worlds**. Save its scene revision if needed and click **Test a checkpoint**. Choose the checkpoint from step 4, check **Reserve one sealed trial for this checkpoint and world**, then click **Run policy test**. In **Evaluation & handover**, select the finished run, click **Record simulation evaluation**, then **View run and replay**. A completed run may report **Failed**. That result stays in the record and explains why handover is unavailable.
+
+The example uses a robot at the origin and a cube at XYZ [0.255, 0, 0.0001] m, with ground support, zero rotation and unit scale for both. Select **Use my own capture** to work with another layout. A complete simulated run gives you one observation, separate training and validation inputs, a frozen checkpoint, and a held-out native replay. Training curves measure prediction on demonstrations. The held-out run measures grasp performance.
+
+## Start from an observation
+
+1. Save a scene containing the RoArm-M3, the yellow cube, and its support. Use real dimensions in metres. Select the actual robot and target instances, even when the scene contains two identical arms. Register their geometry in the scene yourself.
+2. In **World transfer → New experiment**, choose the saved robot, cube and support, then select the capture metadata JSON and the matching rectified RGB PNG. The example below describes a simulated 640 × 480 image. Substitute the original timestamp, camera instance, intrinsics and observation origin for your recording. After creation, the **Capture** tab displays the archived observation.
+3. To check a measured surface, also provide the aligned 16-bit depth PNG, its metres per count, an annotated pixel on the target, the robot instance ID, a calibration ID and the rigid color-optical-to-base transform. The selected pixel measures a point on the visible surface. Save the experiment to see its distance to the authored box surface. An RGB-only observation remains available as an image reference.
+4. In **Worlds**, inspect the reference and the seeded XY variants. A rejected layout retains its reasons. Select an accepted variant and save it as a scene before recording. Both engines use the capture projection when they can resolve the camera pose in the scene. Measured captures require camera extrinsics and the base registration described below. Otherwise the native scene camera supplies simulated images.
+
+```json
+{
+  "device_id": "camera-example",
+  "captured_at": "2026-11-26T10:00:00Z",
+  "origin": "simulated",
+  "intrinsics": [[600, 0, 319.5], [0, 600, 239.5], [0, 0, 1]]
+}
+```
+
+RGB has shape `[H,W,3]` and dtype uint8. Depth has shape `[H,W]` and dtype uint16. Pixel indices are zero-based `[column,row]`. Translation in the 4 × 4 `base_from_color` matrix is in metres. Optical coordinates point right, down and forward. DOZO keeps the original PNGs with their SHA-256 hashes. Origin is recorded as declared by the importer. A simulated match and a measured match have distinct statuses.
+
+For a measured D455 capture with an accepted calibration and a matching `camera_serial`, you can also place a known cube from the image. Open **Capture**, check the marked pixel and confirm that it is the centre of the top face. Click **Create reference from measured position**. DOZO recovers XY from the depth sample, checks the top height against the registered support and cube dimensions, and saves a new scene and child family. The parent retains its original placement. A side-face pixel cannot determine this centre.
+
+## Register the physical base frame
+
+The camera calibration maps optical coordinates into the RoArm firmware base. The simulation model has its own asset root. For a measured reference or physical execution, supply an independent `base_registration` object in the capture metadata. Bind the actual `camera_serial` and `robot_device_id`. A previously imported observation without this evidence can still be inspected.
+
+| Field | Meaning |
+|---|---|
+| `schema`, `asset_id`, `robot_device_id` | Use `dozo.roarm.base_registration.v1`, `roarm-m3` and the registered hardware instance. |
+| `from_frame`, `to_frame`, `root_from_firmware` | The frames are `firmware_base` and `urdf_world`. Provide a right-handed rigid 4 × 4 matrix. Applied to a homogeneous point in metres, it produces the point in the asset root. |
+| `fit`, `holdout` | Each list contains measured pairs with `firmware_m` and `root_m`, each XYZ in metres. Fit the transform using at least six spatially distributed point pairs and reserve at least two different pairs for the independent check. |
+
+Collect corresponding points in both frames with a surveyed fixture. Do not generate reference coordinates by applying the matrix being checked. In the world profile, `min_fit_points` and `min_holdout_points` default to 6 and 2. Each group accepts up to 64 points (`max_points_per_group`). Defaults require 10 mm between distinct landmarks (`min_separation_m`), an 80 mm fit span (`min_span_m`) and 15 mm of off-axis and out-of-plane spread (`min_depth_m`). The maximum fit and held-out point errors are 5 mm and 8 mm (`max_fit_error_m`, `max_holdout_error_m`). Identity also requires evidence. A single observed height difference is insufficient to establish the transform.
+
+## Record, train and evaluate
+
+1. Open a world from the experiment and choose **Record robot demonstrations**. Run Isaac Sim or MuJoCo and inspect the contact measurements and replay. Run the open-jaw control on the same layout to check that a missed grasp is scored as a failure.
+2. In **World transfer → Training**, add recordings from different worlds. Select an entire world for training and another for validation. Equivalent layouts and duplicate episodes cannot cross splits. The manifest identifies the original scene, run, episode, digest and sampling partition. `within_capture` means the two partitions share at least one original image. `disjoint_capture_images` establishes separation by image digest only.
+3. Select **OpenVLA 7B · World transfer LoRA**, the GPU and the training budget. Follow the training run to its checkpoint. The default research profile samples up to 24 frames per training episode and 12 per validation episode, with 100 optimizer steps and one gradient accumulation step. The four-step Scene Studio profile is also available for wiring tests. See the [world training profile](https://github.com/ray-ruisun/DOZO/blob/main/configs/robot_learning/policies/vla/openvla/world-finetune.json).
+4. Open a third world and select **Test a trained policy**. Choose the checkpoint and reserve its sealed trial before launch. The run pins the source geometry, trial plan, checkpoint and world. A failed or interrupted launch consumes the reservation. Editors can inspect the scene, so this is a prospective evaluation with an inspectable layout.
+5. In **Evaluation & handover**, record the native result and reopen its replay, measurements and checkpoint reference. The last second must contain at least 50 mm of lift at every physics step, bilateral finger contact for at least 95% of the steps and zero support contacts. An incomplete window cannot establish a pass. Retain the runs that failed when computing success rates.
+
+The simulator expert uses object state. OpenVLA receives the pre-action RGB image and the instruction. An episode pairs RGB `[T,H,W,3]` with TCP actions `[T,7]`. The first three values specify world-frame translation in metres, the next three rotation increments in radians and the last value the binary jaw command. Physical feedback contains six measured joints. [Scene Studio manual](#chapter-scene-studio)
+
+## Prepare the physical trial
+
+A workcell editor or platform administrator can prepare a handover for a registered arm. Choose the exact instance, evaluation and accepted calibration. The package records the capture, camera, checkpoint, world transform, limits and evidence digests. Read its execution blockers. Actual execution requires a passing simulation, measured depth-supported surface agreement, an accepted matching calibration, admitted devices and a commissioned station. The present calibration integration supports the Arm A and D455 pairing. A shifted simulated variant is useful for robustness testing. Before physical handover, evaluate the same frozen checkpoint on the measured reference that matches the actual workcell.
+
+The browser prepares the package. The station owns the action controllers and the local hold-to-run switch. Consult the [commissioning guide](#chapter-physical-station) before enabling this stage.
+
+Return the resulting `trial.json` to **Evaluation & handover**. The trial stores original image hashes, model proposals, bounded actions, and encoder readings before and after each acknowledged step. The raw per-step images stay in the station's trial directory. An interrupted command can have an unknown dispatch outcome. The operator assessment records a separate grasp verdict, a supporting PNG, a note and reviewer identity. Completing a motion horizon alone leaves task success unknown.
+
+## Configuration and reproducibility
+
+| Setting | Default | Effect |
+|---|---|---|
+| `count`, `seed`, `offset_xy_m` | 6, 17, 0.025 m | Create six candidates plus the reference. Each XY component is sampled within ±25 mm. The same inputs reproduce the same layouts. |
+| `max_worlds`, `max_offset_m` | 32, 0.15 m | Maximum requested variant count and per-axis sampling bound. |
+| `max_capture_bytes`, `max_image_pixels` | 4 MiB, 4,194,304 | Limit combined original RGB and depth file bytes, and pixels per image. |
+| `support_tolerance_m`, `clearance_m` | 0.001 m each | Support-height tolerance and margin at support edges and obstacles. |
+| `surface_match_tolerance_m` | 0.008 m | Maximum annotated surface-to-box distance for a geometric match. |
+| `reach_min_m`, `reach_max_m` | 0.075–0.45 m | Coarse base-to-target reach bounds. Native simulation checks the motion and contact. |
+| `max_steps`, `max_frame_bytes`, `max_observation_age_s` | 32, 4 MiB, 3 s | Physical steps per trial, largest exposure, and maximum age at dispatch. A one-step trial uses a horizon of one. |
+| `max_translation_m`, `max_rotation_rad`, `max_joint_step_rad` | 0.005 m, 0.04 rad, 0.08 rad | Per-action translation and rotation norm limits, plus the independent physical joint limit. |
+| `min_motion_time_s`, `control_timeout_s`, `model_timeout_s` | 0.5 s, 6 s, 120 s | Minimum motion time, controller deadline and model communication deadline. The observation freshness limit still applies. |
+
+The [world profile](https://github.com/ray-ruisun/DOZO/blob/main/configs/simulation/worlds.json), [grasp protocol](https://github.com/ray-ruisun/DOZO/blob/main/configs/simulation/grasp.json) and [physical transfer limits](https://github.com/ray-ruisun/DOZO/blob/main/configs/project/physical-transfer.json) have distinct scopes. The workspace database at `var/dozo/scenes/worlds/families.sqlite3` persists the capture and append-only evidence. Scene runs, videos, datasets and model weights remain in their existing registries. Reopen the experiment to follow those references. The Research Assistant can propose a new candidate family from a recorded development failure and preserve its parent and hypothesis. [Research Assistant guide](#chapter-research-assistant)
+
+World transfer adapts the separation of observation, world variants, frozen policy evaluation and physical handover from Real2Worlds2Real. In this version operators author geometry and annotate a target surface. Image-based reconstruction of arbitrary assets, fitted contact materials and physical robot performance require separate evidence. [Borrowed source](https://github.com/real2worlds2real/real2worlds2real/tree/6c5ef5fc461a3a8830dff810231e2af0f89f1e6f)
+
+## Calibrate and inspect a generated world
+
+In **Scene editor → Real-to-World → Capture**, choose the tabletop cousin profile. A fixed family seed produces repeatable placement, yaw, three cuboid dimensions, yellow finish, support appearance and lighting. Reach, clearance, support and jaw-width checks run before materialization. The immutable reference keeps its captured appearance. Each accepted variant becomes an editable scene revision after materialization.
+
+| Measurement | What to provide | What the result means |
+| --- | --- | --- |
+| Level slide | Separate straight, unforced releases on the same level surface. Each sample has time in seconds and signed position in metres. Put entire releases in either `fit` or `holdout`. | The first three positions initialize each release speed. The fitter estimates one kinetic friction coefficient from the fit set and reports each withheld trajectory's position error in metres. |
+| Passive bounce | Add a `bounce` dataset with independently filmed or simulated drops. Track bottom-to-surface clearance in metres from rest through the first rebound apex. | The fit estimates effective normal restitution. A separate CPU MuJoCo solver searches contact damping using only fitting drops and reports held-out rebound error in metres against the default contact. |
+| Pendulum | An independent passive rig measured in seconds and angle in radians. Supply at least four complete cycles per release and reserve an entire release for validation. | The fit estimates effective dynamic length from oscillation periods, with amplitude correction. Compare with an independently measured geometric length using optional `reference_length_m`. This result describes the pendulum fixture. |
+
+Download the [simulated contact tracks](/docs/examples/world-transfer/contact-tracks.json) and the [actual rotary sensor measurements](/docs/examples/world-transfer/pendulum-tracks.json) to see complete input examples. Each upload identifies its source and declares whether observations were measured or simulated. The [example provenance](/docs/examples/world-transfer/provenance.txt) records attribution and changes to the public data. New fit results and raw observations persist in the selected workspace. The contact and pendulum endpoints are `POST /api/scenes/worlds/physics-fit` and `POST /api/scenes/worlds/pendulum-fit`. List saved checks with `GET /api/scenes/worlds/physics-fits` and open an individual record by appending its calibration ID.
+
+Only accepted contact fits can define a cousin family's material. The target and named support receive the registered friction. MuJoCo uses its pair-specific damping for rebound. Isaac authors the normal restitution on the target and support colliders. Compare each engine against the same physical observation when calibrating for transfer. Camera images alone establish appearance and geometry. Actual movement measurements establish contact parameters. [Public measured pendulum experiment](https://github.com/EnzeXu/Damped_Pendulum_Dataset/tree/cbf82673641ecd65e902ad5c38a048387649a2a0)
+
+## Run the reconstruction and policy experiment in the browser
+
+1. Open **World transfer → Reconstruct from camera observations**. **Reconstruct simulator example** uses six native camera views of a grasp scene and preserves its registered robot pose. For your own photographs or clip, download the board and capture settings, measure the square pitch after printing, fix the board relative to the object, and film from several positions. Upload the settings and media together, or import an observation bundle with known calibrated poses. The receipt reports which views fitted the shape, the withheld-view overlap and, for RGB-D, the depth error. Save the OBJ or USD surface and inspect the scene in the editor.
+2. To create related layouts, save the reference, start a world family and choose **Tabletop cousins**. Fit surface contact using separate sliding and drop tracks. The source label distinguishes measured and simulated observations. In **Physics measurements** you can reopen each fit and its raw input. Rejected or unrelated fits cannot enter a grasp study.
+3. In **Policy improvement studies → Run a new policy study**, select a completed MuJoCo yellow-cube demonstration. Select a reconstructed scene containing one registered RoArm and its target, then an accepted contact fit to include the separate reconstructed-layout test. Optionally choose an existing study with a validated procedure and enable its reuse. Click **Start policy study**. The server reserves GPU 0, runs the agent and learner, freezes all three checkpoints and evaluates them on matched unseen layouts. The simulation-only job continues after the browser is closed.
+4. Reopen the study to compare passes for each layout partition and policy. Select a failed baseline trial and a corrected trial for the same layout/reset. Check minimum held height, simultaneous finger contact and whether the object touched the support. Each replay, numeric joint/contact trace, native scene and model can be downloaded. The agent’s decision and review images explain which failures it chose. [Learning procedure, training parameters and reuse](#chapter-world-learning)
+
+Workspace skill recall calls the station library adapted from Real2Worlds2Real. The browser study uses DOZO’s RoArm backend and its fitted RGB policy. The borrowed release describes which original task environments are provided. [Borrowed release scope](https://github.com/real2worlds2real/real2worlds2real/blob/b329d852320776aadfd41ad806c0f7075c2d2f7f/README.md#scope-and-limits)
+
+[Photograph and video capture instructions](#chapter-photo-reconstruction)
+
+## Commands on the commissioned station
+
+At the station, after commissioning and sourcing its ROS 2 environment, the operator can use the following example with site-specific files, SSH host alias and interpreter paths. Use a new directory for each trial.
+
+```sh
+cd /opt/dozo/current/workcell-policy
+python3 -m dozo.hardware.deployment.physical_trial \
+  --package /path/to/handover.json --commissioning /path/to/site.json \
+  --output /path/to/new-trial-directory --steps 1 \
+  --research-host research-host --research-root /opt/dozo/current \
+  --research-python /opt/dozo/.openvla-venv/bin/python
+```
+
+## Check the installed research tools
+
+The World transfer tools are pinned to the revision in `configs/simulation/world_transfer.json`. On the research host, open `/opt/dozo/current/runtime` and use its research Python:
+
+```bash
+cd /opt/dozo/current/runtime
+.venv/bin/python -m dozo.scenes.astra install
+.venv/bin/python -m dozo.scenes.astra astra-e2e schemas
+.venv/bin/python -m dozo.scenes.astra real2sim-harness --help
+.venv/bin/python -m dozo.scenes.astra calibrated-scene-reconstruction --help
+.venv/bin/python -m dozo.scenes.astra astra-station --help
+```
+
+The checkout is pinned to `b329d852320776aadfd41ad806c0f7075c2d2f7f` in `tools/world_transfer/` beside the active release. For `/srv/research/current` the tool store is `/srv/research/tools/world_transfer/`. A directory left at `tools/real2worlds2real/` from an earlier install is used until `tools/world_transfer/` exists. A source checkout uses the DOZO directory under `XDG_DATA_HOME` (default `~/.local/share`).
+
+
+---
+
+<a id="chapter-photo-reconstruction"></a>
+
+# Reconstruct a scene from photographs or video
+
+In Scene editor, open World transfer and choose the observation reconstruction tool. The shipped example uses six separate native MuJoCo RGB-D camera positions, five for fitting and one for validation. Reconstructing creates an editable scene revision. Select the registered RoArm-M3 and the reconstructed yellow target when creating its world family. The arm is a known mounted asset. The target shape and placement come from the photographs.
+
+For CLI experiments, the same six-view bundle lives at `examples/reconstruction/tabletop-capture.json` in the project and the research installation.
+
+## Capture a new scene
+
+1. Download the [board image](/docs/examples/world-transfer/charuco-board.png) and [capture settings](/docs/examples/world-transfer/charuco-settings.json). Print the board flat. Measure the **full square pitch** and **black marker side** after printing. Set both in metres. The template uses seven columns by five rows, 30 mm squares and 22 mm markers with OpenCV's 4×4/1000 dictionary. Measure the actual paper.
+2. Fix the board beside the stationary object. Default world X runs right across the chart, world Y runs up the chart and world Z points out of the paper. Express target search bounds and any known robot anchors in that frame. A known board-to-lab transform can be set through `world_from_board`. The known support height is optional.
+3. Move one fixed-zoom camera around the target. Aim for eight sharp photos or a short video with varied horizontal viewpoints and heights. Keep the object fully visible and at least twelve interior board corners identifiable per frame. Include object colors under the actual lighting or supply separate object masks in a calibrated photo bundle.
+4. Upload settings and ordered PNG/JPEG photos or MP4/MOV/AVI/MKV/WebM video. Set a video stride in frames. An interval of four reserves every fourth usable view for geometric validation. The server detects coded corners, estimates camera intrinsics on fitting views, estimates each view's pose, and undistorts its image. Each pose has an independent error from corners excluded from estimation.
+5. Inspect the saved images, visual mesh and per-object results. Silhouette IoU compares the optical reconstruction against withheld foreground pixels. Depth MAE measures visible surface error on aligned depth if supplied. The cuboid collision proxy has its own IoU. An optical pass alone does not establish graspability. Download OBJ for a standard viewer or USDA for OpenUSD tools.
+
+Try the [synthetic camera video](/docs/examples/world-transfer/charuco-demo.avi) with its [demo settings](/docs/examples/world-transfer/charuco-demo-settings.json), stride 1 and interval 4. These eight rendered board views test actual corner detection and camera estimation. The demo's declared source distinguishes them from physical camera measurements.
+
+## Files and units
+
+| Field | Meaning and example |
+| --- | --- |
+| `origin`, `source` | `measured` for a physical capture, `simulated` for a simulator. Fill in the template's empty `source` with your capture date, equipment and provenance or dataset URL. The saved reconstruction receipt uses this description. |
+| `objects[].asset_id`, `id` | Submit a registered box or table asset for contacts and a unique instance ID, for example `cube` and `yellow`. The measured surface is rendered separately. |
+| `bounds_m`, `voxel_m` | Two XYZ corners of a generous region of interest in metres and cell spacing, for example 0.002 m. Extending beyond this region or using too few distinct views can produce an incomplete shape. |
+| `segmentation` | Inclusive 8-bit RGB ranges, for example yellow from `[140,100,0]` to `[255,255,100]`. A calibrated bundle can instead supply grayscale, same-resolution mask PNGs under each view's `masks[object_id]`. |
+| `support_z_m`, `anchors` | Optionally record measured support-plane elevation and known placements such as the calibrated robot base. Without a base registration, leave the robot out until its position has been determined. |
+| `intrinsics`, `world_from_color` | For already calibrated rectified images, use pixel-space 3×3 K and a rigid 4×4 camera-to-world transform in metres; optical XYZ is right/down/forward. Depth is uint16 optical-axis distance aligned to RGB, with `depth_unit_m`. |
+| `video_stride`, `holdout_every` | Sample every Nth video frame; reserve every Nth accepted image. Defaults are 20 and 4. A static video from one optical center has no geometric parallax. |
+
+### Reproduce from public real photos
+
+Download the [Middlebury TempleSparseRing archive](https://vision.middlebury.edu/mview/data/data/templeSparseRing.zip) from the [original multi-view dataset](https://vision.middlebury.edu/mview/data/). From the repository with NumPy, SciPy and Pillow installed, run the following after extracting the ZIP. The adapter uses the published camera poses and photographs. A fixed +0.15 m Z translation places the display model above the editor floor. The adapter leaves the benchmark's laser scan and object bounding box unused.
+
+```sh
+python examples/reconstruction/middlebury_temple.py templeSparseRing temple.json
+python -m dozo.scenes.reconstruct_cli fit temple.json temple-result
+```
+
+To prepare a raw video offline, install the OpenCV camera requirements from `examples/reconstruction/requirements.txt` together with NumPy and Pillow, then run `python -m dozo.scenes.reconstruct_cli prepare settings.json capture.json clip.mp4 --video-stride 20 --holdout-every 4`. Upload the resulting JSON from the reconstruction tool. For physical evidence, retain the original media alongside the generated bundle.
+
+The gateway accepts a maximum of 16 MiB per request. Larger captures can be prepared offline, sampled or downscaled with correspondingly adjusted intrinsics. Each saved reconstruction retains the fitting and holdout images, source digests, evidence manifest and optical mesh. Direct raw-video upload also keeps the original media with a SHA-256 reference. Workspace access applies when files are reopened. The optical surface preserves what calibrated silhouettes and optional visible depth constrain. Hidden concavities, unobserved textures, mass and friction require additional measurements.
+
+
+---
+
+<a id="chapter-world-learning"></a>
+
+# Learning from failed grasp replays
+
+## From failure to a frozen skill
+
+Use a frozen reference scene with a RoArm-M3, supported yellow cuboid and stationary RGB camera. The reference, end-effector and native score are independent of the learned policy. Each demonstration records the initial RGB feature vector and a sequence of six absolute joint targets. A CUDA-fitted regression predicts the entire trajectory from the initial observed target centroid and base joint. MuJoCo's native joint servos track those targets. The policy is specialized to a stationary yellow target under a similar camera view. A moving target or strongly occluded color cue needs another observation policy.
+
+The default study starts with three demonstrations from the same layout and separate arm resets. The baseline performs eight development rollouts. A vision-language agent sees selected RGB frames from the actual failed replays, plus measured lift and contact. It ranks failed layouts for new expert demonstrations and records a diagnosis and a reusable instruction. The learner adds seven corrective demonstrations around agent-selected failures. An independent control model adds the same number of ordinary seeded demonstrations. If all development rollouts pass, the study records that no corrections were needed. The agent receives no sealed layout image.
+
+The expert reads native object state to produce demonstration labels. The learned policy receives neither native target coordinates nor the inverse kinematics solver at inference. This method collects new expert episodes near failed training-side layouts. Full within-episode DAgger state relabeling and ACT/Diffusion Policy are separate training methods.
+
+## Running a study
+
+Prepare a new private directory with a native MuJoCo Scene Studio grasp plan saved as `reference-plan.json`. Copy the shipped `configs/robot_learning/policies/agentic_robotics/world_learning/world-learning.json` to that directory. Use the installed native runtime and the configured, logged-in Codex CLI. Development sends failed simulator frames to the configured model provider. The simulator and fitting process use the research GPU lease. The trained artifacts contain numeric parameters and can be read with NumPy without pickle.
+
+`commitment.json` pins the reference, settings and separate split seeds before training. `freeze.json` pins the models after development. Each held-out partition can be started once; interrupted reservations remain visible. Use a separate study ID for another run. `results.json` lists trial scores, checkpoint identities, engine version and checksums for the native replays and traces. Report distinct layouts, resets per layout, and each control's results separately.
+
+## Apply a saved skill
+
+The `integrated` stage accepts `--external-plans FILE` produced from the committed transfer seeds by `dozo.robot_learning.policies.agentic_robotics.world_learning.world_learning_integration.sealed_cousins`. It binds the accepted camera reconstruction, physical fit and actual materialized native cousins. It applies the same checkpoints to the new family and scores the entire extended hold. To reuse a qualified frozen skill on one operator-selected simulated scene, provide a native plan and a new result directory.
+
+## Study settings
+
+| Parameter | Meaning and default example |
+|---|---|
+| `schema`, `task`, `engine` | Versioned study, yellow-cube grasp and MuJoCo backend. |
+| `seed` | Deterministically derives independent layout IDs and reset streams. Change 261132 to start a different study. |
+| `base_examples`, `development_layouts`, `corrective_examples` | Number of initial native demonstrations, unsealed diagnostic layouts, and maximum corrective demonstrations. Defaults 3, 8 and 7. |
+| `heldout_layouts`, `integrated_layouts`, `repetitions` | Primary and transfer holdouts and paired resets per layout. Defaults 8, 6 and 2. Two resets on one pose remain one distinct layout. |
+| `base_radius_m`, `radius_m` | Independent maximal X and Y offsets about the starting cube. The default baseline uses [0,0] m. Development and ordinary evaluation cover ±12 mm on X and ±23 mm on Y. |
+| `corrective_jitter_m` | Bounded local displacement (1 mm) for reacquiring expert labels near a selected failure. |
+| `image_size_px`, `replay_stride` | Rendered width and height (320×240); every second control frame is written to the video. Physical contacts are recorded at every integration step. |
+| `feature_ridge` | Ridge regularization, 0.015, on standardized input coefficients. The intercept is unpenalized. |
+| `skill_minimum_dev_success_fraction` | Minimum development success fraction (0.75) for marking the resulting skill eligible for standalone reuse. Sealed test performance is reported separately. |
+| `extended_hold_s` | Additional hold duration in reconstructed-family and standalone reuse trials, 0.5 s beyond the nominal one-second hold. |
+
+World transfer adapts the separation of development evidence, reviewed skills, model freezing and sealed evaluation from Real2Worlds2Real. [Borrowed policy station](https://github.com/real2worlds2real/real2worlds2real/tree/b329d852320776aadfd41ad806c0f7075c2d2f7f/policy_development)
+
+## Commands on the research host
+
+```bash
+research=/opt/dozo/current
+study=/path/to/new/study
+export PYTHONPATH="$research/runtime"
+native="$research/.mujoco-venv/bin/python"
+"$native" -m dozo.robot_learning.policies.agentic_robotics.world_learning.world_learning_campaign commit "$study" --root "$research"
+"$native" -m dozo.robot_learning.policies.agentic_robotics.world_learning.world_learning_campaign develop "$study" --root "$research"
+"$native" -m dozo.robot_learning.policies.agentic_robotics.world_learning.world_learning_campaign heldout "$study" --root "$research"
+```
+
+```bash
+"$native" -m dozo.robot_learning.policies.agentic_robotics.world_learning.world_learning_campaign reuse "$study" --root "$research" \
+  --reuse-plan /path/to/new-scene-plan.json --reuse-output /path/to/new-reuse-trial --reuse-seed 31
+```
+
+
+---
+
+<a id="chapter-physical-station"></a>
+
+# Commission a supervised RoArm physical station
+
+The workbench exports a pinned handover. The local station consumes it, obtains model actions over the configured research-host connection, and sends them to the commissioned ROS 2 controllers. Stock DOZO installations start with physical execution disabled. Hardware commissioning and independent physical success measurements belong to the operator. [Commissioning template](https://github.com/ray-ruisun/DOZO/blob/main/configs/project/physical-station.example.json) · [Physical transfer budget](https://github.com/ray-ruisun/DOZO/blob/main/configs/project/physical-transfer.json)
+
+## Bind the workcell
+
+1. Copy the commissioning template outside the release tree. Select one hardware instance, its accepted camera calibration and matched D455 serial. These four values must agree with the handover. Set a dedicated absolute node namespace for that arm. Actions, planning services, joint feedback and the deadman are resolved under it. Frame names resolve through TF. Camera topics and the device-info service are explicit absolute names.
+2. Source your ROS 2 distribution and overlay on the station. The station interpreter needs `rclpy`, `tf2_ros`, `geometry_msgs`, `sensor_msgs`, `std_msgs`, `control_msgs`, `moveit_msgs`, `realsense2_camera_msgs`, NumPy, SciPy and Pillow. The planning service uses five positioning joints and a sixth jaw encoder. The pinned vendor SRDF defines the `hand` chain from `base_link` to `hand_tcp`; the action controllers are `hand_controller` and `gripper_controller`. Adapt frame and joint prefixes to the physical instance. [Vendor MoveIt configuration](https://github.com/ray-ruisun/DOZO/blob/main/third_party/roarm_ws/src/roarm_main/roarm_moveit/config/roarm_m3)
+3. Bring up the site's real ROS 2 control hardware integration with calibrated joint axes, limits, effort limits, jaw speed and an independent local stop. The MoveIt trajectory action must route to the physical `FollowJointTrajectory` controller. `GripperCommand.position` uses the commissioned single jaw joint's radians and `max_effort` uses the unit supported by that controller. Verify both on the site's driver. Under the vendor demo, `roarm_driver` subscribes to `joint_states` **as a command input**. Configure an independent stream of actual six-encoder measurements with synchronized timestamps. DOZO checks the publisher name and namespace. Enabling the stock demo or publishing desired joint positions does not provide this stream. Coordinate USB ownership with the site's existing serial monitor. [Vendor bridge](https://github.com/ray-ruisun/DOZO/blob/main/third_party/roarm_ws/src/roarm_main/roarm_driver/roarm_driver/roarm_driver.py)
+4. Supply rectified `rgb8` or `bgr8` color images and paired `CameraInfo` in the accepted optical frame. The resolution, rectified projection matrix and live serial must match the recorded observation. Use identity rectification rotation for the bound RGB optical frame. Publish the calibrated base-to-optical TF and fresh measured base-to-TCP TF. Synchronize wall clocks. The station rejects stale, mismatched and future-stamped data.
+5. In the physical MoveIt planning scene, use the handover's exact `scene_id` as its name and commission the actual support, obstacles, robot, planning group and allowed contact pairs. List the required collision object IDs in the configuration. The station verifies their presence; the operator verifies their geometric registration and intentional contact permissions. It uses collision-checked Cartesian planning followed by bounded joint-path checks. Before jaw motion it checks sampled jaw positions against whole-robot state validity.
+6. Provide a momentary physical hold-to-run control publishing a live `std_msgs/Bool` heartbeat from the named local publisher, initially false. The station must observe release followed by a held press. Stop publishing or release the switch to interrupt a pending action. ROS cancellation is asynchronous. The local stop and the physical driver must stop the hardware if communications fail. Set `commissioned` to true in the **site copy** only after verifying this entire equipment chain.
+
+## Timing and limits
+
+| Setting | Example template | Meaning |
+|---|---|---|
+| `startup_timeout_s`, `deadman_timeout_s` | 30 s, 0.35 s | Startup discovery/arming window and maximum age of the held heartbeat. More than one publisher on the deadman or feedback topic fails admission. |
+| `feedback_max_age_s`, `sync_tolerance_s` | 0.4 s, 0.15 s | Maximum age of the physical sensor values and maximum image-to-joint / image-to-info timestamp difference. |
+| `joint_limits_rad`, `joint_tolerance_rad` | Six pairs, 0.01 rad | Site-qualified physical limits and allowable measured endpoint / start-state disagreement. |
+| `camera_tf_tolerance_m`, `camera_tf_tolerance_rad`, `intrinsic_tolerance_px` | 0.002 m, 0.015 rad, 0.05 px | Maximum accepted differences from the calibrated transform and camera projection matrix. |
+| `planning_step_m`, `jaw_validation_step_rad` | 0.001 m, 0.01 rad | Cartesian interpolation spacing and maximum spacing between gripper collision samples. |
+| `max_joint_velocity_rad_s` | 0.12 rad/s | Velocity used to retime physical arm trajectory segments. The gripper action controller separately enforces its qualified speed and effort. |
+| `gripper_open_rad`, `gripper_closed_rad`, `gripper_max_effort` | 0.75 rad, 0 rad, 0.3 | Site-calibrated jaw endpoints and controller effort cap. Each approved step is also limited by the handover's joint-step envelope. |
+
+The process preserves the policy's world-frame action convention. It rotates the translation and rotation deltas into the actual arm base, checks the planned path and then waits for new measured encoder feedback. A model action arriving after `max_observation_age_s` expires without movement. A missing acknowledgement ends that trial. An interrupted trial retains its trace so an operator can inspect its last confirmed step. [Station runner](https://github.com/ray-ruisun/DOZO/blob/main/dozo/hardware/deployment/physical_trial.py)
+
+Run `python3 -m dozo.hardware.deployment.physical_trial --help` to see local input options. The supplied unit suite uses simulated ROS messages and mocked service/action clients. Hardware-specific latency, controller cancellation under network loss, kinematic alignment and real task success require separate commissioning and physical trials.
+
+The default SSH model deadline is 120 s for a complete request and reply, including partial pipe writes and reads. Each idle input on the worker also expires after 120 s. A separate 126 s process deadline (model plus control budget) bounds blocked native inference or checkpoint loading and releases its GPU lease. Each ROS dispatch has a 6 s budget for planning, action acknowledgement, completion and measured feedback; a capture older than 3 s cannot start dispatch. On exit the station allows up to 6 s for a pending goal acknowledgement and another 6 s for the cancel response. A lost controller connection still requires the site's independent physical stop.
+
+The native grasp policy measures the grasp site 0.113 m along link5 Z with the link orientation. MoveIt plans for its attached driver tool. The stock Waveshare hand_tcp sits 0.115428 m along link5 Z and uses XYZ roll/pitch/yaw [1.5708, −1.5708, 0] radians. Commission policy_parent_frame and the fixed driver_tcp_xyz_m and driver_tcp_rpy_rad with the robot description. DOZO verifies that static TF, applies each rotation around the policy grasp site, then converts the target pose back to the driver TCP. [Vendor fixed joint](https://github.com/ray-ruisun/DOZO/blob/main/third_party/roarm_ws/src/roarm_main/roarm_description/urdf/roarm_m3/roarm_m3.xacro)
+
+The accepted D455 calibration maps optical points into firmware coordinates. Survey the firmware origin against the robot asset root using independent paired landmarks and include the fitted rigid registration and its held-out checks in the measured capture. In the pinned URDF, base_link is fixed 0.0701 m above that asset root. The handover composes these frames to obtain the driver-base camera transform and the driver-base orientation for actions. A measured capture lacking a surveyed registration can be retained and viewed. It cannot qualify a present-day physical handover.
+
+### Match the native starting pose
+
+Open the handover JSON and read `policy_initial_state.joint_names` and `joints_rad`. These are the measured first joint positions from the selected native evaluation. The first five values are the positioning joints in the vendor URDF order, in radians. For the sixth value, the station converts the measured opening fraction between the simulator’s closed and open jaw endpoints into the commissioned gripper’s encoder range. Confirm that the physical encoders follow the URDF axes and zero convention during commissioning.
+
+Use the station’s supervised manual controls to prepare the arm. At the first exposure the station compares all six encoder readings with the expected values using `joint_tolerance_rad`. A discrepancy stops the trial before a policy action can move the arm. For example, with a tolerance of 0.01 rad, a positioning joint that differs by 0.05 rad needs manual adjustment before restarting the trial. Historical runs without an initial encoder record remain available for offline review.
+
+
+---
+
+<a id="chapter-project-operations"></a>
+
+# DOZO project operations and engineering audit
+
+This guide covers the two-host DOZO installation, the route from a saved scene to a trained policy, and the evidence to inspect when something goes wrong. [Chinese edition](https://github.com/ray-ruisun/DOZO/blob/main/docs/project-operations.zh-CN.md) · [Scene Studio](#chapter-scene-studio) · [Open the workbench](/workbench/?studio=scene#simulation)
+
+## Who owns each record
+
+| Component | Authoritative data and responsibility |
+| --- | --- |
+| React workbench in `workbench/src` | Scene Studio edits a draft and selects IDs. Shared controls in `ui/` own menus, video and notices. The research service returns the saved revision, eligibility, active run and final score. Browser preferences store window layout and notice choices. |
+| Project and experiment settings in `configs/` | `project/site.json` owns host roles, camera, polling and notifications. `simulation/scene-runtime.json` owns the authored-scene physics, camera and policy budgets. Research settings and track recipes keep their own schemas and revision hashes. Shared Python code resolves the authored tree through `dozo/core/paths.py`. See the [configuration reference](#chapter-configuration). |
+| Versioned scene library in `dozo/scenes/` | Scene files point to immutable layout revisions and pinned assets. A launch captures the scene, engine, target robot, parameters and checkpoint digest under `var/dozo/scenes/runs/<run-id>/`. Native camera frames and state originate in `simulation/isaac/` or `simulation/mujoco/`. |
+| Data and training in `dozo/data/`, `dozo/training/` | `var/dozo/datasets/catalog.sqlite3` indexes datasets. `var/dozo/training/queue.sqlite3` owns CPU job admission. An admitted job keeps its augmentation recipe or an explicit empty value. `var/dozo/vla/runs/<id>/` owns VLA training, model artifacts and benchmarks. Dataset versions, training input manifests and checkpoint digests link these stores. |
+| Research tracks | `dozo/robot_learning/policies/vla/` implements OpenVLA training and prediction. `dozo/robot_learning/policies/agentic_robotics/` owns tool-using policies. `dozo/robot_learning/world_models/` reads action-conditioned transitions. The shared scene runtime selects a compatible policy adapter and delegates observation and actuation to the native simulator. |
+| Web handlers and Jetson processes | The research host hosts the workbench, sign-in and research APIs under `web/`. It owns simulator and training state and retrieves physical observations from the Jetson. The scene policy interface sends commands to a simulated articulation on the research host. |
+| Deployment and long-lived files | The common logical install root is `/opt/dozo/current`. Role overlays manage authored code, web assets, defaults and manuals. Installed receipts live in `var/dozo/releases/`. Model caches, downloaded assets, recordings, job state and operator research overrides have independent lifetimes. |
+
+## Build, test and release
+
+
+Publish the complete research platform from the intended checkout with one command. For a terminal sudo prompt append `--sudo-interactive`. The deployer builds and seals the UI and handbook, bundles the assistant worker, installs the runtime dependencies, creates and restores a backup, compares protected state, activates the release and checks the live HTTPS entry. Read the [agent deployment guide](https://github.com/ray-ruisun/DOZO/blob/main/docs/agent-deployment.en.md) for requirements, receipt fields and retries.
+
+```bash
+python3 scripts/deploy_project.py simulation --deploy
+```
+
+To inspect the target before deployment, use `--preflight`. The manual staging and recovery procedure follows below. In a development checkout, run `make test` and `make check` to exercise the offline suites and repository checks.
+
+A research deployment normally requires an idle GPU. If another project is running independent Python GPU jobs, identify its physical directory explicitly. Run the same command with `--deploy` after reviewing `gpu_processes.exempt`, `gpu_processes.blocking` and `pending_work`. Each exempt PID must have its working directory and Python entry script inside that project. An ambiguous process, DOZO service, job or held DOZO lease still blocks publication. The deployment leaves external jobs running.
+
+```bash
+python3 scripts/deploy_project.py simulation --preflight --external-gpu-root /srv/experiments/other-training
+```
+
+The separate `jetson` role is for device-service changes. A 3090 platform release uses the existing account database and requires no Jetson installation.
+
+An existing SSH multiplex connection can be selected with `--ssh-control /path/to/socket`. Use `--user` or `--root` for a different deployment account or existing install root. Local development installs Node dependencies in `workbench/node_modules/` and builds into `workbench/dist/`. The research host receives the packaged UI at `/opt/dozo/current/workbench/`. The Jetson receives the device service. The three new locked dependencies are Radix Select 2.4.1 for fixed choices, Downshift 9.5.0 for editable suggestions and Media Chrome 4.19.5 for playback. [Radix Select](https://www.radix-ui.com/primitives/docs/components/select) · [Downshift](https://www.downshift-js.com/use-combobox/) · [Media Chrome](https://www.media-chrome.org/docs/en/react/get-started)
+
+On a host with a separate system disk, add `--backup-dir $HOME/dozo-backups` to the deployment command to store the new backup and verified restore there. The default is the `dozo-backups` directory beside the installation. The command prints the final journal path.
+
+### Publish and recover a research release
+
+For separate upload and maintenance windows, first run the staging command from the checkout.
+
+```sh
+python3 scripts/deploy_project.py simulation --stage-only --preserve-owners
+```
+
+Staging verifies files and returns a private temporary directory on the research host plus an `activate_on_host` command. The active service continues serving while that upload runs. For the short maintenance window, drain accepted jobs, confirm no other experiment writers, and stop the active research viewer, training supervisor and MuJoCo Studio units. Record which units were active so you restart exactly those units afterward. On a mixed-owner installation, run `sudo -v` in the same research-host terminal as activation. The installer uses sudo for filesystem copies and cleanup. Dependency installation and account provisioning run as the service user.
+
+Create a protected backup on the research host. The following example uses the scripts in the uploaded overlay. Set `stage` to the unique directory printed during staging. The create operation prints a SHA-256 of the manifest. Retain it separately from the backup, which contains account and private key material.
+
+```sh
+root=/opt/dozo/current
+backup_parent="$(dirname "$root")/dozo-backups"
+install -d -m 700 "$backup_parent"
+backup="$backup_parent"/state-$(date -u +%Y%m%dT%H%M%SZ)
+python3 "$stage/overlay/deploy/research_backup.py" create "$root" "$backup"
+```
+
+Run the printed activation command. A sibling candidate shares unchanged ordinary files with the previous installation. Its Python environment, accounts and private keys are independent copies. Activation checks the entire candidate, the account credential rows and the bundle, then exchanges both directories with a single filesystem operation. Linux requires same-filesystem directories with support for `renameat2` exchange. An installed root containing a separate mount is rejected before copying. Retain sufficient disk space for private copies and new files. Retry an interrupted release from the verified stage. A leftover candidate after a host interruption is private maintenance material and may contain stale state. Always retry against the current installation. Restart the previously active services and verify the installed role from the checkout.
+
+```sh
+python3 scripts/deploy_project.py simulation --verify-only
+```
+
+
+Restore into a **new** installation-state directory and check its contents before service cutover. The destination must be absent. Repeating the command against an existing destination fails. Both backup and recovery verify file bytes, paths, modes and links. For a drill, sign in as differently scoped users, open an owned run and replay, inspect the linked dataset and curves, and rehash a checkpoint and a downloaded model file. Record backup age and recovery duration from the output.
+
+```sh
+python3 "$stage/overlay/deploy/research_backup.py" verify "$backup" --manifest-sha256 "$manifest_sha256"
+python3 "$stage/overlay/deploy/research_backup.py" restore "$backup" "$recovery_root" --manifest-sha256 "$manifest_sha256"
+```
+
+The [recovery regression](https://github.com/ray-ruisun/DOZO/blob/main/tests/test_research_recovery.py) exercises these applications against a separate restored root. The [activation regression](https://github.com/ray-ruisun/DOZO/blob/main/tests/test_project_release.py) kills the installer at publication boundaries, starts a fresh disposable HTTP reader, checks frontend, backend and receipt identities, and retries the release.
+
+## Migrate an earlier source layout
+
+Preflight, publication and backup check for installations that stored experiment runs beneath a source checkout. A partial migration can leave those runs on disk even after the old Python package and release receipt have been removed. If this check stops the operation, keep the original installation intact. Stop its writers and use the backup tool from that installed release. Restore to a separate directory and verify its manifest. Copy each native run into the new installation’s `var/runs/`, preserving run IDs, nested directories and bytes. Retain the sealed backup and original receipts. Verify replay hashes, account access, dataset paths and checkpoint bindings on the migrated copy before switching services. Historical configuration or records containing absolute paths may need an explicit site-specific mapping.
+
+
+---
+
+<a id="chapter-configuration"></a>
+
+# Configure DOZO
+
+Create a private `configs/project/site.local.json` with the setup tool. See `python3 scripts/setup_site.py --help` for fields and examples. Enter your host addresses, browser origins, trusted operator clients, display names and USB identifiers. Public defaults use local addresses. Enroll only the devices you intend to monitor. A physical station needs independently measured calibration for physical coordinates. [Installation](#chapter-deployment)
+
+| Owner | What to configure |
+| --- | --- |
+| Site | Edit [site YAML](https://github.com/ray-ruisun/DOZO/blob/main/configs/project/site.example.yaml) or use setup flags. Both publish the same private profile for host identity, HTTPS origins and hardware bindings. [Apply changes](#chapter-site-setup) |
+| Agentic robotics | The [policy profile](https://github.com/ray-ruisun/DOZO/blob/main/configs/robot_learning/policies/agentic_robotics/agentic_policy_base/policy.json) selects the decision provider, model and budget. |
+| Vision-language-action | [VLA profiles](https://github.com/ray-ruisun/DOZO/blob/main/configs/robot_learning/policies/vla) define checkpoints and fine-tuning settings. |
+| World action models and shared workers | [Training settings](https://github.com/ray-ruisun/DOZO/blob/main/configs/research/workbench.json) control recipe admission, queue parameters and budgets. |
+| Simulation | The [simulation catalog](https://github.com/ray-ruisun/DOZO/blob/main/configs/simulation/workbench.json) declares supported engine/task/method combinations and allowed model choices. |
+| Research assistant | The [assistant profile](https://github.com/ray-ruisun/DOZO/blob/main/configs/assistant/assistant.json) accepts integer `schema_version` 1. Set the supported stable Node floor with `worker.minimum_node_version` (major.minor.patch, default `22.19.0`, for example `22.23.1`). A site can raise the minimum above the bundled Pi SDK’s floor. An incompatible interpreter makes the worker unavailable. New workspaces use the profile defaults. Each settings save submits the complete values and revision for each changed scope. |
+
+
+## What the browser remembers
+
+**Workcell** groups Spatial and Depth camera. **Experiments** groups Simulation, Data and Training in workflow order. Select an item to inspect it and open its details for identifiers, files and provenance. Window positions, visibility and the browser's last selection are operator preferences on the viewing device. A submitted experiment configuration or selected dataset version belongs to its durable server record. Moving a panel or resetting a browser layout does not modify those records.
+
+[Chinese configuration guide](https://github.com/ray-ruisun/DOZO/blob/main/docs/configuration.zh-CN.md) · [Full platform architecture](https://github.com/ray-ruisun/DOZO/blob/main/docs/architecture.en.md)
+
+### Scene policy and notices
+
+Edit `configs/simulation/scene-runtime.json` under `policy`. Every submitted run retains its resolved settings. For example, a 32-step trial uses `"steps": 32`; its duration and scoring become comparable only to runs with appropriate budgets.
+
+| Key | Shipped value | Effect |
+| --- | --- | --- |
+| task_id (top level) | roarm.sweep-left-return.v1 | Select the implemented sweep generator, prompt and scorer together. Each new task needs its own registered binding. |
+| steps | 16 | Maximum decisions in this fixed-length rollout; each consumes a new native RGB image. |
+| timeout_s | 600 | Total wall-clock budget for a policy run, in seconds. |
+| response_timeout_s | 210 | Maximum seconds to wait for one inference, including initial model startup. |
+| max_translation_m | 0.025 | Clip the norm of a single requested translation to 2.5 cm. |
+| max_rotation_rad | 0.15 | Clip each requested rotation vector to a maximum norm of 0.15 radians. |
+| max_joint_step_rad | 0.18 | Limit each arm joint's update in one decision before applying mechanical bounds. |
+| orientation_weight_m | 0.12 | Lever arm weighting angular error against positional error in the inverse kinematics objective. |
+| ik_damping_m | 0.008 | Stabilize the inverse kinematics solve near a singularity. A larger value reduces joint changes. |
+| left_excursion_min_m | 0.015 | Require at least 15 mm of positive lateral travel relative to the initial arm heading. |
+| return_error_max_m | 0.008 | Require the final tool position to be within 8 mm of its initial world position. |
+
+Under `ui` in `configs/project/site.json`, `notice_duration_ms: 6000` gives each upper-right notification six seconds of visible time. The range is 1000–3600000 ms. `notice_stack_limit: 3` retains the three newest notifications (allowed 1–10). Hover or keyboard focus pauses the countdown. Set device and job subscriptions in **Settings → Notices**. `monitor_stale_s: 4` is the telemetry freshness threshold. [Project operations](#chapter-project-operations)
+
+The top-level `container_cleanup` settings govern Isaac teardown after a worker failure. `command_timeout_s: 20` allows 20 seconds per removal attempt and `retry_delay_s: 2` waits two seconds before retrying if Docker is unavailable. The guardian retains the GPU lease until that run’s container is gone.
+
+Under `spatial_reference` in `configs/project/site.json`, `base_spacing_m: 0.285` spaces the optional estimated arm bases 28.5 cm apart. `base_center_y_m: -0.4` places their midpoint 40 cm along negative tabletop Y, at X and Z zero. Both values are display assumptions for the estimated-base layer. Calibrated overlays use the measured rigid transforms.
+
+## Inspect recorded host telemetry
+
+Spatial charts read the Jetson archive. The Simulation Computer card reads the RTX archive and lets you switch between utilization, networking, disk throughput and free storage. Select **History**, choose a local date and time, then **Show** to inspect the window ending at that time. The arrow buttons move by one configured chart window. Each chart restores recent observations when you reload. Gaps indicate missing readings or time when the recorder was stopped.
+
+The **Device connections** sidebar and the workcell **Status** panel show the last successful feedback time. **State since** is the first continuous observation of the current state. A recorder outage displays **Stale** and the last known observation time. Gaps break continuity when recording resumes. A dash means the recorder has no timestamp for that device. Open a device’s clock icon to review its timestamped state changes. **Collection resumed** records the first observation after a collection gap and identifies the preceding observation. Both the journal and host samples follow the same retention period.
+
+Each machine stores its archive at `/opt/dozo/current/var/telemetry/observations.sqlite3` under its local runtime root. The Jetson task feed and the RTX research preview service each own their writer. On a Jetson upgrade, install the shipped `environment/dozo-task-feed.service` to `/etc/systemd/system/`, run `sudo systemctl daemon-reload` and restart `dozo-task-feed`. Its write permission is limited to the new archive directory within the protected filesystem. Sampling begins with service startup and continues with all browsers closed. The first installation starts a new archive. SQLite commits each measurement with its device states in one transaction. The last known device timestamps survive expiration of raw samples.
+
+On the signed-in 3090 origin, read `GET /api/telemetry` for Jetson measurements or `GET /api/sim/telemetry` for 3090 measurements. Query `?seconds=3600&before=1795600000` for an hour ending at that Unix timestamp. With `has_more: true`, repeat with the same `before` and `seconds` plus `after=<last sample time>`. Use `?status_only=1` to retrieve current recorded device states. For journal entries request `?device=arm_B&limit=8` on Jetson or `?device=research&limit=8` on RTX. To read the next older page, append `before=<oldest event time>`. Sampling gaps remain absent and unavailable numeric measurements are JSON `null`.
+
+## Workspace resource storage
+
+The research host keeps workspace grants, uploaded files and resource-management events in `var/dozo/access/resources.sqlite3`. Back up this database with the account directory and native archives. Use a SQLite online backup or stop the service before copying a live database with WAL files. Administrator assignment of a historical dataset or checkpoint requires its input records to belong to the target workspace first. An archived upload still counts toward its workspace quota. Administrators can permanently delete an archived upload to release that space.
+
+The following settings are in [resource-access.json](https://github.com/ray-ruisun/DOZO/blob/main/configs/project/resource-access.json). Deploy the profile to both services and restart them to pick up edits.
+
+| Setting | Default | Effect and example |
+| --- | ---: | --- |
+| `inventory_page_size` | 100 | Up to 100 resources per result page. Change to 50 to show 50 at a time. The administrator's resource audit uses the same limit for recent events. |
+| `max_upload_bytes` | 16777216 | Maximum bytes per uploaded file. The default accepts a 12 MiB file. |
+| `workspace_storage_bytes` | 1073741824 | Total uploaded bytes per workspace. A workspace with 1 GiB of archived and active uploads must release space before accepting more bytes. |
+| `workspace_file_limit` | 10000 | Maximum number of uploaded files per workspace, including empty and archived files. |
+| `max_parallel_uploads` | 4 | Maximum simultaneous uploads handled by one research service process. The fifth concurrent transfer receives a busy response and can retry. |
+
+The online asset catalog uses the lab's shared publisher models. Administrators install or register packages there. Each workspace owns its saved scenes, simulations, training jobs, dataset versions and uploaded files. Archiving a resource changes its visibility. Existing authorized versions retain the bytes they pinned when created.
+
+Administrators can transfer uploaded files between workspaces if the destination has enough free quota. The file keeps its ID and its download permission changes immediately. Native experiments stay in their assigned workspace to preserve their input and checkpoint references. A workspace can retire once it owns no active or archived resources. Retiring it reserves its ID.
+
+### Sign-in and listener policy
+
+A fresh gateway reserves the administrator ID. Set its password on the host console before first sign-in. Existing installations retain saved accounts, factors and the configured policy for legacy device-bound credentials. Administrators can manage that policy and enroll a second factor in **Settings → Security**. [Site setup](#chapter-site-setup)
+
+| Settings | Shipped values and effect |
+| --- | --- |
+| `factory_login_mode` | `operator_device` by default. `operator_or_authenticator` permits an existing legacy factory credential on other devices with the account’s enrolled authenticator or an unused recovery code. |
+| `password_min_chars`, `password_max_chars` | 15 and 128 characters for new or changed passwords. |
+| `pbkdf2_iterations` | 600000 rounds of salted PBKDF2-HMAC-SHA256 per password. Successful legacy logins upgrade weaker stored hashes. |
+| `session_lifetime_s`, `remember_lifetime_s`, `session_idle_s` | 43200, 2592000 and 3600 seconds. A remembered session can expire after one idle hour. |
+| `max_sessions_per_account` | 8 sessions per account. Issuing another retires an older session. |
+| `login_window_s`, `login_account_attempts`, `login_client_attempts` | Within 900 seconds, the limits are 8 failed attempts per account and 30 per connecting client. A correct password followed by a request for a verification code counts only toward the client limit. |
+| `audit_retention_days` | Retain account and sign-in events for 90 days. |
+| `mfa_enrollment_s`, `recovery_code_count` | Complete enrollment within 600 seconds. Each enrollment issues 8 single-use recovery codes. |
+| `http_max_connections`, `http_read_timeout_s` | Each listener admits 96 concurrent requests with a 30-second socket inactivity deadline. At capacity the research gateway closes new connections before selecting a protocol. Clients should retry with backoff. |
+
+## Component admission and monitoring
+
+The `arms.supply_voltage_range_v` pair specifies the lower and upper rated supply voltage used for the workbench status. The RoArm-M3 profile uses [7, 12.6] V. The `ui.monitor_confirmation_samples` count defaults to 2. An outage requires that many consecutive expired checks; recovery requires advancing fresh samples. Hub transfer limits, inference runtimes and external sensor limits each have a site-wide profile. [Integration setup](#chapter-integrations)
+
+### Run history indexing
+
+The gateway watches simulation archives and the top-level run logs. The history panel polls at `ui.library_poll_ms` (30000 ms). `ui.history_reconcile_s` (300 seconds) controls a full reconciliation to recover missed filesystem events. Unchanged requests reuse a revision scoped to the signed-in user and workspace. Integrations can request `GET /api/runs/library?limit=25`, pass back the returned `next_cursor`, and restart pagination when a changed scope or revision invalidates that cursor.
+
+
+<a id="hardware-library-settings"></a>
+
+## Hardware library settings
+
+The research gateway reads `configs/project/hardware-library.json` when it first serves the library. Restart the gateway to apply a change. Limits apply to new uploads and imports. Stored packages and library entries are unaffected.
+
+| Parameters | Defaults and example |
+| --- | --- |
+| `upload_bytes` | 134,217,728 bytes (128 MB) for one uploaded .zip. The site-wide `max_upload_bytes` does not apply to this route. |
+| `package_bytes`, `package_files` | An unpacked package holds at most 268,435,456 bytes and 2,000 files. A six-joint arm with STL meshes is typically 2 to 20 MB and under 20 files. |
+| `import_files` | One import from a linked source copies at most 400 supported files from the chosen folder. Choose the root for a small single-model repository. |
+| `draft_retention_s`, `draft_sweep_s` | Positive integer seconds. Never-saved uploads expire after 86,400 seconds (24 hours). The gateway checks every 3,600 seconds and after library writes. For a three-day review window use 259,200. The cleanup preserves every package ever bound to a model revision. Administrators can inspect drafts and retained versions at `GET /api/hardware/library/packages`. The `unclassified` list identifies files without a lifecycle record, including pre-upgrade packages. Cleanup preserves these files for manual review. |
+| `network_timeout_s`, `max_metadata_bytes` | Each GitHub or Hugging Face request has 30 seconds. A repository file listing may be up to 16,777,216 bytes. |
+| `kinds` | The types offered for each hardware category. The keys must equal the categories in `web/hardware_registry.py`, for example `"Camera": ["Depth camera", "RGB camera", "Event camera"]`. Removing a type leaves saved entries unchanged; edit them to choose a listed type. |
+| `file_suffixes` | File types accepted in a package, such as `.urdf`, `.stl`, `.dae`, `.glb` and `.usd`. LICENSE, NOTICE and README files are always accepted. Executable code is never accepted. |
+| `suggested_sources` | One-click links on the Sources tab, each with `kind` (`github` or `huggingface`), `repository`, `label` and `formats`. Prefix a Hugging Face dataset with `datasets/` in a manual link. |
+
+Packages are stored in `var/dozo/hardware/packages/<sha256>` and source file listings, cached per commit, in `var/dozo/hardware/sources`. Library entries live in the accounts database next to the hardware registry. [Using the library](https://github.com/ray-ruisun/DOZO/blob/main/docs/handbook/workcell.en.md#keep-a-hardware-library)
+
+<a id="arena-import-settings"></a>
+
+## Arena import settings
+
+The research gateway reads the following positive integers from `configs/model_arena/imports.json` at startup. Limits apply to new requests. Reducing a quota leaves stored boards and snapshot bytes intact.
+
+| Parameters | Defaults and example |
+| --- | --- |
+| `max_request_bytes`, `remote_bytes`, `upload_bytes` | Up to 524,288 bytes for an import form, 1,048,576 bytes for a downloaded source, and 65,536 bytes for an uploaded UTF-8 document. The envelope includes field names and model mappings. |
+| `request_timeout_seconds`, `redirects`, `concurrent_fetches` | A 12-second network budget, at most 3 redirects and 4 simultaneous publisher fetches per gateway process. If all four slots are busy, retry when a download finishes. |
+| `max_rows`, `max_columns` | Up to 1,000 model entries and 80 publisher fields per source. Choose one model column and one score column for each board. |
+| `preview_seconds`, `previews_per_workspace` | A preview remains available for 900 seconds. Up to 12 previews per workspace are retained. Preview again after expiry. |
+| `paper_bytes`, `paper_timeout_seconds`, `paper_pages` | An arXiv HTML page or a PDF may be up to 67,108,864 bytes, downloaded within 60 seconds. A PDF may have up to 80 pages. For example, the OpenVLA-OFT PDF is about 27 MB and its HTML version about 320 KB. Reading PDFs needs PyMuPDF on the research host. |
+| `boards_per_workspace`, `snapshot_bytes_per_workspace` | 36 saved boards and 536,870,912 bytes of source history per workspace, enough for several paper PDFs. Refreshes reuse identical source bytes within a board. Existing boards are unaffected by the larger quota. |
+| `example` | Prefills the import form. Set a public `source_url`, `label`, protocol description, source `model_column` and `score_column`, metric label, unit and `higher_is_better`. For the LIBERO Space the columns are `Model` and `Average`, the unit is `fraction`, and the direction is `true`. |
+
+The gateway stores preferences in `var/dozo/arena/preferences.sqlite3` and imported source history in `var/dozo/arena/leaderboards.sqlite3`. [Matrix and import workflows](https://github.com/ray-ruisun/DOZO/blob/main/docs/workbench.en.md#model-arena)
+
+In `configs/model_arena/matrix.json`, `local_snapshot_seconds` (default 30) and `source_refresh_seconds` (default 86400) are positive intervals in seconds for the native evaluation index and registered source checks. For example, 3600 schedules hourly source checks. `tracked_models` adds registry IDs to the default list, initially `openvla`. A gateway restart applies interval changes and retains saved results and account preferences.
+
+
+---
+
+<a id="chapter-research-config"></a>
+
+# Research workbench configuration
+
+
+Open **Settings** in the sidebar or mobile menu. The modal keeps the active scene or training workspace open. In **Research defaults**, edit training, dataset, loader or refresh defaults and choose **Save changes**. The research host returns the saved revision. A concurrent save returns a conflict and preserves your draft for review. **Reload shared defaults** replaces that draft with the current values. Existing records keep their pinned settings. A workspace with an older revision offers **Reload workspace defaults** before you start another job.
+
+**Preferences** controls the current browser's appearance, clock and notifications. These edits also require **Save changes**. Closing with the header, backdrop, Escape or Back offers **Keep editing** and **Discard changes**. **Devices & access** displays live status, configured endpoints and calibration.
+
+The research service validates editable parameters against the installed limits and writes `configs/research/workbench.overrides.json` by atomic replacement. This file contains just the operator's differences from `workbench.json` and survives code deployments. The corresponding HTTP operation is `PUT /api/research/config` with action `settings` and the current `X-Dozo-Config` revision. An authorized browser can use either workstation entry point.
+
+## Change a setting
+
+For example, set `training.default_epochs` to `24` to prefill 24 epochs in new jobs. Keep the value at or below `training.max_epochs`. On the research host edit a copy in the same directory, then rename it over the operator file. Reload the page to review the new values. The HTTP service checks the complete file on its next request. A worker observing a changed revision releases its lease and its supervisor restarts with the new settings. A malformed configuration returns HTTP 503. Restore the previous valid file or correct the field reported in the service log.
+
+Training stores the effective recipe, epochs, rate, dataset digest and parent job. A resumed job uses these recorded values even when the defaults have changed. A dataset retains the actual split of each source. Reusing identical source content and split assignments under the same name returns the original published version and provenance.
+
+## Fields
+
+Examples below are values in the shipped file. The server rejects duplicate keys, unsupported schema versions, unknown or missing fields, type errors, nonfinite values and inconsistent limits. Numerical model features, action units and compatibility IDs are versioned channel/recipe contracts.
+
+| Field | Example | Effect |
+| --- | --- | --- |
+| `schema_version` | `1` | Settings format understood by the installed service. |
+| `dataset.max_sources`, `max_name_length` | `256`, `100` | Maximum distinct runs per version and printable characters per dataset name. |
+| `dataset.preview_page_size`, `max_preview_page_size` | `8`, `64` | Default sample rows in the inspector and maximum rows per preview response. |
+| `dataset.capture_threads` | `4` | Concurrent capture threads shared by requests in one web process. |
+| `dataset.validation_fraction` | `0.2` | Hold out the first fraction of unique episode hashes in sorted order, rounded down. With at least two unique episodes, reserve at least one for validation. One unique episode remains in training. |
+| `training.default_recipe` | `state-transition-linear` | Preferred registry ID for a fresh job. An incompatible default falls back to the first compatible registered recipe. A fine-tune inherits the parent recipe. |
+| `training.default_epochs`, `max_epochs` | `12`, `500` | Number of updates in a new job and the largest accepted count. |
+| `training.default_learning_rate`, `finetune_learning_rate`, `max_learning_rate` | `0.03`, `0.01`, `1` | Initial values for training and fine-tuning and the highest accepted positive rate. |
+| `training.workers` | `2` | Service process count and concurrent job limit. A standalone worker may request fewer processes. |
+| `training.heartbeat_seconds`, `lease_seconds`, `idle_seconds` | `4`, `30`, `0.25` | Worker heartbeat interval, claim lifetime and delay between empty queue polls. Heartbeat and idle intervals must be shorter than the lease. |
+| `training.shutdown_grace_seconds` | `4` | Time for all child processes to close cooperatively. Keep this below the service stop timeout. |
+| `training.jobs_per_page`, `max_jobs_per_page` | `100`, `1000` | Default and maximum number of recent records returned by the job list. |
+| `loader.batch_size`, `max_batch_size` | `64`, `4096` | Default and maximum transitions in a PyTorch batch. |
+| `loader.workers`, `max_workers` | `0`, `32` | Default and maximum PyTorch data-reading subprocesses per rank. Zero reads in the caller. |
+| `loader.prefetch`, `max_prefetch`, `pin_memory` | `2`, `8`, `false` | Default/maximum prefetched batches per data worker and default use of pinned host memory. Prefetch applies when workers are enabled. |
+| `api.max_body_bytes` | `131072` | Largest accepted research write request body in bytes. |
+| `api.stream_chunk_bytes`, `spool_memory_bytes` | `65536`, `1048576` | Copy/hash block size and maximum in-memory verified export buffer. Larger exports spill to temporary disk. |
+| `api.sqlite_timeout_seconds` | `10` | How long a database operation waits for a lock in the dataset catalog or job queue. |
+| `ui.versions_poll_ms`, `sources_poll_ms` | `30000`, `60000` | Refresh intervals for version lists and eligible archive sources, in milliseconds. |
+| `ui.jobs_poll_ms`, `detail_poll_ms` | `2500`, `60000` | Refresh intervals for live jobs and immutable dataset details, in milliseconds. |
+
+## API clients and provenance
+
+Read `GET /api/research/config`, review the desired inputs and copy `revision` into the `X-Dozo-Config` header on every dataset or training write, including cancel and retry. The usual operator, Origin and action-header checks also apply. A missing revision returns HTTP 428. A stale revision returns HTTP 409 before the operation can commit. Fetch and review the current configuration before submitting again. A stable request ID retains its original settings.
+
+Each newly published dataset or submitted job records the configuration revision. Read `GET /api/research/config/<revision>` for its original settings. These snapshots are verified by SHA-256 and stored below `/opt/dozo/current/var/dozo/config/research/`. Include `var/dozo/config`, `var/dozo/datasets` and `var/dozo/training` together in a consistent backup. Records created before this feature have no configuration revision. Their original dataset splits, job parameters and checkpoint bytes remain available.
+
+[Data and training operations](#chapter-data-training) · [Chinese configuration reference](https://github.com/ray-ruisun/DOZO/blob/main/docs/research-config.zh-CN.md)
+
+
+---
+
+<a id="chapter-grasp-protocol"></a>
+
+# Yellow-cube grasp protocol
+
+[Grasp configuration](https://github.com/ray-ruisun/DOZO/blob/main/configs/simulation/grasp.json) · [Chinese guide](https://github.com/ray-ruisun/DOZO/blob/main/docs/grasp-protocol.zh-CN.md)
+
+Both engines load one versioned experiment description. A web launch freezes it in the launch plan at submission. A directly invoked simulator reads the file beside the installed simulation workbench settings. Set `DOZO_GRASP_CONFIG` to an archived launch plan or a complete protocol JSON to replay a particular revision. The simulator validates the entire protocol and writes `grasp-config.json` in the new run directory before initializing physics. Its canonical SHA-256 appears as `grasp_config_revision` in the native result. Archive comparisons group trials by this revision. Historical trials without a recorded protocol appear in a separate group.
+
+The values below are the original grasp setup. Lengths are metres unless marked mm. Array order matters.
+
+| Shared fields | Default and purpose |
+| --- | --- |
+| `schema_version`, `localizer_timeout_s` | Format 1. Allow 180 wall-clock seconds for the separate single-image target-selection process. The agentic policy has its own model budget. |
+| `scene.image_size_px`, `scene.overhead_position_m` | Images are [640,480] pixels in width–height order. The downward-looking camera is at world XYZ [0.21,0,0.62]. Rendering and pixel-to-table projection use the same camera. H.264 requires even dimensions. |
+| `scene.cube_edge_m`, `scene.cube_mass_kg`, `scene.blue_xy_m` | Both cubes have 0.020 m edges and 0.009 kg mass. Blue starts at XY [0.29,−0.067]. The nominal yellow top face for pixel projection is one edge above the table. |
+| `scene.home_arm_rad`, `motion.open_jaw_rad` | Five arm angles [−0.72,0.30,1.45,1.25,−1.57] plus a jaw angle of 0.75 rad define the six-joint home pose. The open-jaw control keeps the latter angle throughout the attempted grasp. |
+| `motion.approach_z_m`, `grasp_z_m`, `lift_z_m`, `hold_seconds` | Tool-centre heights are 0.100, 0.011 and 0.103 m. Hold the final pose for 1.0 simulated second and measure every physics step. |
+| `motion.ik_axis_weights`, `ik_position_tolerance_m`, `ik_axis_tolerance` | Orientation residuals for tool Z and X axes have weights [0.12,0.05]. Accept a fit with position residual norm ≤0.002 m and maximum absolute weighted orientation residual ≤0.003. |
+| `evaluation.min_lift_mm`, `min_bilateral_fraction`, `max_table_contact_steps` | During hold, minimum lift above the settled height must be ≥50 mm, both pads must contact the cube on ≥0.95 of native steps, and table contact is allowed for 0 steps. The physics evidence retains the underlying measurements. |
+
+| Engine fields | Isaac Sim | MuJoCo |
+| --- | --- | --- |
+| `physics_hz`, `render_fps`, `settle_steps` | 240 Hz, 15 fps, 120 settling steps. `warmup_renders` is 8 additional initial render calls. | 500 Hz, 20 fps, 300 settling steps. Physics frequency must be an integer multiple of render fps. |
+| `closed_jaw_rad`, `phase_seconds` | 0 rad; [2,1.6,1.2,2] s for approach, descend, close, lift. | 0.04 rad; [1.5,1.2,0.7,1.5] s in the same order. |
+| Placement | `target_xy_m` [0.257,0.013]. Add `approach_offset_xy_m` [−0.006,0] to the measured XY before inverse kinematics. | `model_target_xy_m` [0.257,0.013] in MJCF. At initialization, sample XY between `target_xy_min_m` [0.248,−0.028] and `target_xy_max_m` [0.27,0.028]. The execution seed comes from the simulation workbench or the explicit CLI argument. |
+| `spawn_clearance_m`, initial contact | Cube bottom starts 0.0001 m above table. Settled centre Z must lie strictly inside `initial_cube_z_range_m` [0.008,0.012]. The contact force norm must exceed `contact_threshold_n` 0.001 N. | Initial bottom clearance is 0.001 m. A pad/table contact is an active native contact constraint. |
+| Cameras | `overhead_focal_px` 580 px. `overview_position_m` [0.60,−0.53,0.35] looks towards `overview_look_at_m` [0.15,0,0.13]. | `overhead_fovy_deg` 38°, `overview_fovy_deg` 36°. `overview_position_m` [0.66,−0.65,0.52]; `overview_xyaxes` [0.82,0.57,0,−0.30,0.43,0.85] contains camera X then Y direction. |
+| `yellow_mask` | Red must exceed `min_red` 90; green must exceed red × `min_green_red_ratio` 0.56; blue must be below green × `max_blue_green_ratio` 0.65. Accepted connected area is `area_px` [16,2000], inclusive. | Red >90, green >`min_green` 65, green/red >0.58, blue/green <0.60. Accepted area [16,2500] pixels. Both operate on 8-bit RGB. |
+| `jpeg_quality`, `solver_iterations` | Quality 83. PhysX articulation iterations [32 position,8 velocity]. | Quality 80. MJCF solver iterations 80. |
+| `friction`, contact | [1,1] for dynamic and static material friction. `contact_offset_m` 0.0005 m. | [1,0.005,0.0001] for sliding, torsional and rolling friction. |
+| Drives | `arm_drive` [160,2,5] and `jaw_drive` [4,0.08,0.35] specify stiffness per radian, damping per radian/second and maximum torque in N·m. The USD builder converts angular gains to the engine's per-degree convention. | `position_gains` [85,110,90,45,22,3] in actuator order. `arm_max_force_nm` 5 and `jaw_max_force_nm` 0.5 limit torque symmetrically. Hinge `joint_damping` is 0.08 and `joint_armature` is 0.001. |
+
+For a two-second hold study, set `motion.hold_seconds` to 2.0 and keep the evaluator fixed. At default frequencies this yields 480 Isaac hold measurements and 1,000 MuJoCo measurements. Use the new revision as the cohort label and compare against a matched run on that engine. Numerical durations are rounded to the nearest native physics step. These settings apply to simulated RoArm grasps.
+
+
+---
+
+<a id="chapter-data-training"></a>
+
+# From a recorded run to a trained model
+
+DOZO can fit two numerical dynamics models on the research host from measurements saved by its simulators. Use the same workbench to choose the source runs, inspect exactly what the model will see, train against a pinned version and download the learned weights. No simulator, camera or physical arm needs to be running during training. [Datasets](/workbench/#data) · [Training](/workbench/#training) · [Chinese guide](https://github.com/ray-ruisun/DOZO/blob/main/docs/data-training.zh-CN.md)
+
+The numerical limits and examples below describe the shipped profile. Your live form uses the installed [research settings](#chapter-research-config).
+
+## Build and inspect a version
+
+1. In **Simulation**, select a finalized eligible run and click **Create dataset from run** to start with its channel and source selected. You can also open **Data → Create dataset**. Enter a name such as `Yellow cube contacts`. Select one data channel and 1–256 distinct, finalized source runs. Include failed grasps when studying contact loss. An operator can save versions. Viewers can inspect and download them.
+2. Click **Save version**. Record its ID and digest alongside your experiment. **Version details → New version** takes the complete desired selection. Repeating the same name and source content returns the existing version. Changing the selection produces a separately addressable version.
+3. Check **Samples** for the transition values, **Sources** for run IDs, split assignments and native files, **Version details → Channel schema** for vector order and units, and **Version changes** for differences against the previous version. In **Version details**, use **Manifest** for provenance and **Download JSONL** for all training and validation examples. Each row includes its run ID and split.
+4. Click a run ID to inspect the simulation archive and its replay. **Native data** and **Result** retrieve files pinned by this version even after the original run is moved to trash. RGB frames and replay videos belong to the simulation archive. Back up that archive separately to retain them.
+
+In **Samples**, choose an episode, move between pages, hover over a named signal and open **Transition values**. Expand a row to compare all measured components with the executed targets. **Episodes** shows each source run with its camera frames or replay. **Pairs** shows one training sample as observation and instruction, the recorded action and the next observation.
+
+### Label episodes and set an augmentation recipe
+
+**Annotation** labels the episodes of a version: instruction, outcome, quality, tags, a note, subtask segments on the timeline, and boxes drawn on frames with keyframes. Shortcuts: ←/→ frame, Space play, B box, S split segment, K keyframe, ⌘↵ save and next. Labels belong to that version. Creating the next version from it copies the labels of every run whose recorded episode is unchanged; new or changed runs start unlabeled. **Export labels** downloads them as JSON.
+
+**Augmentation** stores one recipe per version: image crop, colour jitter, camera shift and noise, joint-target noise, temporal stride and reviewed instruction paraphrases. The preview applies it to real frames. Mirroring and background randomization are refused because this workcell's arm bases are not symmetric and the runs have no segmentation masks. The preview renders in the browser. **Save recipe** stores its settings with the dataset version. CPU dynamics jobs record the recipe in their metadata and train on the original numeric transitions. OpenVLA reads pinned LIBERO demonstrations or Scene Studio RGB/action episodes. The current loaders use the source data directly. **Train on source dataset** opens the CPU job form. Image augmentation as a training transform and export of generated variants require a separate materialization or loader step. Both pages need an operator to save. [Labels and recipes](https://github.com/ray-ruisun/DOZO/blob/main/dozo/data/annotations.py)
+
+| Channel | Per-transition model inputs | Target and interpretation |
+| --- | --- | --- |
+| `grasp-telemetry-v1` | Isaac Sim or MuJoCo `yellow_cube_grasp`. `state[3]` contains lift in mm, contacting finger-pad count 0–2 and table contact 0/1. `dt_s` is the interval between saved frames. | `next_state[3]` at the next saved frame. A lift of 0 mm means the cube is at its initial height. This channel carries contact observations without arm commands. |
+| `robodojo-joint-control-v1` | `state[14]`, `action[14]`, `dt_s`. Each vector contains left joints 1–6 in radians and gripper aperture fraction, then the same seven components for the right arm. | `next_state[14]` after one native control step. State uses measured joints and aperture. Action is the recorded applied target, including gripper target. A command can originate from an earlier observation in the same motion chunk. |
+
+Time uses the simulation clock in seconds. The grasp adapter retains the original trajectory file. The RoboDojo native download is JSONL with a relative `path` and source `raw` text per record, preserving the terminal native result, state, command and clock records. A separate `Result` link returns the archived outer result. Acquisition rejects missing measured aperture, invalid timestamps and misaligned RoboDojo episode or step IDs. The channel never substitutes a target position for a measurement. [Grasp adapter](https://github.com/ray-ruisun/DOZO/blob/main/dozo/data/trajectory.py) · [Joint-control adapter](https://github.com/ray-ruisun/DOZO/blob/main/dozo/data/joint_control.py)
+
+**Read the split before interpreting performance.** A whole projected episode belongs to one split. Exact duplicate projected episodes stay together, including copies with different run IDs. One distinct episode content group supplies training only. For two or more distinct groups the first `max(1, floor(groups × validation_fraction))` sorted channel hashes are held out. Counts in the UI count transitions, so unequal episode lengths change the sample ratio. Adding sources can move a group between splits in the new version. For generalization to unseen tasks, seeds or physical layouts, build and evaluate a separately designed test set.
+
+**Version details → Download pinned labels** returns the exact published label bytes identified by the displayed SHA-256. **Annotation → Export labels** includes subsequent working edits. Carry-over requires an unchanged native recording, numeric channel and terminal result. If another editor saves an augmentation recipe while your draft is open, your changes stay visible. **Discard draft and load saved recipe** loads their confirmed version.
+
+## Train, fine-tune and interpret results
+
+Click **Train on this version**, or **Fine-tune** on a completed job, to open the launch page under **Training → Manage runs**. Choose the version, recipe and initialization, then the epochs and learning rate under **Training parameters**, and click **Queue job**. Once queued, the job shows its learning curve and log. **Run details** includes the dataset version, settings revision, parent checkpoint and the checkpoint download. **Recipes** lists available algorithms. The Job ID identifies one training history.
+
+| Control | Meaning and example |
+| --- | --- |
+| Recipe | **Measured-state dynamics** uses the 3D grasp channel. **Action-conditioned joint dynamics** uses the 14D RoboDojo channel. Both train from scratch on CPU and fine-tune on CUDA. |
+| Initialization | **Train from scratch** starts with zero weights, so the initial prediction repeats the current state. **Fine-tune checkpoint** loads weights from a completed job using the same recipe and a compatible schema. A new job records the parent ID and starts its own epoch count. |
+| Epochs | Integer 1–500, default 12. One epoch computes one full-batch update on all training transitions. Start with 12 for the first run. |
+| Learning rate | In (0, 1]. A new job defaults to 0.03. Opening Fine-tune from a completed job pre-fills 0.01. This sets the fraction of a feature-covariance-bounded step. To compare 0.03 and 0.1, keep the version, epochs and initialization fixed. |
+| Worker processes | The default service starts two workers. A numerical fine-tune takes the shared GPU reservation and runs its optimizer and validation in the configured CUDA interpreter. Change the shared limit with `training.workers`. |
+| Request ID for API clients | Optional idempotency key, 1–96 letters, digits, periods, underscores or hyphens. Reusing it with the same configuration returns the original job. A changed configuration requires a new key. |
+
+The worker reads the version once. It groups up to 256 rows per split and uses NumPy to accumulate the training and validation statistics separately in float64. The model predicts the normalized change from the current state. The grasp model uses scales of 100 mm, 2 pads and 1 contact flag, with a 0.1 s time scale. The joint model uses native angular/aperture units and a 0.04 s time scale. The weights have shape `[3,5]` and `[14,30]` respectively, including bias and elapsed time. Training and validation loss are mean squared errors over normalized target components. Compare validation loss with **validation persistence loss** from repeating the current state. An empty validation split gives a null loss. A lower loss measures one-step numerical prediction accuracy. Judge physical grasp success using the native result and contact replay. [Model equations](https://github.com/ray-ruisun/DOZO/blob/main/dozo/robot_learning/world_models/residual_linear/residual_linear_dynamics.py) · [Worker](https://github.com/ray-ruisun/DOZO/blob/main/dozo/training/worker.py)
+
+Use **Cancel** for a queued or running job. **Retry** requeues a failed or cancelled job and continues from its last committed epoch. A worker can reclaim an abandoned job after its 30-second lease expires. A child job rejects validation episode hashes seen during training anywhere in its parent lineage. If that check fails, inspect both manifests and choose independent validation episodes or train from scratch.
+
+New fine-tunes require CUDA. When the GPU is unavailable, the launch form shows the reason. If another workload acquires it after admission, the queue waits for the reservation. The job and checkpoint identify the compute device. Historical numerical jobs retain their recorded CPU lineage. Numerical epochs are committed with their checkpoint and a UTC Unix timestamp in `var/dozo/training/queue.sqlite3`. OpenVLA appends each optimizer step with a UTC timestamp to `var/dozo/vla/runs/<id>/metrics.jsonl` and seals the completed file. Reopen **Training → Manage runs** or the job permalink to read the recorded history. Earlier records without a wall-clock timestamp retain their original epoch/step values.
+
+## Read exactly the same samples in Python
+
+Run the following on the research host. The optional second example needs PyTorch in the interpreter used for your own training. Scratch numerical training uses NumPy from the research runtime. Numerical fine-tunes use PyTorch in the same CUDA environment as OpenVLA.
+
+```bash
+cd /opt/dozo/current/runtime
+.venv/bin/python - <<'PY'
+from dozo.data import DatasetStore
+store = DatasetStore("/opt/dozo/current")
+for version in store.list():
+    print(version["id"], version["name"], version["channel"], version["splits"])
+PY
+```
+
+Run the tensor example inside the Isaac container. On the research host, `/opt/dozo/current/bin/dozo-container -` accepts a Python program on standard input. The container sees the deployment at `/opt/dozo/current`.
+
+```python
+from dozo.data import DatasetStore
+from dozo.data.torch_loader import make_dataloader
+
+root = "/opt/dozo/current"  # Deployment mount inside the Isaac container
+version_id = "ds-REPLACE_WITH_THE_VERSION_ID"
+store = DatasetStore(root)
+print(store.verify(version_id))   # Rehash all pinned objects once, on demand.
+row = next(store.samples(version_id, split="train"))
+loader = make_dataloader(root, version_id, split="train", batch_size=64,
+                         workers=2, prefetch=2, pin_memory=False)
+for batch in loader:
+    print(batch["state"].shape, batch["next_state"].shape, batch["dt_s"].shape)
+    break
+```
+
+The loader yields float32 `state[B,D]`, `next_state[B,D]`, `dt_s[B,1]`, and `action[B,14]` only for joint control. It includes float64 `t_s[B]` and a list of run IDs. Batch size accepts 1–4096, worker processes 0–32, prefetch 1–8 batches per active worker. `workers=0` iterates in the caller. Enable `pin_memory` for a CUDA training program that uses pinned host buffers. Pass both `rank` and `world_size` for explicit distributed partitioning or let an initialized PyTorch process group supply them. Every source is assigned to one rank/worker pair. Unequal source lengths can produce unequal rank batch counts. Synchronous trainers must handle uneven inputs. [PyTorch loader](https://github.com/ray-ruisun/DOZO/blob/main/dozo/data/torch_loader.py)
+
+## Persistence and extension points
+
+For comparison we inspected PAI at `3e48067b` and PAIDataHub at `d6448028`. PAI’s `visualization/dashboard.py` gathers an experiment’s metrics, plots and artifacts on one run page. DOZO uses that organization in job details, with an interactive curve and navigable data and checkpoint lineage.
+
+| Design studied | DOZO implementation | Present scope and extension |
+| --- | --- | --- |
+| PAIDataHub `versioning/cas.py`, pinning, splitters and lineage | Content-addressed raw/result/channel objects, immutable manifests, deduplicated publication and episode splits in the [dataset store](https://github.com/ray-ruisun/DOZO/blob/main/dozo/data/store.py). | Four shared capture threads per API process parse files outside the write transaction. SQLite WAL serializes short commits. Use a Linux local filesystem with hard links and advisory locks. Multi-host storage and replication need a different storage backend. |
+| PAIDataHub Versions, Lineage, Jobs and EpisodePlayer views | [Data and Training workspaces](https://github.com/ray-ruisun/DOZO/blob/main/workbench/src/research) connect samples, source replays, version changes, learning curves, parent jobs and downloadable checkpoints. | Numerical previews, per-episode frames and replays, episode labels and augmentation recipes are available. Approval workflows require additional modules. |
+| PAI research runs, checkpoint provenance and Torch VLA data contracts | [Job registry](https://github.com/ray-ruisun/DOZO/blob/main/dozo/training/queue.py), leased workers, committed epoch checkpoints, compatible fine-tunes and a worker-sharded loader. | Two CPU recipes fit numerical dynamics. The GPU training workspace fine-tunes OpenVLA on hash-pinned LIBERO RGB, instructions and Cartesian actions. [OpenVLA training and task benchmarks](#chapter-training-benchmarks) |
+
+The PAIDataHub workflow editor also supports editable graphs. DOZO currently connects recording, pinning, training and fine-tuning through typed fixed stages. Arbitrary workflow graphs, multi-GPU scheduling, RLDS/LeRobot import and applying augmentation recipes during training are open extensions.
+
+The deployment root is `/opt/dozo/current`. Dataset bytes are in `var/dozo/datasets/objects/<sha256>`, manifests in `var/dozo/datasets/catalog.sqlite3`, and job state, epoch metrics and small JSON checkpoints in `var/dozo/training/queue.sqlite3`. Back up these directories and `var/dozo/config` at a consistent point, including SQLite's live WAL state if using a filesystem snapshot. Never copy only the main database file while a writer is active.
+
+### Verify a restored dataset or model
+
+Open **Data → Sources** for the pinned run and its hashes. A damaged download returns HTTP 409. Before sending a successful download, the server verifies the exact bytes it will deliver. An export with a damaged later episode returns an error before sending its first row. Temporary files allow this check with bounded memory. A training job verifies its source, result and numerical shards at submission and again when a worker starts it. Edited bytes with the same row count still fail verification.
+
+On the research host, use the host interpreter to audit a particular version and checkpoint. Copy their IDs from the workbench:
+
+```bash
+cd /opt/dozo/current/runtime
+.venv/bin/python - ds-YOUR_VERSION train-YOUR_JOB <<'PYTHON'
+from dozo.data import DatasetStore
+from dozo.training import TrainingQueue
+import sys
+store = DatasetStore("/opt/dozo/current")
+report = store.verify(sys.argv[1])
+print(report)
+if not report["ok"]:
+    raise SystemExit(1)
+model = TrainingQueue("/opt/dozo/current").checkpoint(sys.argv[2])
+print(model["dataset_digest"], model["epoch"])
+PYTHON
+```
+
+A checkpoint read checks its sealed bytes, job identity, dataset pin, ancestor training shards and holdout separation. Historical jobs retain their original parameter values and can have an unknown configuration revision. On the first version-2 queue open, DOZO transactionally adds a SHA-256 seal to validated historical checkpoint envelopes. The first seal adopts the bytes found during migration. An independently archived checkpoint digest can establish that those bytes also match an earlier deployment. If an audit reports a damaged object, restore that exact hash from a verified backup. For catalog/queue inconsistencies, stop both writers, restore the consistent backup set, restart and repeat the audit. Preserve the affected files for diagnosis.
+
+To add a channel, implement a versioned adapter alongside the [native readers](https://github.com/ray-ruisun/DOZO/blob/main/dozo/data/native.py) with feature order, units, eligibility and validated capture. Register it in the store, write native fixtures for valid and misaligned data, then add a matching recipe and tensor contract. Keep HTTP dispatch in the [research API](https://github.com/ray-ruisun/DOZO/blob/main/web/research_api.py), job execution in the worker, and display components in the workbench. A new training algorithm can consume an existing immutable version directly through the sample iterator.
+
+
+### Register a training algorithm
+
+Define one `TrainingRecipe` in the [recipe registry](https://github.com/ray-ruisun/DOZO/blob/main/dozo/training/recipes.py) and include it in `REGISTERED`. Deploy the same registry to the API and CPU workers. Its stable `id` appears in the workbench and saved jobs. `channel` selects compatible data versions. `schema` identifies the checkpoint layout and must change if the old state can no longer be loaded.
+
+1. Implement `prepare(samples, checkpoint, heartbeat)`. It receives an empty dict for scratch training or the saved checkpoint on resume and fine-tune. Restore the algorithm's own parameters. Return an epoch function. `samples()` opens a fresh iterator on the pinned version. `samples("train")` and `samples("validation")` support independent, repeatable passes. Keep validation examples out of parameter updates.
+2. The returned function accepts `(epoch, learning_rate)` and returns `(metrics, model_state)`. Return JSON-compatible finite losses under `train_loss` and `validation_loss` for the plotted series. Use null for an empty holdout. The worker supplies epoch, train and validation split sizes. Sample iteration checks for shutdown, renews the lease and verifies the number of rows on exhausting a pass. Call `heartbeat()` every few seconds inside long computations between reads.
+3. Implement `checkpoint_fields(model_state)` to serialize small model parameters and any optimizer state needed for exact resume. The queue adds the job, parent, version, digest, training shard hashes, channel, schema, recipe, learning rate and epoch. These keys are reserved. JSON fields and metrics commit in one transaction. Large binary checkpoints would require separate durable artifact storage.
+
+The [registration regression](https://github.com/ray-ruisun/DOZO/blob/main/tests/test_training.py) trains and fine-tunes a piecewise-constant height estimator through the real queue. It streams new passes each epoch and stores a bin table. The two deployed linear recipes use the same interface with a single streaming pass and a weight matrix.
+
+## Test a numerical checkpoint
+
+In **Training → Manage runs**, open a completed numerical job and click **Run inference**. You can also open the same control in **Checkpoints → Manage → Source**. Choose a recorded source from its pinned dataset version and enter a zero-based transition index. The dialog initially selects a validation source when one exists. Click **Predict next state** to compare the predicted and measured next state for each physical signal. The signed error is predicted minus measured in the displayed unit. The joint model also shows the recorded command used as input.
+
+**Result JSON** opens the repeatable read-only calculation, identified by the immutable job, source and transition index. Save this link to reopen the same values while the checkpoint and dataset remain available. The response includes the checkpoint SHA-256 and dataset digest. These numerical predictions run on the research host CPU. OpenVLA closed-loop inference runs from the matching scene's checkpoint panel on the GPU.
+
+
+---
+
+<a id="chapter-training-benchmarks"></a>
+
+# Training and evaluating a robot policy in DOZO
+
+Select a publisher model under **Training → Foundation models** to see supported pre-training and fine-tuning recipes. [Foundation training guide](#chapter-foundation-training)
+
+Open **Experiments → Training** on the research host workbench. The research host stores the model, training data, jobs and evaluations. Software training and benchmarks can run with the Jetson offline.
+
+## Select training hardware and a time limit
+
+1. Sign in to the research workbench with edit access to the destination workspace. Open **Training → Manage runs → Fine-tune OpenVLA** and choose a training recipe. For a Scene Studio recipe, select a completed demonstration run from that scene.
+2. Under **Training parameters → Compute allocation**, choose **Execution mode**, a **GPU device** or the participating GPUs, and the **Wall time limit (seconds)**. The card index and name come from the research host. The same controls appear in Scene Studio and in the benchmark dialog according to the workload.
+3. Click **Start fine-tuning**. The run opens after the server accepts it. Keep the URL or run ID. In **Run details**, check **Requested GPUs** and **Wall time limit**. The run record pins the physical GPU UUIDs, the configuration revision and the absolute deadline in UTC once the worker starts.
+4. Follow **Training curves** as optimizer steps arrive. Close the tab, then reopen the same run in **Manage runs** to see its curves and outcome. A completed job publishes its checkpoint under **Checkpoints**. To stop an active run, choose **Cancel run → Confirm cancellation** and wait for its terminal state.
+
+| Workload | Available execution |
+| --- | --- |
+| OpenVLA LoRA on LIBERO or scene demonstrations | One available CUDA GPU, or single-host distributed data parallel (DDP) with two or more available cards and an NCCL-enabled runtime. Select the participating cards in the form. Each card needs space for a complete bfloat16 model replica. |
+| OpenVLA benchmark | One selected GPU per benchmark job. |
+| Numerical dynamics models | Initial fitting runs on CPU. A numerical fine-tune takes a parent checkpoint and one selected CUDA GPU. |
+
+On the lab RTX 3090 select **Single GPU → GPU 0**. On a multi-card host, selecting physical indices 1 and 3 for LoRA creates two ranks. The launcher pins the cards by UUID, preserves their selected order, and uses one rank per card. The current trainer consumes one example per rank and microstep, so the effective global batch size is `participating GPUs × accumulation_steps`. With two cards and two accumulation steps, each optimizer update uses four examples. Rank 0 publishes the checkpoint and metrics reduced across ranks. To compare runs at the same effective batch size, adjust the per-rank accumulation in the recipe. Training and simulation share one host-wide reservation. If admission reports a busy device or lease, wait for the owning job or choose a free device when only an external process is using a card.
+
+The deployment profile [vla-monitor.json](https://github.com/ray-ruisun/DOZO/blob/main/configs/research/vla-monitor.json) defines the following fields. An admitted VLA run keeps its deadline when the profile changes.
+
+| Setting | Default and effect | Example |
+| --- | --- | --- |
+| `execution.default_wall_time_s` | 3,600 s for a new OpenVLA fit or benchmark. The web form accepts a positive whole number up to the configured maximum. | Enter 900 for a 15-minute job. |
+| `execution.max_wall_time_s` | 86,400 s. Must be at least the default wall time. | Set 7,200 to cap submissions at two hours. |
+| `execution.inventory_cache_s` | 4 s. Hardware polling reuses the detected GPU list for 1–60 s. Admission checks availability again. | Set 2 to refresh more frequently. |
+
+On expiry the supervisor requests termination, allows the existing `training.shutdown_grace_seconds` (4 s by default), then stops remaining processes in the job's group. A timed-out run retains its completed optimizer rows, records `wall_time_exceeded` and releases ownership. User cancellation records `operator_cancelled`. The numerical queue upgrades existing records in place with nullable allocation fields. Historical rows retain their original device provenance.
+
+
+## Read the training dashboard
+
+Open **Training → Overview** for the latest OpenVLA run. The notices show UTC record updates. Select a notice or **Run details** to inspect the source record. The two colored run selectors identify the primary checkpoint and a compatible comparison. Their six-character ID suffixes distinguish repeated fits with the same name. Choose **No comparison** for a single run.
+
+Under **Robot benchmarks**, select a suite to see its aggregate and per-task scores. The overview reads the latest evaluation attempt for each selected checkpoint and suite. Click the corresponding **Report** to see which trials were scored. The native simulation suite measures task completion. The held-out suite measures agreement with demonstration actions. Each displayed score keeps its own denominator.
+
+**Compare** shows up to three checkpoint reports. A held-out score receives a directional change only when the dataset and normalization digests match. Normalized action error and gripper agreement also require valid predictions on every frame. Simulation scores require the same recorded protocol and complete episode coverage. Use **Benchmarks** to inspect each checkpoint’s raw task matrix and the latest complete report’s paired comparison with its own base.
+
+Under **Training curves**, hover for the recorded value and click a legend to hide or restore that trace. **Metrics** adds group navigation, search and an expanded chart with its definition and per-run statistics. **Step** uses optimizer updates for OpenVLA. CPU jobs use **Epoch**. **Time** uses elapsed trainer seconds when recorded. **Log** plots positive values. Smoothing displays an exponential moving average independently for each run. Set it to zero for raw curves. **Copy chart link** opens the same metric and checkpoints from another browser with lab access. [Live overview](/workbench/#training)
+
+**Manage runs** contains the launch forms, full library, cancellations, checkpoint downloads and benchmark replays. Existing links containing only a job ID still open its full record. [Manage runs](/workbench/?view=runs#training)
+
+
+## Run the quick experiment
+
+1. Open **Manage runs → Fine-tune OpenVLA**, review the registered recipe and start. The lab recipe uses the published OpenVLA 7B weights and trains LoRA adapters on aligned LIBERO RGB frames, instructions and seven-dimensional end-effector commands. Four training demonstrations contribute 24 selected frames. Two separate demonstrations contribute six held-out frames.
+2. Open the run in the library. Follow optimizer updates, then compare the original and adapted policies on the six reserved frames. The checkpoint consists of adapter weights, their configuration and action normalization. Keep it with its pinned base model and task data.
+3. Select **Run benchmark**, choose the completed checkpoint and the **two-task smoke** suite. Each simulated camera observation feeds the saved policy. LIBERO executes its action and evaluates the native task predicate. Inspect each task, action count, termination, replay and trace.
+4. Run the **held-out action** suite to repeat the offline comparison on exactly the same frames. The **ten-task coverage** profile runs one initial state for each spatial instruction. The two-task smoke is the quick installation and data-flow check.
+5. In **Manage runs**, use **Panels** to restore hidden cards. Metric groups, chart detail and per-task drilldown keep the overview compact. A job link restores the selection after a refresh. A completed benchmark links back to its training run.
+
+## Read the panels together
+
+| Evidence | Question it answers | Interpretation |
+| --- | --- | --- |
+| Optimization | Is the adapter updating? | Inspect action-token training loss, gradient norm and learning rate against optimizer step or elapsed time. A drop on a small batch can reflect its examples. |
+| Action prediction | Does the policy reproduce the demonstration? | Training accuracy uses teacher-forced tokens. The held-out comparison generates actions from images and instructions; report sample counts and invalid predictions alongside normalized error, per-axis errors and gripper agreement. |
+| Runtime | Can the system sustain the experiment? | Samples/s, elapsed time and peak allocated CUDA memory cover the trainer. Per-action inference latency includes model inference and is tied to the run conditions. |
+| Task outcomes | Did the saved policy complete the instruction? | Inspect native successes over scored episodes, planned episodes, errors, action count and replay. Each smoke instruction has one initial state. Different initial conditions, seeds and demonstrations are needed to measure generalization. |
+
+## Configuration and artifacts
+
+The [monitor profile](https://github.com/ray-ruisun/DOZO/blob/main/configs/research/vla-monitor.json) registers metric groups, featured series, the training interpreter, selectable recipes and suites. [Fine-tuning settings and examples](#chapter-openvla-finetune) cover data identity, splits, tensor shapes and adapter parameters. [Benchmark settings and examples](#chapter-robot-benchmarks) cover task names, simulation horizons, camera inputs and metric denominators.
+
+Each run lives under `/opt/dozo/current/var/dozo/vla/runs/<run-id>/` on the research host. Inspect the actual configuration, dataset manifest, per-step metrics, held-out predictions, adapter or benchmark artifacts from run details. Recover the launch-time monitor definitions from the catalog snapshot. Completed benchmark jobs verify their parent checkpoint before reuse. A busy GPU, superseded settings or missing verified weights prevent admission. If a worker stops before finalization, the run records an interruption. Resubmitting creates a separate run. The existing numerical CPU recipes and job history remain accessible in the same library.
+
+The dashboard layout draws on the overview, metric groups and chart detail in [Xiaomi MiMo](https://mimo.xiaomi.com/rl/). The robot experiments use [OpenVLA](https://github.com/openvla/openvla) and [LIBERO](https://libero-project.github.io/main.html).
+
+[Chinese guide](https://github.com/ray-ruisun/DOZO/blob/main/docs/training-benchmarks.zh-CN.md)
+
+## Manage checkpoints
+
+Open **Checkpoints** for the complete CPU and OpenVLA inventory, including models from runs older than the recent jobs list. Filter by recipe, tag, favorite or evaluation status. Sort by saved date, name or stored size. **Manage** shows a file-by-file size in bytes, the training run, dataset, saved scalar training metrics and each completed benchmark with its own suite, sample count and run link. A dash indicates an unmeasured value. For a LoRA adapter the total covers the adapter package, including its configuration and normalization. The pretrained 7B model lives separately.
+
+Use **Save labels** to persist tags and the favorite flag on the research host. If another operator updates the same checkpoint while its dialog is open, **Load latest** reloads the current revision. **Move to Trash** hides downloads and prevents new fine-tunes or benchmarks from starting with those weights. Admitted work and historical results remain available. Open the **Trash** collection to restore the same checkpoint.
+
+To release unreferenced weights, open their record in **Trash**, choose **Delete weights permanently**, review the exact byte count and enter the full checkpoint ID. Deletion history retains the identity, file count, removed logical bytes and metrics. A child training run or benchmark pins its parent's weights. The service names the blocking run. A shared hard-linked VLA file or an unexpected package entry also blocks permanent removal. CPU checkpoint JSON is held in SQLite and its freed pages can be reused. Adapter deletion removes the sealed adapter files. Database allocation, compression and filesystem snapshots can change the free-space reading.
+
+Catalog reads use `GET /api/training/checkpoints`. Writes use `PUT /api/training/checkpoints/<id>` from an authorized workspace editor or administrator, with the same-origin `Origin`, `X-Workcell-Action: train` and `X-Dozo-Config` from the catalog response. The body pins the displayed artifact `digest` and card `revision` and supplies either `changes` or `action: "purge"`, the exact ID in `confirmation` and integer `bytes`. A stale revision returns HTTP 409. Downloads always recheck the saved artifact.
+
+
+---
+
+<a id="chapter-openvla-finetune"></a>
+
+# OpenVLA fine-tuning and action validation
+
+The example profile fits LoRA adapters on the frozen official OpenVLA-7B base in bfloat16. Each example pairs one camera image and the task instruction with the native LIBERO end-effector command at that time. The single-GPU example processes 24 sampled transitions in 12 optimizer steps and compares the base and saved adapter on six held-out transitions.
+
+## Reproduce the runtime
+
+Install the pinned runtime in an isolated Python 3.10 environment on the GPU worker. Use the install root, checkpoint cache and dataset directory selected by your site administrator. The shell example assumes your current directory is the DOZO checkout.
+
+```bash
+python3.10 -m venv .openvla-venv
+P="$PWD/.openvla-venv/bin/python"
+"$P" -m pip install --extra-index-url https://download.pytorch.org/whl/cu121 -r dozo/robot_learning/policies/vla/openvla/openvla-requirements.txt
+"$P" -m dozo.robot_learning.policies.vla.openvla.openvla_prepare --config configs/robot_learning/policies/vla/openvla/finetune.json
+```
+
+The preparation command verifies the pinned model and dataset file digests. Configure storage locations in the [training profile](https://github.com/ray-ruisun/DOZO/blob/main/configs/robot_learning/policies/vla/openvla/finetune.json); an existing artifact with the expected digest can be reused. [OpenVLA weights](https://huggingface.co/openvla/openvla-7b) · [Official LIBERO demonstrations](https://huggingface.co/datasets/yifengzhu-hf/LIBERO-datasets)
+
+Use the Training workspace to submit a managed job. For an independent command-line run, select a new output directory:
+
+```bash
+HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false "$P" -m dozo.robot_learning.policies.vla.openvla.openvla_finetune \
+  --config configs/robot_learning/policies/vla/openvla/finetune.json --output ./var/openvla-manual-001
+```
+
+## Profile
+
+| Fields | Meaning and example |
+| --- | --- |
+| `schema_version` | Format 1 uses AdamW with zero weight decay and seven discrete action targets followed by EOS. Each GPU processes one sample per forward pass. The worker can run on one GPU or use PyTorch DistributedDataParallel (DDP) across the GPUs reserved for the job. |
+| `checkpoint`, `base_revision`, `source_tree_sha256` | Local directory, upstream model commit and SHA-256 of its canonical file listing. Weights and executable model code are verified at load. |
+| `dataset_root`, `dataset_revision`, `dataset_sha256`, `tasks` | Native HDF5 root, public release commit, per-task file digests and selected LIBERO task names. `task` resolves to `<task>_demo.hdf5`. |
+| `train_episodes`, `validation_episodes` | Demo indices for each selected task. The shipped split uses 0 and 1 for training, 2 for evaluation. Overlap is rejected. |
+| `train_frames_per_episode`, `validation_frames_per_episode` | Evenly spaced frame indices including endpoints, six training and three evaluation frames per demonstration in the shipped profile. |
+| `quantile_bounds` | Fit lower and upper quantiles of all six Cartesian components from the training episodes only. The 0.01 and 0.99 quantiles map to −1 and +1; the gripper has its own binary convention. |
+| `seed` | Sets model initialization and shuffled sample order, for example 17. |
+| `steps`, `accumulation_steps` | Optimizer update count and gradient accumulation steps per GPU. For a completed run, the total number of examples processed is `steps × accumulation_steps × world_size`, where `world_size` is the number of participating GPUs. With 12 updates and accumulation of 2, one GPU processes 24 examples and two GPUs process 48 in total. |
+| `learning_rate`, `max_grad_norm` | AdamW step size and global gradient clipping threshold, for example 0.0002 and 1. The chart reports the norm before clipping. |
+| `lora_rank`, `lora_alpha`, `lora_dropout`, `lora_targets` | Rank 8, scale 16, dropout 0 and query/value projections in the shipped adapter. Hardware memory requirements change with the selection. |
+
+## Read a run
+
+A raw `[H,W,3]` uint8 frame is rotated 180 degrees once. The checkpoint processor builds two normalized views stacked as `[1,6,224,224]`. The instruction plus seven action IDs and EOS forms one token sequence. Prompt tokens are masked for loss. The seven target values are native OSC position and axis-angle commands plus a binary gripper. LIBERO's native −1 means open; OpenVLA's training gripper target is 1 for open. The six Cartesian components are bounded controller commands, with controller-specific scaling to meters and radians.
+
+- `dataset.json` stores the task file hashes, episode split and frame indices. `profile.json` and `normalization.json` pin the actual settings and fitted transformation.
+- `metrics.jsonl` appends each completed optimizer step. Cross-entropy includes seven action targets and EOS. Teacher-forced token accuracy scores the seven action positions. Normalized action MAE uses valid action-token predictions, accompanied by their valid fraction. The step also records learning rate, gradient norm, throughput and peak allocated CUDA memory.
+- `predictions.jsonl` contains paired base and adapted greedy predictions at identical held-out indices. `report.json` gives normalized MAE, seven native-coordinate errors, gripper accuracy and latency for each task. Invalid sequences count in token accuracy and valid-sample coverage. Continuous errors use successfully decoded actions. Latency includes input processing and autoregressive decoding for one sample.
+- `checkpoint/adapter_model.safetensors` stores the trainable adapter. Its config and normalization travel alongside it. The worker reloads the saved adapter before evaluation, verifies the demo sources again and records artifact digests. The small fixed split exercises the full data path. Closed-loop benchmark records measure actual task completion in the simulator.
+
+[Chinese guide](https://github.com/ray-ruisun/DOZO/blob/main/dozo/robot_learning/policies/vla/openvla/openvla-finetune.zh-CN.md)
+
+
+---
+
+<a id="chapter-robot-benchmarks"></a>
+
+# Benchmark a robot checkpoint
+
+Open **Training → Manage runs**, select a completed OpenVLA fine-tune and use **Run benchmark** to choose a suite. The selected adapter and its original base model identify the policy. A benchmark gets its own run ID and files, so another evaluation of the same checkpoint preserves the first result.
+
+During a native LIBERO run, the **Task benchmarks** panel shows **Live simulator camera**, the current task, initial state and step. The image is a lossless RGB observation used by the benchmark, sampled at `progress_interval_steps` (five commands in the smoke profile). At completion the camera panel switches to **Episode replay**. Use **Recorded episode** to select a trial and the player to seek. Offline action evaluations use recorded demonstration frames.
+
+| Question | Suite | Measurement |
+| --- | --- | --- |
+| Does adaptation improve the next action on unfamiliar demonstrations? | [Held-out actions](https://github.com/ray-ruisun/DOZO/blob/main/configs/evaluation/libero-heldout-actions.json) | Fresh base and adapted inference on the same reserved frames. |
+| Does the adapted policy actually place a bowl on the plate? | [Spatial smoke](https://github.com/ray-ruisun/DOZO/blob/main/configs/evaluation/libero-spatial-smoke.json) | Two native rollouts. The bowl starts between the plate and ramekin, or at the center of the table. |
+| Does performance transfer to the other starting locations? | [Spatial coverage](https://github.com/ray-ruisun/DOZO/blob/main/configs/evaluation/libero-spatial-coverage.json) | All ten official spatial instructions, one frozen initial condition per task. Running this suite takes up to 2,200 policy decisions. |
+
+The OpenVLA smoke training profile uses four training episodes across the first two tasks and reserves one episode per task. Six held-out frames can exercise the data, checkpoint and inference path. A two-episode closed-loop result changes by 50 percentage points when a single outcome changes. Use multiple initial states and sufficient episodes per task before interpreting population success rates. The upstream evaluation defaults to 50 trials per task. [Official OpenVLA evaluation](https://github.com/openvla/openvla/blob/c8f03f48af692657d3060c19588038c7220e9af9/experiments/robot/libero/run_libero_eval.py)
+
+## What the measurements mean
+
+Offline input consists of one instruction and one RGB image. Original LIBERO demonstrations have shape `[T,128,128,3]`, dtype `uint8`, paired with `[T,7]` control commands. DOZO rotates the raw simulator and recorded camera views by 180° once. A single prediction contains three translation controller values, three rotation controller values and one gripper sign. The native controller uses values in `[-1,1]` and `-1` opens the gripper. The decoder uses the normalization statistics saved with the adapter and computed on training episodes. The resulting errors are expressed in controller coordinates. Metric distances in centimeters or angles in degrees require independent task-space pose measurements. [Dataset adapter](https://github.com/ray-ruisun/DOZO/blob/main/dozo/robot_learning/policies/vla/openvla/openvla_libero.py)
+
+| Metric | Reading |
+| --- | --- |
+| Token accuracy | Matching autoregressively generated action token IDs divided by seven times the number of frames. Missing tokens count as misses. |
+| Valid action fraction | Fraction of held-out frames with a decodable 7D action. The number of invalid adapted outputs appears in the report. |
+| Translation / rotation RMSE | Root mean square error pooled across the three respective controller axes and all decodable frames. Each group uses its own denominator. |
+| Gripper accuracy | Fraction of decodable predictions with the correct native open/close sign. |
+| Inference latency | Time in milliseconds spent predicting a command for the current observation. In simulation the average covers commands that the simulator applied. |
+| Native task success | The LIBERO BDDL goal predicate after each applied policy action. A horizon timeout or an invalid policy action counts as a scored failure. Simulator or model-runtime errors are listed separately. |
+| Coverage and mean length | Completed scored episodes out of planned episodes, plus average applied actions per scored rollout. Compare success together with errors and coverage. |
+
+## How the camera and simulator interact
+
+The research host model process loads the verified base checkpoint and adapter. A second local process runs official LIBERO in MuJoCo using its existing environment. It restores a fixed initial state and waits ten control steps. On each policy step, the simulator sends the current RGB image; OpenVLA predicts a native 7D action; LIBERO applies that command and reports the next image, goal predicate and reward. A run-specific H.264 replay includes the initial view and each subsequent frame. The offline suite makes independent predictions on recorded frames and reports action agreement.
+
+
+## Configuration fields
+
+| Field | Example and effect |
+| --- | --- |
+| `schema_version`, `suite`, `label`, `description`, `kind` | Version 1; stable ID `libero-spatial-smoke`; display name and scope in the UI; evaluator type `simulation` or `offline`. |
+| `native_suite`, `tasks[].index`, `tasks[].id`, `tasks[].label` | `libero_spatial`; native task indices 0 and 2 for smoke. The native BDDL task ID must match the selected index. The short label is for display. |
+| `initial_states`, `seed` | `[49]` chooses the fiftieth official initial state for each task. `seed=0` initializes the environment before reset. Initial-state indices and demonstration episode IDs belong to separate collections. |
+| `settle_steps`, `max_steps` | 10 open-gripper no-op steps before scoring, then up to 220 model commands per episode. |
+| `camera_size`, `replay_fps` | A 128×128 RGB observation matches the training source resolution. Replay playback is 20 frames per second. |
+| `progress_interval_steps`, `simulator_timeout_s` | Refresh the active episode status every five applied commands. Wait up to 90 seconds for a native camera or step response. |
+| `environment.python`, `source`, `source_commit` | The simulator interpreter is `/opt/dozo/envs/libero/bin/python`. Reuse the pinned LIBERO source under `/opt/dozo/third_party/libero`. The runner checks the Git revision and tracked changes before launch. |
+| `environment.config_dir`, `mujoco_gl` | `/opt/dozo/configs/libero` contains LIBERO's BDDL, assets and initial-state paths. `egl` enables headless rendering. |
+| `split` in the offline suite | `validation` uses the original training run's saved task, episode and frame IDs. The evaluator checks the current demonstration file hashes and normalization against the parent. |
+
+## Reproduce a run
+
+The web launcher reserves the GPU and records the parent checkpoint, configuration and artifact digests. Open a completed benchmark to inspect each task, replay and native action trace. Simulation files include `benchmark.json`, `episodes.jsonl`, `actions.jsonl` and `replays/*.mp4`. Offline `actions.jsonl` contains paired target and predicted actions, tokens, stage and frame ID. For scripted reproduction on an available research GPU, set `parent` to the directory of a completed OpenVLA training run and use a new output directory.
+
+```bash
+cd /opt/dozo/current/runtime
+parent=/opt/dozo/current/var/dozo/vla/runs/REPLACE_WITH_TRAINING_RUN_ID
+out=$(mktemp -d)
+/opt/dozo/.openvla-venv/bin/python -m dozo.robot_learning.evaluation.robot_benchmark \
+  --config /opt/dozo/current/configs/evaluation/libero-spatial-smoke.json \
+  --checkpoint "$parent" --output "$out"
+```
+
+[Chinese guide](https://github.com/ray-ruisun/DOZO/blob/main/docs/robot-benchmarks.zh-CN.md) · [Data and training](#chapter-data-training)
+
+## How Arena verifies local scores
+
+The local leaderboard checks each completed run against its sealed protocol, source report and parent checkpoint. For OpenVLA, both base and adapted predictions must cover the recorded validation frames exactly once. For π0.5, every prediction must match a registered frame in the held-out episode. Arena recomputes token accuracy or translation RMSE from the saved actions. A closed-loop score must include each planned task and initial state exactly once. Incomplete historical measurements remain unranked. Inconsistent evidence appears under **Runs without a scored result**. A workspace member needs access to both the run and its checkpoint to inspect or cancel a benchmark.
+
+## π0.5 held-out continuous actions
+
+Select **Model arena → Lab · ours**, click **Run benchmark**, then select the π0.5 checkpoint and **π0.5 · LIBERO held-out continuous actions**. The same dialog is available under **Training → Manage runs**. A workspace editor can submit on one GPU. OpenPI lists more than 8 GB for inference. DOZO enforces that publisher floor. This suite was tested on one 24 GiB RTX 3090, with JAX reserving 80% of the card by default. On the research host use the environment, source and tokenizer pinned by the parent checkpoint.
+
+The current protocol admits π0.5 checkpoints fine-tuned on DOZO's registered episode-0 subset. It scores frames 0, 141 and 283 of a different 284-frame official demonstration, episode 1. The model sees two RGB images, an 8-component state and the instruction. Inference produces a ten-command window with shape `[10,7]`. The evaluator compares the first command to that frame's target. Translation and rotation RMSE are measured in native LIBERO controller coordinates, and smaller values indicate smaller errors. Gripper sign agreement is a fraction. One held-out episode measures local imitation error. Closed-loop task success and pretraining exposure require separate evidence.
+
+For a new installation, provision the two held-out files once from the installed Python package directory. For the standard installation, the command is:
+
+```sh
+cd /opt/dozo/current/runtime
+.venv/bin/python -m dozo.robot_learning.evaluation.pi05_heldout --prepare --config ../configs/evaluation/pi05-libero-heldout-actions.json
+```
+
+The profile pins the publisher dataset revision and both file hashes. The operator-configured model store contains `datasets/pi05-libero-heldout`. Each run verifies its inputs, parent package, publisher implementation and training normalization, then uses fixed per-frame noise. The report records the split, frame IDs and metric units. The action artifact preserves each prediction and target. A cancelled run remains visible in history and releases its GPU. [Official LIBERO dataset revision](https://huggingface.co/datasets/physical-intelligence/libero/tree/a4336d589d589045d1c56423ffdf3b88a0e19b1f) · [Pinned evaluation profile](https://github.com/ray-ruisun/DOZO/blob/main/configs/evaluation/pi05-libero-heldout-actions.json)
+
+
+---
+
+<a id="chapter-monitoring-metrics"></a>
+
+# Operational metrics and trends
+
+The **System utilization** chart combines CPU, GPU, shared RAM and disk busy percentages on Jetson. The research host has separate **RTX host utilization** curves for CPU, GPU, host RAM and VRAM. Host RAM usage uses MemAvailable. GPU 0 dedicated-memory usage is 100 × used MiB / total MiB from nvidia-smi. Click a legend item to hide or restore that series. Hover for timestamp-aligned values; unavailable readings appear as gaps.
+
+Use **Instruments → Trends** to select a curve. The workbench samples about once per second and keeps up to 120 samples per browser. Each chart has time and value axes, a hover readout and a separate-window action. Read [workbench controls](#chapter-workbench) for docking and remote access.
+
+## Reading the connection card
+
+Open **Device connections** to see the last controller reply, the supply reading when available, and the link history. With a fresh reply, **Online** for a RoArm-M3 means its reported supply is within the manufacturer's 7–12.6 V range. **Controller only** means the controller reports 0 V. **Power unverified** means the feedback includes no usable voltage. **Voltage out of range** shows when the reported value is positive and outside the specified range. Controller feedback alone still drives the joint display. Motion requires a separate supervised procedure. [Waveshare RoArm-M3 electrical specifications](https://www.waveshare.com/wiki/RoArm-M3)
+
+The default controller query interval is 0.5 s. The reply expires after 2 s (or two query intervals for slower profiles). Spatial polls the monitor every 650 ms. The workcell archives host and device measurements every 2 s and keeps 30 days of samples. The sidebar checks the latest archive every 2 s and marks the recorder stale after 6 s. Its **Camera & arms** count includes a live camera and arms with fresh feedback and an in-range supply measurement. Open the device history to see controller-link transitions. The voltage recorded with each sample provides the power evidence.
+
+The workcell monitor expires after 4 s without a fresh publication. On Spatial and Depth camera, two consecutive expired checks at the 2.5 s notification interval produce one alert for an ongoing outage. Two advancing fresh publications confirm recovery. Navigation and an already-offline monitor on startup stay quiet. Freshness uses the source clock and elapsed browser time.
+
+## Measurements
+
+| Display | Source and interpretation |
+| --- | --- |
+| Capture / Publish / displayed FPS | Native capture and saved-image rates come from Jetson counters. Each live image shows the frame rate decoded by this browser. |
+| Valid depth pixels (%) | Latest valid-pixel fraction from native camera capture. Missing/stale camera data stays unavailable. |
+| Native depth-frame gaps per second | Difference of the SDK's cumulative frame-number-gap counter. It records gaps, not a diagnosed transport failure rate. The total is retained in the summary. |
+| Arm feedback received (Hz) | Received valid `T1051` packets per second, separately for A and B. A firmware stream and B query replies can have different rates. |
+| Feedback age / online state | Time since the latest valid six-joint controller reply. A fresh controller can continue reporting joint values over USB after the servo supply is switched off. |
+| Six joint-angle trends per arm | Raw measured `b,s,e,t,r,g`, converted from radians to degrees. These are not commanded angles, velocity estimates, or end-effector calibration. |
+| Supply voltage | Firmware `v / 100` volts, per official M3 source. A's older feedback currently omits this field, so it shows N/A. Missing/stale voltage is never replaced by zero or a nominal value. |
+| Jetson CPU / RAM | Aggregate CPU tick differences from `/proc/stat`; RAM pressure as `1−MemAvailable/MemTotal` from `/proc/meminfo`. These describe the host, not just the monitor process. |
+| CPU/GPU/SoC thermal readings | Available `/sys/class/thermal/thermal_zone*/{type,temp}` zones with their native names. Temperatures are converted from millidegrees Celsius. Missing zones show N/A. |
+| Camera age, cloud size | Server-side file freshness and current measured cloud vertex count; neither is browser end-to-end latency. |
+| GPU utilization and clock | Tegra GA10B engine load from sysfs (0–1000 converted to percent) and current devfreq clock in MHz. Orin uses shared host RAM. |
+| RAM and swap | Available RAM and used swap in GiB from Linux meminfo, alongside RAM usage as a percent. |
+| Network receive and transmit | MiB/s on the lowest-metric IPv4 default route, currently wlan0. Linux interface byte counter differences exclude duplicate overlay traffic. Changing interfaces or resetting counters starts a fresh baseline. |
+| Disk read/write and busy time | Linux block device backing the experiment directory, currently mmcblk0p1. Read/write sectors of 512 bytes yield MiB/s. Busy time is the fraction of the sampling interval spent serving I/O. Activity includes all users of that device. |
+| Storage headroom | GiB available to an unprivileged process at the experiment directory, using statvfs. |
+| Thermals | CPU, GPU and peak SoC temperature trends in °C. Board power is unavailable to the monitor account on this installation. |
+
+
+## Jetson dependency lock: requirements.lock.txt
+
+```text
+certifi==2026.10.23
+charset-normalizer==3.5.2
+idna==3.20
+packaging==26.3
+pyserial==3.5
+requests==2.34.2
+-e git+https://github.com/waveshareteam/waveshare_roarm_sdk.git@d9893632aa7f5a9cb283136ab024faf3143ea7db#egg=roarm_sdk
+setuptools==84.2.1
+simplejson==4.3.0
+urllib3==2.8.0
+wheel==0.48.0
+```
+
+
+## Jetson dependency lock: workbench-requirements.lock.txt
+
+```text
+numpy==2.5.5
+pyserial==3.5
+```
+
+
+## Jetson dependency lock: firmware-requirements.lock.txt
+
+```text
+argcomplete==3.7.2
+bitstring==5.0.0
+cffi==2.1.1
+cryptography==50.0.2
+ecdsa==0.19.2
+esptool==4.8.1
+intelhex==2.3.0
+pycparser==3.12
+pyserial==3.5
+PyYAML==6.0.3
+reedsolo==1.7.0
+six==1.17.0
+tibs==2.0.2
+```

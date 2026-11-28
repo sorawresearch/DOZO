@@ -1,0 +1,102 @@
+// The six full-page errors with their copy. Design: design/prototype/Errors.dc.html.
+import { Component, useEffect, useState, type ReactNode } from "react";
+import { ErrorPage } from "./ErrorPage";
+import type { SceneKind } from "./errorScenes";
+
+const back = () => (history.length > 1 ? history.back() : location.assign("/workbench/#spatial"));
+
+export function NotFoundPage({standalone = false}: {standalone?: boolean}) {
+  return <ErrorPage kind="notFound" status="Error 404" title="This page isn’t on the table" standalone={standalone}
+    actions={[{ label: "Go back", primary: true, onClick: back }, { label: "Open Spatial", href: "/workbench/#spatial" }]}
+    details={[["Requested", standalone ? location.pathname + location.search + location.hash : location.hash || location.pathname]]}>
+    <p>The link may be old, or the page was moved or removed. Check the address, or {standalone ? "open the workbench" : "pick a page from the sidebar"}.</p>
+  </ErrorPage>;
+}
+
+export function ForbiddenPage({ user, role, workspace }: { user: string | null; role?: string; workspace: string | null }) {
+  // Kept as “Workcell access required”: the live cameras and robot telemetry belong to the workcell workspace.
+  return <ErrorPage kind="forbidden" status="Error 403" title="Workcell access required"
+    actions={[{ label: "Account & access", primary: true, href: "./#access" }, { label: "Go back", onClick: back }]}
+    details={[["Needs", "Workcell · viewer"], ["You have", workspace ? `${workspace}${role ? " · " + role : ""}` : "No workspace"]]}>
+    <p>The live cameras and robot telemetry are available in the workcell workspace.</p>
+    {user && <p>You are signed in as {user}. Ask a workspace editor or a platform administrator for access.</p>}
+  </ErrorPage>;
+}
+
+/** A page that threw while rendering. Nothing was sent or changed by the crash itself. */
+export function CrashPage({ error, standalone = false, onRetry }: { error?: unknown; standalone?: boolean; onRetry?: () => void }) {
+  const message = error instanceof Error ? error.message : "";
+  return <ErrorPage kind="serverError" status="Error" title="This page could not open" standalone={standalone}
+    actions={[{ label: onRetry ? "Try again" : "Reload workbench", primary: true, onClick: onRetry ?? (() => location.reload()) },
+      ...(standalone ? [] : [{ label: "Open Spatial", href: "/workbench/#spatial" }])]}
+    details={[...(message ? [["Error", message.slice(0, 160)] as [string, string]] : []), ["Time", new Date().toLocaleTimeString()]]}>
+    <p>Something broke while drawing this page. Nothing was changed, and your data is safe. Try again, or copy the details for an administrator.</p>
+  </ErrorPage>;
+}
+
+export class PageBoundary extends Component<{ children: ReactNode }, { error: unknown }> {
+  state = { error: undefined as unknown };
+  static getDerivedStateFromError(error: unknown) { return { error: error ?? new Error("Unknown error") }; }
+  render() {
+    if (this.state.error !== undefined) return <CrashPage error={this.state.error} onRetry={() => this.setState({ error: undefined })} />;
+    return this.props.children;
+  }
+}
+
+/** The browser cannot reach the research gateway. Retries on its own, like the session check. */
+export function UnreachablePage({ onRetry }: { onRetry: () => void }) {
+  const [seconds, setSeconds] = useState(15);
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds(s => {
+      if (s > 1) return s - 1;
+      onRetry();
+      return 15;
+    }), 1000);
+    return () => clearInterval(timer);
+  }, [onRetry]);
+  return <ErrorPage kind="offline" status="Offline" title="DOZO can’t reach the Simulation Computer" standalone
+    actions={[{ label: "Retry connection", primary: true, onClick: onRetry }]}
+    extra={<div className="err-retry" role="status"><i />Trying again in {seconds} s</div>}
+    details={[["Address", location.host]]}>
+    <p>The research gateway is not answering. It may be restarting, or this network may not reach the lab. Nothing on the Simulation Computer has changed.</p>
+  </ErrorPage>;
+}
+
+/** The Onboard Computer is not answering. Used where a page needs the live workcell. */
+export function WorkcellOfflinePage({ lastSeen, onRetry }: { lastSeen?: string; onRetry?: () => void }) {
+  return <ErrorPage kind="offline" status="Offline" title="The workcell is offline"
+    actions={[...(onRetry ? [{ label: "Retry now", primary: true, onClick: onRetry }] : []), { label: "View recorded runs", href: "./#runs" }]}
+    details={lastSeen ? [["Last contact", lastSeen]] : []}>
+    <p>The Onboard Computer is not answering. DOZO keeps trying. Recorded runs and data are still available.</p>
+  </ErrorPage>;
+}
+
+export function SessionEndedPage({ user, onSignIn }: { user?: string | null; onSignIn: () => void }) {
+  return <ErrorPage kind="signedOut" status="Error 401" title="Your session ended" standalone
+    actions={[{ label: "Sign in again", primary: true, onClick: onSignIn }]}
+    details={user ? [["Account", user]] : []}>
+    <p>Sessions end after a period without activity, or when an administrator signs you out. Sign in again to continue where you left off.</p>
+  </ErrorPage>;
+}
+
+export function UpdatingPage({ step = 5, steps = 8, label = "Restarting the research gateway" }: { step?: number; steps?: number; label?: string }) {
+  return <ErrorPage kind="updating" status="Updating" title="DOZO is updating"
+    extra={<div className="err-progress" role="progressbar" aria-valuemin={0} aria-valuemax={steps} aria-valuenow={step} aria-label="Release progress">
+      <div>{Array.from({ length: steps }, (_, i) => <i key={i} className={i < step ? "on" : ""} />)}</div>
+      <span><span>{label}</span><span className="mono">{step} of {steps}</span></span></div>}>
+    <p>A new release is being installed on the Simulation Computer. This usually takes about 2 minutes. The page reloads when it is ready.</p>
+  </ErrorPage>;
+}
+
+/** Every error page, reachable from ?error-preview=kind for review on a live installation. */
+export function ErrorPreview({ kind }: { kind: string }) {
+  const pages: Record<SceneKind, ReactNode> = {
+    notFound: <NotFoundPage />,
+    serverError: <CrashPage error={new Error("Preview of the crash page")} />,
+    forbidden: <ForbiddenPage user="ray" role="viewer" workspace="research" />,
+    offline: <WorkcellOfflinePage lastSeen="2 minutes ago" onRetry={() => undefined} />,
+    signedOut: <SessionEndedPage user="ray" onSignIn={() => undefined} />,
+    updating: <UpdatingPage />,
+  };
+  return <>{pages[kind as SceneKind] ?? pages.notFound}</>;
+}

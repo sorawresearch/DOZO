@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DOZO status badge</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<span style="display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px 0 6px; border-radius: 999px; background: {{ bg }}; color: {{ fg }}; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 12px; line-height: 22px; font-weight: 500; white-space: nowrap; vertical-align: middle"><dc-import name="Icon" n="{{ icon }}" s="13" w="1.9" hint-size="13px,13px"></dc-import>{{ label }}</span>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"s":{"editor":"enum","default":"running","options":["running","starting","queued","completed","finished","failed","cancelled","interrupted","unfinalized","preview","online","offline","warning","readonly"]},"t":{"editor":"text","default":""},"$preview":{"width":120,"height":40}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var iris = ['#A5B1FF', '#A5B1FF24'], sage = ['#86C9A4', '#86C9A424'], rose = ['#EC8079', '#EC807924'], ochre = ['#E0B865', '#E0B86524'], gray = ['#B3AEA4', '#EDE9E014'];
+    var S = {
+      running: ['Running', 'running', iris], starting: ['Starting', 'running', iris], queued: ['Queued', 'queued', gray],
+      completed: ['Completed', 'ok', sage], finished: ['Finished', 'ok', sage], failed: ['Failed', 'fail', rose],
+      cancelled: ['Cancelled', 'ban', gray], interrupted: ['Interrupted', 'warn', ochre], unfinalized: ['Unfinalized', 'warn', ochre],
+      preview: ['Preview', 'eye', gray], online: ['Online', 'dot', sage], offline: ['No signal', 'dot', rose],
+      warning: ['Attention', 'warn', ochre], readonly: ['Read-only', 'lock', gray]
+    };
+    var k = S[this.props.s] || S.queued;
+    return { label: this.props.t || k[0], icon: k[1], fg: k[2][0], bg: k[2][1] };
+  }
+}
+</script>
+</body>
+</html>

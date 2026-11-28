@@ -1,0 +1,11 @@
+certifi==2026.10.23
+charset-normalizer==3.5.2
+idna==3.20
+packaging==26.3
+pyserial==3.5
+requests==2.34.2
+-e git+https://github.com/waveshareteam/waveshare_roarm_sdk.git@d9893632aa7f5a9cb283136ab024faf3143ea7db#egg=roarm_sdk
+setuptools==84.2.1
+simplejson==4.3.0
+urllib3==2.8.0
+wheel==0.48.0

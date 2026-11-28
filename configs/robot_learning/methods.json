@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "methods": [
+    {
+      "id": "agentic_policy_base",
+      "kind": "policy",
+      "direction": "agentic_robotics",
+      "interface": "tool_policy_v1",
+      "version": "1.0.0",
+      "module": "dozo.robot_learning.policies.agentic_robotics.agentic_policy_base.agentic_policy_loop",
+      "capabilities": [
+        "decide"
+      ]
+    },
+    {
+      "id": "world_learning",
+      "kind": "policy",
+      "direction": "agentic_robotics",
+      "interface": "trajectory_policy_v1",
+      "version": "1.0.0",
+      "module": "dozo.robot_learning.policies.agentic_robotics.world_learning.world_learning_policy",
+      "capabilities": [
+        "fit",
+        "decide"
+      ]
+    },
+    {
+      "id": "openvla",
+      "kind": "policy",
+      "direction": "vla",
+      "interface": "rgb_action_policy_v1",
+      "version": "1.0.0",
+      "module": "dozo.robot_learning.policies.vla.openvla.openvla_policy",
+      "checkpoint_file": "adapter_model.safetensors",
+      "capabilities": [
+        "finetune",
+        "decide",
+        "deploy",
+        "multi_gpu"
+      ]
+    },
+    {
+      "id": "molmoact2",
+      "kind": "policy",
+      "direction": "vla",
+      "interface": "publisher_trainer_v1",
+      "version": "1.0.0",
+      "module": "dozo.robot_learning.policies.vla.molmoact2.molmoact2_adapter",
+      "capabilities": [
+        "pretrain",
+        "finetune"
+      ]
+    },
+    {
+      "id": "pi05",
+      "kind": "policy",
+      "direction": "vla",
+      "interface": "publisher_trainer_v1",
+      "version": "1.0.0",
+      "module": "dozo.robot_learning.policies.vla.pi05.pi05_adapter",
+      "capabilities": [
+        "finetune"
+      ]
+    },
+    {
+      "id": "xiaomi-robotics-1",
+      "kind": "policy",
+      "direction": "vla",
+      "interface": "publisher_trainer_v1",
+      "version": "1.0.0",
+      "module": "dozo.robot_learning.policies.vla.xiaomi_robotics_1.xiaomi_robotics_1_adapter",
+      "capabilities": [
+        "finetune"
+      ]
+    },
+    {
+      "id": "wall-oss-1",
+      "kind": "policy",
+      "direction": "vla",
+      "interface": "catalog_only",
+      "version": "1.0.0",
+      "capabilities": []
+    },
+    {
+      "id": "residual_linear",
+      "kind": "world_model",
+      "direction": "world_action_model",
+      "interface": "state_dynamics_v1",
+      "version": "1.0.0",
+      "module": "dozo.robot_learning.world_models.residual_linear.residual_linear_dynamics",
+      "capabilities": [
+        "fit",
+        "predict_state"
+      ]
+    }
+  ]
+}

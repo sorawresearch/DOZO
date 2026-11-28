@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Arena navigation</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.node{position:absolute;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;overflow:hidden}
+.tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font:600 10px/1 Figtree,sans-serif;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.alab{position:absolute;transform:translate(-50%,-50%);font:500 11px/14px Figtree,sans-serif;color:#B3AEA4;background:#100F0E;padding:1px 6px;border-radius:6px;white-space:nowrap}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px; padding: 40px 48px 56px; display: flex; flex-direction: column; gap: 24px">
+  <div style="display: flex; flex-direction: column; gap: 4px">
+    <h1 style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 600">Model arena · how the pages connect</h1>
+    <span class="lbl" style="font-size: 13px">One entry in the sidebar, four views under one header, one detail page per model. Every state is in the link.</span>
+  </div>
+
+  <section class="card" style="padding: 20px 24px 24px">
+    <div style="position: relative; height: 640px">
+      <svg viewBox="0 0 1344 640" preserveAspectRatio="none" style="position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible">
+        <path d="{{ lines }}" fill="none" stroke="#EDE9E04D" stroke-width="1.5" stroke-linejoin="round"></path>
+        <path d="{{ iris }}" fill="none" stroke="#A5B1FF" stroke-width="2" stroke-linejoin="round"></path>
+        <path d="{{ heads }}" fill="#EDE9E080"></path>
+        <path d="{{ irisHeads }}" fill="#A5B1FF"></path>
+      </svg>
+
+      <div class="node" style="left: 220px; top: 0; width: 1124px; height: 34px; flex-direction: row; align-items: center; gap: 12px; background: #A5B1FF0F; border: 1px dashed #A5B1FF66">
+        <span class="tag" style="background: #A5B1FF24; color: #A5B1FF">Level 1</span>
+        <span style="font-size: 13px; font-weight: 600">Arena header</span>
+        <span class="lbl">the same on every arena page: title, Refresh results, Run in the lab, and four tabs</span>
+      </div>
+
+      <sc-for list="{{ nodes }}" as="n" hint-placeholder-count="14">
+        <div class="node" style="left: {{ n.x }}px; top: {{ n.y }}px; width: {{ n.w }}px; height: {{ n.h }}px; background: {{ n.bg }}; border: 1px {{ n.bs }} {{ n.bc }}; box-shadow: {{ n.glow }}">
+          <span style="display: flex; align-items: center; gap: 8px"><dc-import name="Icon" n="{{ n.icon }}" s="16" c="{{ n.ic }}" hint-size="16px,16px"></dc-import><b style="font-size: 14px; font-weight: 600">{{ n.title }}</b><sc-if value="{{ n.tag }}" hint-placeholder-val="{{ false }}"><span class="tag" style="background: {{ n.tb }}; color: {{ n.tf }}">{{ n.tag }}</span></sc-if></span>
+          <span class="lbl">{{ n.text }}</span>
+          <span class="m" style="font-size: 10px; color: #6E6960; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ n.url }}</span>
+        </div>
+      </sc-for>
+      <sc-for list="{{ labels }}" as="l" hint-placeholder-count="10">
+        <span class="alab" style="left: {{ l.x }}px; top: {{ l.y }}px; color: {{ l.c }}">{{ l.t }}</span>
+      </sc-for>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px 20px; padding-top: 16px" class="lbl">
+      <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 18px; height: 2px; background: #A5B1FF"></span>the main path: land on Overview, open what you need</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 18px; height: 2px; background: #EDE9E04D"></span>other ways in and out</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 18px; height: 12px; border-radius: 3px; border: 1px dashed #EDE9E04D"></span>pages outside the arena</span>
+    </div>
+  </section>
+
+  <div style="display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: start">
+    <section class="card" style="overflow: hidden">
+      <div style="display: flex; align-items: baseline; gap: 12px; padding: 16px 20px"><h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">Every way in</h2><span class="lbl">from · what you click · where it goes · the link it writes</span></div>
+      <sc-for list="{{ ways }}" as="w" hint-placeholder-count="13">
+        <div style="display: grid; grid-template-columns: 150px 1.1fr 1fr 1.3fr; gap: 12px; align-items: baseline; padding: 9px 20px; border-top: 1px solid #EDE9E00D">
+          <span style="font-size: 13px; color: #B3AEA4">{{ w.from }}</span>
+          <span style="font-size: 13px">{{ w.how }}</span>
+          <span style="font-size: 13px; font-weight: 600; color: {{ w.c }}">{{ w.to }}</span>
+          <span class="m" style="font-size: 11px; color: #8E8980; word-break: break-all">{{ w.url }}</span>
+        </div>
+      </sc-for>
+    </section>
+
+    <section class="card" style="padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 12px">
+      <h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">Rules</h2>
+      <sc-for list="{{ rules }}" as="r" hint-placeholder-count="6">
+        <div style="display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: start">
+          <span class="m" style="display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; background: #A5B1FF1F; color: #A5B1FF; font-size: 12px">{{ r.n }}</span>
+          <span style="display: flex; flex-direction: column; gap: 2px"><b style="font-size: 13px; font-weight: 600">{{ r.h }}</b><span class="lbl" style="font-size: 12px; color: #B3AEA4">{{ r.t }}</span></span>
+        </div>
+      </sc-for>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1760}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var IRIS = '#A5B1FF';
+    var N = {
+      side:    { x: 0,    y: 66,  w: 190, h: 96,  title: 'Sidebar', icon: 'menu', text: 'Evaluation → Model arena', url: '#arena', kind: 'out' },
+      links:   { x: 0,    y: 396, w: 190, h: 112, title: 'Other pages', icon: 'link', text: 'Checkpoints, Foundation models and Benchmarks link to a model', url: '?view=model&model=…', kind: 'out' },
+      over:    { x: 220,  y: 66,  w: 260, h: 112, title: 'Overview', icon: 'table', text: 'Every model × the key benchmarks, RoboDojo first. The Columns panel adds the rest.', url: '#arena&columns=…', tag: 'Landing', kind: 'landing' },
+      board:   { x: 508,  y: 66,  w: 260, h: 112, title: 'Leaderboards', icon: 'podium', text: 'One benchmark at a time: ranks, filters, charts', url: '?view=board&tab=libero', kind: 'view' },
+      comp:    { x: 796,  y: 66,  w: 260, h: 112, title: 'Compare', icon: 'compare', text: 'Up to four models suite by suite', url: '?view=compare&models=a,b', kind: 'view' },
+      src:     { x: 1084, y: 66,  w: 260, h: 112, title: 'Sources', icon: 'link', text: 'Pull, review, change log, all sources', url: '?view=sources&tab=review', kind: 'view' },
+      tabs:    { x: 508,  y: 214, w: 260, h: 128, title: 'Benchmark tabs', icon: 'grid', text: 'RoboDojo Sim · Real first, then LIBERO, RoboCasa, more from papers, lab suites, memory and fit', url: '&tab=robodojo-sim', tag: 'Level 2', kind: 'sub' },
+      stabs:   { x: 1084, y: 214, w: 260, h: 128, title: 'Source tabs', icon: 'layers', text: 'Pull now · Review · Change log · All sources · Import (Source → Read → Match → Add)', url: '&tab=import&job=…', tag: 'Level 2', kind: 'sub' },
+      model:   { x: 508,  y: 396, w: 548, h: 112, title: 'Model page', icon: 'layers', text: 'Specs with their sources, hardware fit, published and lab results. Header with no tab selected, breadcrumb from where you came.', url: '?view=model&model=pi05-libero', tag: 'Detail', kind: 'detail' },
+      ft:      { x: 220,  y: 560, w: 250, h: 80,  title: 'Foundation models', icon: 'curve', text: 'Fine-tune this model in the lab', url: '?view=foundation#training', kind: 'out' },
+      runs:    { x: 500,  y: 560, w: 250, h: 80,  title: 'Manage runs', icon: 'queue', text: 'The benchmark run behind a lab result', url: '?view=runs&job=…#training', kind: 'out' },
+      ckpt:    { x: 780,  y: 560, w: 250, h: 80,  title: 'Checkpoints', icon: 'checkpoint', text: 'Our checkpoint built on this model', url: '#checkpoints', kind: 'out' },
+      bench:   { x: 1060, y: 560, w: 284, h: 80,  title: 'Benchmarks', icon: 'gauge', text: 'A lab suite and its tasks', url: '#benchmarks', kind: 'out' }
+    };
+    var K = {
+      landing: ['#A5B1FF14', 'solid', IRIS, '0 0 24px #A5B1FF33', IRIS, '#A5B1FF24', IRIS],
+      view: ['#181716', 'solid', '#EDE9E02E', 'none', '#B3AEA4', '', ''],
+      sub: ['#201F1D', 'solid', '#EDE9E017', 'none', '#8E8980', '#EDE9E014', '#B3AEA4'],
+      detail: ['#181716', 'solid', '#EDE9E04D', 'none', '#B3AEA4', '#E39A7224', '#E39A72'],
+      out: ['transparent', 'dashed', '#EDE9E04D', 'none', '#8E8980', '', '']
+    };
+    var nodes = Object.keys(N).map(function (k) {
+      var n = N[k], s = K[n.kind];
+      return { x: n.x, y: n.y, w: n.w, h: n.h, title: n.title, icon: n.icon, text: n.text, url: n.url, tag: n.tag || '', bg: s[0], bs: s[1], bc: s[2], glow: s[3], ic: s[4], tb: s[5], tf: s[6] };
+    });
+    var pt = function (k, side, f) { var n = N[k]; f = f == null ? 0.5 : f;
+      if (side === 'r') return [n.x + n.w, n.y + n.h * f];
+      if (side === 'l') return [n.x, n.y + n.h * f];
+      if (side === 't') return [n.x + n.w * f, n.y];
+      return [n.x + n.w * f, n.y + n.h]; };
+    var head = function (p, dir) {
+      var x = p[0], y = p[1], s = 6;
+      if (dir === 'r') return 'M' + x + ' ' + y + 'l' + -s * 1.6 + ' ' + -s + 'v' + 2 * s + 'z';
+      if (dir === 'l') return 'M' + x + ' ' + y + 'l' + s * 1.6 + ' ' + -s + 'v' + 2 * s + 'z';
+      if (dir === 'd') return 'M' + x + ' ' + y + 'l' + -s + ' ' + -s * 1.6 + 'h' + 2 * s + 'z';
+      return 'M' + x + ' ' + y + 'l' + -s + ' ' + s * 1.6 + 'h' + 2 * s + 'z';
+    };
+    var lines = '', heads = '', iris = '', irisHeads = '', labels = [];
+    var arrow = function (pts, dir, label, main, lp) {
+      var d = pts.map(function (p, i) { return (i ? 'L' : 'M') + p[0] + ' ' + p[1]; }).join('');
+      if (main) { iris += d; irisHeads += head(pts[pts.length - 1], dir); } else { lines += d; heads += head(pts[pts.length - 1], dir); }
+      if (label) labels.push({ x: lp[0], y: lp[1], t: label, c: main ? '#C3CBFF' : '#B3AEA4' });
+    };
+    // Into the arena.
+    arrow([pt('side', 'r'), pt('over', 'l', 0.5)], 'r', 'lands on', true, [205, 108]);
+    arrow([pt('links', 'r', 0.75), pt('model', 'l', 0.75)], 'r', 'opens a model directly', false, [400, 480]);
+    // From the landing page to each view (the main path).
+    arrow([pt('over', 't', 0.7), [402, 52], [638, 52], pt('board', 't', 0.5)], 'd', 'column or cell', true, [520, 52]);
+    arrow([pt('over', 'b', 0.85), [441, 196], [870, 196], pt('comp', 'b', 0.3)], 'u', 'tick rows → Compare', true, [655, 196]);
+    arrow([pt('over', 't', 0.9), [454, 44], [1214, 44], pt('src', 't', 0.5)], 'd', 'attention count or a source number', true, [1000, 44]);
+    arrow([pt('board', 'b', 0.5), pt('tabs', 't', 0.5)], 'd', null, false);
+    arrow([pt('src', 'b', 0.5), pt('stabs', 't', 0.5)], 'd', null, false);
+    // Every view leads to the model page.
+    arrow([pt('over', 'b', 0.4), [324, 429.6], pt('model', 'l', 0.3)], 'r', 'row name', true, [324, 360]);
+    arrow([pt('tabs', 'b', 0.5), pt('model', 't', 0.237)], 'd', 'row', false, [638, 370]);
+    arrow([pt('comp', 'b', 0.75), [991, 396]], 'd', 'model card', false, [991, 370]);
+    arrow([pt('stabs', 'b', 0.5), [1214, 452], pt('model', 'r')], 'l', 'review row', false, [1214, 370]);
+    // Out of the model page.
+    arrow([pt('model', 'b', 0.05), [535, 534], [345, 534], pt('ft', 't', 0.5)], 'd', 'Fine-tune in the lab', false, [430, 534]);
+    arrow([pt('model', 'b', 0.2), [617.6, 560]], 'd', 'lab result', false, [617.6, 534]);
+    arrow([pt('model', 'b', 0.55), [809.4, 560]], 'd', 'our checkpoint', false, [809.4, 534]);
+    arrow([pt('model', 'b', 0.95), [1028, 534], [1202, 534], pt('bench', 't', 0.5)], 'd', 'lab suite', false, [1130, 534]);
+    var W = function (from, how, to, url, main) { return { from: from, how: how, to: to, url: url, c: main ? '#C3CBFF' : '#EDE9E0' }; };
+    return {
+      nodes: nodes, labels: labels, lines: lines, heads: heads, iris: iris, irisHeads: irisHeads,
+      ways: [
+        W('Sidebar', 'Evaluation → Model arena', 'Overview', '#arena', true),
+        W('Any arena page', 'A tab in the arena header', 'That view', '?view=board|compare|sources', true),
+        W('Overview', 'Columns, or + after the last column', 'Columns panel · my view or lab default', '?columns=robodojo-sim,robodojo-real,libero,robocasa'),
+        W('Overview', 'A column header', 'Leaderboards · that benchmark', '?view=board&tab=libero'),
+        W('Overview', 'A score cell', 'Leaderboards · that benchmark, row marked', '?view=board&tab=libero&row=pi05-libero'),
+        W('Overview, Leaderboards', 'A model name', 'Model page', '?view=model&model=pi05-libero', true),
+        W('Overview, Leaderboards', 'Tick rows, then Compare in the tray', 'Compare', '?view=compare&models=openvla-oft,pi0,smolvla', true),
+        W('Overview, Leaderboards', 'The attention line or the Sources count', 'Sources · Review', '?view=sources&tab=review'),
+        W('Cell card, model page', 'A source number', 'Sources · that source', '?view=sources&source=15'),
+        W('Overview, Sources, Columns', 'Import a leaderboard or paper', 'Sources · Import', '?view=sources&tab=import'),
+        W('Model page', 'Compare', 'Compare with this model', '?view=compare&models=pi05-libero'),
+        W('Model page', 'Fine-tune in the lab', 'Training · Foundation models', '?view=foundation#training'),
+        W('Model page, lab tab', 'A lab result', 'Manage runs · that job', '?view=runs&job=vla-…#training'),
+        W('Model page', 'One of our checkpoints', 'Checkpoints', '#checkpoints'),
+        W('Checkpoints', 'Base model', 'Model page', '?view=model&model=openvla')
+      ],
+      rules: [
+        { n: '1', h: 'One header, four views', t: 'Overview, Leaderboards, Compare and Sources are siblings under the same arena header. Overview is where the sidebar lands.' },
+        { n: '2', h: 'Second level stays inside its view', t: 'Benchmarks are tabs inside Leaderboards; Pull, Review, Change log and All sources are tabs inside Sources.' },
+        { n: '3', h: 'A model is a detail page, not a tab', t: 'It keeps the arena header with no tab selected and shows a breadcrumb that starts where you came from.' },
+        { n: '4', h: 'Back keeps your place', t: 'Filters, sorting, the open tab and the compare selection are in the link, so Back and Copy link return to exactly that view.' },
+        { n: '5', h: 'The compare selection travels', t: 'Rows ticked on Overview stay ticked on Leaderboards; the same tray appears on both, up to four models.' },
+        { n: '6', h: 'Every number opens its source', t: 'A cell card and the model page link each value to its source in Sources.' },
+        { n: '7', h: 'Short by default, complete on demand', t: 'The lab default shows RoboDojo Sim and Real, LIBERO and RoboCasa. Everything else, sub-suites included, is one tick away in Columns.' },
+        { n: '8', h: 'Imports wait for a person', t: 'Parsers and agent tasks only propose values. They enter the arena after someone matches them and an administrator confirms them.' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

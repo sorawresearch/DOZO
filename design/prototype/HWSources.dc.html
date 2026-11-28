@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hardware sources</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px;overflow:hidden}
+.ch{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid #EDE9E017}
+.ch b{font-size:15px}
+.btn{height:30px;padding:0 11px;border:1px solid #EDE9E02E;border-radius:9px;background:#201F1D;color:#EDE9E0;font:500 12.5px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;font:500 11.5px/1 Figtree,sans-serif;white-space:nowrap}
+.fmt{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:6px;font:500 10.5px/1 'JetBrains Mono',monospace;color:#B3AEA4;background:#EDE9E00F;border:1px solid #EDE9E017}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:11px}
+.seg>*{height:30px;padding:0 12px;border-radius:8px;color:#B3AEA4;font:500 13px/30px Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px}
+.seg>.on{background:#292826;color:#EDE9E0}
+.in{height:36px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#100F0E;color:#EDE9E0;font:400 13px/1 Figtree,sans-serif;display:flex;align-items:center;gap:8px}
+.fl{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:#B3AEA4}
+.src{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px 16px;border-top:1px solid #EDE9E00D}
+.logo{width:44px;height:44px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center}
+</style>
+</helmet>
+<div style="display: flex; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 0 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="hardware" hint-size="248px,1100px"></dc-import>
+  </div>
+  <main style="flex: 1 1 0; min-width: 0; padding: 0 32px 48px; display: flex; flex-direction: column; gap: 16px">
+    <dc-import name="HWNav" a="sources" d="Where library models come from: your uploads, simulator asset libraries and repositories, each pinned to a version." hint-size="1128px,120px"></dc-import>
+
+    <div style="display: grid; grid-template-columns: minmax(0, 1fr) 560px; gap: 16px; align-items: start">
+      <section class="card">
+        <div class="ch"><dc-import name="Icon" n="link" s="18" c="#A5B1FF" hint-size="18px,18px"></dc-import><b>Sources</b><span class="lbl">each pinned to a version · a model keeps the version it was added from until you update it</span><div style="flex: 1 1 0"></div><span class="btn"><dc-import name="Icon" n="retry" s="14" hint-size="14px,14px"></dc-import>Check all</span></div>
+        <sc-for list="{{ sources }}" as="s" hint-placeholder-count="5">
+          <div class="src" style="background: {{ s.bg }}">
+            <span class="logo" style="background: {{ s.lb }}; color: {{ s.lc }}"><dc-import name="Icon" n="{{ s.icon }}" s="22" c="{{ s.lc }}" hint-size="22px,22px"></dc-import></span>
+            <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap"><b style="font-size: 14.5px">{{ s.name }}</b><span class="chip" style="background: {{ s.sb }}; color: {{ s.sf }}">{{ s.state }}</span><sc-for list="{{ s.fmts }}" as="f" hint-placeholder-count="2"><span class="fmt">{{ f }}</span></sc-for></div>
+              <span class="m" style="font-size: 11.5px; color: #8E8980; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ s.where }}</span>
+              <span style="font-size: 12.5px; color: #B3AEA4">{{ s.d }}</span>
+            </div>
+            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px"><span class="m" style="font-size: 13px">{{ s.n }}</span><span class="btn">{{ s.act }}</span></div>
+          </div>
+        </sc-for>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 16px; border-top: 1px solid #EDE9E017; background: #141312">
+          <span class="lbl" style="width: 100%">Link another library</span>
+          <sc-for list="{{ kinds }}" as="k" hint-placeholder-count="4"><span class="btn" style="height: 34px"><dc-import name="Icon" n="{{ k.icon }}" s="15" hint-size="15px,15px"></dc-import>{{ k.t }}</span></sc-for>
+        </div>
+      </section>
+
+      <section class="card" style="border-color: #A5B1FF4D">
+        <div class="ch" style="background: #A5B1FF0A"><dc-import name="Icon" n="plus" s="18" c="#A5B1FF" hint-size="18px,18px"></dc-import><b>Add to the library</b><div style="flex: 1 1 0"></div><div class="seg"><span class="on"><dc-import name="Icon" n="upload" s="14" hint-size="14px,14px"></dc-import>Upload</span><span>Link</span><span>From a simulator</span></div></div>
+        <div style="padding: 16px; display: flex; flex-direction: column; gap: 16px">
+          <div style="display: flex; gap: 12px; align-items: center; padding: 12px; border: 1px dashed #A5B1FF66; border-radius: 12px; background: #A5B1FF08">
+            <span class="logo" style="width: 40px; height: 40px; background: #A5B1FF1F"><dc-import name="Icon" n="file" s="20" c="#A5B1FF" hint-size="20px,20px"></dc-import></span>
+            <div style="flex: 1 1 0; display: flex; flex-direction: column; min-width: 0"><span style="font-size: 13.5px">lab-gripper-v2.zip</span><span class="lbl">2.4 MB · 1 URDF · 3 STL · 1 glTF · read on the Simulation Computer</span><span class="lbl" style="font-size: 11px; color: #5F5B55">Drop URDF, MJCF, USD or glTF with their meshes, or a .zip</span></div>
+            <span class="btn">Replace</span>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 14px">
+            <div style="height: 168px; border-radius: 12px; border: 1px solid #EDE9E017; background: radial-gradient(140px 90px at 50% 65%, #2A2925, #141312 80%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px">
+              <dc-import name="Icon" n="gripper" s="44" w="1.1" c="#B3AEA4" hint-size="44px,44px"></dc-import>
+              <span class="lbl" style="font-size: 11px">Preview renders after the checks</span>
+              <span style="width: 120px; height: 4px; border-radius: 99px; background: #EDE9E017; overflow: hidden"><span style="display: block; width: 66%; height: 100%; background: #A5B1FF"></span></span>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 6px">
+              <sc-for list="{{ checks }}" as="c" hint-placeholder-count="6">
+                <span style="display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px"><dc-import name="Icon" n="{{ c.icon }}" s="14" c="{{ c.c }}" hint-size="14px,14px"></dc-import><span style="display: flex; flex-direction: column"><span>{{ c.t }}</span><sc-if value="{{ c.d }}" hint-placeholder-val="{{ false }}"><span class="lbl">{{ c.d }}</span></sc-if></span></span>
+              </sc-for>
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px">
+            <label class="fl">Name<span class="in">Lab gripper v2</span></label>
+            <label class="fl">Maker<span class="in">CyPhAI Labs</span></label>
+            <label class="fl">Category<span class="in" style="justify-content: space-between">Robots · Hands and grippers<dc-import name="Icon" n="down" s="14" c="#8E8980" hint-size="14px,14px"></dc-import></span></label>
+            <label class="fl">Version label<span class="in">v2 · fin-ray jaws</span></label>
+            <label class="fl" style="grid-column: 1 / -1">Tags<span class="in" style="height: auto; min-height: 36px; flex-wrap: wrap; padding: 6px 8px; gap: 6px"><span class="chip" style="background: #A5B1FF1F; color: #C3CBFF">#3d-printed<dc-import name="Icon" n="close" s="11" c="#C3CBFF" hint-size="11px,11px"></dc-import></span><span class="chip" style="background: #A5B1FF1F; color: #C3CBFF">#roarm-m3-mount<dc-import name="Icon" n="close" s="11" c="#C3CBFF" hint-size="11px,11px"></dc-import></span><span class="chip" style="background: #A5B1FF1F; color: #C3CBFF">#soft-grasp<dc-import name="Icon" n="close" s="11" c="#C3CBFF" hint-size="11px,11px"></dc-import></span><span class="lbl">Add a tag…</span></span></label>
+            <label class="fl" style="grid-column: 1 / -1">Description<span class="in" style="height: 56px; align-items: flex-start; padding-top: 9px; color: #B3AEA4">Two-finger gripper printed in TPU for the workcell arms. Mounts in place of the stock jaw.</span></label>
+            <label class="fl">License<span class="in" style="justify-content: space-between">Lab internal<dc-import name="Icon" n="down" s="14" c="#8E8980" hint-size="14px,14px"></dc-import></span></label>
+            <label class="fl">Visible to<span class="in" style="justify-content: space-between">Whole lab<dc-import name="Icon" n="down" s="14" c="#8E8980" hint-size="14px,14px"></dc-import></span></label>
+          </div>
+          <div style="display: flex; align-items: center; gap: 10px"><span class="lbl" style="flex: 1 1 0">Nothing is added until you save. The upload is kept as its source, with its sha256.</span><span class="btn" style="height: 36px">Cancel</span><span class="btn" style="height: 36px; background: #EDE9E0; color: #151412; border: 0; font-weight: 600"><dc-import name="Icon" n="check" s="15" w="2" c="#151412" hint-size="15px,15px"></dc-import>Add to library</span></div>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="ch"><dc-import name="Icon" n="sim" s="18" c="#A5B1FF" hint-size="18px,18px"></dc-import><b>One model, every place it runs</b><span class="lbl">the library keeps the formats each consumer needs, made from one source</span></div>
+      <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0">
+        <sc-for list="{{ uses }}" as="u" hint-placeholder-count="5">
+          <div style="padding: 14px 16px; border-right: 1px solid #EDE9E00D; display: flex; flex-direction: column; gap: 6px">
+            <span style="display: flex; align-items: center; gap: 8px"><dc-import name="Icon" n="{{ u.icon }}" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b style="font-size: 13.5px">{{ u.t }}</b></span>
+            <span class="fmt" style="align-self: flex-start">{{ u.f }}</span>
+            <span style="font-size: 12.5px; color: #B3AEA4">{{ u.d }}</span>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1270}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var S = function (name, icon, lb, lc, where, d, state, tone, fmts, n, act) {
+      var t = { ok: ['#86C9A41F', '#86C9A4'], warn: ['#E0B86524', '#E0B865'], off: ['#EDE9E00F', '#8E8980'] }[tone];
+      return { name: name, icon: icon, lb: lb, lc: lc, where: where, d: d, state: state, sb: t[0], sf: t[1], fmts: fmts, n: n, act: act, bg: tone === 'warn' ? '#E0B86506' : 'transparent' };
+    };
+    var C = function (ok, t, d) { return { icon: ok === 1 ? 'ok' : ok === 0 ? 'warn' : 'running', c: ok === 1 ? '#86C9A4' : ok === 0 ? '#E0B865' : '#A5B1FF', t: t, d: d || '' }; };
+    return {
+      sources: [
+        S('Lab uploads', 'upload', '#A5B1FF1F', '#A5B1FF', 'Simulation Computer · var/dozo/hardware', 'Models the lab made or received. Each upload is kept as uploaded, with its sha256.', 'Current', 'ok', ['URDF', 'glTF'], '3 models', 'Open'),
+        S('Hugging Face', 'data', '#D8C07E1F', '#D8C07E', 'huggingface.co/datasets/nvidia/simready-assets · pinned commit', 'The dataset the scene library already reads. Robot and sensor folders appear here; you can link more datasets, such as the lab’s own.', 'Current', 'ok', ['USD'], '0 in use', 'Browse'),
+        S('Isaac Sim assets', 'sim', '#86C9A41F', '#86C9A4', 'Isaac Sim asset root · Robots and Sensors folders', 'Robots and sensors that ship with Isaac Sim. USD, used as-is in Isaac scenes.', 'Read 2 h ago', 'ok', ['USD'], '4 in use', 'Browse'),
+        S('MuJoCo Menagerie', 'branch', '#6FB1D61F', '#6FB1D6', 'github.com/google-deepmind/mujoco_menagerie · pinned commit', 'Curated MJCF models with per-model licenses.', 'Update available', 'warn', ['MJCF'], '6 in use', 'Review update'),
+        S('GitHub repositories', 'branch', '#C99BD01F', '#C99BD0', 'github.com · one repository per model · pinned commit', 'URDF packages from makers and the community, linked one by one.', 'Current', 'ok', ['URDF'], '1 in use', 'Open')
+      ],
+      kinds: [{ icon: 'sim', t: 'Simulator asset root' }, { icon: 'branch', t: 'Git repository' }, { icon: 'data', t: 'Hugging Face dataset' }, { icon: 'folder', t: 'Folder on a computer' }],
+      checks: [
+        C(1, 'Found lab_gripper_v2.urdf', 'the only URDF in the upload'), C(1, '3 meshes resolve', 'all paths stay inside the upload'),
+        C(0, 'Meshes are in millimetres', 'scale 0.001 will be applied'), C(1, 'Z up, origin at the mount face'),
+        C(1, '2 prismatic joints with limits', '0 to 40 mm each'), C(2, 'Rendering the preview', '2 of 3 meshes')
+      ],
+      uses: [
+        { icon: 'spatial', t: 'Spatial', f: 'URDF · glTF', d: 'Live devices at their measured pose' },
+        { icon: 'layers', t: 'Scene Studio', f: 'USD', d: 'Placed in scenes like any other asset' },
+        { icon: 'sim', t: 'Isaac Sim', f: 'USD', d: 'Made from the source on demand, then pinned' },
+        { icon: 'sim', t: 'MuJoCo', f: 'MJCF', d: 'Workcell simulation and benchmarks' },
+        { icon: 'spark', t: 'Research assistant', f: 'metadata', d: 'Specs, checks and devices as context' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

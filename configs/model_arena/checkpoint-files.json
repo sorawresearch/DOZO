@@ -1,0 +1,1032 @@
+{
+  "gr00t-n15": {
+    "revision": "869830fc749c35f34771aa5209f923ac57e4564e",
+    "files": [
+      {
+        "file": "model-00001-of-00003.safetensors",
+        "bytes": 1996859888
+      },
+      {
+        "file": "model-00002-of-00003.safetensors",
+        "bytes": 1996145888
+      },
+      {
+        "file": "model-00003-of-00003.safetensors",
+        "bytes": 1455454240
+      }
+    ]
+  },
+  "mimo-embodied": {
+    "revision": "6857af64ae6066f158106332c2309f8c430be123",
+    "files": [
+      {
+        "file": "model-00001-of-00004.safetensors",
+        "bytes": 4950148600
+      },
+      {
+        "file": "model-00002-of-00004.safetensors",
+        "bytes": 4962282288
+      },
+      {
+        "file": "model-00003-of-00004.safetensors",
+        "bytes": 4962282376
+      },
+      {
+        "file": "model-00004-of-00004.safetensors",
+        "bytes": 3105008960
+      }
+    ]
+  },
+  "molmoact2": {
+    "revision": "e432d85f6e039edca44afb93c262f3084ab72a9c",
+    "files": [
+      {
+        "file": "model-00001-of-00005.safetensors",
+        "bytes": 4919324120
+      },
+      {
+        "file": "model-00002-of-00005.safetensors",
+        "bytes": 4844690992
+      },
+      {
+        "file": "model-00003-of-00005.safetensors",
+        "bytes": 4844691024
+      },
+      {
+        "file": "model-00004-of-00005.safetensors",
+        "bytes": 4877619536
+      },
+      {
+        "file": "model-00005-of-00005.safetensors",
+        "bytes": 2282630240
+      }
+    ]
+  },
+  "molmoact2-droid": {
+    "revision": "d8c1abd8a27d8e859455bbe514df2bcc617db0fb",
+    "files": [
+      {
+        "file": "model-00001-of-00005.safetensors",
+        "bytes": 4919324120
+      },
+      {
+        "file": "model-00002-of-00005.safetensors",
+        "bytes": 4844690992
+      },
+      {
+        "file": "model-00003-of-00005.safetensors",
+        "bytes": 4844691024
+      },
+      {
+        "file": "model-00004-of-00005.safetensors",
+        "bytes": 4877619536
+      },
+      {
+        "file": "model-00005-of-00005.safetensors",
+        "bytes": 2282630240
+      }
+    ]
+  },
+  "octo-base": {
+    "revision": "39d6c88fdbbcf6f841481a7d732f68c612d04609",
+    "files": [
+      {
+        "file": "300000/default/checkpoint",
+        "bytes": 809848679
+      }
+    ]
+  },
+  "openvla": {
+    "revision": "47a0ec7fc4ec123775a391911046cf33cf9ed83f",
+    "files": [
+      {
+        "file": "model-00001-of-00003.safetensors",
+        "bytes": 6948961960
+      },
+      {
+        "file": "model-00002-of-00003.safetensors",
+        "bytes": 6971232040
+      },
+      {
+        "file": "model-00003-of-00003.safetensors",
+        "bytes": 1162406824
+      }
+    ]
+  },
+  "openvla-oft": {
+    "revision": "6d0231af0e48c5985f1ff86908f4674b84bc049b",
+    "files": [
+      {
+        "file": "action_head--150000_checkpoint.pt",
+        "bytes": 302242674
+      },
+      {
+        "file": "model-00001-of-00004.safetensors",
+        "bytes": 4925122448
+      },
+      {
+        "file": "model-00002-of-00004.safetensors",
+        "bytes": 4947392496
+      },
+      {
+        "file": "model-00003-of-00004.safetensors",
+        "bytes": 4947417456
+      },
+      {
+        "file": "model-00004-of-00004.safetensors",
+        "bytes": 262668432
+      },
+      {
+        "file": "proprio_projector--150000_checkpoint.pt",
+        "bytes": 67275256
+      }
+    ]
+  },
+  "pi0": {
+    "revision": "c962f42b28a799dc89abb2685ca3114cd0ae8a9d8e70f92659ad73b90379f612",
+    "files": [
+      {
+        "file": "checkpoints/pi0_base/params/_CHECKPOINT_METADATA",
+        "bytes": 92,
+        "generation": "1748456820097208",
+        "crc32c": "m8iVaw=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/_METADATA",
+        "bytes": 19031,
+        "generation": "1748456809854209",
+        "crc32c": "bUFIOA=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/_sharding",
+        "bytes": 7607,
+        "generation": "1748456805765276",
+        "crc32c": "mqRDgg=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/d/85a4b908b188b86024ebb92e85065acd",
+        "bytes": 2184,
+        "generation": "1748456805626233",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/manifest.ocdbt",
+        "bytes": 117,
+        "generation": "1748456809177376",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/085d261a6434a2182b9cf8204a14f929",
+        "bytes": 203056647,
+        "generation": "1748456814235807",
+        "crc32c": "4bowgg=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/148068583a1e9abda7c46b410e91850f",
+        "bytes": 2240220744,
+        "generation": "1748456871038239",
+        "crc32c": "Vrog6w=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/2f72ae7e4e549700e9d7da10816ed9a4",
+        "bytes": 25249068,
+        "generation": "1748456811482628",
+        "crc32c": "+sFNvQ=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/309555f68bee51df688c4564b4d66fa5",
+        "bytes": 1048478,
+        "generation": "1748456808448087",
+        "crc32c": "KA6NTQ=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/450c3d3cb6793dc644c1faf981296eb3",
+        "bytes": 34976130,
+        "generation": "1748456809690202",
+        "crc32c": "yTdu4Q=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/45c6cbcc04a07d5f963bcf46cba903c4",
+        "bytes": 3077824146,
+        "generation": "1748456883449420",
+        "crc32c": "b9C07A=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/4e5aa230b6c768224fb6b77d78d6a1be",
+        "bytes": 1649,
+        "generation": "1748456805848230",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/5e775a3f399b6add8c3c8330df655e1b",
+        "bytes": 5379,
+        "generation": "1748456809714662",
+        "crc32c": "6uGCHA=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/5f605020f3dadefc18287f67f369e264",
+        "bytes": 132845636,
+        "generation": "1748456808708332",
+        "crc32c": "Fn6bdA=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/6629f15468f4d0cc39fb27518b7034a8",
+        "bytes": 2173,
+        "generation": "1748456805983246",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/808abec8853273a1e0076b0e42d19910",
+        "bytes": 209,
+        "generation": "1748456808207847",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/8dd6f7ae99ab482b841a1eefa796bb41",
+        "bytes": 1040,
+        "generation": "1748456805951828",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/93fcf358bb740a5f61526a13e9a2c769",
+        "bytes": 839453563,
+        "generation": "1748456825536158",
+        "crc32c": "v7ON0g=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/99debaeabd76bd2cc1600905278c454b",
+        "bytes": 559736645,
+        "generation": "1748456816639053",
+        "crc32c": "DtTBsQ=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/c5e0b7744afd7fde8b33a80d7f0329bc",
+        "bytes": 2240216669,
+        "generation": "1748456859522055",
+        "crc32c": "Stpkqg=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/d5e67a46c20fea80fd9ccf63a434178c",
+        "bytes": 993821460,
+        "generation": "1748456831472990",
+        "crc32c": "isU2UA=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/fc0caaf15ec5a8930e6d0a269722cbe6",
+        "bytes": 545792151,
+        "generation": "1748456822618125",
+        "crc32c": "71Q0sA=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/d/fec2923fef877d6b2a636a44d72670b8",
+        "bytes": 1120134616,
+        "generation": "1748456834821220",
+        "crc32c": "s11KvQ=="
+      },
+      {
+        "file": "checkpoints/pi0_base/params/ocdbt.process_0/manifest.ocdbt",
+        "bytes": 765,
+        "generation": "1748456808403886",
+        "crc32c": "SGdLxw=="
+      }
+    ]
+  },
+  "pi0-droid": {
+    "revision": "ada9b43d90409c3e974db041b1b347348bdc6929b72aec721e35505ca8543684",
+    "files": [
+      {
+        "file": "checkpoints/pi0_droid/params/_CHECKPOINT_METADATA",
+        "bytes": 253,
+        "generation": "1748456809972025",
+        "crc32c": "xiRO+w=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/_METADATA",
+        "bytes": 19056,
+        "generation": "1748456806664522",
+        "crc32c": "Do0xWw=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/_sharding",
+        "bytes": 7607,
+        "generation": "1748456805940977",
+        "crc32c": "mqRDgg=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/d/db6c65f374d0fff259b5cdc54d4639f7",
+        "bytes": 2154,
+        "generation": "1748456826461246",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/manifest.ocdbt",
+        "bytes": 117,
+        "generation": "1748456810101600",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/00b47ac5e8816a963a88238a26b3dbe4",
+        "bytes": 34934401,
+        "generation": "1748456809543396",
+        "crc32c": "x/9Jcg=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/111211fdaf1557365a5d9059ddedf443",
+        "bytes": 1119423776,
+        "generation": "1748456833057677",
+        "crc32c": "pfZh5w=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/481fc765fa1c2b95cedef6861aab33de",
+        "bytes": 1040,
+        "generation": "1748456809167578",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/657bb1242390c87a92dac3778a81bc18",
+        "bytes": 979814528,
+        "generation": "1748456827748273",
+        "crc32c": "cBJMUg=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/65f8c50fb5ed22ef68fdc5712132fc92",
+        "bytes": 2934,
+        "generation": "1748456806147841",
+        "crc32c": "6U10iQ=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/8ec7b9e1d672b2147b823e6bf32e7c01",
+        "bytes": 313,
+        "generation": "1748456808064010",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/98aacde7b34e61edd4b84223bb768080",
+        "bytes": 2238842946,
+        "generation": "1748456856363589",
+        "crc32c": "JFKy8w=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/b00a675bf74da18964687eb65f904fb0",
+        "bytes": 601,
+        "generation": "1748456806505995",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/ba501f2d9b3f0b55d8cc30b435a06366",
+        "bytes": 17455617,
+        "generation": "1748456807387483",
+        "crc32c": "ZIu7XQ=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/bb94233b20ec8283dff30bbe6f949d19",
+        "bytes": 209,
+        "generation": "1748456805874706",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/cce3ae87d6b7b47445354716cfd6ba75",
+        "bytes": 132981985,
+        "generation": "1748456811337955",
+        "crc32c": "arUWVQ=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/d0acca0587ac2d32c8088ebc5a859fdf",
+        "bytes": 1552373949,
+        "generation": "1748456847408065",
+        "crc32c": "t1IjmQ=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/d7b470f2b72c6e15bfb26ea70658ca19",
+        "bytes": 2238723204,
+        "generation": "1748456871536723",
+        "crc32c": "9twzrA=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/d9cbc7bb2694f9052f7f9876e7eeca1c",
+        "bytes": 7975279,
+        "generation": "1748456811030096",
+        "crc32c": "fEa6yg=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/dae808b67caad1f52b57c29713e52151",
+        "bytes": 907,
+        "generation": "1748456809317403",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/e1176d0df423b6bbb7ff17e5d4bc001a",
+        "bytes": 608792107,
+        "generation": "1748456820228762",
+        "crc32c": "A2d28w=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/f64bc2cd0454c60ccbe9e885d9fc0629",
+        "bytes": 1957703255,
+        "generation": "1748456845956871",
+        "crc32c": "8IYRJQ=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/f868c5f9406b85db4cb4db1f23504812",
+        "bytes": 1119303069,
+        "generation": "1748456840074920",
+        "crc32c": "0reL5A=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/d/ff5b1cd186b3e86d887c7f0d0b8c086e",
+        "bytes": 882660,
+        "generation": "1748456807532389",
+        "crc32c": "hQ3Q2Q=="
+      },
+      {
+        "file": "checkpoints/pi0_droid/params/ocdbt.process_0/manifest.ocdbt",
+        "bytes": 132,
+        "generation": "1748456805995198",
+        "crc32c": "SGdLxw=="
+      }
+    ]
+  },
+  "pi0-fast": {
+    "revision": "3cb8867b7124cf51e9915867394d5221082255e5c207d6905e08b03ace03ae0c",
+    "files": [
+      {
+        "file": "checkpoints/pi0_fast_base/params/_CHECKPOINT_METADATA",
+        "bytes": 92,
+        "generation": "1748456806384762",
+        "crc32c": "g8l41w=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/_METADATA",
+        "bytes": 13525,
+        "generation": "1748456807125738",
+        "crc32c": "Nj92mw=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/_sharding",
+        "bytes": 5221,
+        "generation": "1748456810596403",
+        "crc32c": "5Fee7g=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/d/900e9758c5a900a9363d9695ce317b05",
+        "bytes": 1585,
+        "generation": "1748456806353696",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/manifest.ocdbt",
+        "bytes": 117,
+        "generation": "1748456808932483",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/188d9577d40fae6772f2a1e734d246a6",
+        "bytes": 783,
+        "generation": "1748456807210209",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/4c7cf62a0248853611e2514401b5d9a5",
+        "bytes": 70037820,
+        "generation": "1748456811530027",
+        "crc32c": "H6ds3g=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/7fdd13989583b8fc6a365ba50df3890c",
+        "bytes": 266042816,
+        "generation": "1748456815430529",
+        "crc32c": "BiDHxA=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/809ba92a4b1689560084903c80b83def",
+        "bytes": 12888176,
+        "generation": "1748456807262666",
+        "crc32c": "kK3umg=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/82430346fa8fc21f6c02b925d2071bbe",
+        "bytes": 1098,
+        "generation": "1748456808285449",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/82a6e2531c2b053e7d43eaaebf376065",
+        "bytes": 497213270,
+        "generation": "1748456819486466",
+        "crc32c": "mMb53A=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/84d659bfa7e30b028b09ef166fefe387",
+        "bytes": 266015379,
+        "generation": "1748456815574194",
+        "crc32c": "YqTnaw=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/8c8f756cbcb196e0b8950de1511a1889",
+        "bytes": 809,
+        "generation": "1748456805674487",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/9003783f6d0d25a0798c6b5df176f3c9",
+        "bytes": 1243913,
+        "generation": "1748456806796263",
+        "crc32c": "x6NVHA=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/a6b6feba09026e0d4b493f9187b66b66",
+        "bytes": 497035584,
+        "generation": "1748456821514772",
+        "crc32c": "A6mwxw=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/b2964d74cc10ac691574dd980b04ace0",
+        "bytes": 1120474083,
+        "generation": "1748456839707158",
+        "crc32c": "3FM/YA=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/c0125332e372918231585505ecbac6a0",
+        "bytes": 359,
+        "generation": "1748456806142505",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/c3d393b4c256f48b42f7229d985b12c8",
+        "bytes": 2240804074,
+        "generation": "1748457109496090",
+        "crc32c": "1o0lYA=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/c5e505d0d51b7d95969112b522df7e81",
+        "bytes": 2240674835,
+        "generation": "1748456869342928",
+        "crc32c": "HalAeA=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/dfcfd53c0dabbb765dd01d0d2e425a0f",
+        "bytes": 280098589,
+        "generation": "1748456815186322",
+        "crc32c": "NH3PBA=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/e38ffced7888fac4d73fc835bc9d9b7c",
+        "bytes": 1120343267,
+        "generation": "1748456837788133",
+        "crc32c": "fErkgg=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/ef164da2ec5d459406a2cb9a9dea3b5c",
+        "bytes": 1957261184,
+        "generation": "1748456857180231",
+        "crc32c": "tBr0nA=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/f55c8d160596d5002991decf8dc4edc6",
+        "bytes": 1569,
+        "generation": "1748456806857971",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/fa26edf71b6656334944a79eb32e78ea",
+        "bytes": 280200962,
+        "generation": "1748456814657640",
+        "crc32c": "7QAOnw=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/d/fbf426851e50f4721bba2e803e51535c",
+        "bytes": 209,
+        "generation": "1748456808743716",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi0_fast_base/params/ocdbt.process_0/manifest.ocdbt",
+        "bytes": 189,
+        "generation": "1748456810607310",
+        "crc32c": "SGdLxw=="
+      }
+    ]
+  },
+  "pi05": {
+    "revision": "ad9d6fd7570f2cfb453024cbf54df2f6352952f283bcee7439c961a9c7ba30aa",
+    "files": [
+      {
+        "file": "checkpoints/pi05_base/params/_CHECKPOINT_METADATA",
+        "bytes": 258,
+        "generation": "1757354310086279",
+        "crc32c": "3q5lUQ=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/_METADATA",
+        "bytes": 21402,
+        "generation": "1757354310086139",
+        "crc32c": "frXw2w=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/_sharding",
+        "bytes": 11420,
+        "generation": "1757354310089508",
+        "crc32c": "4PKBJg=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/array_metadatas/process_0",
+        "bytes": 8856,
+        "generation": "1757354310090622",
+        "crc32c": "CS/yRg=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/commit_success.txt",
+        "bytes": 0,
+        "generation": "1757354310089792",
+        "crc32c": "AAAAAA=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/d/1c4302d2d2000b5f3eb4fa1350fdef9a",
+        "bytes": 2132,
+        "generation": "1757354310119002",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/manifest.ocdbt",
+        "bytes": 117,
+        "generation": "1757354310086335",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/ocdbt.process_0/d/0832cad6c37f82d4eedd897dcbb8da9d",
+        "bytes": 2240590484,
+        "generation": "1757354310220587",
+        "crc32c": "4YAIHA=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/ocdbt.process_0/d/247d4b7c814d8b1a23fa8a20f36a88f7",
+        "bytes": 34945019,
+        "generation": "1757354310092980",
+        "crc32c": "ceM1dg=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/ocdbt.process_0/d/35a545f74995e511808d4f94dfbef3b6",
+        "bytes": 70041571,
+        "generation": "1757354310090576",
+        "crc32c": "Iq8YUA=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/ocdbt.process_0/d/73bbae8a4deba6498bf07d96b215a574",
+        "bytes": 2935855,
+        "generation": "1757354310087457",
+        "crc32c": "2IEHcA=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/ocdbt.process_0/d/7bc9d3296d23a6fb83a6b3778ac6e964",
+        "bytes": 2240315383,
+        "generation": "1757354310232242",
+        "crc32c": "R6AiOQ=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/ocdbt.process_0/d/7d78f38c5d8be1eea31406644dde9bd6",
+        "bytes": 133821,
+        "generation": "1757354310097613",
+        "crc32c": "3ljcDg=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/ocdbt.process_0/d/828bee85475e37c61e1cc19e32d1c5ef",
+        "bytes": 929,
+        "generation": "1757354310090811",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/ocdbt.process_0/d/8c5d7070ea57bdce2f0a19f95b8a21b4",
+        "bytes": 3077149148,
+        "generation": "1757354310234847",
+        "crc32c": "gQSvJQ=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/ocdbt.process_0/d/b4349aaadb7dfa45c3a53fc67c04b8f6",
+        "bytes": 1120156687,
+        "generation": "1757354310188883",
+        "crc32c": "FlwBrA=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/ocdbt.process_0/d/caf01a82962cbd4651563d2ac1063e0b",
+        "bytes": 27445152,
+        "generation": "1757354310098105",
+        "crc32c": "Yosa6g=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/ocdbt.process_0/d/deefd3c43390a50472cbcd317b0fff58",
+        "bytes": 2393670849,
+        "generation": "1757354310196805",
+        "crc32c": "JyiHIA=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/ocdbt.process_0/d/ec484cf8f02dcf59e1892180f0862e40",
+        "bytes": 1234292390,
+        "generation": "1757354310192419",
+        "crc32c": "TP2sFA=="
+      },
+      {
+        "file": "checkpoints/pi05_base/params/ocdbt.process_0/manifest.ocdbt",
+        "bytes": 458,
+        "generation": "1757354310097331",
+        "crc32c": "SGdLxw=="
+      }
+    ]
+  },
+  "pi05-droid": {
+    "revision": "8239aa21ef4d6246b58d0d6288c3dce97e5c3760e5b8c8ce36b3c6c1519de8fb",
+    "files": [
+      {
+        "file": "checkpoints/pi05_droid/params/_CHECKPOINT_METADATA",
+        "bytes": 258,
+        "generation": "1757354377567170",
+        "crc32c": "yndh5g=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/_METADATA",
+        "bytes": 21402,
+        "generation": "1757354377569924",
+        "crc32c": "frXw2w=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/_sharding",
+        "bytes": 11420,
+        "generation": "1757354377593811",
+        "crc32c": "4PKBJg=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/array_metadatas/process_0",
+        "bytes": 8856,
+        "generation": "1757354377587807",
+        "crc32c": "CS/yRg=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/d/ce0f37e421bcc089104ea18d07a87f8a",
+        "bytes": 2125,
+        "generation": "1757354377605154",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/manifest.ocdbt",
+        "bytes": 117,
+        "generation": "1757354377604565",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/ocdbt.process_0/d/213a5648ef56840990e3a9d6fca5eb89",
+        "bytes": 2238010952,
+        "generation": "1757354377619082",
+        "crc32c": "fWbh7w=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/ocdbt.process_0/d/3d66a3d641ef2a488f1a3dad19dcc9fa",
+        "bytes": 2254235960,
+        "generation": "1757354377624007",
+        "crc32c": "ZJLQ9Q=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/ocdbt.process_0/d/413535d55493c7cbed0b50498ab7bbed",
+        "bytes": 811530994,
+        "generation": "1757354377643562",
+        "crc32c": "R/69vw=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/ocdbt.process_0/d/4d9301f722d470026c2077e91a2a9845",
+        "bytes": 4877,
+        "generation": "1757354377580443",
+        "crc32c": "wtwVmw=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/ocdbt.process_0/d/5d3a6bc124e3135474f32512fabd1b05",
+        "bytes": 34981888,
+        "generation": "1757354377578451",
+        "crc32c": "GDMvMw=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/ocdbt.process_0/d/8c310ea761a921bf26a70c03ca485197",
+        "bytes": 5801086,
+        "generation": "1757354377612570",
+        "crc32c": "0pQZpA=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/ocdbt.process_0/d/8fac3a77c4f18f0ef5ebc8208373833a",
+        "bytes": 2237971599,
+        "generation": "1757354377626058",
+        "crc32c": "i3/EEQ=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/ocdbt.process_0/d/a0c170c234922db4ca080df944165efe",
+        "bytes": 1954680867,
+        "generation": "1757354377624105",
+        "crc32c": "RwpJ8g=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/ocdbt.process_0/d/b4bb4418fe26353e2e194fdee8d52d98",
+        "bytes": 959,
+        "generation": "1757354377604435",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/ocdbt.process_0/d/b862fdd01b4477d01ea1f43ddb38b88f",
+        "bytes": 2797559229,
+        "generation": "1757354377617214",
+        "crc32c": "wbNsvg=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/ocdbt.process_0/d/bc8c706bafc394cde9dc5c45bc6fcc41",
+        "bytes": 70003953,
+        "generation": "1757354377605096",
+        "crc32c": "I79cTQ=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/ocdbt.process_0/d/edabb12082994ee3894f5d98c7a3282c",
+        "bytes": 24657140,
+        "generation": "1757354377578194",
+        "crc32c": "tKAEmg=="
+      },
+      {
+        "file": "checkpoints/pi05_droid/params/ocdbt.process_0/manifest.ocdbt",
+        "bytes": 456,
+        "generation": "1757354377573336",
+        "crc32c": "SGdLxw=="
+      }
+    ]
+  },
+  "pi05-libero": {
+    "revision": "0562f5bdbe1b2a69fb08b5786a02c413b8fe310aa587634a2dba1400a825d0ab",
+    "files": [
+      {
+        "file": "checkpoints/pi05_libero/params/_METADATA",
+        "bytes": 23493,
+        "generation": "1757354341847223",
+        "crc32c": "Pv6Rvg=="
+      },
+      {
+        "file": "checkpoints/pi05_libero/params/_sharding",
+        "bytes": 17952,
+        "generation": "1757354341829429",
+        "crc32c": "LEfJOw=="
+      },
+      {
+        "file": "checkpoints/pi05_libero/params/array_metadatas/process_0",
+        "bytes": 9062,
+        "generation": "1757354341837422",
+        "crc32c": "PlgOXQ=="
+      },
+      {
+        "file": "checkpoints/pi05_libero/params/d/98a77a52a8eb845ae4830eb7fe983979",
+        "bytes": 42307,
+        "generation": "1757354341898666",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi05_libero/params/manifest.ocdbt",
+        "bytes": 120,
+        "generation": "1757354341840925",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi05_libero/params/ocdbt.process_0/d/0eaaecefaa9720d30a32cc56e65fd345",
+        "bytes": 2449323387,
+        "generation": "1757354342041664",
+        "crc32c": "RnXVZg=="
+      },
+      {
+        "file": "checkpoints/pi05_libero/params/ocdbt.process_0/d/155391c1cbf93a1be16266de052e5b48",
+        "bytes": 2307885530,
+        "generation": "1757354341926731",
+        "crc32c": "Zdn1CA=="
+      },
+      {
+        "file": "checkpoints/pi05_libero/params/ocdbt.process_0/d/2b6985f48e9da86f68627a7608c5bc25",
+        "bytes": 1077,
+        "generation": "1757354341840735",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi05_libero/params/ocdbt.process_0/d/475fab3ee8821662585a8cde3eb32e22",
+        "bytes": 2150232827,
+        "generation": "1757354341938583",
+        "crc32c": "yuEuTQ=="
+      },
+      {
+        "file": "checkpoints/pi05_libero/params/ocdbt.process_0/d/6c54da5a6f62c20a09c0f3f8c3329e00",
+        "bytes": 1608436908,
+        "generation": "1757354341906218",
+        "crc32c": "gpmyhg=="
+      },
+      {
+        "file": "checkpoints/pi05_libero/params/ocdbt.process_0/d/896bf93c5cf2e8ddd274a6ea0a2feec0",
+        "bytes": 2240080987,
+        "generation": "1757354341915025",
+        "crc32c": "4+0XtA=="
+      },
+      {
+        "file": "checkpoints/pi05_libero/params/ocdbt.process_0/d/bc613ff288a162563e622d01bb60622a",
+        "bytes": 217,
+        "generation": "1757354341886074",
+        "crc32c": "SGdLxw=="
+      },
+      {
+        "file": "checkpoints/pi05_libero/params/ocdbt.process_0/d/bda87d9791f23df771cd2d15293780cc",
+        "bytes": 2926522,
+        "generation": "1757354341848154",
+        "crc32c": "Ibt0iQ=="
+      },
+      {
+        "file": "checkpoints/pi05_libero/params/ocdbt.process_0/d/efbb46173882cb35ed41ffe0c2db8a5e",
+        "bytes": 1680102856,
+        "generation": "1757354341921326",
+        "crc32c": "nhZ3lQ=="
+      },
+      {
+        "file": "checkpoints/pi05_libero/params/ocdbt.process_0/manifest.ocdbt",
+        "bytes": 322,
+        "generation": "1757354341843968",
+        "crc32c": "SGdLxw=="
+      }
+    ]
+  },
+  "rdt-1b": {
+    "revision": "eb09036cc64ca4945051acbd1bd581d30a1d7711",
+    "files": [
+      {
+        "file": "pytorch_model.bin",
+        "bytes": 2456755578
+      }
+    ]
+  },
+  "smolvla": {
+    "revision": "5e8d12a6e2975b0e5e5fce7c8caf47c371d257b6",
+    "files": [
+      {
+        "file": "model.safetensors",
+        "bytes": 906712520
+      }
+    ]
+  },
+  "spatialvla": {
+    "revision": "886c4557dfde53b44c0f74fde7d89bf83a26c3cd",
+    "files": [
+      {
+        "file": "model-00001-of-00002.safetensors",
+        "bytes": 4969426016
+      },
+      {
+        "file": "model-00002-of-00002.safetensors",
+        "bytes": 3086476734
+      }
+    ]
+  },
+  "xiaomi-robotics-1": {
+    "revision": "ee21d524b5c52ac961d941e1bc7d6d92836c3d5e",
+    "files": [
+      {
+        "file": "model_states.pt",
+        "bytes": 10226684862
+      }
+    ]
+  },
+  "xiaomi-robotics-1-robocasa": {
+    "revision": "82b7c2210c1a39fca4a87e681cffbbed134ccde0",
+    "files": [
+      {
+        "file": "model-00001-of-00003.safetensors",
+        "bytes": 4990499880
+      },
+      {
+        "file": "model-00002-of-00003.safetensors",
+        "bytes": 4999627848
+      },
+      {
+        "file": "model-00003-of-00003.safetensors",
+        "bytes": 116305608
+      }
+    ]
+  },
+  "xiaomi-robotics-1-robocasa365": {
+    "revision": "3a6d0293bfa90759d34a7fc48c2c62413cd7bcf4",
+    "files": [
+      {
+        "file": "model-00001-of-00003.safetensors",
+        "bytes": 4990499880
+      },
+      {
+        "file": "model-00002-of-00003.safetensors",
+        "bytes": 4999627848
+      },
+      {
+        "file": "model-00003-of-00003.safetensors",
+        "bytes": 116305608
+      }
+    ]
+  },
+  "pi05-libero-lerobot": {
+    "revision": "7152f13e34c6c115d808aea0e5d08aca74eac14b",
+    "files": [
+      {
+        "file": "model.safetensors",
+        "bytes": 7473096344
+      }
+    ]
+  }
+}

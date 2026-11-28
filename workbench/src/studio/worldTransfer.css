@@ -1,0 +1,119 @@
+.world-transfer,
+.world-form,
+.world-form fieldset,
+.world-evaluation,
+.world-evidence {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.world-transfer .seg,
+.world-transfer button,
+.world-transfer a.btn {
+  justify-self: start;
+}
+.world-transfer .seg {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.world-transfer .label,
+.world-transfer h3 {
+  margin: 0;
+}
+.world-form fieldset {
+  margin: 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.world-form legend,
+.world-evaluation h3 {
+  font-size: 14px;
+  font-weight: 600;
+  padding: 0 8px 0 0;
+}
+.world-fields,
+.world-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.world-fields > .field {
+  min-width: 120px;
+  flex: 1;
+}
+.world-transfer input[type="file"] {
+  width: 100%;
+  font-size: 12px;
+}
+.world-transfer details > summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.world-transfer details > p {
+  margin-top: 8px;
+}
+.world-capture-image {
+  position: relative;
+  justify-self: center;
+  margin: 0;
+  max-width: 100%;
+}
+.world-capture-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 270px;
+  width: auto;
+  height: auto;
+}
+.world-capture-marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 10px;
+  height: 10px;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px black;
+  pointer-events: none;
+}
+.world-evidence code {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.world-transfer .studio-facts {
+  margin: 0;
+}
+.world-intro {
+  border-left: 2px solid var(--line);
+  padding-left: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.world-intro p {
+  margin: 0 0 4px;
+}
+.world-intro a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.world-job-history .world-sources li {
+  flex-wrap: wrap;
+}
+.world-sources {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.world-sources li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.world-score-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.world-score-table :is(th,td) { text-align: left; padding: .35rem; border-bottom: 1px solid var(--line); }
+.world-transfer video { max-width: 100%; }

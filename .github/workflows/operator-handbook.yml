@@ -1,0 +1,47 @@
+name: Operator handbook
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'scripts/export_guides.py'
+      - 'workbench/bundle.py'
+      - 'design/prototype/RAIcon.dc.html'
+      - 'jetson/environment/*requirements.lock.txt'
+      - 'dozo/robot_learning/policies/vla/openvla/openvla-finetune.*.md'
+      - 'workbench/handbook/**'
+      - 'workbench/package*.json'
+      - 'workbench/src/HandbookPage.tsx'
+      - 'workbench/src/handbook*'
+      - 'workbench/src/routes.ts'
+      - 'workbench/src/entry.ts'
+      - 'workbench/tests/handbook.mjs'
+      - 'workbench/tests/direct-entry.mjs'
+      - 'web/workbench_http.py'
+      - '.github/workflows/operator-handbook.yml'
+permissions:
+  contents: read
+jobs:
+  reader:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/export_guides.py --check
+      - run: python scripts/check_documentation.py
+      - run: npm --prefix dozo/assistant/runtime ci
+      - run: npm --prefix workbench ci
+      - run: pip install -r web/access-requirements.txt numpy scipy pillow h5py
+      - run: make build
+      - run: npm --prefix workbench run docs:publish
+      - run: npx --no-install playwright-core install --with-deps chrome
+        working-directory: workbench
+      - run: PYTHONPATH=. python workbench/tests/settings_fixture.py --handbook-only
+      - run: PYTHONPATH=. python workbench/tests/settings_fixture.py --entry-only
