@@ -1,0 +1,474 @@
+"""HTTP adapters for DOZO's dataset registry and training queue on the research host."""
+
+import hashlib
+import io
+import itertools
+import json
+import logging
+import re
+import sqlite3
+import shutil
+from tempfile import SpooledTemporaryFile
+from urllib.parse import parse_qs, urlsplit
+
+from access_gateway import research_can_edit
+from dozo.data import DatasetStore
+from dozo.data.annotations import MAX_PARAPHRASES, TRANSFORMS, annotation_schema, unavailable
+from dozo.data.native import open_native
+from dozo.data.store import StaleWrite
+from dozo.core.research_config import ArchivedConfigError, ConfigChanged, ConfigError, archived_config, research_config, save_research_defaults
+from dozo.training import gpu_devices, numerical_cuda
+from dozo.training import RECIPES, TrainingQueue
+from dozo.training import checkpoints, vla_runs
+from site_config import site
+from workbench_http import send_file
+from dozo.data.integrity import IntegrityError, verified_copy
+from workspace_scope import ScopeDenied, dependencies, record_created, visible_rows
+from workbench_native import cli_folder, directory, regular
+from workbench_runs import RECORD_ID, current_job, library, record, trash_ids
+
+DATA = "/api/data/versions"
+JOBS = "/api/training/jobs"
+ID = r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,150}"
+CAMERAS = ("cam_high", "cam_left_wrist", "cam_right_wrist")
+TRAINING_NOTE = ("CPU dynamics training reads the version's original numeric transitions and records the saved "
+                 "recipe in the job metadata. OpenVLA reads pinned LIBERO demonstrations or Scene Studio "
+                 "RGB/action episodes. Neither loader applies these image transforms.")
+VERSION_NOTE = ("Previews render in your browser. Saving a recipe stores its settings; it does not export images "
+                "or create a dataset version.")
+
+
+def write_action(path, method="POST"):
+    if method == "PUT":
+        if re.fullmatch(rf"/api/training/checkpoints/{ID}", path):
+            return "train"
+        if path == "/api/research/config":
+            return "settings"
+        if re.fullmatch(rf"{DATA}/{ID}/(annotations/{RECORD_ID}|augmentation)", path):
+            return "dataset"
+        return None
+    if path == DATA:
+        return "dataset"
+    if path == "/api/training/vla/runs" or re.fullmatch(r"/api/training/vla/runs/vla-[a-f0-9]{32}/cancel", path):
+        return "train"
+    if path == JOBS or re.fullmatch(rf"{JOBS}/{ID}/(cancel|retry)", path):
+        return "train"
+    return None
+
+
+def source_folder(root, run_id):
+    archive = root / "var/runs"
+    return cli_folder(archive, run_id) if run_id.startswith("cli~") else archive / run_id
+
+
+def selected_sources(root, ids, store):
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= store.config.dataset.max_sources or
+            any(not isinstance(i, str) or not re.fullmatch(RECORD_ID, i) for i in ids) or
+            len(set(ids)) != len(ids)):
+        raise ValueError(f"Select 1 to {store.config.dataset.max_sources} distinct archived runs.")
+    current, trashed = current_job(root), trash_ids(root)
+    selected = []
+    for run_id in ids:
+        row = record(root, run_id, current)
+        folder = source_folder(root, run_id)
+        if row is None or run_id in trashed or folder is None or not store.eligible(row, folder):
+            raise ValueError(f"Run {run_id} has no eligible finalized recording.")
+        selected.append((row, folder))
+    return selected
+
+
+def source_media(root, source, trashed, scope=None):
+    """Which recordings of a pinned source are still in the archive. Frames are not part of the version."""
+    run_id = source["run_id"]
+    none = dict(cameras=[], step_frames=False, replay=False, still=False)
+    if scope and not scope.allowed("run", run_id):
+        return dict(none, reason="The source recording is unavailable in this workspace.")
+    folder = source_folder(root, run_id)
+    if run_id in trashed:
+        return dict(none, reason="This run is in Trash, so its recordings are hidden.")
+    if folder is None or not directory(folder):
+        return dict(none, reason="The run folder is no longer in the archive.")
+    first = folder / "sim/observations/000000"
+    cameras = [c for c in CAMERAS if regular(first / (c + ".png"))]
+    movie = folder / ("sim/cam_high.mp4" if source["simulator"] == "robodojo" else "replay.mp4")
+    media = dict(cameras=cameras, step_frames=bool(cameras), replay=bool(regular(movie)),
+                 still=bool(regular(folder / "observation.png")))
+    return dict(media, reason=None if any(media.values()) else "No recorded frames for this run.")
+
+
+def step_frame(root, store, version_id, run_id, step, camera):
+    manifest = store.get(version_id)
+    source = next((s for s in manifest["sources"] if s["run_id"] == run_id), None)
+    if source is None or camera not in CAMERAS or not 0 <= step <= source["sample_count"] or run_id in trash_ids(root):
+        raise KeyError(run_id)
+    folder = source_folder(root, run_id)
+    parts = [folder, folder / "sim", folder / "sim/observations", folder / f"sim/observations/{step:06d}"] if folder else []
+    path = folder / f"sim/observations/{step:06d}/{camera}.png" if folder else None
+    if not parts or not all(directory(p) for p in parts) or not regular(path):
+        raise KeyError(run_id)
+    return path
+
+
+def read_body(handler, max_bytes):
+    length = handler.headers.get("Content-Length", "")
+    if (handler.headers.get("Transfer-Encoding") or not length.isdecimal() or
+            not 0 < int(length) <= max_bytes):
+        raise ValueError("Invalid request size.")
+    try:
+        data = json.loads(handler.rfile.read(int(length)))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ValueError("Enter a JSON object.") from exc
+    if not isinstance(data, dict):
+        raise ValueError("Enter a JSON object.")
+    return data
+
+
+def send_snapshot(handler, stream, mime, chunk_bytes, filename=None):
+    """All bytes have been verified before the HTTP status or data is sent."""
+    size = stream.seek(0, 2)
+    stream.seek(0)
+    handler.send_response(200)
+    handler.send_header("Content-Type", mime)
+    handler.send_header("Content-Length", str(size))
+    handler.send_header("Cache-Control", "no-store")
+    if filename:
+        handler.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+    handler.end_headers()
+    if handler.command != "HEAD":
+        shutil.copyfileobj(stream, handler.wfile, chunk_bytes)
+
+
+def get_research(handler, path, config):
+    if path == "/api/research/config":
+        return handler.json_reply(200, config.public())
+    if path == "/api/research/settings":
+        return handler.json_reply(200, {"config": config.public(), "recipes": RECIPES,
+                                        "operator": research_can_edit(handler, admin_only=True)})
+    root = handler.server.launch_root
+    scope = getattr(handler, "resource_scope", None)
+    archived = re.fullmatch(r"/api/research/config/([a-f0-9]{64})", path)
+    if archived:
+        return handler.json_reply(200, archived_config(root, archived[1]))
+    operator = research_can_edit(handler)
+    if path == "/api/training/checkpoints":
+        return handler.json_reply(200, {"operator": operator, "revision": config.revision,
+                                        "checkpoints": checkpoints.index(root, config, scope.visible if scope else None)})
+    if path == "/api/training/foundation/preflight":
+        from dozo.robot_learning.training.publisher import registry
+        query = parse_qs(urlsplit(handler.path).query, strict_parsing=True, max_num_fields=4)
+        if not {"model", "stage"} <= set(query) <= {"model", "stage", "dataset", "parameters"} or any(len(v) != 1 for v in query.values()):
+            raise ValueError("Choose one model, stage and optional dataset")
+        raw = query.get("parameters", [None])[0]
+        if raw is not None and len(raw) > 1024:
+            raise ValueError("Training parameters exceed the recipe size limit")
+        parameters = json.loads(raw) if raw is not None else None
+        model = registry.models()[query["model"][0]]
+        return handler.json_reply(200, registry.preflight(root, scope.workspace if scope else "legacy", model,
+            query["stage"][0], query.get("dataset", [None])[0], devices=gpu_devices.inventory(), parameters=parameters))
+    if path == "/api/training/vla":
+        include = (lambda key: scope.visible("vla", key)) if scope else None
+        view = parse_qs(urlsplit(handler.path).query).get("view")
+        if view == ["notices"]:
+            index = getattr(handler.server, "vla_notices", None)
+            if index is None:
+                index = vars(handler.server).setdefault("vla_notices", vla_runs.NoticeRegistry())
+            return handler.json_reply(200, index.read(root, include, site()["ui"]["history_reconcile_s"]))
+        if view == ["registry"]:
+            return handler.json_reply(200, {"operator":operator, **vla_runs.registry_view(root, include)})
+        return handler.json_reply(200, vla_runs.overview(root, operator, handler.gpu_status, include=include))
+    frame = re.fullmatch(r"/api/training/vla/runs/(vla-[a-f0-9]{32})/live-frame/[a-zA-Z0-9_]+/[0-9]+/[0-9]+/([a-f0-9]{64})\.png", path)
+    if frame:
+        folder = vla_runs.run_path(root, frame[1])
+        job = vla_runs.record(folder)
+        if job["kind"] != "benchmark" or job["state"] != "running":
+            raise KeyError("Inactive benchmark")
+        protocol = vla_runs.snapshot(folder, job)
+        report = vla_runs.read(vla_runs.resource(folder, job, "benchmark"))
+        if vla_runs.live_frame_url(job, protocol, report) != path:
+            raise KeyError("Superseded observation")
+        file = folder / (".live-policy-" + frame[2] + ".png")
+        try:
+            with verified_copy(file, frame[2], config.api) as stream:
+                return send_snapshot(handler, stream, "image/png", config.api.stream_chunk_bytes)
+        except IntegrityError as exc:
+            # The writer retires the previous frame after switching the report.
+            if not regular(file):
+                raise KeyError("Unavailable observation") from None
+            raise IntegrityError("Live observation failed SHA-256 verification.") from exc
+    vla = re.fullmatch(r"/api/training/vla/runs/(vla-[a-f0-9]{32})(?:/files/(.+))?", path)
+    if vla:
+        if not vla[2]:
+            return handler.json_reply(200, vla_runs.detail(root, vla[1]))
+        folder = vla_runs.run_path(root, vla[1])
+        job = vla_runs.record(folder)
+        name = vla[2]
+        if name == "manifest":
+            if job["state"] != "completed":
+                raise KeyError(name)
+            return handler.json_reply(200, vla_runs.artifact_manifest(folder, job))
+        if name == "catalog":
+            _, profile = vla_runs.recorded_catalog(folder, job)
+            return handler.json_reply(200, {"revision":job["config_revision"], "catalog":profile,
+                                            "protocol":vla_runs.snapshot(folder, job)})
+        file = vla_runs.resource(folder, job, name, verify=False)
+        mime = "application/x-ndjson" if file.suffix == ".jsonl" else None
+        if job["state"] == "completed":
+            sha = vla_runs.artifact_manifest(folder, job)[file.relative_to(folder).as_posix()]
+            with verified_copy(file, sha, config.api) as stream:
+                return send_file(handler, file, mime=mime, verified_stream=stream)
+        return send_file(handler, file, mime=mime)
+    if path == "/api/data/sources":
+        store = DatasetStore(root, config)
+        if scope:
+            versions = store.list(lambda key: scope.visible("dataset", key))
+            versioned = {s["run_id"] for version in versions
+                         for s in store.get(version["id"])["sources"]}
+        else:
+            versioned = store.versioned_runs()
+        rows = []
+        for row in visible_rows(handler, "run", library(root, current_job(root), operator=False)):
+            if row["trashed"]:
+                continue
+            folder = source_folder(root, row["id"])
+            channel = store.channel_for(row, folder) if folder is not None else None
+            if channel:
+                rows.append({**row, "channel": channel, "versioned": row["id"] in versioned})
+        return handler.json_reply(200, {"operator": operator, "sources": rows})
+    if path == DATA:
+        store = DatasetStore(root, config)
+        counts = store.annotation_counts()
+        versions = store.list((lambda key: scope.visible("dataset", key)) if scope else None)
+        return handler.json_reply(200, {"operator": operator, "versions": [
+            {**v, "labels": counts.get(v["id"], {"labeled": 0, "review": 0})} for v in versions]})
+    frame = re.fullmatch(rf"{DATA}/({ID})/sources/({RECORD_ID})/frames/(?P<step>[0-9]{{1,7}})/(?P<camera>[a-z_]+)", path)
+    if frame:
+        if scope:
+            scope.require("run", frame[2])
+        file = step_frame(root, DatasetStore(root, config), frame[1], frame[2], int(frame["step"]), frame["camera"])
+        return send_file(handler, file, mime="image/png", immutable=True, verified_stream=open_native(file))
+    episodes = re.fullmatch(rf"{DATA}/({ID})/episodes", path)
+    if episodes:
+        store = DatasetStore(root, config)
+        query = parse_qs(urlsplit(handler.path).query, strict_parsing=True, max_num_fields=1)
+        if query and query != {"view":["registry"]} and not (set(query) == {"run_id"} and len(query["run_id"]) == 1):
+            raise ValueError("Choose the episode registry or a single run ID.")
+        manifest, rows = store.episodes(episodes[1], summaries_only="view" in query, run_id=query.get("run_id", [None])[0])
+        labels = {a["run_id"]: a for a in store.annotations(episodes[1])}
+        trashed = trash_ids(root)
+        for row in rows:
+            row["media"] = source_media(root, row, trashed, scope)
+            label = labels.get(row["run_id"])
+            row["annotation"] = {k: label[k] for k in ("status", "updated_at")} if label else None
+        return handler.json_reply(200, {"operator": operator, "version_id": manifest["id"], "episodes": rows})
+    pinned = re.fullmatch(rf"{DATA}/({ID})/pinned-labels\.json", path)
+    if pinned:
+        with DatasetStore(root, config).open_pinned_labels(pinned[1]) as stream:
+            return send_snapshot(handler, stream, "application/json", config.api.stream_chunk_bytes,
+                                 pinned[1] + "-pinned-labels.json")
+    labels = re.fullmatch(rf"{DATA}/({ID})/annotations(?:/(export|{RECORD_ID}))?", path)
+    if labels:
+        store = DatasetStore(root, config)
+        if labels[2] == "export":
+            body = json.dumps(store.export_annotations(labels[1]), indent=2, allow_nan=False).encode()
+            handler.send_response(200)
+            handler.send_header("Content-Type", "application/json")
+            handler.send_header("Content-Length", str(len(body)))
+            handler.send_header("Content-Disposition", f'attachment; filename="dozo-{labels[1]}-labels.json"')
+            handler.end_headers()
+            if handler.command != "HEAD":
+                handler.wfile.write(body)
+            return
+        if labels[2]:
+            return handler.json_reply(200, store.annotation(labels[1], labels[2]))
+        store.get(labels[1])  # A missing version has no working annotation collection.
+        items = store.annotations(labels[1], full=True)
+        schema = annotation_schema(item["label"] for item in items)
+        for item in items:
+            del item["label"]
+        return handler.json_reply(200, {"operator": operator, "schema": schema, "items": items})
+    recipe = re.fullmatch(rf"{DATA}/({ID})/augmentation", path)
+    if recipe:
+        manifest, saved = DatasetStore(root, config).augmentation(recipe[1])
+        limits = {g: {n: {k: list(v) for k, v in p.items()} for n, p in t.items()} for g, t in TRANSFORMS.items()}
+        return handler.json_reply(200, {
+            "operator": operator, "channel": manifest["channel"], "saved": saved, "limits": limits,
+            "max_paraphrases": MAX_PARAPHRASES, "unavailable": unavailable(manifest["channel"]),
+            "training": {"applied": False, "reason": TRAINING_NOTE},
+            "save_as_version": {"available": False, "reason": VERSION_NOTE}})
+    source = re.fullmatch(rf"{DATA}/({ID})/sources/({RECORD_ID})/(native|result)", path)
+    if source:
+        store = DatasetStore(root, config)
+        version_id, run_id = source[1], source[2]
+        kind = path.rsplit("/", 1)[1]
+        with store.open_source(version_id, run_id, kind) as stream:
+            return send_snapshot(handler, stream, "application/json" if kind == "result" else "application/x-ndjson", config.api.stream_chunk_bytes)
+    preview = re.fullmatch(rf"{DATA}/({ID})/preview", path)
+    if preview:
+        params = parse_qs(urlsplit(handler.path).query, max_num_fields=3, strict_parsing=True)
+        if set(params) - {"offset", "limit", "run_id"} or any(len(v) != 1 for v in params.values()):
+            raise ValueError("Unknown or repeated preview parameter")
+        offset = int(params.get("offset", ["0"])[0])
+        limit = int(params.get("limit", [config.dataset.preview_page_size])[0])
+        run_id = params["run_id"][0] if "run_id" in params else None
+        return handler.json_reply(200, DatasetStore(root, config).preview(preview[1], run_id, offset=offset, limit=limit))
+    version = re.fullmatch(rf"{DATA}/({ID})(/samples|/manifest)?", path)
+    if version:
+        store = DatasetStore(root, config)
+        detail = store.get(version[1])
+        if version[2] == "/manifest":
+            return handler.json_reply(200, detail)
+        rows = store.samples(version[1])
+        if version[2] == "/samples":
+            # A corrupt final shard must never turn a partial export into HTTP 200.
+            # Bounded RAM; larger JSONL exports are spooled on the server's disk.
+            with SpooledTemporaryFile(max_size=config.api.spool_memory_bytes) as export:
+                for sample in rows:
+                    export.write(json.dumps(sample, separators=(",", ":"), allow_nan=False).encode() + b"\n")
+                return send_snapshot(handler, export, "application/x-ndjson", config.api.stream_chunk_bytes, f"dozo-{version[1]}.jsonl")
+        return handler.json_reply(200, {**detail, "preview": list(itertools.islice(rows, config.dataset.preview_page_size))})
+    if path == JOBS:
+        queue = TrainingQueue(root, config)
+        selection = scope.selection("training") if scope else None
+        if parse_qs(urlsplit(handler.path).query).get("view") == ["registry"]:
+            return handler.json_reply(200, {"recipes": RECIPES, **queue.overview(selection, with_health=False)})
+        return handler.json_reply(200, {"operator": operator, "recipes": RECIPES, "finetune_gpu": numerical_cuda.readiness(lambda: {"ready": True, "message": "GPU available"}
+            if any(c["ready"] for c in gpu_devices.inventory()) else {"ready": False, "message": "No available CUDA GPU."}), **queue.overview(selection)})
+    inference = re.fullmatch(rf"{JOBS}/({ID})/prediction", path)
+    if inference:
+        from dozo.training.recipes import REGISTERED
+        params = parse_qs(urlsplit(handler.path).query, strict_parsing=True, keep_blank_values=True, max_num_fields=2)
+        if set(params) != {"run_id", "offset"} or any(len(items) != 1 for items in params.values()):
+            raise ValueError("Choose a source run and its zero-based transition index")
+        queue = TrainingQueue(root, config)
+        job = queue.get(inference[1])
+        if scope:
+            scope.require("dataset", job["version_id"])
+        if job["state"] != "completed":
+            raise ValueError("Complete training before testing a checkpoint")
+        # Use the same verified bytes as Download checkpoint, including ancestry and availability checks.
+        checkpoint_blob = queue.checkpoint_bytes(job["id"])
+        checkpoint = json.loads(checkpoint_blob)
+        store = DatasetStore(root, config)
+        manifest = store.get(job["version_id"])
+        offset = int(params["offset"][0])
+        page = store.preview(manifest["id"], params["run_id"][0], offset=offset, limit=1)
+        if not page["preview"]:
+            raise ValueError("Transition index is outside this recorded source")
+        sample = page["preview"][0]
+        recipe = REGISTERED.get(job["recipe"])
+        if not recipe or not recipe.predict:
+            raise ValueError("This archived recipe does not provide numerical inference")
+        predicted = recipe.predict(checkpoint, sample["state"], sample["dt_s"], sample.get("action"))
+        return handler.json_reply(200, dict(job_id=job["id"], checkpoint_sha256=hashlib.sha256(checkpoint_blob).hexdigest(),
+            version_id=manifest["id"], dataset_digest=manifest["digest"], recipe=job["recipe"], offset=offset,
+            features=manifest["features"], units=manifest["schema"]["units"], sample=sample,
+            prediction=predicted, error=[p-y for p,y in zip(predicted, sample["next_state"])]))
+    job = re.fullmatch(rf"{JOBS}/({ID})(/checkpoint)?", path)
+    if job:
+        queue = TrainingQueue(root, config)
+        if job[2]:
+            return send_snapshot(handler, io.BytesIO(queue.checkpoint_bytes(job[1])), "application/json",
+                                 config.api.stream_chunk_bytes, job[1] + ".json")
+        return handler.json_reply(200, queue.detail(job[1]))
+    handler.json_reply(404, {"error": "Unknown research resource."})
+
+
+def post_research(handler, path, config):
+    expected = handler.headers.get("X-Dozo-Config")
+    if expected is None:
+        return handler.json_reply(428, {"error": "Fetch the research settings and submit their revision in X-Dozo-Config."})
+    if expected != config.revision:
+        raise ConfigChanged("Research settings changed. Refresh and review your configuration.")
+    root = handler.server.launch_root
+    body = read_body(handler, config.api.max_body_bytes)
+    dependencies(handler, path, body)
+    if path == "/api/research/config":
+        return handler.json_reply(200, save_research_defaults(expected, body).public())
+    checkpoint = re.fullmatch(rf"/api/training/checkpoints/({ID})", path)
+    if checkpoint:
+        return handler.json_reply(200, checkpoints.update(root, config, checkpoint[1], body))
+    if path.startswith("/api/training/vla/runs"):
+        revision = handler.headers.get("X-Dozo-VLA-Config")
+        if not revision:
+            return handler.json_reply(428, {"error": "Load and review the training settings before launching."})
+        if path.endswith("/cancel"):
+            if body:
+                raise ValueError("Cancelling a job takes an empty object")
+            return handler.json_reply(200, vla_runs.cancel(root, path.split("/")[-2], revision))
+        job = vla_runs.launch(root, body, revision, config, handler.gpu_status,
+                              on_create=lambda key: record_created(handler, "vla", key),
+                              workspace=handler.resource_scope.workspace if getattr(handler, "resource_scope", None) else "legacy")
+        return handler.json_reply(202, job)
+    if path == DATA:
+        if not {"name", "run_ids"} <= set(body) <= {"name", "run_ids", "labels_from"} or not isinstance(body["name"], str):
+            raise ValueError("Supply a dataset name and the selected run IDs.")
+        labels_from = body.get("labels_from")
+        if labels_from is not None and (not isinstance(labels_from, str) or not re.fullmatch(ID, labels_from)):
+            raise ValueError("labels_from must be a dataset version ID.")
+        store = DatasetStore(root, config)
+        ctx = getattr(handler, "resource_scope", None)
+        version = store.create(body["name"], selected_sources(root, body["run_ids"], store), labels_from,
+                               on_create=lambda key: record_created(handler, "dataset", key),
+                               workspace=ctx.workspace if ctx and not ctx.legacy else None)
+        if ctx:
+            ctx.require("dataset", version["id"])
+        return handler.json_reply(201, version)
+    label = re.fullmatch(rf"{DATA}/({ID})/annotations/({RECORD_ID})", path)
+    if label:
+        if set(body) != {"label", "status", "revision"} or not isinstance(body["revision"], (str, type(None))):
+            raise ValueError("Send label, status and the revision you loaded (null for a new label).")
+        store = DatasetStore(root, config)
+        return handler.json_reply(200, store.save_annotation(label[1], label[2], body["label"], body["status"], body["revision"]))
+    recipe = re.fullmatch(rf"{DATA}/({ID})/augmentation", path)
+    if recipe:
+        if set(body) != {"recipe", "revision"} or not isinstance(body["revision"], (str, type(None))):
+            raise ValueError("Send the recipe and the revision you loaded (null for a new recipe).")
+        return handler.json_reply(200, DatasetStore(root, config).save_augmentation(recipe[1], body["recipe"], body["revision"]))
+    queue = TrainingQueue(root, config)
+    if path == JOBS:
+        allowed = {"version_id", "recipe", "epochs", "learning_rate", "parent_job_id", "request_id", "gpu_indices"}
+        if not isinstance(body.get("version_id"), str) or set(body) - allowed:
+            raise ValueError("Choose a dataset version and a registered training recipe.")
+        job = queue.enqueue(**body, gpu_status=lambda: numerical_cuda.readiness(lambda: handler.gpu_status(refresh=True)),
+                            on_create=lambda key: record_created(handler, "training", key))
+        ctx = getattr(handler,"resource_scope",None)
+        if ctx:
+            ctx.require("training",job["id"])
+        return handler.json_reply(202, job)
+    job = re.fullmatch(rf"{JOBS}/({ID})/(cancel|retry)", path)
+    if job is None or body:
+        raise ValueError("A job action takes an empty JSON object.")
+    if job[2] == "cancel":
+        result = queue.cancel(job[1])
+    else:
+        scope = getattr(handler, "resource_scope", None)
+        if scope:
+            saved = queue.get(job[1])
+            scope.require("dataset", saved["version_id"])
+            if saved.get("parent_job_id"):
+                scope.require("training", saved["parent_job_id"])
+        result = queue.retry(job[1])
+    handler.json_reply(200, result)
+
+
+def serve_research(handler, path, *, writing=False):
+    try:
+        (post_research if writing else get_research)(handler, path, research_config())
+    except (ConfigChanged, ArchivedConfigError, StaleWrite) as exc:
+        handler.json_reply(409, {"error": str(exc)})
+    except ScopeDenied:
+        handler.json_reply(404, {"error": "Resource unavailable in the selected workspace."})
+    except ConfigError as exc:
+        logging.error("Research configuration unavailable: %s", exc)
+        handler.json_reply(503, {"error": "Research configuration is invalid or unavailable. See the service log."})
+    except IntegrityError as exc:
+        handler.json_reply(409, {"error": str(exc)})
+    except KeyError:
+        handler.json_reply(404, {"error": "The selected dataset version, job or artifact was not found."})
+    except (ValueError, TypeError) as exc:
+        handler.json_reply(400, {"error": str(exc)})
+    except (BrokenPipeError, ConnectionResetError):
+        return
+    except (OSError, sqlite3.Error):
+        logging.exception("Research storage access failed")
+        handler.json_reply(503, {"error": "Research storage is unavailable. See the service log."})

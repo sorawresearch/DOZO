@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hardware library</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;font:500 11.5px/1 Figtree,sans-serif;white-space:nowrap}
+.fmt{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:6px;font:500 10.5px/1 'JetBrains Mono',monospace;color:#B3AEA4;background:#EDE9E00F;border:1px solid #EDE9E017}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:11px}
+.seg>*{height:28px;padding:0 10px;border-radius:8px;color:#B3AEA4;font:500 12.5px/28px Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px}
+.seg>.on{background:#292826;color:#EDE9E0}
+.fr{display:flex;align-items:center;gap:9px;height:32px;padding:0 8px;border-radius:9px;font-size:13px;color:#B3AEA4}
+.fr.on{background:#201F1D;color:#EDE9E0}
+.fr .n{margin-left:auto;font:500 11px/1 'JetBrains Mono',monospace;color:#8E8980}
+.box{width:16px;height:16px;border-radius:4px;flex:none;display:inline-flex;align-items:center;justify-content:center}
+.asset{display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.asset .pic{position:relative;height:{{ picH }};display:flex;align-items:center;justify-content:center;overflow:hidden}
+.asset .pic img{max-width:100%;max-height:100%;object-fit:contain}
+.sw{width:30px;height:18px;border-radius:999px;display:inline-flex;align-items:center;padding:2px;flex:none}
+.sw i{width:14px;height:14px;border-radius:999px}
+</style>
+</helmet>
+<div style="display: flex; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 0 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="hardware" hint-size="248px,1100px"></dc-import>
+  </div>
+  <main style="flex: 1 1 0; min-width: 0; padding: 0 32px 48px; display: flex; flex-direction: column; gap: 18px">
+    <dc-import name="HWNav" a="library" d="Robots, sensors and the rest of the lab's hardware, with their 3D models. Connected devices are built from these." hint-size="1128px,120px"></dc-import>
+
+    <section style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+      <sc-for list="{{ stats }}" as="s" hint-placeholder-count="4">
+        <a class="card" href="{{ s.href }}" style="padding: 14px 16px; display: flex; flex-direction: column; gap: 4px">
+          <span class="lbl">{{ s.k }}</span>
+          <span style="display: flex; align-items: baseline; gap: 8px"><span class="m" style="font-size: 24px; line-height: 30px; color: {{ s.c }}">{{ s.v }}</span><span style="font-size: 13px; color: #B3AEA4">{{ s.u }}</span></span>
+          <span class="lbl">{{ s.d }}</span>
+        </a>
+      </sc-for>
+    </section>
+
+    <div style="display: flex; gap: 20px; align-items: flex-start">
+      <aside aria-label="Filters" style="flex: 0 0 224px; display: flex; flex-direction: column; gap: 16px">
+        <span style="height: 36px; border: 1px solid #EDE9E02E; border-radius: 10px; background: #100F0E; display: flex; align-items: center; gap: 8px; padding: 0 10px; color: #8E8980; font-size: 13px"><dc-import name="Icon" n="search" s="16" c="#8E8980" hint-size="16px,16px"></dc-import><span style="flex: 1 1 0">Name, maker or tag</span><span class="m" style="font-size: 11px; border: 1px solid #EDE9E017; border-radius: 5px; padding: 0 5px">/</span></span>
+        <sc-for list="{{ facets }}" as="f" hint-placeholder-count="4">
+          <div style="display: flex; flex-direction: column; gap: 2px">
+            <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #8E8980; padding: 0 8px 4px">{{ f.t }}</span>
+            <sc-for list="{{ f.rows }}" as="r" hint-placeholder-count="4">
+              <span class="fr {{ r.cls }}" style="padding-left: {{ r.pad }}"><sc-if value="{{ r.icon }}" hint-placeholder-val="{{ true }}"><dc-import name="Icon" n="{{ r.icon }}" s="16" c="{{ r.ic }}" hint-size="16px,16px"></dc-import></sc-if><sc-if value="{{ r.check }}" hint-placeholder-val="{{ false }}"><span class="box" style="border: 1.5px solid {{ r.bc }}; background: {{ r.bf }}"><sc-if value="{{ r.on }}" hint-placeholder-val="{{ false }}"><dc-import name="Icon" n="check" s="11" w="2.6" c="#151412" hint-size="11px,11px"></dc-import></sc-if></span></sc-if>{{ r.t }}<span class="n">{{ r.n }}</span></span>
+            </sc-for>
+          </div>
+        </sc-for>
+      </aside>
+
+      <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+          <b style="font-size: 16px">All hardware</b><span class="m lbl">11 models</span>
+          <div style="flex: 1 1 0"></div>
+          <span class="lbl">Group by</span><div class="seg"><span class="on">Type</span><span>Maker</span><span>Source</span></div>
+          <span class="lbl">Sort</span><div class="seg"><span class="on">Connected first</span><span>Recently added</span><span>Name</span></div>
+          <div class="seg"><span class="on"><dc-import name="Icon" n="grid" s="14" hint-size="14px,14px"></dc-import></span><span><dc-import name="Icon" n="menu" s="14" c="#B3AEA4" hint-size="14px,14px"></dc-import></span></div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <span style="display: flex; align-items: center; gap: 8px"><dc-import name="Icon" n="tag" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import><b style="font-size: 13px">Makers</b><span class="lbl">pick one to see its models · makers with a connected device have a green ring</span></span>
+          <div style="position: relative">
+          <div style="display: flex; gap: 8px; overflow: hidden; padding-right: 120px">
+            <sc-for list="{{ makers }}" as="k" hint-placeholder-count="11">
+              <span style="flex: none; display: flex; align-items: center; gap: 9px; padding: 7px 12px 7px 7px; border-radius: 12px; border: 1px solid {{ k.ring }}; background: #181716">
+                <span style="width: 30px; height: 30px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; font: 700 11px/1 Figtree, sans-serif; color: #151412; background: linear-gradient(135deg, {{ k.c }}, {{ k.c }}AA)">{{ k.mono }}</span>
+                <span style="display: flex; flex-direction: column"><span style="font-size: 13px; font-weight: 500; white-space: nowrap">{{ k.name }}</span><span class="lbl" style="font-size: 11px">{{ k.n }}</span></span>
+              </span>
+            </sc-for>
+          </div>
+          <span style="position: absolute; right: 0; top: 0; bottom: 0; width: 200px; display: flex; align-items: center; justify-content: flex-end; background: linear-gradient(90deg, #100F0E00, #100F0E 55%)"><span style="height: 32px; padding: 0 12px; border-radius: 10px; border: 1px solid #EDE9E02E; background: #201F1D; display: inline-flex; align-items: center; gap: 6px; font-size: 13px">All 11 makers<dc-import name="Icon" n="right" s="14" hint-size="14px,14px"></dc-import></span></span>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px"><dc-import name="Icon" n="signal" s="16" c="#86C9A4" hint-size="16px,16px"></dc-import><b style="font-size: 13px">Connected to this lab</b><span class="lbl">our own hardware · rendered from the model each device uses</span></div>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px">
+          <sc-for list="{{ ours }}" as="a" hint-placeholder-count="3">
+            <a class="card asset" href="HWAsset.dc.html" style="border-color: {{ a.ring }}">
+              <div class="pic" style="height: 210px; background: radial-gradient(260px 160px at 50% 70%, #2A2925, #181716 75%)">
+                <img src="{{ a.img }}" alt="{{ a.name }}" style="height: 190px">
+                <span class="chip" style="position: absolute; left: 10px; top: 10px; background: #100F0ECC; color: #B3AEA4; border: 1px solid #EDE9E017"><dc-import name="Icon" n="{{ a.sicon }}" s="12" c="#B3AEA4" hint-size="12px,12px"></dc-import>{{ a.source }}</span>
+                <span class="chip" style="position: absolute; right: 10px; top: 10px; background: {{ a.lb }}; color: {{ a.lf }}"><span style="width: 6px; height: 6px; border-radius: 99px; background: {{ a.lf }}"></span>{{ a.live }}</span>
+              </div>
+              <div style="padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 7px; border-top: 1px solid #EDE9E00D">
+                <div style="display: flex; align-items: baseline; gap: 8px"><b style="font-size: 15px">{{ a.name }}</b><span class="lbl" style="margin-left: auto">{{ a.cat }}</span></div>
+                <span style="font-size: 12.5px; color: #B3AEA4">{{ a.maker }} · {{ a.spec }}</span>
+                <div style="display: flex; flex-wrap: wrap; gap: 5px"><sc-for list="{{ a.fmts }}" as="f" hint-placeholder-count="3"><span class="fmt">{{ f }}</span></sc-for><sc-for list="{{ a.tags }}" as="t" hint-placeholder-count="2"><span class="chip" style="height: 20px; background: #EDE9E00A; color: #8E8980">#{{ t }}</span></sc-for></div>
+                <sc-if value="{{ a.warn }}" hint-placeholder-val="{{ false }}"><span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #E0B865"><dc-import name="Icon" n="warn" s="13" c="#E0B865" hint-size="13px,13px"></dc-import>{{ a.warn }}</span></sc-if>
+              </div>
+            </a>
+          </sc-for>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 8px; margin-top: 6px"><dc-import name="Icon" n="link" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import><b style="font-size: 13px">From linked libraries</b><span class="lbl">not connected · usable in simulation and scenes · previews load from the source</span></div>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+          <sc-for list="{{ linked }}" as="a" hint-placeholder-count="8">
+            <a class="card asset" href="HWAsset.dc.html">
+              <div class="pic" style="height: 132px; background: radial-gradient(200px 110px at 50% 65%, {{ a.glow }}, #181716 78%)">
+                <dc-import name="Icon" n="{{ a.icon }}" s="56" w="1.1" c="{{ a.ic }}" hint-size="56px,56px"></dc-import>
+                <span class="chip" style="position: absolute; left: 8px; top: 8px; background: #100F0ECC; color: #B3AEA4; border: 1px solid #EDE9E017">{{ a.source }}</span>
+                <span class="lbl" style="position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 11px">preview from the source</span>
+              </div>
+              <div style="padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 5px; border-top: 1px solid #EDE9E00D">
+                <b style="font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ a.name }}</b>
+                <span style="font-size: 12px; color: #B3AEA4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ a.maker }} · {{ a.spec }}</span>
+                <div style="display: flex; flex-wrap: wrap; gap: 4px"><sc-for list="{{ a.fmts }}" as="f" hint-placeholder-count="2"><span class="fmt">{{ f }}</span></sc-for></div>
+              </div>
+            </a>
+          </sc-for>
+        </div>
+
+        <div class="card" style="display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-style: dashed; border-color: #EDE9E02E; background: transparent">
+          <span style="display: inline-flex; width: 40px; height: 40px; border-radius: 12px; align-items: center; justify-content: center; border: 1px dashed #A5B1FF; color: #A5B1FF"><dc-import name="Icon" n="upload" s="20" c="#A5B1FF" hint-size="20px,20px"></dc-import></span>
+          <div style="flex: 1 1 0; display: flex; flex-direction: column"><b style="font-size: 14px">Add your own hardware or a library</b><span class="lbl" style="font-size: 12.5px">Upload URDF, MJCF, USD or glTF with its meshes, or link Isaac Sim assets, MuJoCo Menagerie, a GitHub repository or a Hugging Face dataset. You name and tag every model.</span></div>
+          <a href="HWSources.dc.html" style="height: 34px; padding: 0 14px; border-radius: 10px; border: 1px solid #EDE9E02E; background: #201F1D; display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 500"><dc-import name="Icon" n="plus" s="15" hint-size="15px,15px"></dc-import>Upload or link</a>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1541}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Real hardware of the lab: RoArm-M3 from its URDF, the D455 serial in configs/project/site.json.
+    // Linked entries are examples of what the named public libraries provide.
+    var F = function (t, n, o) { o = o || {}; return { t: t, n: n, icon: o.icon || '', ic: o.ic || '#8E8980', check: !!o.check, on: !!o.on, cls: o.sel ? 'on' : '', pad: o.sub ? '30px' : '8px', bc: o.on ? '#A5B1FF' : '#EDE9E04D', bf: o.on ? '#A5B1FF' : 'transparent' }; };
+    var M = function (name, mono, c, n, ours) { return { name: name, mono: mono, c: c, n: n + (n === 1 ? ' model' : ' models'), ours: !!ours, ring: ours ? '#86C9A44D' : '#EDE9E017' }; };
+    var L = function (name, maker, spec, source, icon, fmts, tint) { return { name: name, maker: maker, spec: spec, source: source, icon: icon, fmts: fmts, ic: tint + 'CC', glow: tint + '1F' }; };
+    return {
+      picH: '210px',
+      stats: [
+        { k: 'Library', v: '11', u: 'models', d: '8 robots · 2 sensors · 1 computer · 11 makers', c: '#EDE9E0', href: '#' },
+        { k: 'Connected', v: '4', u: 'live of 5 devices', d: 'Arm B is not found on the Onboard Computer', c: '#86C9A4', href: 'HWDevices.dc.html' },
+        { k: 'Sources', v: '5', u: 'libraries', d: 'Hugging Face, Isaac Sim, Menagerie, GitHub · 3 uploads', c: '#C3CBFF', href: 'HWSources.dc.html' },
+        { k: 'Needs attention', v: '2', u: 'models', d: 'D455 is a simple shape · RoArm-M3 has no effort limits', c: '#F2D48F', href: 'HWAsset.dc.html' }
+      ],
+      facets: [
+        { t: 'Type', rows: [F('All hardware', 11, { icon: 'layers', ic: '#A5B1FF', sel: 1 }), F('Robots', 8, { icon: 'arm' }), F('Arms', 4, { sub: 1 }), F('Bimanual', 1, { sub: 1 }), F('Humanoids', 1, { sub: 1 }), F('Hands and grippers', 2, { sub: 1 }),
+          F('Sensors', 2, { icon: 'camera' }), F('Depth cameras', 1, { sub: 1 }), F('Lidar', 1, { sub: 1 }), F('Compute and I/O', 1, { icon: 'chip' })] },
+        { t: 'Maker', rows: [F('Waveshare', 1, { check: 1 }), F('Intel', 1, { check: 1 }), F('NVIDIA', 1, { check: 1 }), F('Franka Robotics', 1, { check: 1 }), F('Universal Robots', 1, { check: 1 }), F('Unitree', 1, { check: 1 }), F('Show 5 more makers', '', { icon: 'down' })] },
+        { t: 'Source', rows: [F('Lab uploads', 3, { check: 1, on: 1 }), F('Hugging Face', 0, { check: 1, on: 1 }), F('Isaac Sim assets', 4, { check: 1, on: 1 }), F('MuJoCo Menagerie', 6, { check: 1, on: 1 }), F('GitHub repositories', 1, { check: 1, on: 1 })] },
+        { t: 'Model format', rows: [F('URDF', 2, { check: 1 }), F('MJCF', 6, { check: 1 }), F('USD', 4, { check: 1 }), F('glTF', 2, { check: 1 })] },
+        { t: 'Status', rows: [F('Connected', 3, { check: 1 }), F('Used in a scene', 4, { check: 1 }), F('Needs attention', 2, { check: 1 })] }
+      ],
+      makers: [
+        M('Waveshare', 'WS', '#D8D2C4', 1, true), M('Intel', 'in', '#6FB1D6', 1, true), M('NVIDIA', 'NV', '#86C9A4', 1, true), M('Franka Robotics', 'FR', '#A5B1FF', 1),
+        M('Universal Robots', 'UR', '#6FB1D6', 1), M('Unitree', 'U', '#C99BD0', 1), M('Trossen Robotics', 'TR', '#6FC2B2', 1), M('The Robot Studio', 'RS', '#E39A72', 1),
+        M('Robotiq', 'RQ', '#D8C07E', 1), M('Wonik Robotics', 'WR', '#E090A8', 1), M('Ouster', 'OU', '#86C9A4', 1)
+      ],
+      ours: [
+        { name: 'RoArm-M3', maker: 'Waveshare', cat: 'Robot arm', spec: '5 + 1 DOF · serial 115200', img: 'hw/roarm.webp', source: 'Lab upload', sicon: 'upload', live: '2 devices · 1 live',
+          lb: '#E0B86524', lf: '#E0B865', ring: '#EDE9E017', fmts: ['URDF', 'STL × 7'], tags: ['desktop-arm', 'workcell'], warn: 'Effort and velocity limits are 0 in the URDF' },
+        { name: 'RealSense D455', maker: 'Intel', cat: 'Depth camera', spec: '848 × 480 depth · 87° × 58°', img: 'hw/d455.webp', source: 'Lab upload', sicon: 'upload', live: '1 device · live',
+          lb: '#86C9A41F', lf: '#86C9A4', ring: '#EDE9E017', fmts: ['glTF', 'USD · Isaac Sim'], tags: ['stereo-depth', 'overhead'], warn: 'Simple shape · link the vendor mesh' },
+        { name: 'Jetson AGX Orin 64 GB', maker: 'NVIDIA', cat: 'Computer', spec: '275 TOPS · Onboard Computer', img: 'hw/orin.webp', source: 'Lab upload', sicon: 'upload', live: '1 device · live',
+          lb: '#86C9A41F', lf: '#86C9A4', ring: '#EDE9E017', fmts: ['glTF'], tags: ['onboard'], warn: '' }
+      ],
+      linked: [
+        L('Franka Research 3', 'Franka Robotics', '7 DOF · 3 kg payload', 'Menagerie · Isaac Sim', 'arm', ['MJCF', 'USD'], '#A5B1FF'),
+        L('UR5e', 'Universal Robots', '6 DOF · 5 kg · 850 mm reach', 'MuJoCo Menagerie', 'arm', ['MJCF'], '#6FB1D6'),
+        L('SO-ARM100', 'The Robot Studio', '5 + 1 DOF · LeRobot', 'MuJoCo Menagerie', 'arm', ['MJCF'], '#E39A72'),
+        L('ALOHA 2', 'Trossen Robotics', 'bimanual · 2 × 6 DOF', 'MuJoCo Menagerie', 'arm', ['MJCF'], '#6FC2B2'),
+        L('Unitree G1', 'Unitree', 'humanoid · 23 DOF base', 'Menagerie · Isaac Sim', 'agent', ['MJCF', 'USD'], '#C99BD0'),
+        L('Robotiq 2F-85', 'Robotiq', 'parallel gripper · 85 mm', 'MuJoCo Menagerie', 'gripper', ['MJCF'], '#D8C07E'),
+        L('Allegro Hand', 'Wonik Robotics', '16 DOF hand', 'GitHub repository', 'gripper', ['URDF'], '#E090A8'),
+        L('Ouster OS1', 'Ouster', 'lidar · 45° vertical field', 'Isaac Sim assets', 'points', ['USD'], '#86C9A4')
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

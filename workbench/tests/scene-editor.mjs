@@ -1,0 +1,216 @@
+import { choose, selectedValue } from "./controls.mjs";
+// Disposable archive: exercises the actual scene catalog, geometry and immutable storage.
+// Native GPU and external downloads are exercised against the deployed research host.
+import assert from "node:assert/strict";
+import { scenePolicyWorkflow } from "./scene-policy.mjs";
+import { chromium } from "playwright-core";
+
+const { origin } = JSON.parse(process.argv[2]);
+assert.equal(new URL(origin).hostname, "127.0.0.1");
+const browser = await chromium.launch({
+  channel: "chrome",
+  args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+});
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 920 },
+  });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.goto(origin + "/workbench/#simulation");
+  await page.getByRole("link", { name: "Scene editor", exact: true }).click();
+  await page
+    .getByRole("heading", { name: "Scene editor", exact: true })
+    .waitFor();
+  await page.getByText("Scene is empty.").waitFor();
+  await page.getByLabel("Scene name", { exact: true }).fill("Bench layout");
+  await button("Place RoArm-M3").click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector(".studio-canvas canvas")?.dataset.objects === "1",
+  );
+  const canvas = page.getByRole("img", { name: "3D scene viewport" });
+  const boxHandle = page.locator('[draggable=true][data-asset="cube"]');
+  await boxHandle.dragTo(canvas, { targetPosition: { x: 180, y: 240 } });
+  const tree = page.getByRole("region", { name: "Scene objects" });
+  await tree.getByRole("button", { name: "cube-1" }).waitFor();
+  await page.getByLabel("Position X", { exact: true }).fill("0.22");
+  await page.getByLabel("Position X", { exact: true }).press("Enter");
+  await page.getByLabel("Rotation Z", { exact: true }).fill("45");
+  await page.getByLabel("Rotation Z", { exact: true }).press("Enter");
+  await button("Save scene").click();
+  await page.waitForURL((url) =>
+    /^scene-[0-9a-f]{64}$/.test(url.searchParams.get("scene") || ""),
+  );
+  const saved = new URL(page.url()).searchParams.get("scene"),
+    link = page.url();
+  const rec = await (
+    await page.request.get(origin + "/api/scenes/" + saved)
+  ).json();
+  assert.deepEqual(
+    rec.objects.map((o) => o.asset_id),
+    ["roarm-m3", "cube"],
+  );
+  assert.equal(rec.objects[1].position_m[0], 0.22);
+  assert.equal(rec.objects[1].rotation_deg[2], 45);
+  await page.reload();
+  await tree.getByRole("button", { name: "cube-1" }).click();
+  assert.equal(
+    await page.getByLabel("Position X", { exact: true }).inputValue(),
+    "0.22",
+  );
+  await button("Remove cube-1").click();
+  await button("Save scene").click();
+  await page.waitForURL((url) => url.searchParams.get("scene") !== saved);
+  const latest = new URL(page.url()).searchParams.get("scene");
+  assert.equal(
+    (await (await page.request.get(origin + "/api/scenes/" + latest)).json())
+      .objects.length,
+    1,
+  );
+  assert.equal(
+    (await (await page.request.get(origin + "/api/scenes/" + saved)).json())
+      .objects.length,
+    2,
+  );
+  await button("New scene").click();
+  await page.getByText("Scene is empty.").waitFor();
+  await button("Open scene").click();
+  const files = page.getByRole("dialog", {name:"Scene files"});
+  await files.getByRole("button",{name:"Manage Bench layout", exact:true}).click();
+  await files.getByLabel("File name",{exact:true}).fill("Grasp bench");
+  await files.getByLabel("Folder",{exact:true}).fill("Workcells");
+  await files.getByLabel("Favorite",{exact:true}).check();
+  await files.getByRole("button",{name:"Save file details"}).click();
+  await files.getByRole("heading",{name:"Grasp bench"}).waitFor();
+  await files.getByRole("button",{name:"All files"}).click();
+  await files.getByRole("button",{name:"Favorites",exact:true}).click();
+  await files.getByLabel("Search files").fill("bench");
+  await choose(files.getByLabel("Filter by folder"), {label:"Workcells"});
+  await files.getByRole("button",{name:"Manage Grasp bench"}).click();
+  const folderInput = files.getByRole("combobox", {name:"Folder", exact:true});
+  await folderInput.fill("Work");
+  await files.getByRole("option", {name:"Workcells", exact:true}).waitFor();
+  await folderInput.press("ArrowDown");
+  await files.locator("[role=option][data-highlighted]").filter({hasText:"Workcells"}).waitFor();
+  await folderInput.press("Enter");
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Folder"]')?.value === "Workcells");
+  await files.getByRole("button",{name:"Move to Trash"}).click();
+  await page.getByRole("dialog",{name:"Move to Trash?"}).getByRole("button",{name:"Move file to Trash"}).click();
+  await files.getByRole("button",{name:"Manage Grasp bench"}).click();
+  await files.getByRole("button",{name:"Restore file"}).click();
+  await files.getByRole("button",{name:"Manage Grasp bench"}).click();
+  await files.getByRole("button", {name:new RegExp(saved.slice(6, 18))}).click();
+  await page.waitForURL(link);
+  await button("Browse asset sources").click();
+  await page.getByLabel("Dataset URL or repository").waitFor();
+  await page.getByRole("button", { name: "Package details" }).click();
+  await page.getByLabel("USD file inside package").waitFor();
+  await page.keyboard.press("Escape");
+  await choose(page.getByLabel("Physics engine"), "mujoco");
+  await choose(page
+    .getByLabel("Experiment", { exact: true }), "demonstrate");
+  assert.equal(
+    await selectedValue(page.getByLabel("Demonstration robot")),
+    "roarm-m3-1",
+  );
+  assert.equal(await button("Run simulation").isEnabled(), true);
+  // A stale editor retains the draft; saving a copy preserves both versions.
+  const second = await browser.newPage({viewport:{width:1440, height:920}});
+  const latestUrl = new URL(link);
+  latestUrl.searchParams.set("scene", latest);
+  await second.goto(latestUrl.href);
+  await second.getByLabel("Scene name", {exact:true}).fill("Unsaved local edits");
+  await second.getByRole("button",{name:"New scene",exact:true}).click();
+  await second.getByRole("dialog",{name:"Discard unsaved scene changes?"}).getByRole("button",{name:"Cancel"}).click();
+  assert.equal(await second.getByLabel("Scene name",{exact:true}).inputValue(),"Unsaved local edits");
+  const navPrompt = second.waitForEvent("dialog").then(async d => {
+    assert.match(d.message(), /unsaved scene changes/i); await d.dismiss();
+  });
+  await second.evaluate(() => {location.hash = "training";});
+  await navPrompt;
+  assert.equal(new URL(second.url()).hash,"#simulation");
+  const detail = await (await page.request.get(origin + "/api/scenes/" + latest)).json();
+  const catalog = await (await page.request.get(origin + "/api/scenes/catalog")).json();
+  const conflictUpdate = await page.request.post(origin + "/api/scenes/files/" + detail.file.id, {
+    headers: {Origin: origin, "X-Workcell-Action":"scene", "X-Dozo-Config":catalog.revision},
+    data: {action:"edit", version:detail.file.version, name:"Grasp bench", folder:"Fixture lab", favorite:true}
+  });
+  assert.equal(conflictUpdate.status(),200);
+  const conflict = second.waitForResponse(r => r.url().endsWith("/api/scenes") && r.request().method()==="POST");
+  await second.getByRole("button",{name:"Save scene",exact:true}).click();
+  assert.equal((await conflict).status(),409);
+  await second.getByText(/This scene file changed/).waitFor();
+  assert.equal(await second.getByLabel("Scene name",{exact:true}).inputValue(),"Unsaved local edits");
+  await second.getByRole("button",{name:"Save a copy",exact:true}).click();
+  const copyDialog=second.getByRole("dialog",{name:"Save a copy",exact:true});
+  await copyDialog.getByLabel("New file name").fill("Recovered layout");
+  await copyDialog.getByRole("button",{name:"Save copy"}).click();
+  await second.waitForURL(url => url.searchParams.get("scene") !== latest);
+  const copy = await (await page.request.get(origin + "/api/scenes/" + new URL(second.url()).searchParams.get("scene"))).json();
+  assert.equal(copy.copied_from,latest);
+  assert.equal(copy.file.name,"Recovered layout");
+  await second.close();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(
+    await page
+      .locator("html")
+      .evaluate((el) => el.scrollWidth - el.clientWidth),
+    0,
+  );
+  // A running worker can publish multiple images while its job timestamp holds steady.
+  // Verify the visible <img> issues fresh GETs even when the immutable run identity is unchanged.
+  const liveId = "scene-run-" + "f".repeat(32);
+  const path = "/api/scenes/runs/" + liveId;
+  const imagePath = path + "/files/frame.jpg";
+  let tick = 0;
+  const frames = new Set();
+  await page.route("**" + imagePath + "?*", async (intercept) => {
+    frames.add(new URL(intercept.request().url()).searchParams.get("frame"));
+    await intercept.fulfill({
+      contentType: "image/png",
+      body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4dZAHAAQRAg34lvJtAAAAAElFTkSuQmCC",
+        "base64",
+      ),
+    });
+  });
+  await page.route("**" + path, (intercept) =>
+    intercept.fulfill({
+      json: {
+        id: liveId,
+        scene_id: saved,
+        scene_revision: saved.slice(6),
+        state: "running",
+        mode: "preview",
+        engine: "isaac",
+        created_at: 100,
+        updated_at: 100,
+        stage: "Physics",
+        progress: 0.3,
+        latest_frame: imagePath,
+        frame_revision: String(++tick),
+        replay: null,
+        report: null,
+        log: null,
+        demonstrations: null,
+      },
+    }),
+  );
+  await page.goto(link.replace("#", "&sceneRun=" + liveId + "#"));
+  await page.getByAltText("Latest native simulation frame").waitFor();
+  await page.waitForRequest(
+    (r) =>
+      new URL(r.url()).pathname === imagePath &&
+      new URL(r.url()).searchParams.get("frame") === "2",
+  );
+  assert.ok(frames.has("1"));
+  await scenePolicyWorkflow(browser, origin, link);
+  assert.deepEqual(errors, []);
+  console.log(
+    "Passed native scene storage, URDF placement, viewport drop, transforms, version reload, draft reset, source form and responsive editor checks.",
+  );
+} finally {
+  await browser.close();
+}

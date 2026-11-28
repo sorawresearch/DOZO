@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DOZO design language</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+</style>
+</helmet>
+<div style="width: 1440px; min-height: 2000px; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif; font-size: 14px; line-height: 20px; padding: 64px 72px 72px; display: flex; flex-direction: column; gap: 64px">
+
+  <header style="display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; padding-bottom: 32px; border-bottom: 1px solid #EDE9E017">
+    <div style="display: flex; flex-direction: column; gap: 20px">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <dc-import name="Mark" s="40" v="plain" hint-size="40px,40px"></dc-import>
+        <span style="font-size: 20px; font-weight: 700; letter-spacing: 0.04em">DOZO</span>
+        <span style="font-size: 12px; color: #8E8980; font-family: 'JetBrains Mono', Menlo, monospace">by CyPhAI Labs</span>
+      </div>
+      <h1 style="margin: 0; font-size: 48px; line-height: 56px; font-weight: 600; letter-spacing: -0.01em">Ink, Ivory &amp; Iris</h1>
+      <p style="margin: 0; max-width: 780px; font-size: 17px; line-height: 26px; color: #B3AEA4">Warm Ink forms the background. Ivory carries text and primary actions. Muted Iris marks the current selection, focus or running state. Status and data colors are flat, muted tones. Components use the Astryx theme structure (<span style="font-family: 'JetBrains Mono', Menlo, monospace; font-size: 14px; color: #EDE9E0">defineTheme({extends: neutral})</span>) with DOZO colors and type.</p>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px; align-items: flex-end; font-family: 'JetBrains Mono', Menlo, monospace; font-size: 12px; color: #8E8980">
+      <span>theme · dozo-ink</span>
+      <span>base · @astryxdesign/theme-neutral</span>
+      <span>font · Figtree + JetBrains Mono</span>
+    </div>
+  </header>
+
+  <section style="display: flex; flex-direction: column; gap: 28px">
+    <div style="display: flex; align-items: baseline; gap: 16px">
+      <span style="font-family: 'JetBrains Mono', Menlo, monospace; font-size: 13px; color: #A5B1FF">01</span>
+      <h2 style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 600">Color palette</h2>
+      <span style="color: #8E8980">Vary brightness to separate surfaces. Reserve muted colors for status and data.</span>
+    </div>
+    <sc-for list="{{ groups }}" as="g" hint-placeholder-count="6">
+      <div style="display: flex; gap: 24px; align-items: flex-start">
+        <div style="flex: 0 0 200px; display: flex; flex-direction: column; gap: 4px; padding-top: 4px">
+          <span style="font-size: 14px; font-weight: 600">{{ g.title }}</span>
+          <span style="font-size: 12px; line-height: 18px; color: #8E8980">{{ g.note }}</span>
+        </div>
+        <div style="flex: 1 1 0; min-width: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px">
+          <sc-for list="{{ g.items }}" as="c" hint-placeholder-count="6">
+            <div style="background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 10px">
+              <div style="height: 64px; border-radius: 10px; border: 1px solid #EDE9E017; background: {{ c.hex }}; display: flex; align-items: flex-end; padding: 8px; font-size: 12px; font-weight: 600; color: {{ c.on }}">{{ c.sample }}</div>
+              <div style="display: flex; flex-direction: column; gap: 2px; padding: 0 4px 4px">
+                <span style="font-size: 13px; font-weight: 500">{{ c.n }}</span>
+                <span style="font-family: 'JetBrains Mono', Menlo, monospace; font-size: 12px; color: #B3AEA4">{{ c.hex }}</span>
+                <span style="font-family: 'JetBrains Mono', Menlo, monospace; font-size: 11px; line-height: 16px; color: #8E8980; overflow-wrap: anywhere">{{ c.tok }}</span>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </sc-for>
+  </section>
+
+  <section style="display: flex; flex-direction: column; gap: 28px">
+    <div style="display: flex; align-items: baseline; gap: 16px">
+      <span style="font-family: 'JetBrains Mono', Menlo, monospace; font-size: 13px; color: #A5B1FF">02</span>
+      <h2 style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 600">Typography</h2>
+      <span style="color: #8E8980">Use Figtree for the interface and tabular figures for measurements.</span>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px">
+      <div style="grid-column: span 4; background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 28px; display: flex; flex-direction: column; justify-content: space-between; gap: 24px">
+        <div style="font-size: 120px; line-height: 112px; font-weight: 600; letter-spacing: -0.03em">Aa</div>
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <span style="font-size: 20px; font-weight: 600">Figtree</span>
+          <span style="color: #B3AEA4">Pick up the yellow cube and place it in the bin.</span>
+          <span style="font-size: 12px; color: #8E8980">400 Regular · 500 Medium · 600 Semibold · PingFang SC for Chinese text</span>
+        </div>
+        <div style="height: 1px; background: #EDE9E017"></div>
+        <div style="display: flex; flex-direction: column; gap: 6px; font-family: 'JetBrains Mono', Menlo, monospace">
+          <span style="font-size: 32px; line-height: 40px; font-weight: 500">0.874 <span style="font-size: 14px; color: #86C9A4">▲0.031</span></span>
+          <span style="font-size: 20px; font-family: Figtree, 'PingFang SC', sans-serif; font-weight: 600">JetBrains Mono</span>
+          <span style="font-size: 12px; color: #8E8980">step 12,400 · 03:41:07 · lr 2.0e-5 · 23.6 / 24.0 GB</span>
+        </div>
+      </div>
+      <div style="grid-column: span 8; background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 8px 28px">
+        <sc-for list="{{ type }}" as="t" hint-placeholder-count="9">
+          <div style="display: flex; align-items: center; gap: 24px; padding: 14px 0; border-bottom: 1px solid #EDE9E010">
+            <span style="flex: 0 0 120px; font-size: 12px; color: #8E8980">{{ t.role }}</span>
+            <span style="flex: 1 1 0; min-width: 0; font-family: {{ t.ff }}; font-size: {{ t.size }}px; line-height: {{ t.lh }}px; font-weight: {{ t.w }}; color: {{ t.c }}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ t.text }}</span>
+            <span style="flex: 0 0 150px; text-align: right; font-family: 'JetBrains Mono', Menlo, monospace; font-size: 12px; color: #B3AEA4">{{ t.spec }}</span>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+  </section>
+
+  <section style="display: flex; flex-direction: column; gap: 28px">
+    <div style="display: flex; align-items: baseline; gap: 16px">
+      <span style="font-family: 'JetBrains Mono', Menlo, monospace; font-size: 13px; color: #A5B1FF">03</span>
+      <h2 style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 600">Shape, spacing and elevation</h2>
+      <span style="color: #8E8980">Borders separate surfaces. Reserve shadows for overlays.</span>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px">
+      <div style="grid-column: span 4; background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 20px">
+        <span style="font-size: 12px; color: #8E8980">Corner radius</span>
+        <div style="display: flex; gap: 16px; align-items: flex-end">
+          <sc-for list="{{ radii }}" as="r" hint-placeholder-count="4">
+            <div style="flex: 1 1 0; display: flex; flex-direction: column; gap: 10px">
+              <div style="height: 72px; background: #201F1D; border: 1px solid #EDE9E02E; border-radius: {{ r.px }}"></div>
+              <span style="font-size: 13px; font-weight: 500">{{ r.n }}</span>
+              <span style="font-family: 'JetBrains Mono', Menlo, monospace; font-size: 11px; line-height: 16px; color: #8E8980">{{ r.use }}</span>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+      <div style="grid-column: span 4; background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 20px">
+        <span style="font-size: 12px; color: #8E8980">Spacing · 4 px increments</span>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <sc-for list="{{ space }}" as="s" hint-placeholder-count="7">
+            <div style="display: flex; align-items: center; gap: 12px">
+              <span style="flex: 0 0 28px; font-family: 'JetBrains Mono', Menlo, monospace; font-size: 12px; color: #B3AEA4">{{ s.px }}</span>
+              <div style="height: 10px; width: {{ s.w }}; background: #A5B1FF; border-radius: 3px"></div>
+              <span style="font-size: 12px; color: #8E8980">{{ s.use }}</span>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+      <div style="grid-column: span 4; background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 20px">
+        <span style="font-size: 12px; color: #8E8980">Elevation</span>
+        <div style="display: flex; gap: 14px">
+          <div style="flex: 1 1 0; height: 88px; background: #100F0E; border: 1px solid #EDE9E017; border-radius: 12px; padding: 10px; font-size: 12px; color: #B3AEA4">0 Canvas</div>
+          <div style="flex: 1 1 0; height: 88px; background: #181716; border: 1px solid #EDE9E017; border-radius: 12px; padding: 10px; font-size: 12px; color: #B3AEA4">1 Card</div>
+          <div style="flex: 1 1 0; height: 88px; background: #201F1D; border: 1px solid #EDE9E017; border-radius: 12px; padding: 10px; font-size: 12px; color: #B3AEA4">2 Control</div>
+          <div style="flex: 1 1 0; height: 88px; background: #292826; border: 1px solid #EDE9E02E; border-radius: 12px; padding: 10px; font-size: 12px; color: #EDE9E0; box-shadow: 0 2px 2px rgba(0,0,0,0.2), 0 12px 32px rgba(0,0,0,0.5)">3 Overlay</div>
+        </div>
+        <span style="font-size: 12px; line-height: 18px; color: #8E8980">Control heights 28 / 32 / 36 px · Border 1 px · Iris focus ring 2 px · Enter and exit 175 ms · Layout 410 ms</span>
+      </div>
+    </div>
+  </section>
+
+  <section style="display: flex; flex-direction: column; gap: 28px">
+    <div style="display: flex; align-items: baseline; gap: 16px">
+      <span style="font-family: 'JetBrains Mono', Menlo, monospace; font-size: 13px; color: #A5B1FF">04</span>
+      <h2 style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 600">Design guidelines</h2>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px">
+      <div style="background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 10px">
+        <span style="font-size: 17px; line-height: 24px; font-weight: 600">Emphasize measurements</span>
+        <span style="color: #B3AEA4">Give success rate, loss and step count the largest type on the card. Align values with tabular figures and use 12 px gray labels.</span>
+      </div>
+      <div style="background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 10px">
+        <span style="font-size: 17px; line-height: 24px; font-weight: 600">Primary actions use Ivory</span>
+        <span style="color: #B3AEA4">Use one solid Ivory button per screen. Apply Iris sparingly to the current selection, keyboard focus or running state.</span>
+      </div>
+      <div style="background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 10px">
+        <span style="font-size: 17px; line-height: 24px; font-weight: 600">Show status with icons, text and color</span>
+        <span style="color: #B3AEA4">Label running, successful, failed and queued states so they remain readable in screenshots and for people with color vision deficiencies.</span>
+      </div>
+      <div style="background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 10px">
+        <span style="font-size: 17px; line-height: 24px; font-weight: 600">One color per series</span>
+        <span style="color: #B3AEA4">Assign each checkpoint the same color in charts, tables and matrices. Start with copper and steel blue to keep series distinguishable.</span>
+      </div>
+    </div>
+  </section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":3000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var ink = '#151412', ivory = '#EDE9E0';
+    var sw = function (n, hex, tok, sample, on) { return { n: n, hex: hex, tok: tok, sample: sample || '', on: on || ivory }; };
+    var groups = [
+      { title: 'Ink', note: 'Four shades of warm near-black. Cards are lighter than the canvas, and controls are lighter than cards.', items: [
+        sw('Canvas', '#100F0E', 'background-body'),
+        sw('Surface', '#181716', 'background-surface / card'),
+        sw('Raised', '#201F1D', 'background-muted'),
+        sw('Popover', '#292826', 'background-popover'),
+        sw('Border', '#EDE9E017', 'border'),
+        sw('Border strong', '#EDE9E02E', 'border-emphasized')
+      ] },
+      { title: 'Ivory', note: 'Use Ivory for text and primary button fills.', items: [
+        sw('Primary', '#EDE9E0', 'text-primary / accent', 'Start run', ink),
+        sw('Secondary', '#B3AEA4', 'text-secondary', 'Aa', ink),
+        sw('Tertiary', '#8E8980', 'text-tertiary (new)', 'Aa', ink),
+        sw('Disabled', '#5F5B55', 'text-disabled', 'Aa', ivory),
+        sw('On ivory', '#151412', 'on-accent', 'Aa', ivory)
+      ] },
+      { title: 'Iris', note: 'Accent for selection, focus rings and running states.', items: [
+        sw('Iris', '#A5B1FF', 'brand', 'Running', ink),
+        sw('Iris hover', '#BAC3FF', 'brand + tint-hover', 'Hover', ink),
+        sw('Iris muted', '#A5B1FF24', 'brand-muted', 'Selected', '#A5B1FF'),
+        sw('Iris deep', '#4A5187', 'border-brand', 'Focus', ivory)
+      ] },
+      { title: 'Status', note: 'Sage, ochre, rose and mist blue each have a matching background at 16% opacity.', items: [
+        sw('Success', '#86C9A4', 'success / text-success', 'Succeeded', ink),
+        sw('Warning', '#E0B865', 'warning', 'Degraded', ink),
+        sw('Error', '#EC8079', 'error / text-error', 'Failed', ink),
+        sw('Info', '#8DB9E8', 'info / text-info', 'Notice', ink),
+        sw('Success muted', '#86C9A429', 'success-muted', 'Succeeded', '#86C9A4'),
+        sw('Error muted', '#EC807929', 'error-muted', 'Failed', '#EC8079')
+      ] },
+      { title: 'Data series', note: 'Assign colors to checkpoints and policies in sequence. Copper and steel blue lead the palette for color accessibility.', items: [
+        sw('S1 Copper', '#E39A72', 'data-categorical-1', 'openvla-7b', ink),
+        sw('S2 Steel', '#6FB1D6', 'data-categorical-2', 'agentic-base', ink),
+        sw('S3 Jade', '#6FC2B2', 'data-categorical-3', 'example-method', ink),
+        sw('S4 Mauve', '#C99BD0', 'data-categorical-4', 'world-model', ink),
+        sw('S5 Sand', '#D8C07E', 'data-categorical-5', 'baseline', ink),
+        sw('S6 Rose', '#E090A8', 'data-categorical-6', 'ablation', ink)
+      ] },
+      { title: 'Success rate scale', note: 'Brighter shades of the same hue indicate a higher success rate in the benchmark task matrix.', items: [
+        sw('0–20%', '#1C1D28', 'data-iris-1', '12', '#B3AEA4'),
+        sw('20–40%', '#2D3050', 'data-iris-2', '34', ivory),
+        sw('40–60%', '#4A5187', 'data-iris-3', '52', ivory),
+        sw('60–80%', '#7480C4', 'data-iris-4', '71', ink),
+        sw('80–100%', '#A5B1FF', 'data-iris-5', '94', ink),
+        sw('Not evaluated', '#181716', 'background-surface', '—', '#8E8980')
+      ] }
+    ];
+    var F = "Figtree, 'PingFang SC', sans-serif", M = "'JetBrains Mono', Menlo, monospace";
+    var ty = function (role, text, size, lh, w, spec, ff, c) { return { role: role, text: text, size: size, lh: lh, w: w, spec: spec, ff: ff || F, c: c || ivory }; };
+    var type = [
+      ty('Display', 'LIBERO Spatial 87.4%', 29, 36, 600, '29 / 36 · 600'),
+      ty('Heading 1', 'Training overview', 24, 32, 600, '24 / 32 · 600'),
+      ty('Heading 2', 'Benchmark task matrix', 20, 28, 600, '20 / 28 · 600'),
+      ty('Heading 3', 'OpenVLA 7B · LoRA', 17, 24, 600, '17 / 24 · 600'),
+      ty('Body', 'The policy closes the gripper before reaching the cube in 3 of 20 rollouts.', 14, 20, 400, '14 / 20 · 400'),
+      ty('Label', 'Start simulation', 14, 20, 500, '14 / 20 · 500'),
+      ty('Supporting', 'started 2026-11-24 09:12 UTC · Simulation Computer', 12, 18, 400, '12 / 18 · 400', F, '#B3AEA4'),
+      ty('Data large', '0.874', 24, 32, 500, 'Mono 24 / 32 · 500', M),
+      ty('Data', 'eval/libero_spatial/success_rate', 13, 20, 400, 'Mono 13 / 20 · 400', M)
+    ];
+    return {
+      groups: groups,
+      type: type,
+      radii: [
+        { n: '8', px: '8px', use: 'Inner labels and cells' },
+        { n: '12', px: '12px', use: 'Buttons and inputs' },
+        { n: '16', px: '16px', use: 'Cards and dialogs' },
+        { n: 'full', px: '999px', use: 'Badges and switches' }
+      ],
+      space: [
+        { px: '4', w: '4px', use: 'Icon to label' },
+        { px: '8', w: '8px', use: 'Inside controls' },
+        { px: '12', w: '12px', use: 'Card grid gap' },
+        { px: '16', w: '16px', use: 'Compact card padding' },
+        { px: '24', w: '24px', use: 'Card padding and section gaps' },
+        { px: '32', w: '32px', use: 'Page margins' },
+        { px: '48', w: '48px', use: 'Major section gaps' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

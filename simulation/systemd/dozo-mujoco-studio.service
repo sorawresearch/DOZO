@@ -1,0 +1,21 @@
+[Unit]
+Description=DOZO by CyPhAI Labs — MuJoCo Studio trajectory viewer
+After=network.target
+
+[Service]
+Environment=DOZO_ROOT=/opt/dozo/current
+DynamicUser=yes
+LoadCredential=site.json:/opt/dozo/current/configs/project/site.local.json
+WorkingDirectory=/opt/dozo/current/mujoco
+ExecStart=/opt/dozo/current/.mujoco-venv/bin/python -u /opt/dozo/current/mujoco/studio.py
+Restart=on-failure
+RestartSec=5
+ProtectHome=tmpfs
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

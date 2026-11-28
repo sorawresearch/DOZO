@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RA architecture</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.cap{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8E8980}
+.box{border:1px solid #EDE9E02E;border-radius:12px;background:#181716;padding:10px 12px;display:flex;flex-direction:column;gap:3px;font-size:13px}
+.box b{font-weight:600;font-size:13.5px;display:flex;align-items:center;gap:7px}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:14px;overflow:hidden}
+.ch{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #EDE9E017;font-size:14px;font-weight:600}
+.tr{display:grid;gap:12px;padding:8px 14px;border-top:1px solid #EDE9E00A;font-size:12.5px;align-items:center}
+</style>
+</helmet>
+<div style="width: 1440px; padding: 36px 40px 48px; display: flex; flex-direction: column; gap: 26px; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <header style="display: flex; flex-direction: column; gap: 6px">
+    <span style="display: flex; align-items: center; gap: 10px"><span style="display: inline-flex; width: 36px; height: 36px; border-radius: 11px; align-items: center; justify-content: center; background: linear-gradient(135deg, #A5B1FF, #6F7BD9)"><dc-import name="Icon" n="spark" s="20" w="2" c="#151412" hint-size="20px,20px"></dc-import></span><h1 style="margin: 0; font-size: 24px; line-height: 30px">How RA fits into DOZO</h1></span>
+    <span style="color: #B3AEA4; max-width: 980px">One agent service on the Simulation Computer runs the pi agent loop. Every entry point in the workbench talks to it through the gateway, so a conversation started in the window continues in the full page, and a task keeps running after the browser closes.</span>
+  </header>
+
+  <!-- Diagram -->
+  <div style="position: relative; display: grid; grid-template-columns: 1fr 1fr 1.1fr 1.35fr 0.9fr; gap: 34px; padding: 22px; border: 1px solid #EDE9E017; border-radius: 18px; background: radial-gradient(800px 300px at 60% 0%, #A5B1FF0D, transparent 70%), #121110">
+    <svg viewBox="0 0 1356 520" preserveAspectRatio="none" style="position: absolute; inset: 22px; width: calc(100% - 44px); height: calc(100% - 44px); pointer-events: none">
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#A5B1FF99"></path></marker></defs>
+      <g stroke="#A5B1FF66" stroke-width="1.5" fill="none" marker-end="url(#ah)"><path d="M232 190 H262"></path><path d="M500 190 H530"></path><path d="M790 190 H820"></path><path d="M1132 120 H1162"></path></g>
+    </svg>
+    <div class="col"><span class="cap">Entry points</span>
+      <div class="box"><b><dc-import name="Icon" n="chat" s="15" c="#A5B1FF" hint-size="15px,15px"></dc-import>Full page</b><span class="lbl">Sidebar · ⌘J · <span class="m">#assistant</span></span></div>
+      <div class="box"><b><dc-import name="Icon" n="spark" s="15" c="#A5B1FF" hint-size="15px,15px"></dc-import>Window on every page</b><span class="lbl">Launcher, bottom right</span></div>
+      <div class="box"><b><dc-import name="Icon" n="crosshair" s="15" c="#A5B1FF" hint-size="15px,15px"></dc-import>Ask about a selection</b><span class="lbl">A cell, a row, a frame, text</span></div>
+      <div class="box"><b><dc-import name="Icon" n="checkpoint" s="15" c="#A5B1FF" hint-size="15px,15px"></dc-import>Ask on a lab object</b><span class="lbl">Run, model, dataset, checkpoint pages</span></div>
+      <div class="box"><b><dc-import name="Icon" n="sliders" s="15" c="#A5B1FF" hint-size="15px,15px"></dc-import>Settings page</b><span class="lbl">Providers, models, tools</span></div>
+    </div>
+    <div class="col"><span class="cap">Browser · workbench</span>
+      <div class="box"><b>Page context</b><span class="lbl">Each page registers what it shows: route, view, visible rows with units, selection, open objects. Secrets are removed here.</span></div>
+      <div class="box"><b>Stream client</b><span class="lbl">Server-sent events. Reconnects and resumes from the last event id.</span></div>
+      <div class="box"><b>Renderer registry</b><span class="lbl">Part kind → component. Unknown kinds get the safe fallback.</span></div>
+      <div class="box"><b>Settings form</b><span class="lbl">Saves with a revision. A stale save shows a conflict.</span></div>
+    </div>
+    <div class="col"><span class="cap">Gateway · Simulation Computer</span>
+      <div class="box" style="border-color: #A5B1FF55"><b><span class="m" style="font-size: 12.5px">/api/ra/*</span></b><span class="lbl">Session check, active workspace, member role. The same rules as every other DOZO request.</span></div>
+      <div class="box"><b>Approvals</b><span class="lbl">An action that changes the lab pauses the task until the member approves, edits or denies it.</span></div>
+      <div class="box"><b>Limits</b><span class="lbl">Steps, GPU time, spend and tasks at once, from the workspace settings.</span></div>
+    </div>
+    <div class="col"><span class="cap">RA service · Node</span>
+      <div class="box" style="border-color: #A5B1FF88; background: #A5B1FF0D"><b><dc-import name="Icon" n="agent" s="15" c="#A5B1FF" hint-size="15px,15px"></dc-import>pi-agent-core</b><span class="lbl">The agent loop: model call, tool calls, results back, until it stops. Steering and follow-up messages while it runs.</span></div>
+      <div class="box"><b><dc-import name="Icon" n="flow" s="15" c="#B3AEA4" hint-size="15px,15px"></dc-import>Tool bridge</b><span class="lbl">Calls DOZO's own HTTP APIs as the member. arena, runs, datasets, benchmark, training, imports.</span></div>
+      <div class="box"><b><dc-import name="Icon" n="terminal" s="15" c="#B3AEA4" hint-size="15px,15px"></dc-import>Python sandbox</b><span class="lbl">No network, no lab paths. Files it writes become parts.</span></div>
+      <div class="box"><b><dc-import name="Icon" n="disk" s="15" c="#B3AEA4" hint-size="15px,15px"></dc-import>Storage · var/dozo/ra</b><span class="lbl">Sessions as JSONL trees with branches · settings with revisions · provider keys in an owner-only file · files by sha256</span></div>
+    </div>
+    <div class="col"><span class="cap">Providers · pi-ai</span>
+      <div class="box"><b>Anthropic</b><span class="lbl">Messages API</span></div>
+      <div class="box"><b>OpenAI</b><span class="lbl">Responses API</span></div>
+      <div class="box"><b>Codex plan</b><span class="lbl">Device sign-in</span></div>
+      <div class="box"><b>Gemini · OpenRouter</b><span class="lbl">Optional</span></div>
+      <div class="box"><b>Local vLLM</b><span class="lbl">OpenAI-compatible, on the 3090</span></div>
+    </div>
+  </div>
+
+  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 18px">
+    <div class="card"><div class="ch"><dc-import name="Icon" n="activity" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import>Stream events</div>
+      <sc-for list="{{ events }}" as="e" hint-placeholder-count="10">
+        <div class="tr" style="grid-template-columns: 170px 1fr"><span class="m" style="color: #C3CBFF">{{ e.k }}</span><span class="lbl" style="font-size: 12.5px">{{ e.v }}</span></div>
+      </sc-for>
+    </div>
+    <div class="card"><div class="ch"><dc-import name="Icon" n="link" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import>HTTP API</div>
+      <sc-for list="{{ api }}" as="a" hint-placeholder-count="10">
+        <div class="tr" style="grid-template-columns: 56px 230px 1fr"><span class="m" style="color: {{ a.c }}">{{ a.m }}</span><span class="m" style="color: #EDE9E0">{{ a.p }}</span><span class="lbl" style="font-size: 12.5px">{{ a.d }}</span></div>
+      </sc-for>
+    </div>
+  </div>
+
+  <div class="card"><div class="ch"><dc-import name="Icon" n="lock" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import>Rules</div>
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0">
+      <sc-for list="{{ rules }}" as="r" hint-placeholder-count="8">
+        <div style="display: flex; gap: 12px; padding: 12px 14px; border-top: 1px solid #EDE9E00A; border-right: 1px solid #EDE9E00A"><span class="m" style="color: #A5B1FF; flex: none">{{ r.n }}</span><span style="display: flex; flex-direction: column; gap: 2px"><b style="font-size: 13.5px">{{ r.t }}</b><span class="lbl" style="font-size: 12.5px">{{ r.d }}</span></span></div>
+      </sc-for>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1420}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var E = function (k, v) { return { k: k, v: v }; };
+    var A = function (m, p, d) { return { m: m, p: p, d: d, c: m === 'GET' ? '#86C9A4' : m === 'DELETE' ? '#EC8079' : '#E0B865' }; };
+    var R = function (n, t, d) { return { n: n, t: t, d: d }; };
+    return {
+      events: [
+        E('turn.start', 'Model, thinking level, page context sent'),
+        E('thinking.delta', 'Reasoning text, collapsed in the transcript'),
+        E('text.delta', 'Answer text as it streams'),
+        E('plan.update', 'Steps and their states'),
+        E('tool.start · update · end', 'Name, arguments, progress, result summary, duration'),
+        E('part', 'A typed result: { kind, mime, data | file, meta, source }'),
+        E('approval.request', 'Action, its effect and cost; the task waits'),
+        E('usage', 'Tokens in and out, cost, context used'),
+        E('error', 'Provider or tool failure; what is kept'),
+        E('turn.end', 'Stopped, finished, or waiting for you')
+      ],
+      api: [
+        A('GET', '/api/ra/settings', 'Personal and workspace settings with revisions'),
+        A('PUT', '/api/ra/settings', 'Save one scope; 409 on a stale revision'),
+        A('POST', '/api/ra/providers/test', 'Check a key or endpoint without saving it'),
+        A('GET', '/api/ra/sessions', 'Conversations of this member in this workspace'),
+        A('POST', '/api/ra/sessions', 'Start one, optionally with page context'),
+        A('POST', '/api/ra/sessions/{id}/turns', 'Send a message; the reply streams as events'),
+        A('GET', '/api/ra/sessions/{id}/events', 'Resume a stream from Last-Event-ID'),
+        A('POST', '/api/ra/approvals/{id}', 'Approve, edit or deny a waiting action'),
+        A('POST', '/api/ra/sessions/{id}/branch', 'Continue from an earlier message'),
+        A('DELETE', '/api/ra/sessions/{id}', 'Remove a conversation and its files')
+      ],
+      rules: [
+        R('1', 'RA acts as the member', 'Its tools call DOZO with the member’s session, workspace and role. It can never do more than they can.'),
+        R('2', 'Changes wait for a person', 'Launching, importing or editing asks first unless an editor set the tool to Allow.'),
+        R('3', 'Keys stay on the server', 'Provider keys are written once, kept in an owner-only file, and never returned to a browser.'),
+        R('4', 'Page context is visible', 'The window shows what it read before it sends anything. Some pages are never read.'),
+        R('5', 'Every result is typed', 'A part names its kind. Unknown kinds fall back to metadata and a download, never to raw HTML.'),
+        R('6', 'Settings have revisions', 'A save names the revision it started from. A stale save shows the conflict.'),
+        R('7', 'Tasks outlive the tab', 'A conversation keeps running on the server and resumes in any window or the full page.'),
+        R('8', 'Every number has its context', 'Units, episodes, protocol and source travel with each value the agent reports.')
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

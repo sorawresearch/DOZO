@@ -1,0 +1,125 @@
+// Exercise overlapping session and activity responses through the real browser hooks.
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { createServer } from "vite";
+
+const cacheDir = await mkdtemp(join(tmpdir(), "dozo-auth-order-"));
+const fixtureModule = "/src/auth-order-fixture.js";
+const vite = await createServer({
+  root: fileURLToPath(new URL("../", import.meta.url)), configFile: false, cacheDir,
+  server: { host: "127.0.0.1", port: 0, hmr: false }, logLevel: "error",
+  optimizeDeps: {include:["react", "react-dom/client"]},
+  plugins: [{name:"auth-order-fixture", resolveId(id) { if (id === fixtureModule) return id; },
+    load(id) { if (id === fixtureModule) return `
+      import React from 'react'; import {createRoot} from 'react-dom/client';
+      import {useAuth, refreshAuth, directoryChanged, signOut} from '/src/auth.ts';
+      Object.assign(window,{refreshAuth,directoryChanged,signOut});
+      function Status(){const s=useAuth(); return React.createElement('output',{},[s.status,s.admin,s.workspace].join('/'));}
+      createRoot(document.getElementById('root')).render(React.createElement(Status));
+    `; },
+  }],
+});
+let browser;
+try {
+  await vite.listen();
+  const origin = vite.resolvedUrls.local[0];
+  browser = await chromium.launch({channel:"chrome"});
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10000);
+  page.on("pageerror", error => console.error(error.message));
+  const identity = (admin, workspace) => ({
+    user:"operator", admin, workspace, workspaces:[{id:workspace, name:workspace, role:admin ? "editor" : "viewer"}],
+    expires:Date.now()/1000 + 3600, idle_expires:Date.now()/1000 + 600,
+  });
+  const initial = identity(true, "lab-a");
+  const reduced = identity(false, "lab-b");
+  let current = initial;
+  await page.route("**/api/auth/**", route => route.fulfill({json:current}));
+  await page.route("**/auth-order", route => route.fulfill({contentType:"text/html", body:`
+    <div id="root"></div><button id="activity">Record activity</button>
+    <script>window.dozoSite={ui:{request_timeout_ms:10000,action_timeout_ms:10000,library_poll_ms:60000}}</script>
+    <script type="module" src="${fixtureModule}"></script>`}));
+  const status = page.locator("output");
+  async function waitState(expected) {
+    await page.waitForFunction(text => document.querySelector("output")?.textContent === text, expected);
+  }
+  async function reset() {
+    current = initial;
+    await page.goto(origin + "auth-order");
+    await waitState("signed-in/true/lab-a");
+  }
+  async function hold(endpoint) {
+    const {promise,resolve} = Promise.withResolvers();
+    await page.route("**/api/auth/" + endpoint, route => { resolve(route); }, {times:1});
+    return {route:promise};
+  }
+  async function startCheck() {
+    await page.evaluate(() => { window.pendingCheck = window.refreshAuth(); });
+  }
+  async function completeActivity(route, options) {
+    const finished = page.waitForEvent("requestfinished", req => req.url().endsWith("/api/auth/activity"));
+    await (await route).fulfill(options);
+    await finished;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  }
+
+  await reset();
+  const oldActivity = await hold("activity");
+  await page.locator("#activity").click();
+  await oldActivity.route;
+  current = identity(false, "lab-a");
+  await page.evaluate(() => window.refreshAuth());
+  await waitState("signed-in/false/lab-a");
+  await completeActivity(oldActivity.route, {json:initial});
+  assert.equal(await status.textContent(),"signed-in/false/lab-a");
+
+  await reset();
+  const oldCheck = await hold("session");
+  await startCheck();
+  await oldCheck.route;
+  current = identity(true, "lab-b");
+  await page.locator("#activity").click();
+  await waitState("signed-in/true/lab-b");
+  await (await oldCheck.route).fulfill({json:initial});
+  await page.evaluate(() => window.pendingCheck);
+  assert.equal(await status.textContent(),"signed-in/true/lab-b");
+
+  await reset();
+  const beforeWrite = await hold("session");
+  await startCheck();
+  await beforeWrite.route;
+  current = reduced;
+  await page.evaluate(() => window.directoryChanged());
+  await waitState("signed-in/false/lab-b");
+  await (await beforeWrite.route).fulfill({json:initial});
+  await page.evaluate(() => window.pendingCheck);
+  assert.equal(await status.textContent(),"signed-in/false/lab-b");
+
+  await reset();
+  const revoked = await hold("activity");
+  await page.locator("#activity").click();
+  await revoked.route;
+  await page.evaluate(() => window.refreshAuth());
+  // The observable contract is revocation. Chrome can release an unread 401
+  // response body without reporting requestfinished after the UI signs out.
+  await (await revoked.route).fulfill({status:401, json:{signed_out:true, error:"The session has ended."}});
+  await waitState("signed-out/false/");
+
+  await reset();
+  const beforeLogout = await hold("session");
+  await startCheck();
+  await beforeLogout.route;
+  await page.evaluate(() => window.signOut());
+  await (await beforeLogout.route).fulfill({json:initial});
+  await page.evaluate(() => window.pendingCheck);
+  assert.equal(await status.textContent(),"signed-out/false/");
+  console.log("Session and activity responses preserved the latest role and workspace in both orders, rechecked directory writes and respected revocation and logout.");
+} finally {
+  await browser?.close();
+  await vite.close();
+  await rm(cacheDir, {recursive:true, force:true});
+}

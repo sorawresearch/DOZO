@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "max_request_bytes": 16777216,
+  "max_total_pixels": 10000000,
+  "max_view_pixels": 2097152,
+  "max_views": 24,
+  "max_objects": 8,
+  "max_voxels": 350000,
+  "max_extent_m": 5.0,
+  "min_voxel_m": 0.0005,
+  "min_camera_separation_m": 0.005,
+  "min_axis_sine": 0.12,
+  "depth_tolerance_m": 0.002,
+  "min_heldout_iou": 0.65,
+  "max_holdout_depth_mae_m": 0.008,
+  "depth_proxy_tail_fraction": 0.01,
+  "min_component_fraction": 0.02,
+  "max_board_reprojection_px": 2.0,
+  "max_surface_faces": 160000,
+  "camera_prepare_deadline_s": 60
+}

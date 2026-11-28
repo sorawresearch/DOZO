@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "suite": "libero-spatial-coverage",
+  "label": "LIBERO Spatial \u00b7 ten tasks",
+  "kind": "simulation",
+  "description": "One fixed official initial state on each of the ten LIBERO-Spatial tasks. The result measures task coverage at this initial state. The standard 50-trial-per-task protocol uses many more rollouts.",
+  "native_suite": "libero_spatial",
+  "tasks": [
+    {
+      "id": "pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate",
+      "index": 0,
+      "label": "Bowl between the plate and the ramekin"
+    },
+    {
+      "id": "pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate",
+      "index": 1,
+      "label": "Bowl next to the ramekin"
+    },
+    {
+      "id": "pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate",
+      "index": 2,
+      "label": "Bowl from table center"
+    },
+    {
+      "id": "pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate",
+      "index": 3,
+      "label": "Bowl on the cookie box"
+    },
+    {
+      "id": "pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate",
+      "index": 4,
+      "label": "Bowl in the top drawer of the wooden cabinet"
+    },
+    {
+      "id": "pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate",
+      "index": 5,
+      "label": "Bowl on the ramekin"
+    },
+    {
+      "id": "pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate",
+      "index": 6,
+      "label": "Bowl next to the cookie box"
+    },
+    {
+      "id": "pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate",
+      "index": 7,
+      "label": "Bowl on the stove"
+    },
+    {
+      "id": "pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate",
+      "index": 8,
+      "label": "Bowl next to the plate"
+    },
+    {
+      "id": "pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate",
+      "index": 9,
+      "label": "Bowl on the wooden cabinet"
+    }
+  ],
+  "initial_states": [
+    49
+  ],
+  "seed": 0,
+  "settle_steps": 10,
+  "max_steps": 220,
+  "camera_size": 128,
+  "replay_fps": 20,
+  "progress_interval_steps": 5,
+  "simulator_timeout_s": 90,
+  "environment": {
+    "python": "/opt/dozo/envs/libero/bin/python",
+    "config_dir": "/opt/dozo/configs/libero",
+    "source": "/opt/dozo/third_party/libero",
+    "source_commit": "8f1084e3132a39270c3a13ebe37270a43ece2a01",
+    "mujoco_gl": "egl"
+  }
+}

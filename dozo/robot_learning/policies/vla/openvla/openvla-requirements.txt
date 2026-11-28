@@ -1,0 +1,14 @@
+torch==2.2.0+cu121
+torchvision==0.17.0+cu121
+accelerate==0.29.1
+transformers==4.40.1
+tokenizers==0.19.1
+peft==0.11.1
+timm==0.9.10
+numpy==1.26.3
+h5py==3.11.0
+Pillow==10.2.0
+safetensors==0.4.2
+huggingface-hub==0.24.5
+sentencepiece==0.2.0
+regex==2024.11.6

@@ -1,0 +1,49 @@
+/* Import a leaderboard or a paper. Source: design/prototype/ArenaImport.dc.html. */
+.ai-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+.ai-main, .ai-steps, .ai-side { display: grid; gap: 14px; min-width: 0; }
+.ai-card { padding: 18px 20px; display: grid; gap: 12px; min-width: 0; }
+.ai-card h2, .ai-card h3, .ai-card p { margin: 0; }
+.ai-card h3 { display: flex; align-items: center; gap: 10px; font-size: 16px; }
+.ai-card a { color: var(--accent); }
+.ai-n { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); font: 600 12px/1 var(--mono); }
+.ai-rail { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; padding: 0; list-style: none; }
+.ai-rail li { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--faint); }
+.ai-rail li span { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; border: 1px solid var(--stroke); font: 600 12px/1 var(--mono); }
+.ai-rail li.current { color: var(--text); }
+.ai-rail li.current span { border-color: var(--accent); color: var(--accent); }
+.ai-rail li.done span { background: var(--accent); border-color: var(--accent); color: var(--on-primary); }
+.ai-field, .ai-form label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); min-width: 0; }
+.ai-field input, .ai-form input { width: 100%; min-width: 0; }
+.ai-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ai-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.ai-line h2 { font-size: 18px; margin-right: auto; }
+.ar-chip.on { background: var(--accent-dim); color: var(--accent); }
+.ai-check { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ai-check li { display: grid; grid-template-columns: 16px 130px 1fr; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); }
+.ai-check li svg { color: var(--success); }
+.ai-check li b { color: var(--text); font-weight: 600; }
+.ai-tables { border: 0; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 280px; overflow: auto; }
+.ai-tables label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 10px; border-radius: 8px; font-size: 13px; cursor: pointer; }
+.ai-tables label:has(input:checked) { background: var(--accent-soft); }
+.ai-tables small { color: var(--faint); width: 100%; padding-left: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ai-page { margin: 0; display: grid; gap: 6px; }
+.ai-page figcaption { display: grid; gap: 4px; font-size: 13px; }
+.ai-page img { max-width: 100%; border-radius: 8px; background: #fff; box-shadow: inset 0 0 0 1px var(--rule); }
+.ai-scroll { max-width: 100%; max-height: 52vh; overflow: auto; }
+.ai-card table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+.ai-card th { position: sticky; top: 0; z-index: 1; background: var(--surface); color: var(--faint); font-weight: 500; }
+.ai-card th, .ai-card td { padding: 8px 10px; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+.ai-card td small { display: block; color: var(--faint); margin-top: 3px; }
+.ai-card tr.flag td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.ai-meta { display: grid; gap: 4px; }
+.ai-confirm { border: 1px solid var(--rule); padding: 12px; border-radius: 8px; display: grid; gap: 8px; }
+.ai-who { display: grid; gap: 4px 0; margin: 0; }
+.ai-who dt { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--text); margin-top: 8px; }
+.ai-who dd { margin: 0 0 0 24px; font-size: 13px; color: var(--muted); }
+.ai-recent { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ai-recent li { display: grid; gap: 2px; }
+.ai-recent a[aria-current] { color: var(--text); font-weight: 600; }
+.ai-recent small { color: var(--faint); font-size: 12px; }
+@media (max-width: 960px) { .ai-grid { grid-template-columns: 1fr; } }
+@media (max-width: 650px) { .ai-form { grid-template-columns: 1fr; } .ai-check li { grid-template-columns: 16px 1fr; } .ai-check li span { grid-column: 2; } }
+.ai-card th { white-space: nowrap; }

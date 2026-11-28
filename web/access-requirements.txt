@@ -1,0 +1,6 @@
+cryptography==50.0.2
+cffi==2.1.1
+pycparser==3.12
+watchdog==6.0.0
+PyMuPDF==1.28.2
+jsonschema==4.25.0

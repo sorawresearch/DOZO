@@ -1,0 +1,347 @@
+/* Model arena. Source: design/prototype/Arena*.dc.html. Score colours come from arenaModel.scoreColor. */
+.ar-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: #151412;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  box-shadow: inset 0 0 0 1px #ffffff1f, inset 0 1px 0 #ffffff2e;
+  overflow: hidden;
+}
+.ar-mark.ours {
+  background: linear-gradient(135deg, #2a2e4e, #1e2038 60%, #151627);
+  color: var(--text);
+}
+.ar-muted {
+  color: var(--faint);
+}
+
+/* Score cell: an ivory number on an 18% tint with a value bar along the bottom. */
+.ar-cell {
+  position: relative;
+  height: 36px;
+  min-width: 56px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font: 500 13px/1 var(--mono);
+  color: var(--text);
+}
+.ar-cell small {
+  font-size: 9px;
+  margin-top: 2px;
+  color: color-mix(in srgb, var(--text) 70%, transparent);
+}
+.ar-cell .bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+}
+.ar-cell.best {
+  font-weight: 700;
+  box-shadow: 0 0 16px color-mix(in srgb, var(--c) 27%, transparent);
+}
+.ar-cell.sorted {
+  font-size: 14px;
+  font-weight: 600;
+}
+.ar-cell.ours {
+  border: 1px dashed color-mix(in srgb, var(--accent) 67%, transparent);
+}
+.ar-cell.dev {
+  color: var(--muted);
+}
+.ar-cell.empty {
+  color: var(--disabled);
+  font-size: 12px;
+}
+.ar-cell .corner {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 0 9px 9px 0;
+  border-color: transparent var(--warn) transparent transparent;
+}
+.ar-cell .corner.bad {
+  border-right-color: var(--danger);
+}
+.ar-cell .mk {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font: 600 10px/1 var(--mono);
+  color: var(--warn);
+}
+
+.ar-fit {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.ar-fit i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  border: 1px solid var(--disabled);
+}
+.ar-fit i.fits {
+  background: var(--success);
+  border-color: var(--success);
+}
+.ar-fit i.tight {
+  background: var(--warn);
+  border-color: var(--warn);
+}
+.ar-fit i.estimated_over {
+  border: 1px dashed var(--warn);
+}
+.ar-fit i.unclear {
+  border-color: var(--faint);
+}
+.ar-fit i.no {
+  border-color: var(--danger);
+}
+.ar-fit .sep {
+  width: 1px;
+  height: 12px;
+  margin: 0 4px;
+  background: var(--stroke);
+}
+
+.ar-inputs {
+  display: inline-flex;
+  gap: 5px;
+  color: color-mix(in srgb, var(--text) 18%, transparent);
+}
+.ar-inputs .on {
+  color: var(--muted);
+}
+.ar-inputs span {
+  display: inline-flex;
+}
+
+.ar-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font: 600 12px/1 var(--mono);
+  color: var(--faint);
+}
+.ar-rank.dev {
+  color: var(--warn);
+}
+.ar-rank.none {
+  color: var(--disabled);
+}
+.ar-rank.gold {
+  background: linear-gradient(140deg, #f2dc9a, #d8c07e 50%, #a88a3e);
+  color: #1c170b;
+  box-shadow: 0 0 14px #d8c07e55;
+}
+.ar-rank.silver {
+  background: linear-gradient(140deg, #ffffff, #d4cfc4 50%, #8e8980);
+  color: #151412;
+}
+.ar-rank.bronze {
+  background: linear-gradient(140deg, #f0b48f, #e39a72 50%, #b0603f);
+  color: #1e140f;
+}
+
+.ar-gap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 500 11px/1 var(--mono);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ar-gap i {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--success);
+}
+.ar-gap.warn i {
+  background: var(--warn);
+}
+.ar-gap.bad i {
+  background: var(--danger);
+}
+
+.ar-prov {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font: 500 10px/1 var(--mono);
+  white-space: nowrap;
+  background: var(--rule);
+  color: var(--muted);
+}
+.ar-prov.stated {
+  background: color-mix(in srgb, var(--info) 14%, transparent);
+  color: var(--info);
+}
+.ar-prov.measured {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.ar-srcid {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 6px;
+  font: 500 11px/1 var(--mono);
+  background: var(--rule);
+  color: var(--text);
+}
+.ar-srcid.ours {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.ar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+  background: var(--rule);
+  color: var(--muted);
+}
+.ar-chip i {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+.ar-chip.st-current,
+.ar-chip.fit-fits {
+  background: var(--success-dim);
+  color: var(--success);
+}
+.ar-chip.st-changed,
+.ar-chip.st-unconfirmed,
+.ar-chip.fit-estimated_over,
+.ar-chip.fit-tight {
+  background: var(--warn-dim);
+  color: var(--warn);
+}
+.ar-chip.st-unreachable,
+.ar-chip.fit-no {
+  background: var(--danger-dim);
+  color: var(--danger);
+}
+.ar-chip.st-reading,
+.ar-chip.st-recorded {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+.ar-chip.st-conflict {
+  background: color-mix(in srgb, var(--series-4) 16%, transparent);
+  color: var(--series-4);
+}
+.ar-chip.fit-fits i,
+.ar-chip.fit-tight i,
+.ar-chip.fit-no i,
+.ar-chip.fit-unclear i,
+.ar-chip.fit-unknown i {
+  display: none;
+}
+
+.ar-membar {
+  position: relative;
+  display: block;
+  height: 18px;
+  border-radius: 6px;
+  background: var(--rule-soft);
+  border: 1px solid var(--rule);
+  overflow: hidden;
+}
+.ar-membar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #4c98b3, #6fc2b2);
+}
+.ar-membar i.tight {
+  background: linear-gradient(90deg, #6fc2b2, #e0b865);
+}
+.ar-membar i.no {
+  background: linear-gradient(90deg, #e0b865, #ec8079);
+}
+.ar-membar.over::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(135deg, #ec807966 0 4px, transparent 4px 8px);
+}
+.ar-membar .text {
+  position: absolute;
+  left: 8px;
+  top: 2px;
+  z-index: 1;
+  font: 500 11px/14px var(--mono);
+  color: var(--text);
+}
+
+.ar-publisher-logo { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; background: #fff; }
+/* Physical Intelligence publishes its mark as white artwork on transparency. */
+.ar-mark[data-family="pi"] .ar-publisher-logo { background-color: #24242a; }
+.ar-evidence { color: inherit; text-decoration: none; }
+.ar-evidence:hover, .ar-evidence:focus-visible { text-decoration: underline; }
+.ar-local-compare { margin: 16px 0; }
+.ar-local-compare > div { display: grid; grid-template-columns: minmax(85px, 1fr) 2fr 5ch; gap: 12px; align-items: center; margin: 8px 0; }
+.ar-local-compare meter { width: 100%; accent-color: var(--accent); }
+
+/* Shared header: design/prototype/ArenaNav.dc.html. Icons follow the text: 15px tabs carry 18px icons. */
+.an-head { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-bottom: 1px solid var(--rule); margin-bottom: 18px; }
+.an-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.an-tile { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border-radius: 11px;
+  background: linear-gradient(135deg, #2a2e4e, #1e2038); box-shadow: inset 0 0 0 1px #a5b1ff33; color: var(--accent); }
+.an-title { display: flex; flex-direction: column; min-width: 0; flex: 1 1 320px; }
+.an-title h1 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; }
+.an-title span { font-size: 13px; line-height: 18px; color: var(--faint); }
+.an-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.an-tabs { display: flex; gap: 26px; margin-top: 6px; overflow-x: auto; scrollbar-width: none; }
+.an-tabs a { height: 46px; display: inline-flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 500; color: var(--faint);
+  border-bottom: 2px solid transparent; white-space: nowrap; text-decoration: none; }
+.an-tabs a:hover { color: var(--text); }
+.an-tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); }
+.an-tabs a[aria-current="page"] svg { color: var(--accent); }
+.an-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  background: var(--accent-dim); color: var(--accent); }
+.an-badge.warn { background: #e0b86524; color: var(--warn); }
+.an-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0 12px; font-size: 13px; color: var(--faint); }
+.an-crumbs a { color: var(--muted); }
+.an-crumbs [aria-current] { color: var(--text); }
+@media (max-width: 640px) { .an-tabs { gap: 18px; } .an-tools { width: 100%; } }
+
+.ab-scroll {
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+.an-model-scope { display: flex; align-items: center; gap: 6px; font-size: 13px; }

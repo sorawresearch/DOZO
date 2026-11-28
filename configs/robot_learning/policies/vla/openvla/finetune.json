@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "checkpoint": "/opt/dozo/models/openvla-7b",
+  "base_revision": "47a0ec7fc4ec123775a391911046cf33cf9ed83f",
+  "source_tree_sha256": "7c590af5a4cd4dba09590a9bce2941b2c8d49b13f3551e25988f359ac54e490c",
+  "dataset_root": "/opt/dozo/datasets/libero_spatial",
+  "tasks": [
+    "pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate",
+    "pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate"
+  ],
+  "train_episodes": [
+    0,
+    1
+  ],
+  "validation_episodes": [
+    2
+  ],
+  "train_frames_per_episode": 6,
+  "validation_frames_per_episode": 3,
+  "quantile_bounds": [
+    0.01,
+    0.99
+  ],
+  "seed": 17,
+  "steps": 12,
+  "accumulation_steps": 2,
+  "learning_rate": 0.0002,
+  "lora_rank": 8,
+  "lora_alpha": 16,
+  "lora_dropout": 0,
+  "lora_targets": [
+    "q_proj",
+    "v_proj"
+  ],
+  "max_grad_norm": 1,
+  "dataset_revision": "f13aa24a3da8c43c7225569f28c562979fa0e35a",
+  "dataset_sha256": {
+    "pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate": "ff6f26121653c77280eb40a38773a74141c11a8509f3466058cb56dd2cc60ead",
+    "pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate": "75ede0cf5fbfc925093671b55032ad80f1b1f1cf35442ec6c663460d37d3e0b3"
+  }
+}

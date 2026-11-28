@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Review one pending workbench wrist request on the Jetson's physical console."""
+import argparse
+from contextlib import contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import select
+import shlex
+import socket
+import stat
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+os.environ.setdefault("DOZO_ROOT", str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
+from arm_a_probe import SOCKET, SETTLE_TIMEOUT_S, TOOL, preview
+from workcell_controls import ID, STATE_DIR, change_request, finish, store
+
+URI = re.compile(r"dozo-workcell://review/([0-9a-f]{32})\Z")
+KERNEL_SOCKETS = Path("/proc/net/unix")
+DROP_DIR = Path("/run/systemd/system/dozo-monitor.service.d")
+GUARD_SECONDS = 180
+RELEASE_RESERVE = 2 * SETTLE_TIMEOUT_S + 20
+INSTRUCTIONS = (
+    "Arm A will roll its wrist +2 degrees at low speed and return. Both arm serial ports "
+    "reopen during setup and cleanup. Inspect both arms and their cables and stay beside the power cutoff."
+)
+
+
+def local_console(desktop=False):
+    if any(os.getenv(key) for key in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")):
+        return False
+    if not desktop and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return False
+    output = subprocess.check_output(["loginctl", "show-seat", "seat0", "-p", "ActiveSession", "--value"],
+                                     text=True).strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", output):
+        return False
+    fields = ("Seat", "Active", "LockedHint", "Remote", "User", "Leader", "Type", "Display")
+    command = ["loginctl", "show-session", output] + ["--property=" + field for field in fields]
+    properties = dict(line.split("=", 1) for line in subprocess.check_output(command, text=True).splitlines() if "=" in line)
+    if (properties.get("Seat") != "seat0" or properties.get("Active") != "yes"
+            or properties.get("LockedHint") != "no" or properties.get("Remote") != "no"
+            or properties.get("User") != str(os.getuid())):
+        return False
+
+    # A local session and an SSH desktop can share a uid. Match the calling process to logind's seat.
+    cgroups = Path("/proc/self/cgroup").read_text()
+    process_sessions = re.findall(r"/session-([A-Za-z0-9_-]+)\.scope(?:/|$)", cgroups, re.MULTILINE)
+    if process_sessions and output not in process_sessions:
+        return False
+    own_session = output in process_sessions
+    if not own_session and (properties.get("Leader") or "").isdigit():
+        leader = Path("/proc") / properties["Leader"] / "sessionid"
+        try:
+            audit = Path("/proc/self/sessionid").read_text().strip()
+            if audit.isdigit() and audit != "4294967295":
+                if audit != leader.read_text().strip():
+                    return False
+                own_session = True
+        except OSError:
+            pass
+    if not desktop:
+        return own_session
+    # Ubuntu's desktop portal can launch an application in the user manager outside a session scope.
+    # In that case require the X display explicitly named by the active physical seat. Every local
+    # confirmation is sent to that display, including when another display backend is in the environment.
+    display = properties.get("Display", "")
+    if properties.get("Type") == "x11":
+        caller_display = os.getenv("DISPLAY", "")
+        if not re.fullmatch(r":[0-9]+(?:\.[0-9]+)?", caller_display):
+            return False
+        if (display and caller_display != display) or (not display and not own_session):
+            return False
+        os.environ["GDK_BACKEND"] = "x11"
+        return True
+    if (own_session and properties.get("Type") == "wayland"
+            and re.fullmatch(r"wayland-\d+", os.getenv("WAYLAND_DISPLAY", ""))):
+        os.environ["GDK_BACKEND"] = "wayland"
+        return True
+    return False
+
+
+def clear_orphan_socket():
+    """Never connect to or unlink a socket still owned by a process."""
+    try:
+        existing = SOCKET.lstat()
+    except FileNotFoundError:
+        existing = None
+    lines = KERNEL_SOCKETS.read_text().splitlines()
+    if not lines or "Path" not in lines[0].split():
+        raise ValueError("The kernel socket table is unavailable.")
+    for line in lines[1:]:
+        columns = line.split(None, 7)
+        if len(columns) == 8 and columns[-1] == str(SOCKET):
+            raise ValueError("A supervisor socket is active. Finish the previous supervision window first.")
+    if existing is None:
+        return
+    if not stat.S_ISSOCK(existing.st_mode) or not os.path.samestat(existing, SOCKET.lstat()):
+        raise ValueError("An unexpected file occupies the supervisor socket path. Inspect it locally.")
+    SOCKET.unlink()
+
+
+def establish_sudo(desktop):
+    if not desktop:
+        subprocess.run(["sudo", "-v"], check=True)
+        return
+    if subprocess.run(["sudo", "-n", "-v"], capture_output=True).returncode == 0:
+        return
+    # Pass the desktop password directly to sudo through a private pipe.
+    with subprocess.Popen(["zenity", "--password", "--title=Authorize local monitor restart"],
+                          stdout=subprocess.PIPE) as prompt:
+        try:
+            subprocess.run(["sudo", "-S", "-p", "", "-v"], stdin=prompt.stdout,
+                           stderr=subprocess.DEVNULL, check=True)
+        finally:
+            prompt.stdout.close()
+
+
+@contextmanager
+def supervise(key, desktop=False):
+    unit = "dozo-monitor.service"
+    drop = str(DROP_DIR / ("dozo-wrist-" + key + ".conf"))
+    watch = "dozo-wrist-guard-" + key
+
+    def sudo(*args, **kwargs):
+        return subprocess.run(["sudo", "-n", *args], check=True, **kwargs)
+
+    if any(DROP_DIR.glob("dozo-wrist-*.conf*")):
+        raise ValueError("A previous supervisor is still installed or cleaning up. Wait for its watchdog.")
+    clear_orphan_socket()
+    establish_sudo(desktop)
+    if not local_console(desktop):
+        raise ValueError("The physical session changed during preparation.")
+    with store() as db:
+        row = db.execute("SELECT state FROM requests WHERE id=?", (key,)).fetchone()
+        if not row or row[0] != "preparing":
+            raise ValueError("This request changed or expired during local preparation.")
+    clear_orphan_socket()
+    configured = subprocess.run(["systemctl", "show", unit, "--property=Environment", "--value"],
+                                check=True, capture_output=True, text=True)
+    if "ROARM_A_SUPERVISED_PROBE=1" in shlex.split(configured.stdout):
+        raise ValueError("The monitor already has a supervisor configured. Finish that supervision first.")
+    # Preserve rollback intent if daemon-reload or restart fails after the drop-in is removed.
+    waiting = drop + ".cleanup"
+    rollback = (f"if test -f {drop}; then mv -f {drop} {waiting}; fi; "
+                f"if test -f {waiting}; then systemctl daemon-reload && systemctl restart {unit} && rm -f {waiting}; fi")
+    guard_deadline = time.monotonic() + GUARD_SECONDS
+    sudo("systemd-run", "--quiet", "--unit=" + watch, f"--on-active={GUARD_SECONDS}s", "/bin/sh", "-ec", rollback)
+    try:
+        sudo("mkdir", "-p", str(Path(drop).parent))
+        sudo("tee", drop, input="[Service]\nEnvironment=ROARM_A_SUPERVISED_PROBE=1\n",
+             text=True, stdout=subprocess.DEVNULL)
+        sudo("systemctl", "daemon-reload")
+        started = time.time()
+        sudo("systemctl", "restart", unit)
+        for _ in range(50):
+            try:
+                status = json.loads((ROOT / "captures/monitor/monitor-status.json").read_text())
+                if SOCKET.is_socket() and all(status["arms"][name]["online"]
+                       and started <= status["arms"][name]["received_at"] <= time.time()
+                       and time.time() - status["arms"][name]["received_at"] < 1.5 for name in ("arm_A", "arm_B")):
+                    break
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+            time.sleep(0.4)
+        else:
+            raise ValueError("Fresh feedback was unavailable after supervisor startup.")
+        yield guard_deadline - RELEASE_RESERVE
+    finally:
+        sudo("/bin/sh", "-ec", rollback)
+        clear_orphan_socket()
+        sudo("systemctl", "stop", watch + ".timer")
+
+
+def ask_to_release(deadline, desktop):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise ValueError("Local confirmation expired.")
+    if desktop:
+        try:
+            entry = subprocess.run(["zenity", "--entry", "--title=Release Arm A wrist test",
+                                    "--text=Stay beside the power cutoff. Type PROBE A to release this request."],
+                                   capture_output=True, text=True, timeout=remaining)
+        except subprocess.TimeoutExpired:
+            raise ValueError("Local confirmation expired.") from None
+        answer = entry.stdout if entry.returncode == 0 else ""
+    else:
+        print("Type PROBE A and press Enter to release this one request: ", end="", flush=True)
+        if not select.select([sys.stdin], [], [], remaining)[0]:
+            raise ValueError("Local confirmation expired.")
+        answer = sys.stdin.readline()
+    if answer.rstrip("\r\n") != "PROBE A" or not local_console(desktop):
+        raise ValueError("Local release cancelled.")
+    if time.monotonic() >= deadline:
+        raise ValueError("Local confirmation expired.")
+
+
+def _review(key, desktop):
+    with store() as db:
+        row = db.execute("SELECT state FROM requests WHERE id=?", (key,)).fetchone()
+        if not row or row[0] != "pending":
+            raise ValueError("This request is no longer pending.")
+    if desktop:
+        response = subprocess.run(["zenity", "--question", "--title=Prepare Arm A wrist test",
+                                   "--ok-label=Prepare supervisor", "--cancel-label=Cancel",
+                                   "--default-cancel", "--text=" + INSTRUCTIONS])
+        confirmed = response.returncode == 0
+    else:
+        print(INSTRUCTIONS)
+        confirmed = input("Press Enter to prepare the local supervisor: ") == ""
+    if not confirmed or not local_console(desktop):
+        raise ValueError("Preparation cancelled.")
+    with store() as db:
+        change_request(db, key, "review")
+    with supervise(key, desktop) as release_deadline:
+        ask_to_release(release_deadline, desktop)
+        arm = json.loads((ROOT / "captures/monitor/monitor-status.json").read_text())["arms"]["arm_A"]
+        arm["age_s"] = time.time() - arm["received_at"]
+        ticket = preview(TOOL, arm)
+        with store() as db:
+            if time.monotonic() >= release_deadline:
+                raise ValueError("The supervision window is ending. Request a new review.")
+            change_request(db, key, "claim")
+        result = {"ok": False, "error": "Local execution interrupted; inspect the arm before another trial."}
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as channel:
+                channel.settimeout(2 * SETTLE_TIMEOUT_S + 6)
+                channel.connect(str(SOCKET))
+                if time.monotonic() >= release_deadline:
+                    raise ValueError("The supervision window is ending. Request a new review.")
+                channel.sendall(json.dumps(ticket, allow_nan=False).encode())
+                result = json.loads(channel.recv(4096))
+        finally:
+            with store() as db:
+                finish(db, key, result)
+    print(json.dumps(result, indent=2))
+    return 0 if result.get("ok") else 1
+
+
+def review(key, desktop=False):
+    try:
+        return _review(key, desktop)
+    finally:
+        with store() as db:
+            db.execute("UPDATE requests SET state='cancelled', updated_at=? WHERE id=? AND state IN ('pending','preparing')",
+                       (time.time(), key))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("request", nargs="?", help="Pending request ID shown in Spatial")
+    group.add_argument("--desktop-uri", metavar="URI", help="Review a workbench link on the Jetson desktop")
+    args = parser.parse_args(argv)
+    desktop = args.desktop_uri is not None
+    if desktop:
+        match = URI.fullmatch(args.desktop_uri)
+        if not match:
+            parser.error("Invalid desktop review link.")
+        key = match.group(1)
+    else:
+        key = args.request
+        if not ID.fullmatch(key):
+            parser.error("Invalid request ID.")
+    authorized_console = False
+    try:
+        authorized_console = local_console(desktop)
+        if not authorized_console:
+            raise ValueError("Open this request on the active, unlocked Jetson physical desktop.")
+        with (STATE_DIR / ".review.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ValueError("Another local review is already open.") from None
+            status = review(key, desktop)
+        if desktop:
+            subprocess.run(["zenity", "--info", "--title=Arm A wrist test",
+                            "--text=" + ("Test completed." if status == 0 else "Test failed.")
+                            + " Open Spatial for the feedback and result."])
+        return status
+    except (ValueError, OSError, subprocess.SubprocessError, EOFError) as exc:
+        if desktop and authorized_console:
+            subprocess.run(["zenity", "--error", "--title=Arm A wrist test", "--no-markup", "--text=" + str(exc)])
+        print(str(exc), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

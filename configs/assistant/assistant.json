@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "providers": {
+    "anthropic": {
+      "label": "Anthropic",
+      "api": "Messages API",
+      "models_url": "https://api.anthropic.com/v1/models",
+      "catalog_format": "anthropic"
+    },
+    "openai": {
+      "label": "OpenAI",
+      "api": "Responses API",
+      "models_url": "https://api.openai.com/v1/models",
+      "catalog_format": "bearer"
+    },
+    "google": {
+      "label": "Google Gemini",
+      "api": "Gemini API",
+      "models_url": "https://generativelanguage.googleapis.com/v1beta/models",
+      "catalog_format": "google"
+    },
+    "openrouter": {
+      "label": "OpenRouter",
+      "api": "OpenAI-compatible",
+      "models_url": "https://openrouter.ai/api/v1/models/user",
+      "catalog_format": "bearer"
+    },
+    "flock": {
+      "label": "FLock",
+      "api": "OpenAI-compatible",
+      "base_url": "https://api.flock.io/v1",
+      "models_url": "https://api.flock.io/v1/models",
+      "catalog_format": "bearer"
+    },
+    "local": {
+      "label": "Local · OpenAI-compatible",
+      "api": "vLLM, SGLang or Ollama on the Simulation Computer",
+      "models": []
+    }
+  },
+  "workspace_defaults": {
+    "providers": {
+      "anthropic": {
+        "enabled": true
+      },
+      "openai": {
+        "enabled": true
+      },
+      "google": {
+        "enabled": false
+      },
+      "openrouter": {
+        "enabled": false
+      },
+      "flock": {
+        "enabled": true
+      },
+      "local": {
+        "enabled": false,
+        "base_url": "http://127.0.0.1:8000/v1"
+      }
+    },
+    "tools": {
+      "world_development_evidence": "allow",
+      "world_skill_recall": "allow",
+      "world_revision_candidate": "ask",
+      "arena_results": "allow",
+      "arena_models": "allow",
+      "runs_list": "allow",
+      "run_detail": "allow",
+      "present": "allow",
+      "web_fetch": "ask",
+      "arena_refresh": "ask",
+      "workspace_resources": "allow",
+      "workspace_read_text": "ask",
+      "workspace_write_text": "ask",
+      "workspace_manage_file": "ask"
+    },
+    "limits": {
+      "max_steps": 40,
+      "spend_per_day_usd": 20,
+      "tasks_at_once": 2
+    },
+    "instructions": "Report success rates with episodes and a 95% Wilson interval.\nName the protocol and the split for every number.\nUse \"Simulation Computer\" and \"Onboard Computer\" for the hosts.\nAt CyPhAI Labs the research host runs simulation and training. The Jetson owns the physical workcell.",
+    "enabled_models": {}
+  },
+  "personal_defaults": {
+    "models": {
+      "chat": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-4-6"
+      },
+      "window": {
+        "provider": "anthropic",
+        "model": "claude-haiku-4-5"
+      }
+    },
+    "thinking": "medium",
+    "max_output_tokens": 8192,
+    "page_context": {
+      "enabled": true,
+      "tables": true,
+      "selection": true
+    },
+    "launcher": {
+      "visible": true,
+      "side": "right",
+      "selection": true,
+      "mark": "arm"
+    },
+    "retention_days": 180
+  },
+  "worker": {
+    "node": "node",
+    "paths": [
+      "dozo/assistant/runtime/dist/ra-worker.mjs",
+      "dozo/assistant/runtime/ra-worker.mjs"
+    ],
+    "approval_timeout_s": 1800,
+    "turn_timeout_s": 3600,
+    "text_artifact_bytes": 24576,
+    "local_endpoints": [
+      "http://127.0.0.1:8000/v1",
+      "http://127.0.0.1:11434/v1"
+    ],
+    "catalog_refresh_s": 86400,
+    "catalog_retry_s": 300,
+    "catalog_scan_s": 60,
+    "minimum_node_version": "22.19.0"
+  }
+}

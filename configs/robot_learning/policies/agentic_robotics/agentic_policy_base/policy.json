@@ -1,0 +1,9 @@
+{
+  "provider": "codex",
+  "model": null,
+  "models": [],
+  "codex_bin": "codex",
+  "effort": "medium",
+  "episode_wall_time_s": 180,
+  "max_decisions": 6
+}

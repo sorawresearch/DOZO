@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#100f0e" />
+    <meta name="application-name" content="DOZO" />
+    <meta name="description" content="DOZO by CyPhAI Labs. An open platform for physical AI research." />
+    <link rel="icon" type="image/svg+xml" href="/src/dozo.svg?inline" />
+    <link rel="stylesheet" href="/src/boot.css" />
+    <title>DOZO · An Open Platform for Physical AI Research</title>
+  </head>
+  <body style="margin: 0">
+    <div id="root"></div>
+    <div id="boot">
+      <aside aria-hidden="true"><strong>DOZO</strong><div class="boot-nav"></div></aside>
+      <div class="boot-content"><div class="boot-heading" aria-hidden="true"></div>
+        <section><span id="boot-status" role="status">Opening workbench…</span><div class="boot-progress" aria-hidden="true"></div>
+          <a id="boot-retry" href="" hidden>Reload</a><noscript>Enable JavaScript to open the workbench.</noscript>
+        </section>
+      </div>
+    </div>
+    <script type="module" src="/src/entry.ts"></script>
+  </body>
+</html>

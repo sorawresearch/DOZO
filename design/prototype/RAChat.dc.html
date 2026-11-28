@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Research assistant</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.ibtn{width:32px;height:32px;border:1px solid #EDE9E017;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;color:#B3AEA4;flex:none}
+.chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;border-radius:999px;font:500 12px/1 Figtree,sans-serif;white-space:nowrap}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:14px}
+.tool{display:flex;align-items:center;gap:10px;padding:9px 12px;border-top:1px solid #EDE9E010;font-size:13px}
+.tool:first-child{border-top:0}
+.cite{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 4px;border-radius:5px;background:#A5B1FF24;color:#A5B1FF;font:600 11px/1 'JetBrains Mono',monospace;vertical-align:1px}
+.tab{height:40px;display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:500;color:#8E8980;border-bottom:2px solid transparent}
+.tab.on{color:#EDE9E0;border-bottom-color:#A5B1FF}
+table.t{border-collapse:collapse;width:100%;font-size:13px}
+table.t th{font-weight:500;color:#8E8980;text-align:right;padding:8px 12px;border-bottom:1px solid #EDE9E02E;white-space:nowrap}
+table.t th:first-child,table.t td:first-child{text-align:left}
+table.t td{white-space:nowrap;padding:8px 12px;border-bottom:1px solid #EDE9E010;text-align:right;font-family:'JetBrains Mono',monospace}
+table.t td:first-child{font-family:Figtree,sans-serif}
+</style>
+</helmet>
+<div style="display: flex; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 21px">
+  <div style="flex: 0 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="ra" hint-size="248px,980px"></dc-import>
+  </div>
+
+  <!-- Sessions -->
+  <aside aria-label="Conversations" style="flex: 0 0 272px; width: 272px; min-width: 0; overflow: hidden; border-right: 1px solid #EDE9E017; background: #121110; display: flex; flex-direction: column">
+    <div style="padding: 16px 14px 10px; display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; align-items: center; gap: 10px">
+        <span style="display: inline-flex; width: 32px; height: 32px; border-radius: 10px; align-items: center; justify-content: center; background: linear-gradient(135deg, #A5B1FF, #6F7BD9)"><dc-import name="Icon" n="spark" s="20" w="2" c="#151412" hint-size="20px,20px"></dc-import></span>
+        <div style="display: flex; flex-direction: column; flex: 1 1 0"><b style="font-size: 15px; line-height: 18px">Research assistant</b><span class="lbl">RA · pi agent on the Simulation Computer</span></div>
+      </div>
+      <span class="btn" style="justify-content: center; height: 36px; background: #EDE9E0; color: #151412; border: 0; font-weight: 600"><dc-import name="Icon" n="plus" s="16" w="2" c="#151412" hint-size="16px,16px"></dc-import>New conversation<span class="m" style="font-size: 11px; font-weight: 400; color: #5F5B55">⌘⇧O</span></span>
+      <span style="height: 34px; border: 1px solid #EDE9E017; border-radius: 10px; background: #100F0E; display: flex; align-items: center; gap: 8px; padding: 0 10px; color: #8E8980; font-size: 13px"><dc-import name="Icon" n="search" s="16" c="#8E8980" hint-size="16px,16px"></dc-import>Search conversations</span>
+    </div>
+    <div style="flex: 1 1 auto; padding: 4px 8px 16px; display: flex; flex-direction: column; gap: 14px">
+      <sc-for list="{{ sessionGroups }}" as="g" hint-placeholder-count="3">
+        <div style="display: flex; flex-direction: column; gap: 2px">
+          <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #8E8980; padding: 0 8px 4px">{{ g.t }}</span>
+          <sc-for list="{{ g.items }}" as="s" hint-placeholder-count="3">
+            <a href="#" style="display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 10px; background: {{ s.bg }}; box-shadow: {{ s.ring }}">
+              <span style="display: flex; align-items: center; gap: 7px"><span style="width: 7px; height: 7px; border-radius: 999px; flex: none; background: {{ s.dot }}"></span><span style="flex: 1 1 0; min-width: 0; font-size: 13px; font-weight: 500; color: {{ s.fg }}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ s.title }}</span></span>
+              <span class="lbl" style="display: flex; gap: 6px; padding-left: 14px; white-space: nowrap; overflow: hidden"><span>{{ s.meta }}</span><sc-if value="{{ s.branch }}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; align-items: center; gap: 3px; color: #B3AEA4"><dc-import name="Icon" n="branch" s="12" c="#B3AEA4" hint-size="12px,12px"></dc-import>{{ s.branch }}</span></sc-if></span>
+            </a>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+    <div style="padding: 12px 14px; border-top: 1px solid #EDE9E017; display: flex; flex-direction: column; gap: 6px">
+      <span class="lbl" style="display: flex; align-items: center; gap: 6px"><span style="width: 7px; height: 7px; border-radius: 999px; background: #86C9A4"></span>Agent service ready · 2 providers</span>
+      <a href="RASettings.dc.html" class="lbl" style="display: flex; align-items: center; gap: 6px; color: #B3AEA4"><dc-import name="Icon" n="sliders" s="14" c="#B3AEA4" hint-size="14px,14px"></dc-import>Assistant settings</a>
+    </div>
+  </aside>
+
+  <!-- Conversation -->
+  <main style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column">
+    <header style="display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid #EDE9E017; min-height: 64px">
+      <div style="display: flex; flex-direction: column; flex: 1 1 0; min-width: 0">
+        <h1 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Why does our π0.5 fine-tune trail OpenPI on LIBERO?</h1>
+        <span class="lbl" style="display: flex; gap: 8px; align-items: center; white-space: nowrap; overflow: hidden"><span>Started 10:42 · 9 steps</span><span style="display: inline-flex; align-items: center; gap: 4px; color: #B3AEA4"><dc-import name="Icon" n="branch" s="12" c="#B3AEA4" hint-size="12px,12px"></dc-import>branch 2 of 2</span></span>
+      </div>
+      <span class="chip" style="background: #201F1D; border: 1px solid #EDE9E02E; color: #EDE9E0; height: 32px; padding: 0 12px"><span style="width: 16px; height: 16px; border-radius: 5px; background: #D97757; display: inline-flex; align-items: center; justify-content: center; color: #151412; font: 700 9px/1 Figtree">A</span>Claude Opus 5.5<span class="lbl">· thinking high</span><dc-import name="Icon" n="down" s="14" c="#8E8980" hint-size="14px,14px"></dc-import></span>
+      <span class="ibtn" title="Branch from here"><dc-import name="Icon" n="branch" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import></span>
+      <span class="ibtn" title="Export as Markdown"><dc-import name="Icon" n="download" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import></span>
+      <span class="ibtn" title="More"><dc-import name="Icon" n="more" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import></span>
+    </header>
+
+    <div style="flex: 1 1 auto; padding: 24px 24px 8px; display: flex; flex-direction: column; gap: 22px; max-width: 860px; width: 100%; margin: 0 auto">
+      <!-- user -->
+      <div style="align-self: flex-end; max-width: 82%; display: flex; flex-direction: column; align-items: flex-end; gap: 8px">
+        <div style="display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end">
+          <span class="chip" style="background: #A5B1FF14; color: #C3CBFF; border: 1px solid #A5B1FF33"><dc-import name="Icon" n="podium" s="14" c="#A5B1FF" hint-size="14px,14px"></dc-import>Model arena · π0.5</span>
+          <span class="chip" style="background: #A5B1FF14; color: #C3CBFF; border: 1px solid #A5B1FF33"><dc-import name="Icon" n="checkpoint" s="14" c="#A5B1FF" hint-size="14px,14px"></dc-import>π0.5 · Fine-tuning · 7be41d</span>
+        </div>
+        <div style="background: #201F1D; border: 1px solid #EDE9E017; border-radius: 16px 16px 4px 16px; padding: 12px 16px">Why does our π0.5 fine-tune trail OpenPI on LIBERO? Compare with the published result and tell me what to run next.</div>
+      </div>
+
+      <!-- assistant -->
+      <div style="display: flex; gap: 12px">
+        <span style="display: inline-flex; width: 28px; height: 28px; border-radius: 9px; align-items: center; justify-content: center; flex: none; background: linear-gradient(135deg, #A5B1FF, #6F7BD9)"><dc-import name="Icon" n="spark" s="16" w="2" c="#151412" hint-size="16px,16px"></dc-import></span>
+        <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+          <span class="lbl" style="display: flex; align-items: center; gap: 6px; color: #B3AEA4"><dc-import name="Icon" n="right" s="14" c="#8E8980" hint-size="14px,14px"></dc-import>Thought for 14 s · compared protocols, episode counts and suites</span>
+
+          <div class="card" style="overflow: hidden">
+            <div style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #EDE9E017"><dc-import name="Icon" n="task" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import><b style="font-size: 13px">Plan</b><span class="lbl">3 of 4 done</span><div style="flex: 1 1 0"></div><span style="width: 90px; height: 5px; border-radius: 99px; background: #EDE9E017; overflow: hidden"><span style="display: block; width: 75%; height: 100%; background: #A5B1FF"></span></span></div>
+            <sc-for list="{{ plan }}" as="p" hint-placeholder-count="4">
+              <div class="tool"><span style="display: inline-flex; width: 18px; height: 18px; border-radius: 999px; align-items: center; justify-content: center; flex: none; background: {{ p.bg }}; border: 1.5px solid {{ p.bc }}"><sc-if value="{{ p.done }}" hint-placeholder-val="{{ true }}"><dc-import name="Icon" n="check" s="12" w="2.6" c="#151412" hint-size="12px,12px"></dc-import></sc-if></span><span style="flex: 1 1 0; color: {{ p.fg }}">{{ p.t }}</span><span class="lbl">{{ p.n }}</span></div>
+            </sc-for>
+          </div>
+
+          <div class="card" style="overflow: hidden">
+            <sc-for list="{{ tools }}" as="t" hint-placeholder-count="3">
+              <div class="tool"><dc-import name="Icon" n="{{ t.icon }}" s="16" c="{{ t.c }}" hint-size="16px,16px"></dc-import><span class="m" style="font-size: 12px; color: #EDE9E0">{{ t.name }}</span><span class="lbl" style="flex: 1 1 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ t.args }}</span><span class="lbl">{{ t.out }}</span><span class="m lbl">{{ t.ms }}</span><dc-import name="Icon" n="down" s="14" c="#5F5B55" hint-size="14px,14px"></dc-import></div>
+            </sc-for>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 10px; font-size: 14.5px; line-height: 23px">
+            <p style="margin: 0">The gap is mostly <b>sample size, not the model</b>. Our only matched result is LIBERO Spatial with 10 episodes, scored 9 of 10. OpenPI reports 98.8% on the same suite with 500 episodes <span class="cite">1</span>. With 10 episodes the 95% interval for our result is 59.6–98.2%, which contains theirs <span class="cite">2</span>.</p>
+            <div class="card" style="overflow: hidden">
+              <div style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #EDE9E017"><dc-import name="Icon" n="table" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b style="font-size: 13px">π0.5 on LIBERO · published vs ours</b><div style="flex: 1 1 0"></div><span class="lbl">success rate %</span><span class="ibtn" style="width: 26px; height: 26px"><dc-import name="Icon" n="download" s="14" c="#8E8980" hint-size="14px,14px"></dc-import></span></div>
+              <table class="t"><thead><tr><th>Suite</th><th>OpenPI · 500 ep</th><th>Ours · 7be41d</th><th>95% CI</th><th>Gap</th></tr></thead>
+              <tbody>
+                <tr><td>Spatial</td><td>98.8</td><td style="color: #C3CBFF">90.0</td><td style="color: #8E8980">59.6–98.2</td><td style="color: #B3AEA4">within CI</td></tr>
+                <tr><td>Object</td><td>98.2</td><td style="color: #3A3835">—</td><td style="color: #3A3835">—</td><td style="color: #3A3835">not run</td></tr>
+                <tr><td>Goal</td><td>98.0</td><td style="color: #3A3835">—</td><td style="color: #3A3835">—</td><td style="color: #3A3835">not run</td></tr>
+                <tr><td>Long</td><td>92.4</td><td style="color: #3A3835">—</td><td style="color: #3A3835">—</td><td style="color: #3A3835">not run</td></tr>
+              </tbody></table>
+            </div>
+
+            <div class="card" style="padding: 12px 14px; display: flex; flex-direction: column; gap: 8px">
+              <div style="display: flex; align-items: center; gap: 8px"><dc-import name="Icon" n="curve" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><b style="font-size: 13px">Interval width by episodes · Spatial at 90%</b><div style="flex: 1 1 0"></div><span class="lbl">Wilson 95%</span></div>
+              <svg viewBox="0 0 600 150" width="100%" height="150" style="display: block">
+                <g stroke="#EDE9E010"><line x1="40" y1="20" x2="590" y2="20"></line><line x1="40" y1="65" x2="590" y2="65"></line><line x1="40" y1="110" x2="590" y2="110"></line></g>
+                <path d="M40 22 L110 70 L200 96 L320 108 L460 113 L590 115" fill="none" stroke="#A5B1FF" stroke-width="2.4"></path>
+                <path d="M40 22 L110 70 L200 96 L320 108 L460 113 L590 115 L590 128 L40 128 Z" fill="#A5B1FF14"></path>
+                <circle cx="40" cy="22" r="5" fill="#E0B865"></circle><text x="50" y="18" fill="#E0B865" font-family="JetBrains Mono" font-size="11">10 ep · ±19</text>
+                <circle cx="460" cy="113" r="5" fill="#86C9A4"></circle><text x="470" y="104" fill="#86C9A4" font-family="JetBrains Mono" font-size="11">500 ep · ±2.6</text>
+                <g fill="#8E8980" font-family="JetBrains Mono" font-size="10"><text x="4" y="24">40</text><text x="4" y="69">20</text><text x="10" y="114">0</text><text x="40" y="145">10</text><text x="196" y="145">100</text><text x="448" y="145">500</text><text x="568" y="145">1000</text></g>
+              </svg>
+            </div>
+
+            <p style="margin: 0">Run the full Spatial suite at the reference protocol: 10 tasks × 50 episodes, the same as OpenPI. On the Simulation Computer that takes about 1 h 40 min. I also suggest Long next, because it is where published models differ most <span class="cite">3</span>.</p>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px">
+              <span class="chip" style="background: #201F1D; border: 1px solid #EDE9E017; color: #B3AEA4"><span class="cite">1</span>OpenPI README · LIBERO results</span>
+              <span class="chip" style="background: #201F1D; border: 1px solid #EDE9E017; color: #B3AEA4"><span class="cite">2</span>Run vla-0b3e… · 10 episodes</span>
+              <span class="chip" style="background: #201F1D; border: 1px solid #EDE9E017; color: #B3AEA4"><span class="cite">3</span>Arena · LIBERO leaderboard</span>
+            </div>
+          </div>
+
+          <!-- approval -->
+          <div style="border: 1px solid #E0B86566; background: linear-gradient(180deg, #E0B86512, #181716); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+            <div style="display: flex; align-items: center; gap: 8px"><dc-import name="Icon" n="warn" s="18" c="#E0B865" hint-size="18px,18px"></dc-import><b style="white-space: nowrap">Queue a benchmark run?</b><span class="m lbl">benchmark.launch</span><div style="flex: 1 1 0"></div><span class="lbl" style="white-space: nowrap">Asks first · your setting</span></div>
+            <div style="display: grid; grid-template-columns: 130px 1fr; gap: 4px 12px; font-size: 13px">
+              <span class="lbl" style="font-size: 13px">Checkpoint</span><span>π0.5 · Fine-tuning · <span class="m">7be41d</span></span>
+              <span class="lbl" style="font-size: 13px">Suite</span><span>LIBERO Spatial · reference protocol · 10 tasks × 50 episodes</span>
+              <span class="lbl" style="font-size: 13px">Computer</span><span>Simulation Computer · RTX 3090 · ≈ 1 h 40 min · queue position 1</span>
+            </div>
+            <div style="display: flex; gap: 8px"><span class="btn" style="background: #EDE9E0; color: #151412; border: 0; font-weight: 600"><dc-import name="Icon" n="check" s="16" w="2" c="#151412" hint-size="16px,16px"></dc-import>Approve and queue</span><span class="btn"><dc-import name="Icon" n="edit" s="16" hint-size="16px,16px"></dc-import>Edit</span><span class="btn" style="color: #B3AEA4">Deny</span></div>
+          </div>
+          <div style="display: flex; gap: 4px; color: #8E8980"><span class="ibtn" style="border: 0; width: 28px; height: 28px"><dc-import name="Icon" n="copy" s="15" c="#8E8980" hint-size="15px,15px"></dc-import></span><span class="ibtn" style="border: 0; width: 28px; height: 28px"><dc-import name="Icon" n="retry" s="15" c="#8E8980" hint-size="15px,15px"></dc-import></span><span class="ibtn" style="border: 0; width: 28px; height: 28px"><dc-import name="Icon" n="branch" s="15" c="#8E8980" hint-size="15px,15px"></dc-import></span><span class="lbl" style="align-self: center; margin-left: 6px">18.4k in · 1.2k out · $0.11</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- composer -->
+    <div style="padding: 8px 24px 20px; max-width: 860px; width: 100%; margin: 0 auto">
+      <div style="border: 1px solid #EDE9E02E; border-radius: 18px; background: #181716; box-shadow: 0 12px 32px #00000066; padding: 10px 12px 10px; display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; gap: 6px; flex-wrap: wrap">
+          <span class="chip" style="background: #201F1D; border: 1px solid #EDE9E017; color: #B3AEA4"><dc-import name="Icon" n="file" s="14" c="#B3AEA4" hint-size="14px,14px"></dc-import>openpi_libero_eval.csv<span class="m lbl">12 KB</span><dc-import name="Icon" n="close" s="12" c="#8E8980" hint-size="12px,12px"></dc-import></span>
+        </div>
+        <div style="min-height: 44px; font-size: 14.5px; color: #8E8980; padding: 2px 4px">Ask, or give a task. <span class="m" style="color: #B3AEA4">@</span> a run, model or dataset · <span class="m" style="color: #B3AEA4">/</span> for skills</div>
+        <div style="display: flex; align-items: center; gap: 6px">
+          <span class="ibtn" title="Attach"><dc-import name="Icon" n="attach" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import></span>
+          <span class="chip" style="height: 32px; background: #201F1D; border: 1px solid #EDE9E017; color: #B3AEA4"><dc-import name="Icon" n="agent" s="15" c="#B3AEA4" hint-size="15px,15px"></dc-import>Tools · 14</span>
+          <span class="chip" style="height: 32px; background: #201F1D; border: 1px solid #EDE9E017; color: #B3AEA4">Thinking · high<dc-import name="Icon" n="down" s="13" c="#8E8980" hint-size="13px,13px"></dc-import></span>
+          <div style="flex: 1 1 0"></div>
+          <span class="lbl">Enter to send · Shift+Enter for a new line</span>
+          <span style="width: 36px; height: 36px; border-radius: 12px; background: #EDE9E0; display: inline-flex; align-items: center; justify-content: center"><dc-import name="Icon" n="send" s="18" w="2" c="#151412" hint-size="18px,18px"></dc-import></span>
+        </div>
+      </div>
+      <div class="lbl" style="text-align: center; margin-top: 8px">Tools act as Ray Sun in this workspace. Actions that change anything wait for your approval.</div>
+    </div>
+  </main>
+
+  <!-- Inspector -->
+  <aside aria-label="Run inspector" style="flex: 0 0 320px; width: 320px; min-width: 0; overflow: hidden; border-left: 1px solid #EDE9E017; background: #121110; display: flex; flex-direction: column">
+    <nav style="display: flex; gap: 18px; padding: 8px 16px 0; border-bottom: 1px solid #EDE9E017"><span class="tab on"><dc-import name="Icon" n="activity" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import>Steps</span><span class="tab"><dc-import name="Icon" n="eye" s="16" c="#8E8980" hint-size="16px,16px"></dc-import>Context</span><span class="tab"><dc-import name="Icon" n="folder" s="16" c="#8E8980" hint-size="16px,16px"></dc-import>Files<span class="m lbl">3</span></span></nav>
+    <div style="padding: 14px 16px; display: flex; flex-direction: column; gap: 0">
+      <sc-for list="{{ steps }}" as="s" hint-placeholder-count="6">
+        <div style="display: flex; gap: 10px">
+          <div style="display: flex; flex-direction: column; align-items: center"><span style="width: 10px; height: 10px; border-radius: 999px; margin-top: 5px; background: {{ s.c }}; box-shadow: 0 0 0 3px {{ s.halo }}"></span><span style="flex: 1 1 auto; width: 1px; background: #EDE9E017; min-height: 18px"></span></div>
+          <div style="flex: 1 1 0; min-width: 0; padding-bottom: 12px; display: flex; flex-direction: column; gap: 1px"><span style="font-size: 13px; color: #EDE9E0">{{ s.t }}</span><span class="lbl">{{ s.d }}</span></div>
+          <span class="m lbl">{{ s.at }}</span>
+        </div>
+      </sc-for>
+    </div>
+    <div style="margin: 0 16px; padding: 12px 0; border-top: 1px solid #EDE9E017; display: flex; flex-direction: column; gap: 8px">
+      <span style="font-size: 13px; font-weight: 600">Files from this conversation</span>
+      <sc-for list="{{ files }}" as="f" hint-placeholder-count="3">
+        <div style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #EDE9E017; border-radius: 10px; background: #181716"><dc-import name="Icon" n="{{ f.icon }}" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><span style="flex: 1 1 0; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ f.n }}</span><span class="m lbl">{{ f.s }}</span></div>
+      </sc-for>
+    </div>
+    <div style="margin: 0 16px; padding: 12px 0; border-top: 1px solid #EDE9E017; display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
+      <div style="display: flex; flex-direction: column"><span class="lbl">Tokens</span><span class="m" style="font-size: 16px">19.6k</span><span class="lbl">of 200k context</span></div>
+      <div style="display: flex; flex-direction: column"><span class="lbl">Cost</span><span class="m" style="font-size: 16px">$0.11</span><span class="lbl">today $1.84 of $20</span></div>
+    </div>
+  </aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1880}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var S = function (title, meta, state, on, branch) {
+      var dot = state === 'running' ? '#A5B1FF' : state === 'approval' ? '#E0B865' : state === 'failed' ? '#EC8079' : '#5F5B55';
+      return { title: title, meta: meta, dot: dot, branch: branch || '', bg: on ? '#201F1D' : 'transparent', ring: on ? 'inset 0 0 0 1px #A5B1FF33' : 'none', fg: on ? '#EDE9E0' : '#B3AEA4' };
+    };
+    var P = function (t, n, state) {
+      return { t: t, n: n, done: state === 'done', bg: state === 'done' ? '#86C9A4' : 'transparent', bc: state === 'done' ? '#86C9A4' : state === 'now' ? '#E0B865' : '#EDE9E04D', fg: state === 'todo' ? '#8E8980' : '#EDE9E0' };
+    };
+    var T = function (icon, c, name, args, out, ms) { return { icon: icon, c: c, name: name, args: args, out: out, ms: ms }; };
+    var St = function (t, d, at, c) { return { t: t, d: d, at: at, c: c, halo: c + '26' }; };
+    return {
+      sessionGroups: [
+        { t: 'Today', items: [
+          S('Why does our π0.5 fine-tune trail OpenPI on LIBERO?', 'Opus 5.5 · waiting for approval', 'approval', true, '2'),
+          S('Import the OpenVLA-OFT paper tables', 'Sonnet 5.5 · 3 results', 'done', false),
+          S('Fix the depth camera timestamp drift', 'GPT-6.1 · running 4 tools', 'running', false)
+        ] },
+        { t: 'This week', items: [
+          S('Plan the LoRA sweep for RoboCasa', 'Opus 5.5 · 12 steps', 'done', false, '3'),
+          S('Summarize RoboDojo Real changes', 'Haiku 5.5 · from the arena widget', 'done', false),
+          S('Dataset v7 label audit', 'Sonnet 5.5 · stopped at budget', 'failed', false)
+        ] },
+        { t: 'Pinned', items: [
+          S('Lab notebook · weekly report', 'Opus 5.5 · 41 steps', 'done', false)
+        ] }
+      ],
+      plan: [
+        P('Read published π0.5 LIBERO results', 'arena.results', 'done'),
+        P('Read our checkpoint’s benchmark runs', 'runs.list', 'done'),
+        P('Compare suites with intervals', 'python', 'done'),
+        P('Queue the reference-protocol run', 'needs approval', 'now')
+      ],
+      tools: [
+        T('ok', '#86C9A4', 'arena.results', 'model=pi05 · benchmark=libero', '5 values', '0.2 s'),
+        T('ok', '#86C9A4', 'runs.list', 'checkpoint=7be41d · kind=benchmark', '2 runs', '0.1 s'),
+        T('ok', '#86C9A4', 'python', 'wilson_interval(9, 10) · widths for 10…1000', 'table + chart', '1.4 s')
+      ],
+      steps: [
+        St('Read the page you were on', 'Model arena · π0.5 model page', '10:42:03', '#8E8980'),
+        St('Thinking', '14 s · 2.1k tokens', '10:42:05', '#C99BD0'),
+        St('arena.results', '5 values · 2 sources', '10:42:19', '#86C9A4'),
+        St('runs.list', '2 benchmark runs', '10:42:20', '#86C9A4'),
+        St('python', 'sandbox · 1.4 s · chart.svg', '10:42:22', '#86C9A4'),
+        St('Answer', '1.2k tokens', '10:42:31', '#A5B1FF'),
+        St('benchmark.launch', 'waiting for your approval', '10:42:31', '#E0B865')
+      ],
+      files: [
+        { icon: 'table', n: 'pi05_libero_comparison.csv', s: '1 KB' },
+        { icon: 'curve', n: 'interval_width.svg', s: '6 KB' },
+        { icon: 'file', n: 'openpi_libero_eval.csv', s: '12 KB' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

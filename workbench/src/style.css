@@ -1,0 +1,356 @@
+/* Spatial workspace: the world, its floating windows and their chrome.
+   Source: design/prototype/Workcell.dc.html and Panels.dc.html. */
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg);
+}
+.scene-loading {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.canvas {
+  position: absolute;
+  inset: 0;
+}
+.canvas canvas {
+  display: block;
+  touch-action: none;
+}
+.spatial-world canvas:focus-visible {
+  outline: 1px solid var(--stroke);
+}
+.spatial-world {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+/* Window chrome, shared by docked, detached, expanded and separate windows. */
+.panel,
+.expanded,
+.solo {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  container: instrument-window / inline-size;
+}
+.panel,
+.expanded {
+  background: color-mix(in srgb, var(--surface) 95%, transparent);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-container);
+}
+.panel-title {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 10px 8px 14px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 13px;
+  line-height: 18px;
+}
+.panel-title strong {
+  flex: 1 1 0;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.panel-title .chart-path {
+  font: 500 12px/18px var(--mono);
+}
+.panel-grip {
+  display: inline-flex;
+  color: var(--faint);
+  margin-left: -4px;
+}
+.panel > .panel-title {
+  cursor: grab;
+}
+.panel > .panel-title:active {
+  cursor: grabbing;
+}
+.icon-btn.sm {
+  width: var(--control-sm);
+  height: var(--control-sm);
+  border-radius: var(--radius-inner);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+a.icon-btn {
+  text-decoration: none;
+}
+.btn.icon-only {
+  width: var(--control-md);
+  padding: 0;
+}
+.btn.sm.icon-only {
+  width: var(--control-sm);
+}
+.panel-title strong:has(.panel-note) {
+  display: flex;
+  flex-direction: column;
+}
+.panel-note {
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 400;
+  color: var(--accent);
+}
+.dock-btn {
+  height: 26px;
+}
+.panel-away {
+  margin: auto;
+  padding: 16px;
+}
+.detached > .panel-title .panel-grip,
+.landed > .panel-title .panel-grip,
+.react-draggable-dragging > .panel-title .panel-grip {
+  color: var(--accent);
+}
+/* Iris outline while a window is moving and for a moment after it lands. */
+.flight-instruments .panel.react-draggable-dragging,
+.flight-instruments .panel.react-resizable-resizing,
+.flight-instruments .panel.landed {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-dim);
+}
+.panel.landed {
+  transition: box-shadow 0.4s, border-color 0.4s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel.landed {
+    transition: none;
+  }
+}
+
+/* Floating layer above the world. Only the windows intercept scene input. */
+.flight-instruments {
+  position: absolute;
+  inset: 12px 12px 12px;
+  pointer-events: none;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+.flight-instruments .panel {
+  pointer-events: auto;
+}
+.flight-instruments.scroll-windows { overflow-y: auto; }
+.flight-instruments .react-grid-layout {
+  pointer-events: none;
+  transition: none;
+}
+.flight-deck .react-grid-item {
+  z-index: 2;
+}
+.flight-deck .raised,
+.flight-deck .react-draggable-dragging {
+  z-index: 4;
+}
+.react-grid-item > .react-resizable-handle::after {
+  border-color: var(--faint);
+}
+.react-grid-item.react-grid-placeholder {
+  background: var(--accent) !important;
+  border-radius: var(--radius-container);
+}
+.restore-world {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+/* Workspace panels menu */
+.menu-scrim {
+  position: fixed;
+  z-index: 30;
+  inset: 0;
+}
+.panel-menu {
+  position: fixed;
+  z-index: 40;
+  right: 24px;
+  top: calc(var(--bar-height) - 4px);
+  width: min(320px, calc(100vw - 32px));
+  max-height: calc(100dvh - var(--bar-height) - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--popover);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-pop);
+  padding: 6px;
+}
+.panel-menu header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px 2px 10px;
+}
+.panel-menu h2 {
+  flex: 1 1 0;
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.reset-layout {
+  height: 28px;
+  padding: 0 6px;
+  border-radius: var(--radius-inner);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  gap: 5px;
+}
+.reset-layout:hover {
+  color: var(--text);
+  background: var(--rule-soft);
+}
+.panel-menu h3 {
+  margin: 0;
+  padding: 10px 10px 4px;
+}
+.panel-choice {
+  width: 100%;
+  height: 34px;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: var(--radius-inner);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+}
+.panel-choice:hover {
+  background: var(--rule-soft);
+  color: var(--text);
+}
+.panel-choice[aria-pressed="true"] {
+  color: var(--text);
+}
+.check-box {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 1px solid var(--stroke);
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--on-primary);
+}
+[aria-pressed="true"] > .check-box {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.panel-glyph {
+  display: inline-flex;
+  color: var(--faint);
+}
+.panel-choice-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Expanded window: centred over a dimmed workspace. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--overlay);
+}
+.expanded {
+  width: min(1000px, 100%);
+  height: min(720px, 100%);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+}
+.expanded > .panel-title {
+  padding-right: 12px;
+}
+
+/* A single panel in its own browser window: no navigation, no layout actions. */
+.solo {
+  height: 100dvh;
+  background: var(--surface);
+}
+.solo > .panel-title .brand {
+  padding: 0;
+}
+.solo > .stage {
+  min-height: 220px;
+}
+.fullscreen-note {
+  position: absolute;
+  z-index: 9;
+  right: 24px;
+  top: calc(var(--bar-height) + 8px);
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-inner);
+  background: var(--popover);
+  font-size: 12px;
+}
+
+/* The sidebar also narrows the workspace on tablets. Use the grid's observed
+   width to select the strip and its styles together. */
+.flight-instruments.compact-instruments {
+  inset: auto 0 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+.mobile-panels {
+  position: relative;
+  display: flex;
+  overflow-x: auto;
+  gap: 8px;
+  padding: 0 16px;
+  pointer-events: auto;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 16px;
+  scrollbar-width: none;
+}
+.mobile-panels .panel {
+  flex: 0 0 min(80vw, 340px);
+  height: min(28dvh, 220px);
+  scroll-snap-align: start;
+}
+.mobile-panels .panel > .panel-title {
+  cursor: default;
+  min-height: 40px;
+  padding-block: 4px;
+}
+.mobile-panels .panel-grip {
+  display: none;
+}
+@media (max-width: 719px) {
+  .panel-menu {
+    left: 16px;
+    right: 16px;
+    width: auto;
+    top: auto;
+    bottom: calc(72px + env(safe-area-inset-bottom));
+    max-height: min(70dvh, 560px);
+  }
+}

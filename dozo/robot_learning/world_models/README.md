@@ -1,0 +1,7 @@
+# World action models
+
+The [residual-linear models](residual_linear/residual_linear_dynamics.py) predict measured state changes. The grasp recipe uses lift, pad contacts, table contact and the sample interval. The joint recipe also uses the applied command, with six joint angles in radians and a gripper fraction for each arm. The [streaming reader](transitions.py) prepares data for learning action-conditioned future observations. Each sample pairs a measured state at time t with the action actually applied during [t,t+1) and the subsequent sensor observation. Keep the policy proposal, acknowledged action and observed displacement distinct. A rejected motion can have a proposal and zero applied controls.
+
+For RGB use `uint8[B,T+1,H,W,3]`, for applied controls use `float[B,T,D]`, and for padding use a Boolean `valid[B,T]`. Store camera names, clock source, frame, action units and episode ID alongside the tensors. For example, eight transitions require nine observations. The reader reports missing frames or gaps. A downstream batching policy may mask incomplete windows. Split by episode before taking windows. One RoboDojo tool selection can span several native controls; decision indices alone cannot align a training sequence.
+
+Implementation status and the other tracks are described in the [research guide](../../../docs/research.en.md) and [Chinese guide](../../../docs/research.zh-CN.md).

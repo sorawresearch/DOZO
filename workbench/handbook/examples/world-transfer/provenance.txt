@@ -1,0 +1,35 @@
+DOZO World transfer | Simulated yellow-cube grasp
+
+MuJoCo 4.0.1 rendered this reference with DOZO's authored scene engine and
+the bundled RoArm-M3 mesh. The camera and both images are simulated. All
+positions are in metres in the scene frame. The robot base is at the origin
+with zero rotation. The 20 mm yellow cube starts at [0.255, 0, 0.0001] on the
+ground plane. Its position uses the centre of the bottom face. scene.json
+contains the exact placements, rotations and scales for the editor.
+
+The virtual camera is at [0.41, 0.52, 0.50] looking towards [0.115, 0, 0.12].
+RGB and optical-axis depth share the same 640 x 480 pinhole projection and
+settled physics state. Depth is stored as uint16 millimetres. metadata.json
+contains the intrinsics, optical-to-base transform and capture time. A native
+segmentation pass verified the target identity at pixel [217, 342] in [u,v]
+order. Its depth is 704 mm. DOZO's surface check placed the recovered point
+0.262 mm from the authored cube surface. This example supports simulation
+experiments only. It carries no calibration or validation of physical hardware.
+
+For a single upload, choose capture.json. The publisher constructs it from
+metadata.json, rgb.png and depth.png. The same three files can be imported
+separately. Keep both PNGs at their original size.
+
+Image digests (SHA-256)
+RGB    a113da7bc1765dfcb41975f8568a9940abf4601a9c2a75384b9aa2a597f4f7ae
+Depth  0d003d38c494e55290f7a4c2380199623bab9a8b53ad575a9de798f848570627
+
+Measured diagnostic fixture: pendulum-tracks.json contains rotary sensor measurements from
+Enze Xu, Toon Tran, Hongjue Zhao, Yuchen Wang, Mengdi Huai and Huajie Shao, Identifying
+Invariant Physical Dynamics Across Multiple Environments (TMLR, 2026).
+Source: https://github.com/EnzeXu/Damped_Pendulum_Dataset/tree/cbf82673641ecd65e902ad5c38a048387649a2a0
+Paper: https://openreview.net/forum?id=xvQYvYEGhj
+License: Apache License 2.0 (pendulum-license.txt).
+Modifications: converted to JSON, selected first 20 seconds, sampled every third row.
+Retained the three distinct releases at the second length and the first damping setting.
+These observations characterize a public pendulum rig, independent of the tabletop scene.

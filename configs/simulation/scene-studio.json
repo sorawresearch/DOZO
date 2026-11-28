@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "limits": {
+    "max_objects": 64, "max_name_length": 96,
+    "max_position_m": 5, "min_scale": 0.01, "max_scale": 10, "max_rotation_deg": 360,
+    "max_package_bytes": 536870912, "max_package_files": 2048, "max_preview_vertices": 1000000,
+    "max_preview_usd_bytes": 67108864, "max_preview_triangles": 1000000, "max_preview_cache_bytes": 268435456,
+    "max_preview_texture_bytes": 268435456, "max_preview_texture_edge": 1024, "preview_browser_cache_bytes": 67108864, "max_preview_source_cache_bytes": 402653184,
+    "preview_selection_delay_ms": 200, "max_thumbnail_bytes": 2097152, "thumbnail_tile_edge": 128,
+    "thumbnail_poster_edge": 512, "thumbnail_poster_max_bytes": 98304, "thumbnail_poster_quality": 82,
+    "source_page_size": 32, "max_source_packages": 20000,
+    "download_workers": 4, "network_timeout_s": 40, "inspection_timeout_s": 120, "request_bytes": 131072
+  },
+  "uninstalled_bounds_m": [0.1,0.1,0.1],
+  "inspector_python": "tools/scene-usd/bin/python",
+  "assets": [
+    {"id":"roarm-m3","label":"RoArm-M3","kind":"robot","size_m":[0.20,0.18,0.45],"color":"#74888a","engines":["isaac","mujoco"]},
+    {"id":"cube","label":"Yellow cube","kind":"box","size_m":[0.02,0.02,0.02],"color":"#edbb27","engines":["isaac","mujoco"]},
+    {"id":"table","label":"Table platform","kind":"table","size_m":[0.6,0.45,0.04],"color":"#927859","engines":["isaac","mujoco"]},
+    {"id":"nvidia-box","label":"White corrugated box","kind":"usd","size_m":[0.40306465,0.40918535,0.41684425],"default_scale":[0.15,0.15,0.15],"color":"#d1cbc0","engines":["isaac"],
+      "source":{"id":"nvidia-box","label":"NVIDIA SimReady","repository":"nvidia/simready-assets","revision":"99bb6c7c1247ff3a1f63e484996336e9e35b9cf8","package":"box_corrugated_white_a10","entrypoint":"simready_usd/sm_box_corrugated_white_a10_01.usd","thumbnail":"simready_usd/.thumbs/256x256/sm_box_corrugated_white_a10_01.usd.png","license":"CC-BY-4.0"}}
+  ]
+}

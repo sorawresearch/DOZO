@@ -1,0 +1,10 @@
+[submodule "third_party/waveshare_roarm_sdk"]
+	path = third_party/waveshare_roarm_sdk
+	url = https://github.com/waveshareteam/waveshare_roarm_sdk.git
+[submodule "third_party/roarm_ws"]
+	path = third_party/roarm_ws
+	url = https://github.com/waveshareteam/roarm_ws.git
+	branch = ros2-humble
+[submodule "third_party/openvla"]
+	path = third_party/openvla
+	url = https://github.com/openvla/openvla.git

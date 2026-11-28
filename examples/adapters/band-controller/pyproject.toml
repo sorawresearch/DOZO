@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dozo-band-controller"
+version = "1.0.0"
+description = "DOZO offline inference example for a proportional controller with a dead band"
+requires-python = ">=3.9"
+dependencies = ["numpy"]
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+
+[project.entry-points."dozo.inference.v1"]
+band_controller = "dozo_band_controller:BandController"
+
+[tool.setuptools]
+py-modules = ["dozo_band_controller"]

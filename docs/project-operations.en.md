@@ -1,0 +1,78 @@
+# DOZO project operations and engineering audit
+
+This guide covers the two-host DOZO installation, the route from a saved scene to a trained policy, and the evidence to inspect when something goes wrong. [Chinese edition](project-operations.zh-CN.md) · [Scene Studio](scene-studio.en.md) · [Open the workbench](/workbench/?studio=scene#simulation)
+
+## Who owns each record
+
+| Component | Authoritative data and responsibility |
+| --- | --- |
+| React workbench in `workbench/src` | Scene Studio edits a draft and selects IDs. Shared controls in `ui/` own menus, video and notices. The research service returns the saved revision, eligibility, active run and final score. Browser preferences store window layout and notice choices. |
+| Project and experiment settings in `configs/` | `project/site.json` owns host roles, camera, polling and notifications. `simulation/scene-runtime.json` owns the authored-scene physics, camera and policy budgets. Research settings and track recipes keep their own schemas and revision hashes. Shared Python code resolves the authored tree through `dozo/core/paths.py`. See the [configuration reference](configuration.en.md). |
+| Versioned scene library in `dozo/scenes/` | Scene files point to immutable layout revisions and pinned assets. A launch captures the scene, engine, target robot, parameters and checkpoint digest under `var/dozo/scenes/runs/<run-id>/`. Native camera frames and state originate in `simulation/isaac/` or `simulation/mujoco/`. |
+| Data and training in `dozo/data/`, `dozo/training/` | `var/dozo/datasets/catalog.sqlite3` indexes datasets. `var/dozo/training/queue.sqlite3` owns CPU job admission. An admitted job keeps its augmentation recipe or an explicit empty value. `var/dozo/vla/runs/<id>/` owns VLA training, model artifacts and benchmarks. Dataset versions, training input manifests and checkpoint digests link these stores. |
+| Research tracks | `dozo/robot_learning/policies/vla/` implements OpenVLA training and prediction. `dozo/robot_learning/policies/agentic_robotics/` owns tool-using policies. `dozo/robot_learning/world_models/` reads action-conditioned transitions. The shared scene runtime selects a compatible policy adapter and delegates observation and actuation to the native simulator. |
+| Web handlers and Jetson processes | The research host hosts the workbench, sign-in and research APIs under `web/`. It owns simulator and training state and retrieves physical observations from the Jetson. The scene policy interface sends commands to a simulated articulation on the research host. |
+| Deployment and long-lived files | The common logical install root is `/opt/dozo/current`. Role overlays manage authored code, web assets, defaults and manuals. Installed receipts live in `var/dozo/releases/`. Model caches, downloaded assets, recordings, job state and operator research overrides have independent lifetimes. |
+
+## Build, test and release
+
+
+Publish the complete research platform from the intended checkout with one command. For a terminal sudo prompt append `--sudo-interactive`. The deployer builds and seals the UI and handbook, bundles the assistant worker, installs the runtime dependencies, creates and restores a backup, compares protected state, activates the release and checks the live HTTPS entry. Read the [agent deployment guide](agent-deployment.en.md) for requirements, receipt fields and retries.
+
+```bash
+python3 scripts/deploy_project.py simulation --deploy
+```
+
+To inspect the target before deployment, use `--preflight`. The manual staging and recovery procedure follows below. In a development checkout, run `make test` and `make check` to exercise the offline suites and repository checks.
+
+A research deployment normally requires an idle GPU. If another project is running independent Python GPU jobs, identify its physical directory explicitly. Run the same command with `--deploy` after reviewing `gpu_processes.exempt`, `gpu_processes.blocking` and `pending_work`. Each exempt PID must have its working directory and Python entry script inside that project. An ambiguous process, DOZO service, job or held DOZO lease still blocks publication. The deployment leaves external jobs running.
+
+```bash
+python3 scripts/deploy_project.py simulation --preflight --external-gpu-root /srv/experiments/other-training
+```
+
+The separate `jetson` role is for device-service changes. A 3090 platform release uses the existing account database and requires no Jetson installation.
+
+An existing SSH multiplex connection can be selected with `--ssh-control /path/to/socket`. Use `--user` or `--root` for a different deployment account or existing install root. Local development installs Node dependencies in `workbench/node_modules/` and builds into `workbench/dist/`. The research host receives the packaged UI at `/opt/dozo/current/workbench/`. The Jetson receives the device service. The three new locked dependencies are Radix Select 2.4.1 for fixed choices, Downshift 9.5.0 for editable suggestions and Media Chrome 4.19.5 for playback. [Radix Select](https://www.radix-ui.com/primitives/docs/components/select) · [Downshift](https://www.downshift-js.com/use-combobox/) · [Media Chrome](https://www.media-chrome.org/docs/en/react/get-started)
+
+On a host with a separate system disk, add `--backup-dir $HOME/dozo-backups` to the deployment command to store the new backup and verified restore there. The default is the `dozo-backups` directory beside the installation. The command prints the final journal path.
+
+### Publish and recover a research release
+
+For separate upload and maintenance windows, first run the staging command from the checkout.
+
+```sh
+python3 scripts/deploy_project.py simulation --stage-only --preserve-owners
+```
+
+Staging verifies files and returns a private temporary directory on the research host plus an `activate_on_host` command. The active service continues serving while that upload runs. For the short maintenance window, drain accepted jobs, confirm no other experiment writers, and stop the active research viewer, training supervisor and MuJoCo Studio units. Record which units were active so you restart exactly those units afterward. On a mixed-owner installation, run `sudo -v` in the same research-host terminal as activation. The installer uses sudo for filesystem copies and cleanup. Dependency installation and account provisioning run as the service user.
+
+Create a protected backup on the research host. The following example uses the scripts in the uploaded overlay. Set `stage` to the unique directory printed during staging. The create operation prints a SHA-256 of the manifest. Retain it separately from the backup, which contains account and private key material.
+
+```sh
+root=/opt/dozo/current
+backup_parent="$(dirname "$root")/dozo-backups"
+install -d -m 700 "$backup_parent"
+backup="$backup_parent"/state-$(date -u +%Y%m%dT%H%M%SZ)
+python3 "$stage/overlay/deploy/research_backup.py" create "$root" "$backup"
+```
+
+Run the printed activation command. A sibling candidate shares unchanged ordinary files with the previous installation. Its Python environment, accounts and private keys are independent copies. Activation checks the entire candidate, the account credential rows and the bundle, then exchanges both directories with a single filesystem operation. Linux requires same-filesystem directories with support for `renameat2` exchange. An installed root containing a separate mount is rejected before copying. Retain sufficient disk space for private copies and new files. Retry an interrupted release from the verified stage. A leftover candidate after a host interruption is private maintenance material and may contain stale state. Always retry against the current installation. Restart the previously active services and verify the installed role from the checkout.
+
+```sh
+python3 scripts/deploy_project.py simulation --verify-only
+```
+
+
+Restore into a **new** installation-state directory and check its contents before service cutover. The destination must be absent. Repeating the command against an existing destination fails. Both backup and recovery verify file bytes, paths, modes and links. For a drill, sign in as differently scoped users, open an owned run and replay, inspect the linked dataset and curves, and rehash a checkpoint and a downloaded model file. Record backup age and recovery duration from the output.
+
+```sh
+python3 "$stage/overlay/deploy/research_backup.py" verify "$backup" --manifest-sha256 "$manifest_sha256"
+python3 "$stage/overlay/deploy/research_backup.py" restore "$backup" "$recovery_root" --manifest-sha256 "$manifest_sha256"
+```
+
+The [recovery regression](../tests/test_research_recovery.py) exercises these applications against a separate restored root. The [activation regression](../tests/test_project_release.py) kills the installer at publication boundaries, starts a fresh disposable HTTP reader, checks frontend, backend and receipt identities, and retries the release.
+
+## Migrate an earlier source layout
+
+Preflight, publication and backup check for installations that stored experiment runs beneath a source checkout. A partial migration can leave those runs on disk even after the old Python package and release receipt have been removed. If this check stops the operation, keep the original installation intact. Stop its writers and use the backup tool from that installed release. Restore to a separate directory and verify its manifest. Copy each native run into the new installation’s `var/runs/`, preserving run IDs, nested directories and bytes. Retain the sealed backup and original receipts. Verify replay hashes, account access, dataset paths and checkpoint bindings on the migrated copy before switching services. Historical configuration or records containing absolute paths may need an explicit site-specific mapping.

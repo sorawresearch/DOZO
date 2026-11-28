@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Arena overview</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:34px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;cursor:pointer;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:12px}
+.seg>*{height:30px;padding:0 12px;border:0;border-radius:9px;background:transparent;color:#B3AEA4;font:500 13px/1 Figtree,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.seg>.on{background:#292826;color:#EDE9E0}
+.h2{margin:0;font-size:18px;line-height:24px;font-weight:600}
+.fchip{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:999px;color:#B3AEA4;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.fchip.on{border-color:#A5B1FF80;background:#A5B1FF14;color:#EDE9E0}
+.grid{display:grid;grid-template-columns:260px repeat(5,minmax(124px,1fr)) 64px;align-items:stretch}
+.hc{padding:10px 10px 10px;display:flex;flex-direction:column;gap:4px;justify-content:flex-end;border-bottom:1px solid #EDE9E02E;position:relative}
+.cell{position:relative;margin:4px;border-radius:10px;min-height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;overflow:hidden;font:600 15px/1 'JetBrains Mono',Menlo,monospace;color:#EDE9E0}
+.cell .bar{position:absolute;left:0;bottom:0;height:3px}
+.cell .rk{font:500 10px/1 'JetBrains Mono',Menlo,monospace;color:#EDE9E0B3}
+.cell .mk{position:absolute;top:4px;right:6px;font:600 11px/1 'JetBrains Mono',Menlo,monospace;color:#E0B865}
+.cell .via{position:absolute;top:5px;left:6px;width:6px;height:6px;border-radius:999px;background:#EDE9E099}
+.cell .corner{position:absolute;top:0;right:0;width:0;height:0;border-style:solid;border-color:transparent;border-width:0 9px 9px 0}
+.rowh{display:flex;align-items:center;gap:12px;padding:8px 12px 8px 16px;min-height:56px;min-width:0;position:sticky;left:0;z-index:1}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;font:500 12px/1 Figtree,sans-serif;white-space:nowrap}
+.mark{display:inline-flex;flex:none;align-items:center;justify-content:center;border-radius:8px;font-weight:700;box-shadow:inset 0 0 0 1px #FFFFFF1F}
+.box{display:inline-flex;flex:none;width:18px;height:18px;border-radius:5px;align-items:center;justify-content:center}
+.dot{width:8px;height:8px;border-radius:2px;display:inline-block}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="arena" hint-size="248px,980px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 40px; display: flex; flex-direction: column; gap: 16px">
+    <dc-import name="ArenaNav" a="overview" d="Every model against the benchmarks that matter. Open a column for its leaderboard, a model for its page, or tick models to compare." cmp="3" rev="49" hint-size="1128px,128px"></dc-import>
+
+    <section style="display: grid; grid-template-columns: 1.35fr 1fr 1fr 1fr; gap: 12px">
+      <a class="card" href="Arena.dc.html" style="position: relative; overflow: hidden; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; border-color: #D8C07E59; background: radial-gradient(420px 160px at 100% 0%, #D8C07E1F, transparent 70%), #181716">
+        <span style="display: flex; align-items: center; gap: 8px"><dc-import name="Icon" n="star" s="18" c="#D8C07E" hint-size="18px,18px"></dc-import><b style="font-size: 14px">RoboDojo · featured</b><span class="lbl">edition Nov 18 · 60 sim · 14 real entries</span></span>
+        <span style="display: flex; align-items: baseline; gap: 10px"><span class="m" style="font-size: 28px; line-height: 34px; color: #F2DC9A">42.6</span><span style="font-size: 13px; color: #B3AEA4">WALL-OSS-1.0-lite leads Sim · SLA-Preview leads Real (42.3)</span></span>
+        <span class="lbl">Best of ours on the board: π0.5 · #28 of 60 in Sim, #5 of 14 in Real</span>
+      </a>
+      <sc-for list="{{ stats }}" as="s" hint-placeholder-count="3">
+        <div class="card" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 6px">
+          <span class="lbl">{{ s.k }}</span>
+          <span style="display: flex; align-items: baseline; gap: 8px"><span class="m" style="font-size: 26px; line-height: 32px; color: {{ s.c }}">{{ s.v }}</span><span style="font-size: 13px; color: #B3AEA4">{{ s.u }}</span></span>
+          <span class="lbl" style="font-size: 12px">{{ s.d }}</span>
+        </div>
+      </sc-for>
+    </section>
+
+    <section class="card" style="overflow: hidden">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 14px 16px; border-bottom: 1px solid #EDE9E017">
+        <h2 class="h2" style="margin-right: 4px">Benchmark matrix</h2>
+        <span class="m lbl" style="font-size: 12px">14 models · 5 of 14 columns · lab default</span>
+        <div style="flex: 1 1 0"></div>
+        <span style="height: 34px; width: 230px; border: 1px solid #EDE9E02E; border-radius: 10px; background: #100F0E; display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; color: #8E8980; font-size: 13px"><dc-import name="Icon" n="search" s="16" c="#8E8980" hint-size="16px,16px"></dc-import><span style="flex: 1 1 0">Models or publishers</span><span class="m" style="font-size: 11px; border: 1px solid #EDE9E017; border-radius: 5px; padding: 0 5px; line-height: 16px">/</span></span>
+        <a class="btn" href="ArenaColumns.dc.html" style="border-color: #A5B1FF66"><dc-import name="Icon" n="sliders" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import>Columns · 5 of 14</a>
+        <a class="btn" href="ArenaImport.dc.html" title="Import a leaderboard or a paper"><dc-import name="Icon" n="upload" s="16" hint-size="16px,16px"></dc-import>Import</a>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 16px; border-bottom: 1px solid #EDE9E017">
+        <span class="lbl" style="font-size: 13px">Ranks</span>
+        <div class="seg"><button class="on">All results, protocol marked</button><button>Same protocol only</button></div>
+        <span class="lbl" style="font-size: 13px; margin-left: 6px">Colour</span>
+        <div class="seg"><button class="on">Within column</button><button>0–100</button></div>
+        <div style="flex: 1 1 0"></div>
+        <span class="fchip">Publisher<dc-import name="Icon" n="down" s="14" c="#B3AEA4" hint-size="14px,14px"></dc-import></span>
+        <span class="fchip">Fits<dc-import name="Icon" n="down" s="14" c="#B3AEA4" hint-size="14px,14px"></dc-import></span>
+        <span class="fchip">Variants as rows</span>
+        <span class="fchip on">Has a result<dc-import name="Icon" n="check" s="14" hint-size="14px,14px"></dc-import></span>
+      </div>
+
+      <div style="overflow-x: auto"><div style="min-width: 1060px; position: relative">
+        <div class="grid">
+          <div style="position: sticky; left: 0; background: #181716; z-index: 2"></div>
+          <sc-for list="{{ bands }}" as="b" hint-placeholder-count="3">
+            <div style="grid-column: span {{ b.span }}; margin: 12px 4px 0; padding: 0 8px 7px; border-bottom: 2px solid {{ b.c }}; display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden"><dc-import name="Icon" n="{{ b.icon }}" s="16" c="{{ b.c }}" hint-size="16px,16px"></dc-import><span style="font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: {{ b.c }}">{{ b.t }}</span><span class="lbl" style="overflow: hidden; text-overflow: ellipsis">{{ b.d }}</span></div>
+          </sc-for>
+          <div></div>
+          <div class="hc" style="position: sticky; left: 0; background: #181716; z-index: 2; padding-left: 16px"><span class="lbl" style="font-size: 13px">Model</span><span class="lbl">by publisher · variants inside each cell</span></div>
+          <sc-for list="{{ cols }}" as="c" hint-placeholder-count="5">
+            <a class="hc" href="Arena.dc.html" style="background: {{ c.hbg }}" title="{{ c.tip }}">
+              <span style="display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; line-height: 18px; white-space: nowrap">{{ c.name }}<dc-import name="Icon" n="right" s="14" c="#8E8980" hint-size="14px,14px"></dc-import></span>
+              <span class="lbl" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ c.metric }}</span>
+              <span class="m" style="font-size: 11px; color: {{ c.nc }}; white-space: nowrap">{{ c.n }}</span>
+            </a>
+          </sc-for>
+          <a class="hc" href="ArenaColumns.dc.html" style="align-items: center; justify-content: center; gap: 6px; color: #8E8980"><span style="display: inline-flex; width: 34px; height: 34px; border: 1px dashed #EDE9E04D; border-radius: 10px; align-items: center; justify-content: center"><dc-import name="Icon" n="plus" s="18" c="#B3AEA4" hint-size="18px,18px"></dc-import></span><span class="lbl" style="font-size: 11px">Column</span></a>
+
+          <sc-for list="{{ groups }}" as="g" hint-placeholder-count="9">
+            <div style="grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 14px 16px 6px; border-top: 1px solid #EDE9E017; box-shadow: inset 3px 0 0 {{ g.rule }}">
+              <span class="mark" style="width: 28px; height: 28px; font-size: {{ g.fs }}; color: {{ g.fg }}; background: {{ g.mark }}">{{ g.mono }}</span>
+              <span style="font-weight: 600; font-size: 14px">{{ g.name }}</span>
+              <span class="lbl">{{ g.meta }}</span>
+            </div>
+            <sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="3">
+              <a class="rowh" href="ArenaModel.dc.html" style="background: {{ r.hbg }}">
+                <span class="box" style="border: 1.5px solid {{ r.cb }}; background: {{ r.cf }}"><sc-if value="{{ r.picked }}" hint-placeholder-val="{{ false }}"><dc-import name="Icon" n="check" s="13" w="2.4" c="#151412" hint-size="13px,13px"></dc-import></sc-if></span>
+                <span style="display: flex; flex-direction: column; min-width: 0; flex: 1 1 0; gap: 2px">
+                  <span style="display: flex; align-items: center; gap: 6px; min-width: 0"><span style="font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.name }}</span><sc-if value="{{ r.tag }}" hint-placeholder-val="{{ false }}"><span class="chip" style="background: #A5B1FF24; color: #A5B1FF">{{ r.tag }}</span></sc-if></span>
+                  <span class="lbl" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.sub }}</span>
+                </span>
+              </a>
+              <sc-for list="{{ r.cells }}" as="c" hint-placeholder-count="5">
+                <div style="background: {{ c.lane }}; display: flex; flex-direction: column">
+                  <span class="cell" title="{{ c.tip }}" style="background: {{ c.bg }}; border: 1px {{ c.bs }} {{ c.bc }}; color: {{ c.fg }}; box-shadow: {{ c.glow }}">{{ c.t }}<span class="rk" style="color: {{ c.rkc }}">{{ c.rk }}</span><i class="bar" style="width: {{ c.w }}; background: {{ c.bar }}"></i><span class="mk">{{ c.mk }}</span><span class="via" style="display: {{ c.via }}"></span><span class="corner" style="border-right-color: {{ c.corner }}"></span></span>
+                </div>
+              </sc-for>
+              <div style="display: flex; align-items: center; justify-content: center; background: {{ r.hbg }}"><span class="m lbl" style="font-size: 12px">{{ r.covn }}</span></div>
+            </sc-for>
+          </sc-for>
+        </div>
+
+        <div style="position: absolute; left: {{ tipX }}; top: {{ tipY }}; display: {{ tipD }}; width: 320px; z-index: 5; background: #292826; border: 1px solid #EDE9E02E; border-radius: 12px; box-shadow: 0 2px 2px #00000033, 0 24px 64px #000000AA; padding: 14px 16px; flex-direction: column; gap: 9px; pointer-events: none">
+          <div style="display: flex; align-items: center; gap: 8px"><span class="mark" style="width: 24px; height: 24px; font-size: 13px; color: #1A1420; background: linear-gradient(135deg, #D9A6DE, #C99BD0 45%, #8E5C9A)">π</span><b style="font-size: 14px">π0.5</b><span class="lbl" style="font-size: 13px">· RoboDojo Real</span></div>
+          <div style="display: flex; align-items: baseline; gap: 10px"><span class="m" style="font-size: 26px">22.9</span><span class="lbl" style="font-size: 13px">points · success 12.8%</span></div>
+          <div style="display: flex; align-items: center; gap: 8px"><span class="chip" style="background: #D8C07E24; color: #D8C07E; height: 24px; font-size: 13px"><dc-import name="Icon" n="podium" s="14" c="#D8C07E" hint-size="14px,14px"></dc-import>Publisher rank #5 of 14</span></div>
+          <span style="font-size: 13px; color: #B3AEA4">Entry “Pi-05”, run by the RoboDojo Team on ARX X5, Piper and Piper X. Shown on π0.5's row as its variant π0.5 · RoboDojo.</span>
+          <span class="lbl" style="display: flex; align-items: center; gap: 6px"><span class="m" style="display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 20px; border-radius: 5px; background: #EDE9E014; color: #EDE9E0; font-size: 11px">20</span>robodojo-benchmark.com · edition Nov 18 · snapshot a23d175</span>
+          <span class="lbl">Click: RoboDojo Real leaderboard at this entry</span>
+        </div>
+      </div></div>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 16px; border-top: 1px solid #EDE9E017; color: #B3AEA4; font-size: 13px; background: #D8C07E08">
+        <dc-import name="Icon" n="podium" s="18" c="#D8C07E" hint-size="18px,18px"></dc-import>
+        <span><b style="color: #EDE9E0">53 RoboDojo entries</b> are not models in the arena yet: Motubrain 2.0 (#2), VPP2 (#3), Bagel-Robotics-1 (#4), Era0-Preview (#5)…</span>
+        <span class="chip" style="background: #EDE9E014; color: #B3AEA4; height: 24px; font-size: 12px">Suggested: RDT (#54) → RDT-1B</span>
+        <div style="flex: 1 1 0"></div>
+        <span class="btn" style="height: 30px">Show as rows</span>
+        <span class="btn" style="height: 30px">Match to models</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid #EDE9E017; color: #8E8980; font-size: 13px">
+        <span class="mark" style="width: 24px; height: 24px; font-size: 10px; color: #0E1A13; background: #86C9A4">NV</span><span class="mark" style="width: 24px; height: 24px; font-size: 10px; color: #12152A; background: #A5B1FF">TH</span>
+        <span>2 publishers with no result in these columns · GR00T N1.5, RDT-1B</span>
+        <a href="#" style="color: #B3AEA4">Show</a>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 12px 16px; border-top: 1px solid #EDE9E017" class="lbl">
+        <span style="display: inline-flex; align-items: center; gap: 8px">Colour within each column <span class="m">low</span><span style="width: 120px; height: 9px; border-radius: 3px; background: {{ legend }}"></span><span class="m">best</span></span>
+        <span style="display: inline-flex; align-items: center; gap: 5px"><span class="m" style="color: #D8C07E">#5/14</span>publisher's rank</span>
+        <span style="display: inline-flex; align-items: center; gap: 5px"><span class="m" style="color: #EDE9E0B3">#2</span>arena rank among published results</span>
+        <span style="display: inline-flex; align-items: center; gap: 5px"><span class="m" style="color: #E0B865">≠</span>other protocol, ranked with a mark</span>
+        <span style="display: inline-flex; align-items: center; gap: 5px"><span style="width: 7px; height: 7px; border-radius: 999px; background: #EDE9E099"></span>result of a variant</span>
+        <span style="display: inline-flex; align-items: center; gap: 5px"><span style="width: 16px; height: 11px; border-radius: 3px; border: 1px dashed #A5B1FFAA"></span>our lab</span>
+        <span style="display: inline-flex; align-items: center; gap: 5px"><span style="width: 0; height: 0; border-style: solid; border-width: 0 9px 9px 0; border-color: transparent #E0B865 transparent transparent"></span>not yet confirmed</span>
+      </div>
+    </section>
+
+    <div style="position: sticky; bottom: 16px; z-index: 6; align-self: center; display: inline-flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 14px; background: #201F1DF2; border: 1px solid #A5B1FF4D; box-shadow: 0 12px 32px #000000AA">
+      <span style="font-size: 14px">3 of 4 selected</span>
+      <span class="lbl" style="font-size: 13px">OpenVLA-OFT · π0.5 · SmolVLA</span>
+      <span class="btn" style="height: 32px">Clear</span>
+      <a href="ArenaCompare.dc.html" style="height: 34px; padding: 0 14px; border-radius: 10px; background: #EDE9E0; color: #151412; font: 600 14px/1 Figtree, sans-serif; display: inline-flex; align-items: center; gap: 7px"><dc-import name="Icon" n="compare" s="16" w="2" c="#151412" hint-size="16px,16px"></dc-import>Compare</a>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tip":{"editor":"bool","default":true},"$preview":{"width":1440,"height":2200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Published values from configs/model_arena/registry.json and the RoboDojo snapshot in
+    // configs/model_arena/robodojo.json (edition 2026-11-18). Lab results are examples.
+    var COLS = [
+      { id: 'rds', name: 'RoboDojo Sim', metric: 'points · partial progress', n: '60 entries · 7 ours', nc: '#D8C07E', max: 42.59, min: 0 },
+      { id: 'rdr', name: 'RoboDojo Real', metric: 'points · ARX X5, Piper, Piper X', n: '14 entries · 2 ours', nc: '#D8C07E', max: 42.33, min: 0 },
+      { id: 'libero', name: 'LIBERO', metric: 'average of 4 suites · %', n: '9 models · 5 ≠', nc: '#8E8980', max: 97.5, min: 70 },
+      { id: 'robocasa', name: 'RoboCasa', metric: 'average success · %', n: '4 models · 3 ≠', nc: '#8E8980', max: 74.5, min: 50 },
+      { id: 'lab', name: 'Spatial · 10', metric: 'LIBERO · one start per task', n: '2 checkpoints', nc: '#A5B1FF', max: 90, min: 50 }
+    ];
+    // value, rank text, protocol other?, third-party?, via variant?, lab?, publisher rank?
+    var C = function (v, rk, o) { o = o || {}; return { v: v, rk: rk, dev: !!o.dev, third: !!o.third, via: !!o.via, lab: !!o.lab, pub: !!o.pub, unconf: !!o.unconf }; };
+    var FAM = [
+      { name: 'CyPhAI Labs · ours', meta: 'checkpoints trained on the Simulation Computer', mono: 'D', mark: 'linear-gradient(135deg, #2A2E4E, #1E2038)', fg: '#EDE9E0', fs: '14px', rule: '#A5B1FF', rows: [
+        { name: 'OpenVLA 7B · LoRA', sub: 'a3f9c2 · from OpenVLA · dataset v7', tag: 'Ours', cells: { lab: C(80.0, '=1', { lab: 1 }) } },
+        { name: 'π0.5 · Fine-tuning', sub: '7be41d · from π0.5 · dataset v7', tag: 'Ours', cells: { lab: C(90.0, '=1', { lab: 1 }) } }
+      ] },
+      { name: 'X Square Robot', meta: '1 model', mono: 'X²', mark: '#B3AEA4', fg: '#151412', fs: '11px', rule: 'transparent', rows: [
+        { name: 'WALL-OSS-1.0', sub: 'parameters not stated · RoboDojo entry: 1.0-lite', cells: { rds: C(42.59, '#1/60', { via: 1, pub: 1 }) } }
+      ] },
+      { name: 'Xiaomi', meta: '2 models', mono: 'Mi', mark: 'linear-gradient(135deg, #FFB27A, #F08A4B 45%, #C25A22)', fg: '#FFFFFF', fs: '12px', rule: 'transparent', rows: [
+        { name: 'Xiaomi-Robotics-1', sub: '5B · results from 3 checkpoints', cells: { rds: C(20.07, '#19/60', { via: 1, pub: 1 }), robocasa: C(74.21, '#1', { via: 1, unconf: 1 }) } },
+        { name: 'MiMo-Embodied', sub: '7B', cells: {} }
+      ] },
+      { name: 'Physical Intelligence', meta: '3 models', mono: 'π', mark: 'linear-gradient(135deg, #D9A6DE, #C99BD0 40%, #8E5C9A)', fg: '#1A1420', fs: '15px', rule: 'transparent', rows: [
+        { name: 'π0.5', sub: '≈3.3B · results from 4 checkpoints', picked: 1, hover: 1, cells: { rds: C(11.44, '#28/60', { via: 1, pub: 1, third: 1 }), rdr: C(22.9, '#5/14', { via: 1, pub: 1, third: 1 }), libero: C(96.85, '=1', { via: 1, dev: 1, unconf: 1 }), robocasa: C(62.1, '#3', { dev: 1, third: 1, unconf: 1 }) } },
+        { name: 'π0', sub: '3.3B', cells: { rds: C(3.48, '#46/60', { via: 1, pub: 1, third: 1 }), rdr: C(5.8, '#11/14', { via: 1, pub: 1, third: 1 }), libero: C(94.2, '#3', { dev: 1, third: 1, unconf: 1 }) } },
+        { name: 'π0-FAST', sub: '3.3B', cells: { libero: C(85.5, '=4', { dev: 1, third: 1, unconf: 1 }), robocasa: C(63.6, '#2', { dev: 1, third: 1, unconf: 1 }) } }
+      ] },
+      { name: 'Ai2', meta: '1 model', mono: 'Ai2', mark: '#E090A8', fg: '#1E1016', fs: '11px', rule: 'transparent', rows: [
+        { name: 'MolmoAct 2', sub: 'parameters not stated', cells: { rds: C(8.99, '#33/60', { via: 1, pub: 1, third: 1 }) } }
+      ] },
+      { name: 'OpenVLA Collaboration', meta: '2 models', mono: 'St', mark: 'linear-gradient(135deg, #F0B48F, #E39A72 45%, #B0603F)', fg: '#1E140F', fs: '12px', rule: 'transparent', rows: [
+        { name: 'OpenVLA-OFT', sub: '7.5B', picked: 1, cells: { rds: C(0.21, '#60/60', { via: 1, pub: 1, third: 1 }), libero: C(97.1, '=1', { unconf: 1 }) } },
+        { name: 'OpenVLA', sub: '7.5B', cells: { libero: C(76.5, '=6', { unconf: 1 }) } }
+      ] },
+      { name: 'Hugging Face', meta: '1 model', mono: 'HF', mark: 'linear-gradient(135deg, #F2DC9A, #D8C07E 45%, #A88A3E)', fg: '#1C170B', fs: '12px', rule: 'transparent', rows: [
+        { name: 'SmolVLA', sub: '0.45B', picked: 1, cells: { rds: C(1.82, '#49/60', { via: 1, pub: 1, third: 1 }), libero: C(87.3, '=4', { dev: 1, unconf: 1 }) } }
+      ] },
+      { name: 'Shanghai AI Lab', meta: '1 model', mono: 'SH', mark: '#6FC2B2', fg: '#0C1A17', fs: '12px', rule: 'transparent', rows: [
+        { name: 'SpatialVLA', sub: '4B', cells: { libero: C(78.1, '=6', { unconf: 1 }) } }
+      ] },
+      { name: 'UC Berkeley', meta: '1 model', mono: 'UCB', mark: '#6FB1D6', fg: '#0E1820', fs: '10px', rule: 'transparent', rows: [
+        { name: 'Octo-Base', sub: '93M', cells: { libero: C(75.1, '=6', { third: 1, unconf: 1 }) } }
+      ] }
+    ];
+    var STOPS = [[0, [33, 33, 50]], [0.35, [55, 66, 120]], [0.6, [70, 126, 172]], [0.8, [90, 175, 170]], [0.93, [143, 211, 176]], [1, [240, 215, 140]]];
+    var hex = function (c) { return '#' + c.map(function (v) { return ('0' + Math.round(v).toString(16)).slice(-2); }).join(''); };
+    var tone = function (k) {
+      k = Math.max(0, Math.min(1, k));
+      for (var i = 1; i < STOPS.length; i++) if (k <= STOPS[i][0]) { var a = STOPS[i - 1], b = STOPS[i], t = (k - a[0]) / (b[0] - a[0]); return hex(a[1].map(function (x, j) { return x + (b[1][j] - x) * t; })); }
+      return hex(STOPS[STOPS.length - 1][1]);
+    };
+    var hoverCol = 'rdr';
+    var cell = function (c, col, rowHover) {
+      var lane = col.id === hoverCol || rowHover ? '#A5B1FF0A' : 'transparent';
+      if (!c) return { t: '—', rk: '', rkc: 'transparent', bg: 'transparent', bs: 'solid', bc: 'transparent', fg: '#3A3835', w: '0%', bar: 'transparent', mk: '', via: 'none', corner: 'transparent', glow: 'none', lane: lane, tip: 'No result' };
+      var k = (c.v - col.min) / (col.max - col.min), color = tone(k), best = k >= 0.999;
+      return {
+        t: (Math.round(c.v * 10 + 1e-6) / 10).toFixed(1), rk: c.rk, rkc: c.pub ? '#F2DC9A' : '#EDE9E0B3', lane: lane, fg: c.dev ? '#D4CFC4' : '#EDE9E0',
+        bg: c.third ? 'repeating-linear-gradient(135deg, ' + color + '66 0 3px, ' + color + '2E 3px 6px)' : 'linear-gradient(160deg, ' + color + 'D9, ' + color + '73)',
+        bs: c.lab ? 'dashed' : 'solid', bc: c.lab ? '#A5B1FFAA' : best ? '#F2DC9A' : 'transparent', glow: best ? '0 0 18px ' + color + '66' : 'none',
+        w: Math.max(4, k * 100) + '%', bar: color, mk: c.dev ? '≠' : '', via: c.via ? 'block' : 'none', corner: c.unconf ? '#E0B865' : 'transparent',
+        tip: c.v + (c.pub ? ' · publisher rank ' + c.rk : ' · arena rank ' + c.rk)
+      };
+    };
+    var groups = FAM.map(function (f) {
+      return { name: f.name, meta: f.meta, mono: f.mono, mark: f.mark, fg: f.fg, fs: f.fs, rule: f.rule, rows: f.rows.map(function (r) {
+        var n = COLS.filter(function (c) { return r.cells[c.id]; }).length;
+        return { name: r.name, sub: r.sub, tag: r.tag || '', picked: !!r.picked, cb: r.picked ? '#A5B1FF' : '#EDE9E04D', cf: r.picked ? '#A5B1FF' : 'transparent',
+          hbg: r.hover ? '#232229' : '#181716', covn: n + ' / 5',
+          cells: COLS.map(function (c) { return cell(r.cells[c.id], c, r.hover); }) };
+      }) };
+    });
+    return {
+      stats: [
+        { k: 'Models', v: '14', u: 'from 10 publishers', d: '+ 2 of our checkpoints · 53 RoboDojo entries not yet matched', c: '#EDE9E0' },
+        { k: 'Columns shown', v: '5', u: 'of 14 · lab default', d: 'RoboDojo, LIBERO, RoboCasa and our LIBERO suite. Add more in Columns.', c: '#C3CBFF' },
+        { k: 'Needs attention', v: '49', u: 'to confirm', d: '1 import waiting for review · RoboDojo pulled 2 h ago', c: '#F2D48F' }
+      ],
+      bands: [
+        { t: 'RoboDojo', d: 'official leaderboard · publisher ranks', span: 2, c: '#D8C07E', icon: 'star' },
+        { t: 'Simulation', d: 'from papers · arena ranks', span: 2, c: '#6FB1D6', icon: 'sim' },
+        { t: 'Lab · ours', d: '', span: 1, c: '#A5B1FF', icon: 'checkpoint' }
+      ],
+      cols: COLS.map(function (c) { return { name: c.name, metric: c.metric, n: c.n, nc: c.nc, tip: c.name, hbg: c.id === hoverCol ? '#A5B1FF0F' : 'transparent' }; }),
+      groups: groups, tipX: '600px', tipY: '560px', tipD: String(this.props.tip) === 'false' ? 'none' : 'flex',
+      legend: 'linear-gradient(90deg, ' + STOPS.map(function (s) { return hex(s[1]) + ' ' + s[0] * 100 + '%'; }).join(', ') + ')'
+    };
+  }
+}
+</script>
+</body>
+</html>

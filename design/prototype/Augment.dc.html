@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Augmentation</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.btnp{height:40px;padding:0 16px;border:0;border-radius:12px;background:#EDE9E0;color:#151412;font:600 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:12px}
+.seg>*{height:28px;padding:0 12px;border:0;border-radius:9px;background:transparent;color:#B3AEA4;font:500 13px/1 Figtree,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.seg>.on{background:#292826;color:#EDE9E0}
+.h2{margin:0;font-size:15px;line-height:22px;font-weight:600}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;min-height:72px;border-bottom:1px solid #EDE9E017}
+.cap{font-size:11px;line-height:16px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8E8980}
+.pill{font:400 11px/18px 'JetBrains Mono',monospace;padding:0 7px;border-radius:999px;background:#100F0ECC;color:#EDE9E0}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="augment" hint-size="248px,980px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 56px; display: flex; flex-direction: column; gap: 16px">
+    <header class="top">
+      <div style="display: flex; flex-direction: column; gap: 2px"><h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Augmentation</h1><span class="lbl">Yellow cube grasp trials · v7 · training split only, validation is never augmented</span></div>
+      <div style="flex: 1 1 0"></div>
+      <button class="btn"><span class="lbl">Recipe</span>grasp-default<dc-import name="Icon" n="down" s="14" hint-size="14px,14px"></dc-import></button>
+      <button class="btn">Save recipe</button>
+      <a class="btnp" href="Launch.dc.html" style="height: 36px">Use in training<dc-import name="Icon" n="arrow-right" s="14" w="2" hint-size="14px,14px"></dc-import></a>
+    </header>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start">
+      <aside class="card" style="flex: 1 0 320px; max-width: 400px; padding: 8px 18px 14px">
+        <sc-for list="{{ groups }}" as="g" hint-placeholder-count="3">
+          <div style="display: flex; flex-direction: column">
+            <span class="cap" style="padding: 14px 0 6px; display: inline-flex; align-items: center; gap: 6px"><dc-import name="Icon" n="{{ g.icon }}" s="13" hint-size="13px,13px"></dc-import>{{ g.title }}</span>
+            <sc-for list="{{ g.items }}" as="a" hint-placeholder-count="4">
+              <div style="display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid #EDE9E010; opacity: {{ a.op }}">
+                <span role="switch" aria-checked="{{ a.on }}" aria-label="{{ a.name }}" style="width: 32px; height: 18px; border-radius: 999px; background: {{ a.sw }}; display: inline-flex; align-items: center; padding: 2px; justify-content: {{ a.sj }}; flex: none; margin-top: 1px"><span style="width: 14px; height: 14px; border-radius: 999px; background: {{ a.kn }}"></span></span>
+                <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+                  <div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-weight: 500">{{ a.name }}</span><span class="m" style="font-size: 12px; color: #B3AEA4">{{ a.val }}</span></div>
+                  <span class="lbl" style="line-height: 18px; color: {{ a.nc }}">{{ a.note }}</span>
+                  <sc-if value="{{ a.slider }}" hint-placeholder-val="{{ true }}"><input type="range" min="0" max="100" value="{{ a.pos }}" aria-label="{{ a.name }} strength" style="width: 100%; accent-color: #A5B1FF"></sc-if>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+        </sc-for>
+      </aside>
+
+      <div style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+        <section class="card" style="padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 14px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px">
+            <h2 class="h2">Preview</h2>
+            <span class="lbl">Episode 8a1f0c22 · transition 142 · the same draw is applied to every camera in a transition</span>
+            <div style="flex: 1 1 0"></div>
+            <div class="seg"><button class="on">Observation</button><button>Left wrist</button><button>Right wrist</button></div>
+            <button class="btn"><dc-import name="Icon" n="retry" s="14" hint-size="14px,14px"></dc-import>New seed</button>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px">
+            <sc-for list="{{ tiles }}" as="t" hint-placeholder-count="6">
+              <figure style="margin: 0; display: flex; flex-direction: column; gap: 8px">
+                <div style="position: relative; aspect-ratio: 1 / 1; border-radius: 12px; overflow: hidden; border: 1px solid {{ t.bc }}; background: #141312">
+                  <div style="position: absolute; inset: {{ t.inset }}; transform: {{ t.tf }}; filter: {{ t.fx }}; background: repeating-linear-gradient(135deg, #2A2927 0 12px, #201F1D 12px 24px); display: flex; align-items: center; justify-content: center">
+                    <span style="width: 34%; height: 34%; border-radius: 6px; background: #E0B865; display: block"></span>
+                  </div>
+                  <span class="pill" style="position: absolute; left: 6px; top: 6px; color: {{ t.tc }}">{{ t.tag }}</span>
+                </div>
+                <figcaption class="m lbl" style="line-height: 16px">{{ t.cap }}</figcaption>
+              </figure>
+            </sc-for>
+          </div>
+          <div role="status" style="border: 1px solid #EDE9E017; background: #201F1D; border-radius: 12px; padding: 10px 12px; display: flex; gap: 10px; font-size: 13px; line-height: 18px; color: #B3AEA4"><span style="display: inline-flex; padding-top: 2px; color: #8DB9E8"><dc-import name="Icon" n="info" s="14" hint-size="14px,14px"></dc-import></span><span>Tiles are schematic until frames load. Image changes never alter the action; only Action noise and Temporal stride touch the trajectory, and the pair preview shows both sides.</span></div>
+        </section>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; align-items: start">
+          <section class="card" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 12px">
+            <h2 class="h2">Pair check · original ↔ augmented</h2>
+            <div style="display: grid; grid-template-columns: 76px 1fr 1fr; gap: 8px 12px; align-items: center" class="m">
+              <span class="lbl"></span><span class="lbl">Original</span><span class="lbl" style="color: #A5B1FF">Augmented</span>
+              <sc-for list="{{ pair }}" as="p" hint-placeholder-count="5">
+                <span class="lbl" style="font-family: Figtree, sans-serif">{{ p.k }}</span><span style="font-size: 12px; color: #B3AEA4">{{ p.a }}</span><span style="font-size: 12px; color: {{ p.c }}">{{ p.b }}</span>
+              </sc-for>
+            </div>
+          </section>
+
+          <section class="card" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 14px">
+            <h2 class="h2">Output</h2>
+            <div style="display: flex; align-items: flex-end; gap: 16px">
+              <div style="display: flex; flex-direction: column; gap: 2px"><span class="lbl">Training samples</span><span class="m" style="font-size: 24px; line-height: 32px; font-weight: 500">16,416<span style="color: #8E8980"> → </span>65,664</span></div>
+              <span class="m" style="font-size: 13px; padding: 2px 8px; border-radius: 999px; background: #A5B1FF24; color: #A5B1FF; margin-bottom: 6px">× 4</span>
+            </div>
+            <label style="display: flex; align-items: center; gap: 12px; color: #B3AEA4; font-size: 13px">Copies per sample<input type="range" min="1" max="8" value="4" style="flex: 1 1 0; accent-color: #A5B1FF"><span class="m" style="color: #EDE9E0">4</span></label>
+            <div role="radiogroup" aria-label="How to apply" style="display: flex; flex-direction: column; gap: 8px">
+              <label style="display: flex; gap: 10px; padding: 10px 12px; border: 1px solid #A5B1FF; border-radius: 12px; background: #A5B1FF14; cursor: pointer"><input type="radio" name="apply" checked style="accent-color: #A5B1FF; width: 16px; height: 16px; margin-top: 2px"><span><span style="font-weight: 500; display: block">At training time</span><span class="lbl">New random draws each epoch. Nothing extra is stored; the recipe is recorded in the run lineage.</span></span></label>
+              <label style="display: flex; gap: 10px; padding: 10px 12px; border: 1px solid #EDE9E017; border-radius: 12px; cursor: pointer"><input type="radio" name="apply" style="accent-color: #A5B1FF; width: 16px; height: 16px; margin-top: 2px"><span><span style="font-weight: 500; display: block">Save as dataset version v8</span><span class="lbl">Fixed seed 20261124. About 9.4 GiB of extra frames on the RTX host.</span></span></label>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var A = function (name, on, val, note, pos, bad) {
+      return { name: name, on: on ? 'true' : 'false', val: val, note: note, pos: pos == null ? 0 : pos, slider: on && pos != null, op: bad ? 0.55 : 1, nc: bad ? '#E0B865' : '#8E8980',
+        sw: on ? '#A5B1FF' : '#EDE9E02E', sj: on ? 'flex-end' : 'flex-start', kn: on ? '#151412' : '#B3AEA4' };
+    };
+    var T = function (tag, cap, inset, tf, fx, orig) { return { tag: tag, cap: cap, inset: inset, tf: tf, fx: fx, bc: orig ? '#EDE9E02E' : '#EDE9E017', tc: orig ? '#EDE9E0' : '#A5B1FF' }; };
+    var P = function (k, a, b, ch) { return { k: k, a: a, b: b, c: ch ? '#A5B1FF' : '#B3AEA4' }; };
+    return {
+      groups: [
+        { title: 'Image', icon: 'image', items: [
+          A('Random crop and resize', true, '0.90–1.00', 'Scale range of the kept area, resized back to 256 × 256.', 40),
+          A('Color jitter', true, '±0.20', 'Brightness, contrast and saturation. Hue ±0.05.', 55),
+          A('Camera shift', true, '±8 px', 'Translates the frame to mimic a nudged camera mount.', 30),
+          A('Gaussian noise', false, 'σ 0.01', 'Per-pixel sensor noise.'),
+          A('Background randomization', false, 'sim only', 'Swaps table and wall textures. Needs simulator segmentation masks.')
+        ] },
+        { title: 'Trajectory', icon: 'joint', items: [
+          A('Action noise', true, 'σ 0.02', 'Added to translation and rotation targets, never to the gripper.', 20),
+          A('Temporal stride', false, '1–2', 'Skips frames to vary apparent speed.'),
+          A('Mirror left / right', false, 'unavailable', 'Arm A and Arm B bases are not symmetric in this workcell.', null, true)
+        ] },
+        { title: 'Language', icon: 'language', items: [
+          A('Instruction paraphrase', true, '3 variants', 'Rewrites the instruction with the same meaning; reviewed once per task.')
+        ] }
+      ],
+      tiles: [
+        T('Original', 'frame 142 · no change', '0', 'none', 'none', true),
+        T('#1', 'crop 0.93 · bright +0.12', '-4%', 'scale(1.08) translate(2%, -3%)', 'brightness(1.25)'),
+        T('#2', 'crop 0.97 · contrast −0.15', '-2%', 'translate(-3%, 2%)', 'contrast(0.8)'),
+        T('#3', 'shift +6, −4 px · sat +0.18', '0', 'translate(4%, -3%)', 'saturate(1.5)'),
+        T('#4', 'crop 0.91 · hue +0.04', '-5%', 'scale(1.1) translate(-2%, 3%)', 'hue-rotate(14deg)'),
+        T('#5', 'shift −7, +3 px · bright −0.17', '0', 'translate(-5%, 2%)', 'brightness(0.78)')
+      ],
+      pair: [
+        P('Image', '256 × 256 · untouched', 'crop 0.93 · bright +0.12', true), P('Δx Δy Δz', '+0.31 −0.12 +0.64', '+0.33 −0.11 +0.62', true), P('Δr Δp Δy', '+0.02 −0.08 +0.05', '+0.01 −0.09 +0.05', true),
+        P('Gripper', '0.92', '0.92 · unchanged'), P('Instruction', 'Pick up the yellow cube and hold it above the table.', 'Grasp the yellow block and keep it lifted off the table.', true)
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Arena sources</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.btnp{height:36px;padding:0 14px;border:0;border-radius:12px;background:#EDE9E0;color:#151412;font:600 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;min-height:64px;border-bottom:1px solid #EDE9E017}
+.chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:999px;font:500 12px/1 Figtree,sans-serif;white-space:nowrap}
+.tab{height:40px;display:inline-flex;align-items:center;gap:6px;font:500 13px/1 Figtree,sans-serif;color:#8E8980;border-bottom:2px solid transparent;white-space:nowrap}
+.tab.on{color:#EDE9E0;border-bottom-color:#A5B1FF}
+.box{width:16px;height:16px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+@keyframes sheen{to{background-position:200% 0}}
+.live{background:linear-gradient(90deg,#4A5187,#A5B1FF,#4A5187) 0 0/200% 100%;animation:sheen 1.4s linear infinite}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="arena" hint-size="248px,980px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 48px; display: flex; flex-direction: column; gap: 16px">
+    <dc-import name="ArenaNav" a="sources" d="Where every number comes from: pull the sources again, review changes, see who decided what." cmp="3" rev="49" hint-size="1128px,118px"></dc-import>
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; justify-content: flex-end">
+      <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #B3AEA4"><span style="width: 32px; height: 18px; border-radius: 999px; background: #292826; border: 1px solid #EDE9E02E; position: relative"><span style="position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 999px; background: #8E8980"></span></span>Also pull every Monday</label>
+      <button class="btn"><dc-import name="Icon" n="plus" s="16" w="2" hint-size="16px,16px"></dc-import>Add source</button>
+      <span class="btn" style="padding-right: 4px; border-color: #A5B1FF4D; color: #B3AEA4; position: relative; overflow: hidden"><dc-import name="Icon" n="running" s="16" c="#A5B1FF" hint-size="16px,16px"></dc-import>Pulling 7 of 10<span style="height: 24px; padding: 0 8px; border-radius: 7px; background: #292826; color: #EDE9E0; display: inline-flex; align-items: center; margin-left: 4px">Stop</span><span style="position: absolute; left: 0; bottom: 0; height: 2px; width: 70%; background: linear-gradient(90deg, #6FB1D6, #A5B1FF)"></span></span>
+    </div>
+
+    <div style="display: flex; gap: 22px; border-bottom: 1px solid #EDE9E017; margin-top: -8px">
+      <span class="tab on">Pull now<span class="chip" style="height: 18px; font-size: 11px; background: #A5B1FF24; color: #A5B1FF">7 of 10</span></span>
+      <span class="tab">Changes<span class="chip" style="height: 18px; font-size: 11px; background: #E0B86524; color: #E0B865">2 to review</span></span>
+      <span class="tab">All sources<span class="m" style="font-size: 11px; color: #5F5B55">10</span></span>
+    </div>
+
+    <section class="card" style="overflow: hidden; background: radial-gradient(700px 200px at 100% 0%, #A5B1FF12, transparent 70%), #181716">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 16px 20px 10px">
+        <h2 class="h2">Pulling 10 sources</h2>
+        <span class="m lbl" style="font-size: 13px">started 12 s ago by Ray Sun</span>
+        <div style="flex: 1 1 0"></div>
+        <span style="display: inline-flex; flex-wrap: wrap; gap: 12px" class="lbl">
+          <sc-for list="{{ legend }}" as="l" hint-placeholder-count="6"><span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 2px; background: {{ l.c }}"></span>{{ l.t }} <span class="m" style="color: #EDE9E0">{{ l.n }}</span></span></sc-for>
+        </span>
+      </div>
+      <div style="display: flex; gap: 3px; height: 10px; margin: 0 20px 14px">
+        <sc-for list="{{ segs }}" as="g" hint-placeholder-count="10"><span class="{{ g.cls }}" style="flex: 1 1 0; border-radius: 3px; background: {{ g.c }}"></span></sc-for>
+      </div>
+      <div style="display: grid; grid-template-columns: 36px 22px minmax(240px, 1.5fr) 110px 150px minmax(170px, 1fr) 60px 104px; gap: 12px; padding: 6px 20px; border-top: 1px solid #EDE9E017" class="lbl"><span></span><span></span><span>Source</span><span>Reports</span><span>Version</span><span>State</span><span style="text-align: right">Took</span><span></span></div>
+      <sc-for list="{{ rows }}" as="r" hint-placeholder-count="10">
+        <div style="display: grid; grid-template-columns: 36px 22px minmax(240px, 1.5fr) 110px 150px minmax(170px, 1fr) 60px 104px; gap: 12px; align-items: center; padding: 8px 20px; border-top: 1px solid #EDE9E00D; background: {{ r.bg }}">
+          <span class="m" style="display: inline-flex; align-items: center; justify-content: center; height: 22px; border-radius: 6px; font-size: 11px; background: {{ r.idBg }}; color: {{ r.idFg }}">{{ r.id }}</span>
+          <dc-import name="Icon" n="{{ r.icon }}" s="16" w="1.8" c="{{ r.c }}" hint-size="16px,16px"></dc-import>
+          <span style="display: flex; flex-direction: column; min-width: 0"><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.title }}</span><span class="m lbl" style="font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.host }}</span></span>
+          <span class="chip" style="justify-self: start; height: 20px; font-size: 11px; background: {{ r.whoBg }}; color: {{ r.whoFg }}">{{ r.who }}</span>
+          <span class="m lbl" style="font-size: 11px">{{ r.ver }}</span>
+          <span style="font-size: 13px; color: {{ r.c }}">{{ r.st }}</span>
+          <span class="m lbl" style="text-align: right">{{ r.t }}</span>
+          <span style="justify-self: end"><sc-if value="{{ r.act }}" hint-placeholder-val="{{ false }}"><span class="btn" style="height: 28px; font-size: 12px; border-color: {{ r.c }}66">{{ r.act }}</span></sc-if></span>
+        </div>
+      </sc-for>
+    </section>
+
+    <section style="display: grid; grid-template-columns: minmax(520px, 1.3fr) minmax(380px, 1fr); gap: 12px; align-items: start">
+      <div style="display: flex; flex-direction: column; gap: 12px">
+        <div class="card" style="overflow: hidden; border-color: #E0B86559">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 14px 20px; background: linear-gradient(90deg, #E0B8651A, transparent 60%)">
+            <dc-import name="Icon" n="warn" s="16" w="2" c="#E0B865" hint-size="16px,16px"></dc-import>
+            <h2 class="h2">Source 3 changed 2 values</h2>
+            <div style="flex: 1 1 0"></div>
+            <span class="m lbl">README.md · commit 4be19c0 → 7f3c2e1</span>
+          </div>
+          <div style="display: grid; grid-template-columns: 22px 1.3fr 1fr 64px 64px 56px; gap: 12px; padding: 8px 20px" class="lbl"><span></span><span>Value</span><span>Effect on the board</span><span style="text-align: right">Was</span><span style="text-align: right">Now</span><span style="text-align: right">Change</span></div>
+          <sc-for list="{{ changes }}" as="c" hint-placeholder-count="2">
+            <div style="display: grid; grid-template-columns: 22px 1.3fr 1fr 64px 64px 56px; gap: 12px; align-items: center; padding: 10px 20px; border-top: 1px solid #EDE9E00D">
+              <span class="box" style="border: 1.5px solid {{ c.cb }}; background: {{ c.cf }}"><sc-if value="{{ c.on }}" hint-placeholder-val="{{ false }}"><dc-import name="Icon" n="check" s="14" w="2.4" c="#151412" hint-size="14px,14px"></dc-import></sc-if></span>
+              <span style="display: flex; align-items: center; gap: 8px"><dc-import name="ArenaMark" f="pi" s="24" hint-size="24px,24px"></dc-import><span style="display: flex; flex-direction: column"><span>{{ c.model }}</span><span class="lbl" style="font-size: 11px">{{ c.k }}</span></span></span>
+              <span style="font-size: 12px; color: #B3AEA4">{{ c.effect }}</span>
+              <span class="m" style="text-align: right; font-size: 13px; color: #8E8980; text-decoration: line-through">{{ c.a }}</span>
+              <span class="m" style="text-align: right; font-size: 13px; font-weight: 600; color: #F2D48F">{{ c.b }}</span>
+              <span class="m" style="text-align: right; font-size: 12px; color: #B3AEA4">{{ c.d }}</span>
+            </div>
+          </sc-for>
+          <div style="padding: 10px 20px 12px; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid #EDE9E00D">
+            <span class="lbl">Where it was read · README.md line 214</span>
+            <div class="m" style="font-size: 12px; line-height: 20px; background: #100F0E; border: 1px solid #EDE9E017; border-radius: 10px; padding: 10px 12px; color: #B3AEA4; overflow-x: auto; white-space: pre">| Model | Spatial | Object | Goal | Long | Average |
+| π0.5  | 98.8    | 98.2   | 98.0 | <span style="background: #E0B86533; color: #F2D48F; border-radius: 3px; padding: 0 2px">92.6</span> | <span style="background: #E0B86533; color: #F2D48F; border-radius: 3px; padding: 0 2px">96.9</span>    |</div>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 20px; border-top: 1px solid #EDE9E017; background: #201F1D80">
+            <span class="lbl" style="flex: 1 1 240px">The board keeps the Nov 18 values until you decide. Your name and the time are saved with each decision.</span>
+            <button class="btn">Keep both as they were</button>
+            <button class="btnp"><dc-import name="Icon" n="check" s="16" w="2" c="#151412" hint-size="16px,16px"></dc-import>Accept 1 of 2</button>
+          </div>
+        </div>
+
+        <div class="card" style="overflow: hidden; border-color: #C99BD066">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 14px 20px; background: linear-gradient(90deg, #C99BD01A, transparent 60%)">
+            <dc-import name="Icon" n="compare" s="16" w="2" c="#C99BD0" hint-size="16px,16px"></dc-import>
+            <h2 class="h2">Two sources disagree</h2>
+            <span class="lbl">π0 · LIBERO Long · same protocol</span>
+          </div>
+          <sc-for list="{{ conflict }}" as="c" hint-placeholder-count="2">
+            <label style="display: grid; grid-template-columns: 18px 36px 1fr 120px 70px; gap: 12px; align-items: center; padding: 10px 20px; border-top: 1px solid #EDE9E00D; background: {{ c.bg }}">
+              <span style="width: 16px; height: 16px; border-radius: 999px; border: 1.5px solid {{ c.rb }}; display: inline-flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; border-radius: 999px; background: {{ c.rf }}"></span></span>
+              <span class="m" style="display: inline-flex; align-items: center; justify-content: center; height: 22px; border-radius: 6px; font-size: 11px; background: #EDE9E014">{{ c.id }}</span>
+              <span style="display: flex; flex-direction: column"><span style="font-size: 13px">{{ c.title }}</span><span class="lbl" style="font-size: 11px">{{ c.note }}</span></span>
+              <span class="chip" style="justify-self: start; height: 20px; font-size: 11px; background: {{ c.whoBg }}; color: {{ c.whoFg }}">{{ c.who }}</span>
+              <span class="m" style="text-align: right; font-size: 14px">{{ c.v }}</span>
+            </label>
+          </sc-for>
+          <div class="lbl" style="padding: 10px 20px 14px; border-top: 1px solid #EDE9E00D">The preferred source is used for this value from now on; the other stays listed in its tooltip.</div>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 12px">
+        <div class="card" style="overflow: hidden; border-color: #EC807959">
+          <div style="display: flex; align-items: center; gap: 10px; padding: 14px 20px 8px">
+            <dc-import name="Icon" n="fail" s="16" w="2" c="#EC8079" hint-size="16px,16px"></dc-import>
+            <h2 class="h2" style="flex: 1 1 0">Source 7 is unreachable</h2>
+            <dc-import name="ArenaMark" f="xiaomi" s="28" hint-size="28px,28px"></dc-import>
+          </div>
+          <div style="padding: 0 20px 16px; display: flex; flex-direction: column; gap: 10px">
+            <span style="color: #B3AEA4; font-size: 13px">huggingface.co answered <span class="m" style="color: #EC8079">404 Not Found</span> for the MiMo-Embodied model card. The board keeps the Nov 18 copy and marks those values as not current.</span>
+            <label style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; font-weight: 500">New address</span><span style="height: 36px; border: 1px solid #EDE9E02E; border-radius: 10px; background: #100F0E; display: flex; align-items: center; padding: 0 12px; font-size: 12px" class="m"><span style="color: #8E8980">https://huggingface.co/</span><span>XiaomiMiMo/MiMo-Embodied-7B</span></span></label>
+            <div style="display: flex; gap: 8px"><button class="btn"><dc-import name="Icon" n="retry" s="16" hint-size="16px,16px"></dc-import>Try again</button><button class="btn">Keep the Nov 18 copy</button></div>
+          </div>
+        </div>
+
+        <div class="card" style="padding: 14px 20px 16px; display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; align-items: baseline; gap: 10px"><h2 class="h2" style="flex: 1 1 0">Source health</h2><span class="lbl">Last 8 weekly pulls</span></div>
+          <div style="display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; align-items: end; height: 96px">
+            <sc-for list="{{ health }}" as="h" hint-placeholder-count="8">
+              <div style="display: flex; flex-direction: column; gap: 2px; height: 100%; justify-content: flex-end" title="{{ h.tip }}">
+                <sc-for list="{{ h.parts }}" as="p" hint-placeholder-count="3"><span style="height: {{ p.h }}; background: {{ p.c }}; border-radius: 2px"></span></sc-for>
+              </div>
+            </sc-for>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px"><sc-for list="{{ health }}" as="h" hint-placeholder-count="8"><span class="m lbl" style="font-size: 10px; text-align: center">{{ h.t }}</span></sc-for></div>
+          <div style="display: flex; gap: 12px" class="lbl"><span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 2px; background: #86C9A4"></span>Current</span><span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 2px; background: #E0B865"></span>Changed</span><span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 2px; background: #EC8079"></span>Unreachable</span></div>
+        </div>
+
+        <div class="card" style="overflow: hidden">
+          <div style="display: flex; align-items: center; gap: 10px; padding: 14px 20px"><h2 class="h2" style="flex: 1 1 0">Changes</h2><span class="btn" style="height: 28px; font-size: 12px">Last 7 days<dc-import name="Icon" n="down" s="14" hint-size="14px,14px"></dc-import></span></div>
+          <sc-for list="{{ log }}" as="l" hint-placeholder-count="5">
+            <div style="display: grid; grid-template-columns: 52px 1fr auto; gap: 10px; align-items: center; padding: 9px 20px; border-top: 1px solid #EDE9E00D">
+              <span class="m lbl" style="font-size: 11px">{{ l.d }}</span>
+              <span style="display: flex; flex-direction: column; min-width: 0"><span style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ l.what }}</span><span class="lbl" style="font-size: 11px">{{ l.who }}</span></span>
+              <span class="chip" style="height: 20px; font-size: 11px; background: {{ l.bg }}; color: {{ l.fg }}">{{ l.st }}</span>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1760}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // One vocabulary everywhere: Current, Changed, Conflict, Unreachable, Reading, Waiting, Recorded.
+    var ST = {
+      current: ['#86C9A4', 'ok', 'Current'], changed: ['#E0B865', 'warn', 'Changed'], conflict: ['#C99BD0', 'compare', 'Conflict'], unreachable: ['#EC8079', 'fail', 'Unreachable'],
+      reading: ['#A5B1FF', 'running', 'Reading'], waiting: ['#8E8980', 'queued', 'Waiting'], recorded: ['#A5B1FF', 'ok', 'Recorded']
+    };
+    var WHO = { self: ['Self-reported', '#EDE9E014', '#B3AEA4'], third: ['Third-party', '#6FB1D61F', '#6FB1D6'], ours: ['Our run', '#A5B1FF1F', '#A5B1FF'] };
+    var R = function (id, title, host, who, ver, state, note, t, act) {
+      var s = ST[state], w = WHO[who], ours = id.charAt(0) === 'L';
+      return { id: id, title: title, host: host, ver: ver, who: w[0], whoBg: w[1], whoFg: w[2], c: s[0], icon: s[1], st: s[2] + (note ? ' · ' + note : ''), t: t, act: act || '', state: state,
+        idBg: ours ? '#A5B1FF24' : '#EDE9E014', idFg: ours ? '#A5B1FF' : '#EDE9E0', bg: state === 'changed' ? '#E0B8650A' : state === 'unreachable' ? '#EC80790A' : state === 'conflict' ? '#C99BD00A' : 'transparent' };
+    };
+    var rows = [
+      R('1', 'OpenVLA paper · LIBERO table', 'arxiv.org/abs/2406.09246', 'self', 'arXiv v3', 'current', '8 values', '1.4 s'),
+      R('2', 'OpenVLA-OFT paper · LIBERO table', 'arxiv.org/abs/2502.19645', 'third', 'arXiv v2', 'conflict', '1 value', '1.9 s', 'Choose'),
+      R('3', 'openpi README · LIBERO and GPU tables', 'github.com/Physical-Intelligence/openpi', 'self', 'commit 7f3c2e1', 'changed', '2 values', '0.6 s', 'Review'),
+      R('4', 'SmolVLA paper', 'arxiv.org/abs/2506.01844', 'self', 'arXiv v1', 'current', '4 values', '1.2 s'),
+      R('5', 'SpatialVLA paper', 'arxiv.org/abs/2501.15830', 'self', 'arXiv v2', 'reading', '', '4 s'),
+      R('6', 'nvidia/GR00T-N1.5-3B model card', 'huggingface.co/nvidia/GR00T-N1.5-3B', 'self', 'rev a41b9d0', 'waiting', '', ''),
+      R('7', 'XiaomiMiMo/MiMo-Embodied-7B model card', 'huggingface.co/XiaomiMiMo/MiMo-Embodied-7B', 'self', 'rev 2c81e07', 'unreachable', 'HTTP 404', '0.3 s', 'Fix address'),
+      R('L1', 'LIBERO reproduction · four suites', 'run archive · eval-2026-11-21', 'ours', 'DOZO 3748372', 'recorded', '16 values', '0.1 s'),
+      R('L2', 'RoboDojo · ten tasks', 'run archive · dojo-2026-11-24', 'ours', 'DOZO 3748372', 'recorded', '20 values', '0.1 s'),
+      R('L3', 'LIBERO Spatial · r0412', 'run archive · r0412', 'ours', 'DOZO 3748372', 'waiting', '', '')
+    ];
+    var count = function (st) { return rows.filter(function (r) { return r.state === st; }).length; };
+    var H = function (t, cur, ch, un) {
+      var tot = 10, h = function (n) { return (n / tot * 100) + '%'; };
+      return { t: t, tip: t + ' · ' + cur + ' current, ' + ch + ' changed, ' + un + ' unreachable', parts: [{ h: h(un), c: '#EC8079' }, { h: h(ch), c: '#E0B865' }, { h: h(cur), c: '#86C9A4' }].filter(function (p) { return p.h !== '0%'; }) };
+    };
+    return {
+      rows: rows,
+      segs: rows.map(function (r) { return { c: ST[r.state][0] + (r.state === 'waiting' ? '40' : ''), cls: r.state === 'reading' ? 'live' : '' }; }),
+      legend: [['current', 'Current'], ['recorded', 'Recorded'], ['changed', 'Changed'], ['conflict', 'Conflict'], ['unreachable', 'Unreachable'], ['waiting', 'Waiting']].map(function (l) { return { c: ST[l[0]][0], t: l[1], n: count(l[0]) }; }),
+      changes: [
+        { model: 'π0.5', k: 'LIBERO Long', effect: 'Same place · still not ranked (other protocol)', a: '92.4', b: '92.6', d: '+0.2', on: true, cb: '#A5B1FF', cf: '#A5B1FF' },
+        { model: 'π0.5', k: 'LIBERO average', effect: 'Follows from Long', a: '96.85', b: '96.9', d: '+0.05', on: false, cb: '#EDE9E04D', cf: 'transparent' }
+      ],
+      conflict: [
+        { id: '2', title: 'OpenVLA-OFT paper', note: 'Their own run of π0 · arXiv v2', who: 'Third-party', whoBg: '#6FB1D61F', whoFg: '#6FB1D6', v: '85.2', bg: '#C99BD00D', rb: '#C99BD0', rf: '#C99BD0' },
+        { id: '3', title: 'openpi README', note: 'π0 authors · commit 7f3c2e1', who: 'Self-reported', whoBg: '#EDE9E014', whoFg: '#B3AEA4', v: '86.0', bg: 'transparent', rb: '#EDE9E04D', rf: 'transparent' }
+      ],
+      health: [H('Oct 7', 9, 1, 0), H('Oct 14', 10, 0, 0), H('Oct 21', 10, 0, 0), H('Oct 28', 8, 2, 0), H('Nov 4', 10, 0, 0), H('Nov 11', 9, 1, 0), H('Nov 18', 10, 0, 0), H('Today', 7, 2, 1)],
+      log: [
+        { d: 'Nov 24', what: 'RoboDojo · OpenVLA 38.0 recorded', who: 'L2 · from run dojo-openvla-1124', st: 'Recorded', bg: '#A5B1FF1F', fg: '#A5B1FF' },
+        { d: 'Nov 21', what: 'LIBERO reproduction · 16 values', who: 'L1 · accepted by Ray Sun', st: 'Accepted', bg: '#86C9A41F', fg: '#86C9A4' },
+        { d: 'Nov 20', what: 'SmolVLA added · 4 values', who: 'Source 4 · accepted by Ray Sun', st: 'Accepted', bg: '#86C9A41F', fg: '#86C9A4' },
+        { d: 'Nov 19', what: 'OpenVLA-OFT paper v1 → v2 · no value changed', who: 'Source 2 · checked automatically', st: 'No change', bg: '#EDE9E014', fg: '#B3AEA4' },
+        { d: 'Nov 18', what: 'GR00T N1.5 parameters 3B', who: 'Source 6 · kept as was by Ray Sun', st: 'Kept', bg: '#EDE9E014', fg: '#B3AEA4' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

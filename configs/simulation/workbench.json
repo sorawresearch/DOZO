@@ -1,0 +1,82 @@
+{
+  "execution": {
+    "gpu_index": 0,
+    "seed": 0,
+    "isaac_timeout_s": 420
+  },
+  "model_sets": {
+    "configured": []
+  },
+  "simulators": [
+    {
+      "id": "isaac",
+      "label": "Isaac Sim",
+      "tasks": [
+        {
+          "id": "yellow_cube_grasp",
+          "label": "Yellow cube grasp",
+          "description": "Use the simulated RoArm-M3 to grasp the cube and measure contact and sustained lift."
+        },
+        {
+          "id": "d455_reconstruction",
+          "label": "D455 workcell reconstruction",
+          "description": "Reconstruct a fresh Jetson RGB-D capture in Isaac and compare the hover target with a second camera observation."
+        }
+      ],
+      "methods": [
+        {
+          "models": "configured",
+          "preset": "isaac-grasp",
+          "id": "agentic_policy_base",
+          "label": "Agentic Policy Base",
+          "tasks": [
+            "yellow_cube_grasp"
+          ]
+        },
+        {
+          "models": "configured",
+          "preset": "isaac-grasp",
+          "id": "open-jaw",
+          "label": "Open-jaw control",
+          "tasks": [
+            "yellow_cube_grasp"
+          ]
+        },
+        {
+          "models": "configured",
+          "preset": "workcell",
+          "label": "Visual target localization",
+          "tasks": [
+            "d455_reconstruction"
+          ],
+          "id": "visual-target"
+        }
+      ]
+    },
+    {
+      "id": "mujoco",
+      "label": "MuJoCo",
+      "tasks": [
+        {
+          "id": "yellow_cube_grasp",
+          "label": "Yellow cube grasp",
+          "description": "Select the cube in the simulator image and measure the lift and finger contacts in MuJoCo."
+        }
+      ],
+      "methods": [
+        {
+          "models": "configured",
+          "preset": "mujoco",
+          "label": "Visual target and grasp controller",
+          "id": "visual-target"
+        },
+        {
+          "models": "configured",
+          "preset": "mujoco",
+          "id": "open-jaw",
+          "label": "Open-jaw control"
+        }
+      ]
+    }
+  ]
+}

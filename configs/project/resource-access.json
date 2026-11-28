@@ -1,0 +1,7 @@
+{
+  "inventory_page_size": 100,
+  "max_upload_bytes": 16777216,
+  "workspace_file_limit": 10000,
+  "workspace_storage_bytes": 1073741824,
+  "max_parallel_uploads": 4
+}

@@ -1,0 +1,70 @@
+name: Research assistant runtime
+on:
+  pull_request:
+    paths:
+      - 'dozo/assistant/**'
+      - 'web/ra_*.py'
+      - 'configs/assistant/**'
+      - 'tests/test_assistant*.py'
+      - 'web/tests/test_ra_api.py'
+      - 'tests/test_world_assistant.py'
+      - 'dozo/scenes/world_skills.py'
+      - 'workbench/src/assistant/**'
+      - 'workbench/tests/assistant.mjs'
+      - 'workbench/tests/retained-operations.mjs'
+      - 'workbench/tests/settings_fixture.py'
+      - 'workbench/tests/assistant-script.json'
+      - 'workbench/tests/arena_fixture.py'
+      - 'scripts/install_research_components.sh'
+      - '.github/workflows/assistant-runtime.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        runtime-node: ['22.19.0', '24']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm --prefix dozo/assistant/runtime ci
+      - run: python dozo/assistant/runtime/upstream.py --checkout "$RUNNER_TEMP/assistant-upstream"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: cmp dozo/assistant/runtime/pi-LICENSE "$RUNNER_TEMP/assistant-upstream/LICENSE"
+      - run: npm --prefix dozo/assistant/runtime run build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.runtime-node }}
+      - run: pip install -r web/access-requirements.txt numpy scipy pillow h5py
+      - run: python -m unittest discover -s tests -p 'test_assistant*.py'
+      - run: python -m unittest discover -s tests -p test_world_assistant.py
+      - run: python -m unittest discover -s web/tests -p test_ra_api.py
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm --prefix dozo/assistant/runtime ci
+      - run: npm --prefix workbench ci
+      - run: pip install -r web/access-requirements.txt numpy scipy pillow h5py
+      - run: make build
+      - run: npx --no-install playwright-core install --with-deps chrome
+        working-directory: workbench
+      - run: PYTHONPATH=. python workbench/tests/arena_fixture.py --assistant-only
+      - run: PYTHONPATH=. python workbench/tests/settings_fixture.py --retained-only

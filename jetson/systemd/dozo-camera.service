@@ -1,0 +1,17 @@
+[Unit]
+Description=DOZO by CyPhAI Labs — RealSense D455 live RGB-D capture
+After=network-online.target
+
+[Service]
+Environment=DOZO_ROOT=/opt/dozo/current
+Type=simple
+User=dozo
+WorkingDirectory=/opt/dozo/current
+ExecStart=/opt/dozo/current/bin/camera-live
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

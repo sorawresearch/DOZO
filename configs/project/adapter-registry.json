@@ -1,0 +1,11 @@
+{
+  "max_manifest_bytes": 1048576,
+  "max_workspace_bytes": 33554432,
+  "max_versions_per_workspace": 256,
+  "max_vector_width": 256,
+  "max_dense_layers": 8,
+  "max_dense_parameters": 65536,
+  "enabled_plugins": [
+    {"id": "radial_step_v1", "distribution": "dozo-radial-step", "version": "1.0.0"}
+  ]
+}

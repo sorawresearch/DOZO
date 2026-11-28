@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "upload_bytes": 134217728,
+  "package_bytes": 268435456,
+  "package_files": 2000,
+  "draft_retention_s": 86400,
+  "draft_sweep_s": 3600,
+  "import_files": 400,
+  "network_timeout_s": 30,
+  "max_metadata_bytes": 16777216,
+  "kinds": {
+    "Robot arm": ["Arm", "Bimanual arms", "Collaborative arm"],
+    "Gripper": ["Parallel gripper", "Dexterous hand", "Suction"],
+    "Humanoid": ["Humanoid", "Legged robot"],
+    "Mobile robot": ["Mobile base", "Mobile manipulator"],
+    "Camera": ["Depth camera", "RGB camera", "Event camera"],
+    "Sensor": ["Lidar", "Force-torque", "IMU", "Tactile"],
+    "Computer": ["Onboard computer", "Workstation", "Controller"],
+    "Other": ["Fixture", "Other"]
+  },
+  "file_suffixes": [
+    ".urdf", ".xml", ".mjcf", ".usd", ".usda", ".usdc", ".gltf", ".glb", ".bin",
+    ".stl", ".dae", ".obj", ".mtl", ".ply", ".msh", ".png", ".jpg", ".jpeg", ".ktx2",
+    ".json", ".yaml", ".yml", ".md", ".txt"
+  ],
+  "suggested_sources": [
+    {"kind": "github", "repository": "google-deepmind/mujoco_menagerie", "label": "MuJoCo Menagerie", "formats": ["MJCF"]},
+    {"kind": "huggingface", "repository": "datasets/nvidia/simready-assets", "label": "NVIDIA SimReady assets", "formats": ["USD"]}
+  ]
+}

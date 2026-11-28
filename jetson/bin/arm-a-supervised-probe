@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Submit a fresh operator-approved wrist-probe selection to the opt-in local Arm A monitor."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+
+root = Path(__file__).resolve().parents[1]
+os.environ.setdefault("DOZO_ROOT", str(root))
+sys.path.insert(0, str(root / "src"))
+from arm_a_probe import SETTLE_TIMEOUT_S, SOCKET, TOOL
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("result", type=Path, help="Fresh result.json from --arm-a-preview")
+args = parser.parse_args()
+result = json.loads(args.result.read_text())
+if result.get("selected_tool") != TOOL or not result.get("probe_preview"):
+    sys.exit("No eligible wrist probe in the model result")
+if not sys.stdin.isatty() or not SOCKET.is_socket():
+    sys.exit("A supervised terminal and an enabled local Arm A monitor are required")
+if (
+    input("At Arm A with clearance and physical power cut available? Type PROBE A: ")
+    != "PROBE A"
+):
+    sys.exit("Cancelled")
+with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as conn:
+    conn.settimeout(2 * SETTLE_TIMEOUT_S + 6)
+    conn.connect(str(SOCKET))
+    conn.sendall(json.dumps(result["probe_preview"], allow_nan=False).encode())
+    response = json.loads(conn.recv(4096))
+    print(json.dumps(response, indent=2))
+    sys.exit(0 if response.get("ok") else 1)

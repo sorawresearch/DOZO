@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Compare models</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:12px}
+.seg>*{height:28px;padding:0 11px;border:0;border-radius:9px;background:transparent;color:#B3AEA4;font:500 13px/1 Figtree,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.seg>.on{background:#292826;color:#EDE9E0}
+.h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;min-height:64px;border-bottom:1px solid #EDE9E017}
+.chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:999px;font:500 12px/1 Figtree,sans-serif;white-space:nowrap}
+.g4{display:grid;grid-template-columns:minmax(180px,1fr) repeat(3,minmax(0,1fr));gap:12px;align-items:center;padding:9px 20px;border-top:1px solid #EDE9E00D}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="arena" hint-size="248px,980px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 48px; display: flex; flex-direction: column; gap: 16px">
+    <dc-import name="ArenaNav" a="compare" d="Up to four models suite by suite, with intervals, hardware fit and specifications." cmp="3" rev="49" hint-size="1128px,118px"></dc-import>
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px">
+      <span style="font-size: 13px; color: #8E8980">Comparing</span>
+      <sc-for list="{{ ms }}" as="m" hint-placeholder-count="3">
+        <span style="height: 32px; padding: 0 6px; border: 1px solid {{ m.c }}66; border-radius: 10px; background: {{ m.c }}14; display: inline-flex; align-items: center; gap: 8px"><dc-import name="ArenaMark" f="{{ m.f }}" s="24" hint-size="24px,24px"></dc-import><span style="font-size: 13px; font-weight: 500">{{ m.name }}</span><dc-import name="Icon" n="close" s="14" w="2" c="#8E8980" hint-size="14px,14px"></dc-import></span>
+      </sc-for>
+      <button class="btn"><dc-import name="Icon" n="plus" s="16" w="2" hint-size="16px,16px"></dc-import>Add model</button>
+      <div style="flex: 1 1 0"></div>
+      <button class="btn"><dc-import name="Icon" n="link" s="16" hint-size="16px,16px"></dc-import>Copy link</button>
+    </div>
+
+    <section style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 14px; padding: 12px 16px; border-radius: 12px; background: #6FB1D60F; border: 1px solid #6FB1D640">
+      <dc-import name="Icon" n="info" s="16" c="#6FB1D6" hint-size="16px,16px"></dc-import>
+      <div style="flex: 1 1 600px; display: flex; flex-direction: column; gap: 4px; font-size: 13px">
+        <span><b style="font-weight: 600">Same protocol for all three:</b> <span style="color: #B3AEA4">fine-tuned on each LIBERO suite, 50 episodes × 10 tasks per suite. All three read language, a third-person and a wrist camera, and proprioception.</span></span>
+        <span style="color: #B3AEA4">π0's published numbers are a third-party run (source 2). π0.5 cannot be added here: it was trained once on all four suites.</span>
+      </div>
+    </section>
+
+    <section style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+      <sc-for list="{{ ms }}" as="m" hint-placeholder-count="3">
+        <div class="card" style="position: relative; overflow: hidden; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; background: radial-gradient(420px 160px at 0% 0%, {{ m.c }}29, transparent 70%), #181716">
+          <span style="position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, {{ m.c }}, {{ m.c }}00)"></span>
+          <div style="display: flex; align-items: center; gap: 12px">
+            <dc-import name="ArenaMark" f="{{ m.f }}" s="36" hint-size="36px,36px"></dc-import>
+            <div style="display: flex; flex-direction: column; flex: 1 1 0; min-width: 0"><span style="font-size: 16px; font-weight: 600">{{ m.name }}</span><span class="lbl">{{ m.fam }} · {{ m.params }}</span></div>
+            <span class="m" style="font-size: 12px; color: #8E8980">{{ m.rank }}</span>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
+            <span style="display: flex; flex-direction: column"><span class="lbl">Published average</span><span class="m" style="font-size: 24px; line-height: 30px; color: {{ m.c }}">{{ m.avg }}<span class="lbl" style="font-size: 11px"> ± {{ m.ci }}</span></span></span>
+            <span style="display: flex; flex-direction: column"><span class="lbl">Ours · L1</span><span class="m" style="font-size: 24px; line-height: 30px; color: #C3CBFF">{{ m.ours }}<span class="lbl" style="font-size: 11px"> {{ m.gap }}</span></span></span>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px">
+            <sc-for list="{{ m.fit }}" as="x" hint-placeholder-count="3"><span class="chip" style="background: {{ x.bg }}; color: {{ x.fg }}">{{ x.t }}</span></sc-for>
+          </div>
+        </div>
+      </sc-for>
+    </section>
+
+    <section class="card" style="padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px"><h2 class="h2">Suite by suite</h2><div class="seg"><button class="on">LIBERO</button><button>RoboDojo · ours</button><button>Real robot · ours</button></div><div class="seg"><button class="on">Both</button><button>Published</button><button>Ours</button></div><div style="flex: 1 1 0"></div>
+        <span style="display: inline-flex; gap: 12px" class="lbl"><sc-for list="{{ ms }}" as="m" hint-placeholder-count="3"><span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 9px; height: 9px; border-radius: 999px; background: {{ m.c }}"></span>{{ m.name }}</span></sc-for></span></div>
+      <span class="lbl" style="margin-top: -2px">Dots with 95% intervals on one 70–100% axis · a model is ahead only where its interval clears the others</span>
+      <sc-for list="{{ rows }}" as="r" hint-placeholder-count="6">
+        <div style="display: grid; grid-template-columns: 170px 1fr 220px; gap: 16px; align-items: center; min-height: 46px; border-top: 1px solid #EDE9E00D; background: {{ r.bg }}">
+          <span style="display: flex; flex-direction: column"><span style="font-weight: {{ r.fw }}; color: {{ r.fc }}">{{ r.k }}</span><span class="lbl" style="font-size: 11px">{{ r.d }}</span></span>
+          <span style="position: relative; height: 30px; background: linear-gradient(90deg, #EDE9E00A 1px, transparent 1px) 0 0 / 16.66% 100%">
+            <sc-for list="{{ r.dots }}" as="d" hint-placeholder-count="3">
+              <span style="position: absolute; top: {{ d.top }}; left: {{ d.l }}; width: {{ d.w }}; height: 2px; background: {{ d.c }}88"></span>
+              <span title="{{ d.tip }}" style="position: absolute; top: {{ d.dt }}; left: {{ d.x }}; width: 11px; height: 11px; margin-left: -5.5px; border-radius: 999px; background: {{ d.fill }}; border: 2px solid {{ d.c }}; box-shadow: 0 0 10px {{ d.glow }}"></span>
+            </sc-for>
+          </span>
+          <span style="font-size: 12px; color: {{ r.vc }}">{{ r.verdict }}</span>
+        </div>
+      </sc-for>
+      <div style="display: grid; grid-template-columns: 170px 1fr 220px; gap: 16px"><span></span><span class="m lbl" style="display: flex; justify-content: space-between; font-size: 10px"><span>70</span><span>75</span><span>80</span><span>85</span><span>90</span><span>95</span><span>100</span></span><span></span></div>
+    </section>
+
+    <section style="display: grid; grid-template-columns: minmax(420px, 1fr) minmax(420px, 1.2fr); gap: 12px; align-items: start">
+      <div class="card" style="overflow: hidden">
+        <div style="display: flex; align-items: baseline; gap: 12px; padding: 14px 20px"><h2 class="h2">Hardware fit</h2><span class="lbl">Memory needed · state on each computer</span></div>
+        <div class="g4 lbl" style="padding-top: 6px; padding-bottom: 6px; grid-template-columns: minmax(150px, 1fr) repeat(3, minmax(0, 1fr))"><span></span><sc-for list="{{ ms }}" as="m" hint-placeholder-count="3"><span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 999px; background: {{ m.c }}"></span>{{ m.short }}</span></sc-for></div>
+        <sc-for list="{{ hw }}" as="h" hint-placeholder-count="5">
+          <div class="g4" style="grid-template-columns: minmax(150px, 1fr) repeat(3, minmax(0, 1fr))"><span style="display: flex; flex-direction: column"><span style="font-size: 13px">{{ h.k }}</span><span class="lbl" style="font-size: 11px">{{ h.d }}</span></span>
+            <sc-for list="{{ h.v }}" as="v" hint-placeholder-count="3"><span style="display: flex; flex-direction: column; gap: 3px"><span class="m" style="font-size: 12px">{{ v.t }}</span><span class="chip" style="align-self: flex-start; height: 18px; font-size: 11px; background: {{ v.bg }}; color: {{ v.fg }}">{{ v.s }}</span></span></sc-for>
+          </div>
+        </sc-for>
+        <div class="lbl" style="padding: 10px 20px 14px; border-top: 1px solid #EDE9E00D">π0 figures are lower bounds stated by its authors, so a fit near the limit is marked Unclear. The others are estimates from parameter count.</div>
+      </div>
+
+      <div class="card" style="overflow: hidden">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 14px 20px"><h2 class="h2" style="flex: 1 1 0">Specifications</h2><label style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #B3AEA4; cursor: pointer"><input type="checkbox" style="accent-color: #A5B1FF; width: 16px; height: 16px">Only differences</label></div>
+        <sc-for list="{{ specs }}" as="r" hint-placeholder-count="10">
+          <div class="g4"><span style="color: #B3AEA4; font-size: 13px">{{ r.k }}</span>
+            <sc-for list="{{ r.v }}" as="v" hint-placeholder-count="3"><span style="display: flex; flex-direction: column; gap: 1px"><span style="font-size: 13px; color: {{ v.fg }}; font-weight: {{ v.fw }}">{{ v.t }}</span><span class="m lbl" style="font-size: 10px">{{ v.p }}</span></span></sc-for>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+
+    <section class="card" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; border-color: #EDE9E02E">
+      <div style="display: flex; align-items: center; gap: 10px"><dc-import name="Icon" n="info" s="16" c="#B3AEA4" hint-size="16px,16px"></dc-import><h2 class="h2">Reading this comparison</h2><span class="lbl">Written from the values above; ties are within the 95% interval</span></div>
+      <sc-for list="{{ notes }}" as="n" hint-placeholder-count="3">
+        <div style="display: flex; gap: 10px; align-items: baseline"><span style="width: 6px; height: 6px; border-radius: 999px; background: {{ n.c }}; flex: none; transform: translateY(-2px)"></span><span style="color: #B3AEA4"><span style="color: #EDE9E0; font-weight: 600">{{ n.h }}</span> {{ n.t }}</span></div>
+      </sc-for>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1820}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Example values; each comes from the source shown on the leaderboard.
+    var ci = function (v, n) { var p = v / 100; return 196 * Math.sqrt(p * (1 - p) / n); };
+    var M = [
+      { f: 'stanford', name: 'OpenVLA-OFT', short: 'OFT', fam: 'Stanford', params: '7.5B', c: '#E39A72', lib: [97.6, 98.4, 97.9, 94.5], avg: 97.1, ours: 96.0, rank: '#1' },
+      { f: 'pi', name: 'π0', short: 'π0', fam: 'Physical Intelligence', params: '3.3B', c: '#C99BD0', lib: [96.8, 98.8, 95.8, 85.2], avg: 94.2, ours: 92.8, rank: '#2' },
+      { f: 'hf', name: 'SmolVLA', short: 'SmolVLA', fam: 'Hugging Face', params: '0.45B', c: '#D8C07E', lib: [90.0, 96.0, 92.0, 71.0], avg: 87.3, ours: 82.6, rank: '=3' }
+    ];
+    var ST = { y: ['Fits', '#86C9A41F', '#86C9A4'], t: ['Tight', '#E0B86524', '#E0B865'], u: ['Unclear', '#EDE9E014', '#B3AEA4'], n: ['Does not fit', '#EC807924', '#EC8079'] };
+    var chipFit = { 'OpenVLA-OFT': [['Inference fits', 'y'], ['LoRA unclear', 'u'], ['Full: no', 'n']], 'π0': [['Inference fits', 'y'], ['LoRA unclear', 'u'], ['Full: no', 'n']], 'SmolVLA': [['Inference fits', 'y'], ['LoRA fits', 'y'], ['Full fits', 'y']] };
+    var X = function (v) { return ((v - 70) / 30 * 100) + '%'; };
+    var ms = M.map(function (m) {
+      var g = m.ours - m.avg;
+      return Object.assign({}, m, { avg: m.avg.toFixed(1), ci: ci(m.avg, 2000).toFixed(1), ours: m.ours.toFixed(1), gap: (g >= 0 ? '+' : '−') + Math.abs(g).toFixed(1),
+        fit: chipFit[m.name].map(function (x) { var s = ST[x[1]]; return { t: x[0], bg: s[1], fg: s[2] }; }) });
+    });
+    // Who is ahead in a suite: a model whose interval clears every other model's.
+    var verdict = function (vals, n) {
+      var lo = vals.map(function (v) { return v - ci(v, n); }), hi = vals.map(function (v) { return v + ci(v, n); });
+      var leader = -1;
+      vals.forEach(function (v, i) { if (vals.every(function (w, j) { return j === i || lo[i] > hi[j]; })) leader = i; });
+      if (leader >= 0) return [M[leader].name + ' ahead', M[leader].c];
+      var top = vals.indexOf(Math.max.apply(null, vals));
+      var tiedWith = vals.map(function (w, j) { return j !== top && hi[j] >= lo[top] ? M[j].name : null; }).filter(Boolean);
+      var behind = vals.map(function (w, j) { return j !== top && hi[j] < lo[top] ? M[j].name : null; }).filter(Boolean);
+      return [M[top].name + ' and ' + tiedWith.join(', ') + ' tied' + (behind.length ? ' · ' + behind.join(', ') + ' behind' : ''), '#B3AEA4'];
+    };
+    var row = function (k, d, vals, n, ours) {
+      var v = verdict(vals, n);
+      return { k: k, d: d, verdict: v[0], vc: v[1], bg: ours ? '#A5B1FF08' : 'transparent', fw: ours || k === 'Average' ? 600 : 400, fc: ours ? '#C3CBFF' : '#EDE9E0',
+        dots: vals.map(function (x, i) {
+          var c = ci(x, n), m = M[i];
+          return { x: X(x), l: X(x - c), w: (2 * c / 30 * 100) + '%', c: m.c, top: (6 + i * 8) + 'px', dt: (1 + i * 8) + 'px', fill: ours ? m.c : '#181716', glow: ours ? m.c + '66' : 'transparent', tip: m.name + ' · ' + x.toFixed(1) + ' ± ' + c.toFixed(1) };
+        }) };
+    };
+    var suites = ['Spatial', 'Object', 'Goal', 'Long'];
+    var rows = suites.map(function (s, i) { return row(s, 'published · 500 episodes', M.map(function (m) { return m.lib[i]; }), 500); });
+    rows.push(row('Average', 'published · 2,000 episodes', M.map(function (m) { return m.avg; }), 2000));
+    rows.push(row('Average · ours', 'L1 · 2,000 episodes · 3 seeds', M.map(function (m) { return m.ours; }), 2000, true));
+    var H = function (t, s) { var x = ST[s]; return { t: t, s: x[0], bg: x[1], fg: x[2] }; };
+    var V = function (vals, bestIdx, prov) { return vals.map(function (t, i) { return { t: t, p: prov ? prov[i] : '', fg: i === bestIdx ? '#EDE9E0' : '#B3AEA4', fw: i === bestIdx ? 600 : 400 }; }); };
+    return {
+      ms: ms, rows: rows,
+      hw: [
+        { k: 'Inference', d: 'Simulation Computer · 24 GB', v: [H('≈ 16 GB', 'y'), H('> 8 GB', 'y'), H('≈ 2 GB', 'y')] },
+        { k: 'LoRA fine-tune', d: 'Simulation Computer · 24 GB', v: [H('≈ 23 GB', 'u'), H('> 22.5 GB', 'u'), H('≈ 8 GB', 'y')] },
+        { k: 'Full fine-tune', d: 'Simulation Computer · 24 GB', v: [H('≈ 120 GB', 'n'), H('> 70 GB', 'n'), H('≈ 12 GB', 'y')] },
+        { k: 'Inference · bf16', d: 'Onboard Computer · 64 GB', v: [H('≈ 16 GB', 'y'), H('> 8 GB', 'y'), H('≈ 2 GB', 'y')] },
+        { k: 'Inference · 4-bit', d: 'Onboard Computer · 64 GB', v: [H('≈ 6 GB', 'y'), H('≈ 3 GB', 'y'), H('≈ 1 GB', 'y')] }
+      ],
+      specs: [
+        { k: 'Parameters', v: V(['7.5B', '3.3B', '0.45B'], 2, ['stated · 2', 'stated · 2', 'stated · 4']) },
+        { k: 'Inputs', v: V(['Language · 3rd-person + wrist · proprio', 'Language · 3rd-person + wrist · proprio', 'Language · 3rd-person + wrist · proprio'], -1) },
+        { k: 'Arms', v: V(['Single', 'Single and bimanual', 'Single'], -1) },
+        { k: 'Action output', v: V(['Parallel decoding · chunks', 'Flow matching · chunks', 'Flow matching · chunks'], -1) },
+        { k: 'Evaluated checkpoints', v: V(['4 · one per suite', '4 · one per suite', '4 · one per suite'], -1, ['source 2', 'source 2 · third-party', 'source 4']) },
+        { k: 'Control rate · ours', v: V(['7.1 Hz', '9.4 Hz', '28 Hz'], 2, ['L1', 'L1', 'L1']) },
+        { k: 'Control rate · onboard', v: V(['2.4 Hz · 4-bit', '4.0 Hz · 4-bit', '12 Hz · bf16'], 2, ['measured', 'measured', 'measured']) },
+        { k: 'License', v: V(['MIT', 'Apache-2.0', 'Apache-2.0'], -1) },
+        { k: 'First published', v: V(['Feb 2025', 'Oct 2024', 'Jun 2025'], -1) },
+        { k: 'Suites ahead', v: V(['Long', '—', '—'], 0, ['beyond the interval', '', '']) }
+      ],
+      notes: [
+        { c: '#E39A72', h: 'OpenVLA-OFT is ahead only on LIBERO Long.', t: 'On Spatial, Object and Goal its interval overlaps π0’s, so those suites are ties.' },
+        { c: '#D8C07E', h: 'SmolVLA is behind the leaders on every suite,', t: 'by 2.8 points on Object and up to 23.5 on Long. It is the only one of the three that fine-tunes, LoRA or full, on the Simulation Computer.' },
+        { c: '#C99BD0', h: 'For the Onboard Computer,', t: 'only SmolVLA reaches 10 Hz in our measurements; OFT and π0 need 4-bit weights and still run below 5 Hz.' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

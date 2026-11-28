@@ -1,0 +1,8 @@
+{
+  "units": "metres",
+  "transform_convention": "T_color_optical_urdf_root maps URDF root coordinates into D455 color optical coordinates",
+  "arms": {
+    "arm_A": null,
+    "arm_B": null
+  }
+}

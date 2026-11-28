@@ -1,0 +1,20 @@
+{
+  "schema":"dozo.world-learning.protocol.v1",
+  "task":"roarm.grasp-yellow-cube-hold.v1",
+  "engine":"mujoco",
+  "seed":261132,
+  "base_examples":3,
+  "development_layouts":8,
+  "corrective_examples":7,
+  "heldout_layouts":8,
+  "integrated_layouts":6,
+  "repetitions":2,
+  "base_radius_m":[0.0,0.0],
+  "radius_m":[0.012,0.023],
+  "image_size_px":[320,240],
+  "feature_ridge":0.015,
+  "corrective_jitter_m":0.001,
+  "replay_stride":2,
+  "skill_minimum_dev_success_fraction":0.75,
+  "extended_hold_s":0.5
+}

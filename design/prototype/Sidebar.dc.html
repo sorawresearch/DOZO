@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DOZO sidebar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<nav aria-label="Primary" style="box-sizing: border-box; width: 100%; min-height: 980px; background: #141312; color: #B3AEA4; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px; padding: 16px 12px; display: flex; flex-direction: column; gap: 20px">
+
+  <div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 4px 6px">
+    <dc-import name="Mark" s="28" v="plain" hint-size="28px,28px"></dc-import>
+    <div style="display: flex; flex-direction: column; flex: 1 1 0; min-width: 0">
+      <span style="font-size: 15px; line-height: 18px; font-weight: 700; letter-spacing: 0.04em; color: #EDE9E0">DOZO</span>
+      <span style="font-size: 11px; line-height: 14px; color: #8E8980">CyPhAI Labs</span>
+    </div>
+    <button aria-label="Collapse sidebar" style="width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: #8E8980; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer"><dc-import name="Icon" n="panel" s="16" hint-size="16px,16px"></dc-import></button>
+  </div>
+
+  <button style="height: 36px; border: 1px solid #EDE9E017; border-radius: 12px; background: #181716; color: #8E8980; font-family: inherit; font-size: 13px; display: flex; align-items: center; gap: 8px; padding: 0 10px; cursor: pointer; text-align: left">
+    <dc-import name="Icon" n="search" s="16" hint-size="16px,16px"></dc-import>
+    <span style="flex: 1 1 0">Search runs, datasets…</span>
+    <span style="font-family: 'JetBrains Mono', Menlo, monospace; font-size: 11px; border: 1px solid #EDE9E017; border-radius: 6px; padding: 0 5px; line-height: 18px">⌘K</span>
+  </button>
+
+  <a href="RAChat.dc.html" style="height: 40px; border-radius: 12px; display: flex; align-items: center; gap: 10px; padding: 0 10px; margin-top: -8px; text-decoration: none; font-weight: 600; background: {{ raBg }}; color: #EDE9E0; box-shadow: inset 0 0 0 1px {{ raRing }}">
+    <span style="display: inline-flex; width: 24px; height: 24px; border-radius: 8px; align-items: center; justify-content: center; background: linear-gradient(135deg, #A5B1FF, #6F7BD9); color: #151412"><svg width="18" height="18" viewBox="0 0 96 96" fill="none" aria-hidden="true"><path d="M39 8H63A11 11 0 0 1 74 19V31A11 11 0 0 1 63 42H39A11 11 0 0 1 28 31V19A11 11 0 0 1 39 8ZM51 42V56L30 70V86M16 87H44" stroke="#151412" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"></path><path d="M43 19H47V31H43ZM59 19H63V31H59Z" fill="#151412" stroke="#151412" stroke-width="4" stroke-linejoin="round"></path><rect x="58" y="74" width="13" height="13" rx="3" fill="#EDE9E0"></rect></svg></span>
+    <span style="flex: 1 1 0">Research assistant</span>
+    <span style="font-family: 'JetBrains Mono', Menlo, monospace; font-size: 11px; font-weight: 400; color: #8E8980; border: 1px solid #EDE9E017; border-radius: 6px; padding: 0 5px; line-height: 18px">⌘J</span>
+  </a>
+
+  <div style="display: flex; flex-direction: column; gap: 18px; flex: 1 1 auto">
+    <sc-for list="{{ groups }}" as="g" hint-placeholder-count="5">
+      <div style="display: flex; flex-direction: column; gap: 2px">
+        <span style="font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #8E8980; padding: 0 10px 6px">{{ g.title }}</span>
+        <sc-for list="{{ g.items }}" as="it" hint-placeholder-count="3">
+          <a href="{{ it.href }}" style="height: 36px; border-radius: 10px; display: flex; align-items: center; gap: 10px; padding: 0 10px; text-decoration: none; font-weight: 500; background: {{ it.bg }}; color: {{ it.fg }}">
+            <span style="display: inline-flex; color: {{ it.ic }}"><dc-import name="Icon" n="{{ it.icon }}" s="18" hint-size="18px,18px"></dc-import></span>
+            <span style="flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ it.label }}</span>
+            <sc-if value="{{ it.count }}" hint-placeholder-val="{{ false }}">
+              <span style="display: inline-flex; align-items: center; gap: 5px; font-family: 'JetBrains Mono', Menlo, monospace; font-size: 11px; color: #A5B1FF; background: #A5B1FF24; border-radius: 999px; padding: 0 7px; line-height: 18px"><span style="width: 5px; height: 5px; border-radius: 999px; background: #A5B1FF"></span>{{ it.count }}</span>
+            </sc-if>
+          </a>
+        </sc-for>
+      </div>
+    </sc-for>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 8px">
+    <div style="border: 1px solid #EDE9E017; border-radius: 12px; background: #181716; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; line-height: 16px">
+      <div style="display: flex; align-items: center; gap: 8px"><span style="width: 7px; height: 7px; border-radius: 999px; background: #86C9A4; flex: none"></span><span style="flex: 1 1 0; color: #EDE9E0">Onboard Computer</span><span style="font-family: 'JetBrains Mono', Menlo, monospace; color: #8E8980">4/4</span></div>
+      <div style="display: flex; align-items: center; gap: 8px"><span style="width: 7px; height: 7px; border-radius: 999px; background: #86C9A4; flex: none"></span><span style="flex: 1 1 0; color: #EDE9E0">Simulation Computer</span><span style="font-family: 'JetBrains Mono', Menlo, monospace; color: #8E8980">GPU ready</span></div>
+    </div>
+    <a href="Settings.dc.html" style="height: 36px; border-radius: 10px; display: flex; align-items: center; gap: 10px; padding: 0 10px; text-decoration: none; font-weight: 500; background: {{ setBg }}; color: {{ setFg }}">
+      <dc-import name="Icon" n="sliders" s="18" hint-size="18px,18px"></dc-import>
+      <span style="flex: 1 1 0">Settings</span>
+    </a>
+    <div style="display: flex; align-items: center; gap: 10px; padding: 6px 10px">
+      <span style="width: 24px; height: 24px; border-radius: 999px; background: #292826; color: #EDE9E0; font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center; flex: none">RS</span>
+      <span style="flex: 1 1 0; min-width: 0; color: #EDE9E0; font-size: 13px">Ray Sun</span>
+      <span style="font-size: 11px; color: #8E8980; border: 1px solid #EDE9E017; border-radius: 999px; padding: 0 7px; line-height: 18px">Operator</span>
+    </div>
+  </div>
+</nav>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","default":"training","options":["ra","spatial","depth","hardware","simulation","runs","data","annotate","augment","training","metrics","jobs","benchmarks","compare","arena","models","settings"]},"$preview":{"width":248,"height":1138}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var active = this.props.active || 'training';
+    var mk = function (id, label, icon, href, count) {
+      var on = id === active;
+      return { id: id, label: label, icon: icon, href: href, count: count || '', bg: on ? '#201F1D' : 'transparent', fg: on ? '#EDE9E0' : '#B3AEA4', ic: on ? '#A5B1FF' : 'inherit' };
+    };
+    return {
+      raBg: active === 'ra' ? 'linear-gradient(90deg, #A5B1FF24, #A5B1FF0A)' : '#A5B1FF0F',
+      raRing: active === 'ra' ? '#A5B1FF66' : '#A5B1FF26',
+      setBg: active === 'settings' ? '#201F1D' : 'transparent',
+      setFg: active === 'settings' ? '#EDE9E0' : '#B3AEA4',
+      groups: [
+        { title: 'Workcell', items: [
+          mk('spatial', 'Spatial', 'spatial', 'Workcell.dc.html'),
+          mk('depth', 'Depth camera', 'depth', 'Depth.dc.html'),
+          mk('hardware', 'Hardware', 'arm', 'HWLibrary.dc.html', '4')
+        ] },
+        { title: 'Experiments', items: [
+          mk('simulation', 'Simulation', 'sim', 'Simulation.dc.html', '1'),
+          mk('runs', 'Run history', 'history', 'Runs.dc.html')
+        ] },
+        { title: 'Data', items: [
+          mk('data', 'Datasets', 'data', 'Data.dc.html'),
+          mk('annotate', 'Annotation', 'edit', 'Annotate.dc.html', '35'),
+          mk('augment', 'Augmentation', 'wand', 'Augment.dc.html')
+        ] },
+        { title: 'Training', items: [
+          mk('training', 'Overview', 'curve', 'Training.dc.html'),
+          mk('metrics', 'Metrics', 'bars', 'Metrics.dc.html'),
+          mk('jobs', 'Manage runs', 'queue', 'Job.dc.html', '2')
+        ] },
+        { title: 'Evaluation', items: [
+          mk('benchmarks', 'Benchmarks', 'gauge', 'Benchmarks.dc.html'),
+          mk('compare', 'Compare', 'compare', 'Compare.dc.html'),
+          mk('arena', 'Model arena', 'podium', 'ArenaMatrix.dc.html'),
+          mk('models', 'Checkpoints', 'checkpoint', 'Models.dc.html')
+        ] }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

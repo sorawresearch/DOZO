@@ -1,0 +1,423 @@
+// Exercise capture import and immutable variants using the actual disposable gateway.
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+import { choose } from "./controls.mjs";
+import { signInFixture } from "./gateway-login.mjs";
+
+const { research: origin } = JSON.parse(process.argv[2]);
+assert.equal(new URL(origin).hostname, "127.0.0.1");
+const browser = await chromium.launch({
+  channel: "chrome",
+  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+});
+try {
+  const context = await browser.newContext({ viewport: { width: 1300, height: 860 } });
+  await signInFixture(context, origin);
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  async function openTransfer() {
+    // The fixture also exercises persistent connectivity notices. Keyboard entry works
+    // when a notice occupies the upper-right corner of the scene header.
+    const opener = button("World transfer");
+    await opener.waitFor();
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("button")].some(
+        (b) => b.textContent.trim() === "World transfer" && !b.disabled,
+      ),
+    );
+    await opener.focus();
+    await opener.press("Enter");
+  }
+  await page.goto(origin + "/workbench/?studio=scene#simulation");
+  const dialog = page.getByRole("dialog", { name: "World transfer" });
+  await openTransfer();
+  await dialog.getByRole("link", { name: "Experiment walkthrough" }).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "The beginner entry must fit a narrow screen.");
+  await button("Load example layout").click();
+  await page.setViewportSize({ width: 1300, height: 860 });
+  await page.getByText(/Example layout loaded/).waitFor().catch(async error => {
+    const detail = await dialog.locator('[role="alert"], .banner, .error').allTextContents();
+    throw new Error("Example layout did not load. " + detail.join(" "), {cause:error});
+  });
+  await button("Save scene").click();
+  await page.waitForURL((url) => url.searchParams.has("scene"));
+  await openTransfer();
+  await button("Use simulated capture").click();
+  await button("Create transfer experiment").click();
+  await dialog.getByText(/worlds accepted by geometry checks/).waitFor();
+  await button("Capture").click();
+  await dialog.getByText("simulated surface match", { exact: true }).waitFor();
+  await page.goto(origin + "/workbench/?studio=scene#simulation");
+  await button("Place RoArm-M3").click();
+  await button("Place Yellow cube").click();
+  await page.getByLabel("Position X", { exact: true }).fill("0.25");
+  await page.getByLabel("Position X", { exact: true }).press("Enter");
+  await page.getByLabel("Scene name", { exact: true }).fill("Transfer workcell");
+  await button("Save scene").click();
+  await page.waitForURL((url) => url.searchParams.has("scene"));
+  const reference = new URL(page.url()).searchParams.get("scene");
+  await openTransfer();
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4dZAH" + "AARQAbjjXsZAAAAAAElFTkSuQmCC";
+  await button("Use simulated capture").click();
+  await button("Create transfer experiment").click();
+  await dialog.getByText(/The simulated capture belongs to the example layout/).waitFor();
+  await button("Use my own capture").click();
+  const metadata = {
+    origin: "simulated",
+    device_id: "fixture-camera",
+    captured_at: "2026-11-26T12:00:00Z",
+    intrinsics: [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ],
+  };
+  await dialog.getByLabel("Capture metadata (.json)").setInputFiles({
+    name: "capture.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(metadata)),
+  });
+  await dialog
+    .getByLabel("RGB PNG", { exact: true })
+    .setInputFiles({ name: "camera.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  await dialog.getByLabel("Variants", { exact: true }).fill("1");
+  await dialog.getByLabel("XY offset limit (m)").fill("0.01");
+  await button("Create transfer experiment").click();
+  await dialog.getByText("2 of 2 worlds accepted", { exact: false }).waitFor();
+  const family = new URL(page.url()).searchParams.get("worldExperiment");
+  assert.match(family, /^world-family-[a-f0-9]{64}$/);
+  if (process.env.DOZO_WORLD_SCREENSHOT) await dialog.screenshot({ path: process.env.DOZO_WORLD_SCREENSHOT });
+  await button("Capture").click();
+  const photo = dialog.getByAltText("Archived reference capture");
+  await photo.waitFor();
+  await page.waitForFunction(
+    () => document.querySelector('img[alt="Archived reference capture"]')?.naturalWidth === 1,
+  );
+  await dialog.getByText("linked only", { exact: true }).waitFor();
+  const placeMeasured = () => button("Create reference from measured position");
+  assert.equal(await placeMeasured().count(), 0, "Image-only and simulated captures have no placement action.");
+  await button("Worlds").click();
+  await choose(dialog.getByRole("combobox", { name: "World", exact: true }), "variant-001");
+  const published = page.waitForResponse(
+    (r) => r.url().endsWith("/materialize") && r.request().method() === "POST",
+  );
+  await button("Save as scene revision").click();
+  const response = await published;
+  assert.equal(response.status(), 200, await response.text());
+  await button("Open scene & demonstrations")
+    .waitFor({ timeout: 10000 })
+    .catch(async (e) => {
+      const raw = await (await page.request.get(origin + "/api/scenes/worlds/" + family)).json();
+      throw Error(e.message + " receipts=" + JSON.stringify(raw.events) + " dialog=" + (await dialog.innerText()));
+    });
+  await button("Open scene & demonstrations").click();
+  await page.waitForURL(
+    (url) => url.searchParams.get("scene") !== reference && url.searchParams.get("sceneFamily") === family,
+  );
+  const variation = new URL(page.url()).searchParams.get("scene");
+  assert.equal(new URL(page.url()).searchParams.get("sceneWorld"), "variant-001");
+  await button("Run open-jaw control").waitFor();
+  let selected;
+  await page.route("**/api/scenes/runs", async (route) => {
+    if (route.request().method() === "GET") return route.continue();
+    selected = route.request().postDataJSON();
+    await route.fulfill({ status: 503, json: { error: "Offline fixture. No GPU was reserved." } });
+  });
+  await button("Run open-jaw control").click();
+  await page.getByText("Offline fixture. No GPU was reserved.").waitFor();
+  assert.deepEqual(
+    {
+      family: selected.family_id,
+      world: selected.world_id,
+      mode: selected.mode,
+      scene: selected.scene_id,
+      task: selected.task_id,
+    },
+    { family, world: "variant-001", mode: "control", scene: variation, task: "roarm.grasp-yellow-cube-hold.v1" },
+  );
+  await page.reload();
+  await openTransfer();
+  assert.equal(
+    new URL(page.url()).searchParams.get("worldExperiment"),
+    family,
+    "Reload must preserve the selected family.",
+  );
+  await dialog
+    .getByText("2 of 2 worlds accepted", { exact: false })
+    .waitFor({ timeout: 10000 })
+    .catch(async (e) => {
+      throw Error(e.message + " " + (await dialog.textContent()));
+    });
+  await button("Evaluation & handover").click();
+  await dialog.getByText(/Real validation: pending/).waitFor();
+  await dialog.getByText(/Record a passing policy evaluation above/).waitFor();
+  assert.ok(await button("Record simulation evaluation").isDisabled());
+  await button("Training").click();
+  await dialog.getByRole("region", { name: "Multi-world training" }).waitFor();
+  assert.ok(await button("Train OpenVLA on selected worlds").isDisabled());
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+
+  // Drive GPU-dependent actions through a transport fixture after checking real storage above.
+  const path = "/api/scenes/worlds/" + family;
+  const detail = await (await context.request.get(origin + path)).json();
+  const base = {
+    engine: "isaac",
+    task_id: "roarm.grasp-yellow-cube-hold.v1",
+    state: "completed",
+    created_at: 12345,
+  };
+  const runs = [
+    ["reference", reference, "1"],
+    ["variant-001", variation, "2"],
+  ].map(([world, scene, suffix]) => ({
+    ...base,
+    id: "scene-run-" + suffix.repeat(32),
+    world_binding: { family_id: family, world_id: world },
+    scene_id: scene,
+    mode: "demonstrate",
+    demonstrations: "archive/" + suffix,
+  }));
+  const evaluation = {
+    ...base,
+    id: "scene-run-" + "3".repeat(32),
+    scene_id: variation,
+    world_binding: { family_id: family, world_id: "variant-001" },
+    mode: "policy",
+    checkpoint_id: "vla-" + "4".repeat(32),
+    checkpoint_digest: "a".repeat(64),
+    metrics: { task_success: true },
+  };
+  const failed = { ...evaluation, id: "scene-run-" + "5".repeat(32), metrics: { task_success: false } };
+  const openJaw = {
+    ...failed,
+    id: "scene-run-" + "6".repeat(32),
+    mode: "control",
+    checkpoint_id: null,
+    checkpoint_digest: null,
+    metrics: {
+      task_success: false,
+      minimum_hold_lift_mm: 0,
+      bilateral_hold_fraction: 0,
+      table_contact_steps: 240,
+      hold_seconds: 1,
+    },
+  };
+  runs.push(evaluation, failed, openJaw);
+  const trainingJobs = [],
+    trainingRequests = [],
+    transferRequests = [];
+  await page.unroute("**/api/scenes/runs");
+  await page.route("**/api/scenes/runs", (r) => r.fulfill({ json: { runs } }));
+  await page.route("**/api/training/vla", (r) =>
+    r.fulfill({
+      json: {
+        revision: "vla",
+        operator: true,
+        runs: trainingJobs,
+        readiness: { ready: true, message: "Ready" },
+        recipes: [{ id: "scene", input: "scene_demonstrations", readiness: { ready: true, message: "Ready" } }],
+        execution: {
+          default_gpu_index: 0,
+          default_wall_time_s: 900,
+          max_wall_time_s: 3600,
+          devices: [{ index: 0, uuid: "fixture", name: "Fixture GPU", memory_mib: 24576, ready: true }],
+        },
+      },
+    }),
+  );
+  await page.route("**/api/training/vla/runs", (r) => {
+    trainingRequests.push(r.request().postDataJSON());
+    return r.fulfill({ json: { id: "fixture-trained-job" } });
+  });
+  await page.route("**/api/hardware/library", (r) =>
+    r.fulfill({
+      json: { devices: [{ id: "fixture-arm", name: "Fixture arm", model_id: "roarm-m3", observation: "arm_A" }] },
+    }),
+  );
+  await page.route("**/api/scenes/runs/" + openJaw.id, (r) => r.fulfill({ json: openJaw }));
+  await page.route("**" + path, (r) => r.fulfill({ json: detail }));
+  for (const kind of ["evaluation", "handover", "physical-trial", "physical-assessment"]) {
+    await page.route("**" + path + "/" + kind, (r) => {
+      const body = r.request().postDataJSON();
+      assert.equal(body.revision, detail.revision);
+      detail.revision++;
+      transferRequests.push({ kind, body });
+      detail.events.push({
+        event: kind.replace("-", "_"),
+        receipt: {
+          world_id: "variant-001",
+          run_id: body.run_id ?? evaluation.id,
+          device_id: "fixture-arm",
+          trial_id: "trace-example",
+          steps_completed: 2,
+          outcome: "interrupted",
+          verdict: body.verdict,
+          note: body.note,
+        },
+      });
+      if (kind === "physical-trial") detail.real_validation = "physical_trace_recorded";
+      return r.fulfill({ json: detail });
+    });
+  }
+  await page.reload();
+  await openTransfer();
+  await button("Training").click();
+  await page
+    .waitForFunction(
+      () =>
+        !document.querySelector('[aria-label="World demonstration"]')?.disabled &&
+        Boolean(document.querySelector('[aria-label="World demonstration"]')),
+      null,
+      { timeout: 10000 },
+    )
+    .catch(async (e) => {
+      const data = await page.evaluate(async (path) => {
+        const family = await (await fetch(path)).json();
+        return {
+          family: family.id,
+          scene: family.scene_id,
+          task: family.task_id,
+          worlds: family.worlds?.map((w) => [w.id, w.accepted]),
+          runs: await (await fetch("/api/scenes/runs")).json(),
+        };
+      }, path);
+      throw Error(e.message + JSON.stringify(data) + (await dialog.innerText()));
+    });
+  await choose(dialog.getByRole("combobox", { name: "World demonstration" }), runs[0].id);
+  await button("Add recording").click();
+  await choose(dialog.getByRole("combobox", { name: "World split" }), "validation");
+  await button("Add recording").click();
+  await button("Train OpenVLA on selected worlds").click();
+  await dialog.getByRole("link", { name: /Open training run/ }).waitFor();
+  trainingJobs.push({
+    id: "fixture-trained-job", created_at: 12345, state: "completed", label: "Fixture world LoRA",
+    has_checkpoint: true, scene_input: { sources: trainingRequests[0].world_sources }
+  });
+  assert.deepEqual(
+    trainingRequests[0].world_sources,
+    runs.slice(0, 2).map((r, i) => ({ ...r.world_binding, run_id: r.id, split: i ? "validation" : "train" })),
+  );
+  await button("Evaluation & handover").click();
+  await page.reload();
+  await dialog.getByRole("button", { name: "Training", exact: true }).click();
+  const restoredJob = dialog.getByRole("link", { name: /Fixture world LoRA/ });
+  await restoredJob.waitFor();
+  assert.equal(new URL(await restoredJob.getAttribute("href")).searchParams.get("job"), "fixture-trained-job");
+  await dialog.getByText(/Checkpoint saved/).waitFor();
+  await button("Evaluation & handover").click();
+  await button("Record simulation evaluation").click();
+  await dialog.getByText("Evaluation recorded.", { exact: true }).waitFor();
+  await choose(dialog.getByRole("combobox", { name: "Physical arm" }), "fixture-arm");
+  await button("Prepare handover package").click();
+  await dialog.getByRole("link", { name: /Handover · fixture-arm/ }).waitFor();
+  await dialog.getByText("Import an operator trial", { exact: true }).click();
+  await dialog.getByLabel("Operator trial JSON").setInputFiles({
+    name: "trial.json",
+    mimeType: "application/json",
+    buffer: Buffer.from('{"trial_id":"trace-example"}'),
+  });
+  await button("Import trial receipt").click();
+  await dialog.getByText(/Operator-imported trial · trace-example/).waitFor();
+  await dialog.getByText("Record physical assessment", { exact: true }).click();
+  await choose(dialog.getByRole("combobox", { name: "Physical outcome" }), "inconclusive");
+  await dialog.getByLabel("Evidence note").fill("Independent fixture image has no visible target.");
+  await dialog
+    .getByLabel("Independent evidence PNG")
+    .setInputFiles({ name: "evidence.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  await button("Save operator assessment").click();
+  await dialog.getByText("Operator-reviewed result · inconclusive").waitFor();
+  assert.deepEqual(
+    transferRequests.map((r) => r.kind),
+    ["evaluation", "handover", "physical-trial", "physical-assessment"],
+  );
+  await choose(dialog.getByRole("combobox", { name: "Completed policy run" }), failed.id);
+  assert.match(await dialog.getByRole("combobox", { name: "Completed policy run" }).innerText(), /Failed/);
+  await button("Record simulation evaluation").click();
+  await dialog.getByText("Evaluation recorded.", { exact: true }).waitFor();
+  assert.ok(await button("Prepare handover package").isDisabled(), "A failed grasp cannot produce a handover.");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button("Worlds").click();
+  assert.ok(
+    await dialog.evaluate((el) => {
+      const body = el.querySelector(".dialog-body");
+      return el.getBoundingClientRect().right <= window.innerWidth && body.scrollWidth <= body.clientWidth + 1;
+    }),
+    "The transfer dialog must fit the mobile viewport.",
+  );
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  const outcomePage = new URL(page.url());
+  outcomePage.searchParams.set("sceneRun", openJaw.id);
+  await page.goto(outcomePage.href);
+  const outcome = page.getByRole("region", { name: "Policy test results" });
+  await outcome.getByText("Open-jaw control confirmed", { exact: true }).waitFor();
+  await outcome.getByText("0.0 mm", { exact: true }).waitFor();
+  const demo = runs[1];
+  await page.route("**/api/scenes/runs/" + demo.id, (r) => r.fulfill({ json: {
+    ...demo,
+    episodes: [91.123, 88.456].map((lift, index) => ({
+      id: "episode_00" + index, split: "train", frames: 100, sha256: "a".repeat(64), url: "/episode.npz",
+      grasp: { task_success: true, minimum_hold_lift_mm: lift, bilateral_hold_fraction: 0.999,
+        table_contact_steps: 0, hold_seconds: 1 },
+    })),
+  } }));
+  outcomePage.searchParams.set("sceneRun", demo.id);
+  await page.goto(outcomePage.href);
+  const demonstrations = page.getByRole("region", { name: "Expert demonstration results" });
+  await demonstrations.getByText("2 of 2 scored grasps passed.").waitFor();
+  await demonstrations.getByText("88.5 mm", { exact: true }).waitFor();
+  assert.equal(await demonstrations.getByRole("link", { name: "Open episode measurements (JSON)" }).getAttribute("href"), demo.demonstrations);
+  assert.equal(await page.getByRole("button", {name: "Fine-tune OpenVLA", exact: true}).count(), 0);
+  await button("Open world training").click();
+  await dialog.getByRole("region", { name: "Multi-world training" }).waitFor();
+  await page.reload();
+  await dialog.getByRole("region", { name: "Multi-world training" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("world"), "variant-001");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await page.route("**/api/scenes/runs/" + failed.id, (r) => r.fulfill({json: failed}));
+  outcomePage.searchParams.set("sceneRun", failed.id);
+  await page.goto(outcomePage.href);
+  await button("Review world evaluation").click();
+  await dialog.getByText("Evaluation recorded.", { exact: true }).waitFor();
+  assert.match(await dialog.getByRole("combobox", { name: "Completed policy run" }).innerText(), /Failed/);
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  // A fabricated transport response checks the optical annotation workflow without accessing a camera.
+  Object.assign(detail.capture, {
+    origin: "measured", depth: { shape: [1, 1] }, target_pixel: [0, 0], robot_device_id: "fixture-arm",
+    calibration_id: "fixture-calibration", camera_serial: "fixture-serial",
+    base_from_color: [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],
+  });
+  await openTransfer();
+  await button("Capture").click();
+  await dialog.getByText("fixture-serial", {exact: true}).waitFor();
+  assert.equal(await placeMeasured().count(), 0, "An older capture without base registration remains inspectable.");
+  await dialog.getByRole("button", {name: "Close", exact: true}).click();
+  detail.capture.base_registration = {schema: "dozo.roarm.base_registration.v1"};
+  await page.reload();
+  const child = { ...detail, id: "world-family-" + "b".repeat(64), measured_parent: { family_id: family } };
+  await page.route("**/api/scenes/worlds/" + child.id, (r) => r.fulfill({json: child}));
+  await page.route("**" + path + "/measured-reference", (r) => {
+    assert.deepEqual(r.request().postDataJSON(), {
+      annotation: "cube_top_face_center", expected_revision: detail.revision,
+    });
+    return r.fulfill({json: {ok: true, family: child, scene: {id: child.scene_id}}});
+  });
+  await openTransfer();
+  await button("Capture").click();
+  await dialog.getByText("0, 0", {exact: true}).waitFor();
+  assert.ok(await placeMeasured().isDisabled());
+  await dialog.getByRole("checkbox", {name: /the centre of the cube’s top face/}).check();
+  await placeMeasured().click();
+  await page.waitForURL(url => url.searchParams.get("worldExperiment") === child.id && url.searchParams.get("world") === "reference");
+  await button("Capture").click();
+  await dialog.getByText("Measured top-face centre", {exact: true}).waitFor();
+  assert.equal(await placeMeasured().count(), 0);
+  assert.deepEqual(errors, []);
+  console.log(
+    "Authenticated loopback sample setup, scene matching, manual capture, geometry checks, materialization, archived image and reload passed. Transport-fixture checks for control, multi-world training history, evaluation, handover, trial and physical assessment passed.",
+  );
+} finally {
+  await browser.close();
+}

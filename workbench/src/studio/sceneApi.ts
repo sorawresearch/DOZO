@@ -1,0 +1,235 @@
+import { readSnapshot } from "../responseCache";
+import { recordHref } from "../research/api";
+
+export type Vec3 = [number, number, number];
+export type Engine = "mujoco" | "isaac";
+export type Asset = {
+  id: string;
+  label: string;
+  kind: "robot" | "box" | "table" | "usd";
+  size_m: Vec3;
+  home_joints_rad?: number[];
+  default_scale?: Vec3;
+  color: string;
+  engines: Engine[];
+  installed: boolean;
+  thumbnail_url?: string;
+  preview_url?: string;
+  material_url?: string;
+  source?: Source;
+};
+export type SceneObject = {
+  color?: string;
+  id: string;
+  asset_id: string;
+  position_m: Vec3;
+  rotation_deg: Vec3;
+  scale: Vec3;
+};
+export type SceneSummary = {
+  id: string;
+  name: string;
+  created_at: number;
+  object_count: number;
+};
+export type SceneFile = {
+  id: string;
+  name: string;
+  folder: string;
+  favorite: boolean;
+  trashed: boolean;
+  version: number;
+  head: string;
+  updated_at: number;
+  object_count: number;
+  revision_count: number;
+  revision_ids: string[];
+  revisions?: (SceneSummary & {size_bytes: number})[];
+};
+export type ReconstructedMeshes = Record<string, {url:string; color:string; collision:string; asset_id:string}>;
+export type SceneRecord = SceneSummary & {
+  reconstructed_meshes?: ReconstructedMeshes;
+  file: SceneFile;
+  objects: SceneObject[];
+  assets: Record<string, Asset>;
+};
+export type Source = {
+  id: string;
+  label: string;
+  repository: string;
+  revision: string;
+  license: string;
+  package: string;
+  entrypoint: string;
+};
+export type Catalog = {
+  operator: boolean;
+  can_manage_assets: boolean;
+  revision: string;
+  assets: Asset[];
+  sources: Source[];
+  limits: {
+    source_page_size: number;
+    thumbnail_tile_edge?: number;
+    preview_selection_delay_ms: number;
+    preview_browser_cache_bytes: number;
+    max_objects: number;
+    max_name_length: number;
+    max_position_m: number;
+    max_rotation_deg: number;
+    min_scale: number;
+    max_scale: number;
+  };
+};
+export type GraspMetrics = {
+  task_success?: boolean | null;
+  minimum_hold_lift_mm?: number;
+  bilateral_hold_fraction?: number;
+  table_contact_steps?: number;
+  hold_seconds?: number;
+};
+export type SceneRun = {
+  id: string;
+  state: string;
+  engine: Engine;
+  mode: "preview" | "demonstrate" | "policy" | "control";
+  robot_id?: string | null;
+  checkpoint_id?: string | null;
+  checkpoint_digest?: string | null;
+  instruction?: string | null;
+  task_id?: string;
+  world_binding?: {family_id:string; world_id:string};
+  trace?: string | null;
+  policy_data?: string | null;
+  policy_log?: string | null;
+  demonstrations_sha256?: string | null;
+  metrics?: GraspMetrics & {
+    policy_steps?: number;
+    tcp_path_length_m?: number;
+    mean_inference_ms?: number;
+    mean_tracking_error_m?: number;
+    max_excursion_m?: number;
+    return_error_m?: number;
+    left_excursion_m?: number;
+  } | null;
+  scene_id: string;
+  scene_revision: string;
+  stage: string;
+  progress: number;
+  created_at: number;
+  updated_at: number;
+  latest_frame: string | null;
+  frame_revision?: string;
+  replay: string | null;
+  demonstrations: string | null;
+  report: string | null;
+  inspection?: string | null;
+  visibility?: string | null;
+  native_scene?: string | null;
+  episodes?: {
+    id: string;
+    split: string;
+    frames: number;
+    sha256: string;
+    url: string;
+    grasp?: GraspMetrics;
+  }[];
+  log: string | null;
+  error: string | null;
+};
+
+export const experimentNames: Record<SceneRun["mode"], string> = {
+  preview: "Physics preview", demonstrate: "Demonstrations", policy: "Policy test", control: "Open-jaw control",
+};
+
+export function policyOutcome(run: SceneRun) {
+  if (run.mode !== "policy" && run.mode !== "control") return "";
+  const passed = run.metrics?.task_success;
+  if (typeof passed === "boolean") {
+    if (run.mode === "control") return passed ? "Unexpected grasp" : "Open-jaw control confirmed";
+    return passed ? "Task passed" : "Task failed";
+  }
+  return run.state === "completed" ? "Task unscored" : "";
+}
+
+export const sceneApi = "/api/scenes";
+export const liveRun = (run: SceneRun) =>
+  run.state === "starting" || run.state === "running";
+export async function sceneRequest<T>(
+  path: string,
+  revision?: string,
+  body?: object,
+  signal?: AbortSignal,
+): Promise<T> {
+  // Discovery and publisher previews may wait for upstream assets; preserve their
+  // caller-controlled lifetime. Local metadata uses the shared, conditional reader.
+  if (body === undefined && !/^\/api\/scenes\/(discover|asset-preview)\?/.test(path)) {
+    return readSnapshot<T>(path, signal);
+  }
+  const response = await fetch(
+    path,
+    body === undefined
+      ? { cache: "no-store", signal }
+      : {
+          method: "POST",
+          signal,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Workcell-Action": "scene",
+            "X-Dozo-Config": revision!,
+          },
+          body: JSON.stringify(body),
+        },
+  );
+  if (!response.ok) {
+    const failure = await response.json().catch(() => null);
+    throw Object.assign(new Error(failure?.error || "HTTP " + response.status), { httpStatus: response.status });
+  }
+  const value = await response.json();
+  if (!value) throw new TypeError("The response was incomplete.");
+  return value;
+}
+export function studioHref(scene?: string, run?: string) {
+  const url = new URL(recordHref("simulation", { studio: "scene" }));
+  url.hash = "simulation";
+  if (scene) url.searchParams.set("scene", scene);
+  if (run) url.searchParams.set("sceneRun", run);
+  return url.href;
+}
+export function onlineLibraryHref() {
+  const url = new URL(studioHref());
+  url.searchParams.set("assets", "online");
+  return url.href;
+}
+
+export type AssetSearch = { repository: string; revision: string; q: string };
+
+export function rememberOnlineLibrary(open: boolean, search?: AssetSearch) {
+  const url = new URL(location.href);
+  if (open) url.searchParams.set("assets", "online");
+  else url.searchParams.delete("assets");
+  if (!open || search) {
+    for (const [key, value] of [
+      ["assetSearch", search?.q], ["assetRepository", search?.repository], ["assetRevision", search?.revision],
+    ] as const) {
+      if (open && value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+  }
+  history.replaceState(history.state, "", url);
+}
+
+export function rememberStudio(scene?: string, run?: string) {
+  const url = new URL(location.href);
+  if (url.searchParams.get("scene") !== (scene || null)) {
+    for (const key of ["worldExperiment", "world", "transfer", "transferTab", "sceneTask", "sceneMode", "sceneFamily", "sceneWorld", "sceneRobot", "sceneTarget"])
+      url.searchParams.delete(key);
+  }
+  for (const [key, value] of [
+    ["scene", scene],
+    ["sceneRun", run],
+  ])
+    if (value) url.searchParams.set(key!, value);
+    else url.searchParams.delete(key!);
+  history.replaceState(history.state, "", url);
+}

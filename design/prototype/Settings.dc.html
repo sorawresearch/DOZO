@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:12px}
+.seg>*{height:28px;padding:0 12px;border:0;border-radius:9px;background:transparent;color:#B3AEA4;font:500 13px/1 Figtree,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.seg>.on{background:#292826;color:#EDE9E0}
+.h2{margin:0;font-size:15px;line-height:22px;font-weight:600}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;min-height:64px;border-bottom:1px solid #EDE9E017}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding:14px 20px;border-top:1px solid #EDE9E010}
+.row>.k{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.in{height:36px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:12px;background:#100F0E;color:#EDE9E0;font:400 13px/1 'JetBrains Mono',monospace;display:inline-flex;align-items:center;gap:8px;min-width:240px}
+.sn{height:36px;border-radius:10px;padding:0 12px;display:flex;align-items:center;gap:10px;font-weight:500;color:#B3AEA4}
+.sn.on{background:#201F1D;color:#EDE9E0}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="settings" hint-size="248px,980px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 56px; display: flex; flex-direction: column; gap: 20px">
+    <header class="top">
+      <h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Settings</h1>
+      <span class="m lbl">settings revision 14 · configs/research/workbench.json</span>
+      <div style="flex: 1 1 0"></div>
+      <dc-import name="Badge" s="readonly" t="Operator access" hint-size="130px,22px"></dc-import>
+    </header>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+      <nav aria-label="Settings sections" style="flex: 1 0 180px; max-width: 220px; display: flex; flex-direction: column; gap: 2px">
+        <a class="sn on" href="#hosts"><dc-import name="Icon" n="signal" s="16" hint-size="16px,16px"></dc-import>Hosts and devices</a>
+        <a class="sn" href="#appearance"><dc-import name="Icon" n="contrast" s="16" hint-size="16px,16px"></dc-import>Appearance</a>
+        <a class="sn" href="#notices"><dc-import name="Icon" n="bell" s="16" hint-size="16px,16px"></dc-import>Notices</a>
+        <a class="sn" href="#research"><dc-import name="Icon" n="flow" s="16" hint-size="16px,16px"></dc-import>Research defaults</a>
+        <a class="sn" href="#access"><dc-import name="Icon" n="lock" s="16" hint-size="16px,16px"></dc-import>Access</a>
+      </nav>
+
+      <div style="flex: 999 1 520px; min-width: 0; max-width: 900px; display: flex; flex-direction: column; gap: 16px">
+        <section class="card" id="hosts" style="overflow: hidden">
+          <div style="padding: 16px 20px"><h2 class="h2">Hosts and devices</h2><span class="lbl">Addresses come from the site configuration. Change them there, then reload.</span></div>
+          <div class="row"><div class="k"><span>Onboard Computer</span><span class="lbl">Jetson AGX Orin · workcell monitor, camera and arm telemetry</span></div><span class="in">192.0.2.11:8768</span><dc-import name="Badge" s="online" hint-size="70px,22px"></dc-import></div>
+          <div class="row"><div class="k"><span>Simulation Computer</span><span class="lbl">RTX 3090 · simulation, datasets, training and benchmarks</span></div><span class="in">192.0.2.10:8765</span><dc-import name="Badge" s="online" hint-size="70px,22px"></dc-import></div>
+          <div class="row"><div class="k"><span>Arm A · Right</span><span class="lbl">RoArm-M3 · read-only serial feedback</span></div><span class="in" style="color: #8E8980">/dev/ttyUSB1 · 115200</span><dc-import name="Badge" s="offline" hint-size="84px,22px"></dc-import></div>
+          <div class="row"><div class="k"><span>Camera preview quality</span><span class="lbl">Used by Camera feed and Depth camera when you open them</span></div><div class="seg"><button class="on">Remote · 424 × 240</button><button>Full · 848 × 480</button></div></div>
+          <div class="row"><div class="k"><span>Table and base calibration</span><span class="lbl">Table fit 1.8 mm RMSE · 1 of 2 arm bases calibrated</span></div><button class="btn"><dc-import name="Icon" n="crosshair" s="14" hint-size="14px,14px"></dc-import>Refit table</button><button class="btn"><dc-import name="Icon" n="external" s="14" hint-size="14px,14px"></dc-import>Calibration JSON</button></div>
+        </section>
+
+        <section class="card" id="appearance" style="overflow: hidden">
+          <div style="padding: 16px 20px"><h2 class="h2">Appearance</h2></div>
+          <div class="row"><div class="k"><span>Theme</span><span class="lbl">Ink is the default. Paper is for projectors and print.</span></div><div class="seg"><button class="on"><span style="width: 12px; height: 12px; border-radius: 4px; background: #100F0E; border: 1px solid #EDE9E02E"></span>Ink</button><button><span style="width: 12px; height: 12px; border-radius: 4px; background: #EDE9E0"></span>Paper</button><button>Match system</button></div></div>
+          <div class="row"><div class="k"><span>Density</span><span class="lbl">Row height in tables and lists</span></div><div class="seg"><button>Comfortable · 56</button><button class="on">Compact · 44</button></div></div>
+          <div class="row"><div class="k"><span>Series colors</span><span class="lbl">Primary and compare runs keep these colors on every chart and table</span></div><span style="display: inline-flex; gap: 6px"><span style="width: 22px; height: 22px; border-radius: 6px; background: #E39A72"></span><span style="width: 22px; height: 22px; border-radius: 6px; background: #6FB1D6"></span><span style="width: 22px; height: 22px; border-radius: 6px; background: #6FC2B2"></span><span style="width: 22px; height: 22px; border-radius: 6px; background: #C99BD0"></span><span style="width: 22px; height: 22px; border-radius: 6px; background: #D8C07E"></span><span style="width: 22px; height: 22px; border-radius: 6px; background: #E090A8"></span></span></div>
+          <div class="row"><div class="k"><span>Times</span><span class="lbl">Training and notices always show UTC. This changes the workcell clock only.</span></div><div class="seg"><button class="on">UTC</button><button>Local</button></div></div>
+        </section>
+
+        <section class="card" id="notices" style="overflow: hidden">
+          <div style="padding: 16px 20px"><h2 class="h2">Notices</h2><span class="lbl">Shown as a toast in the corner and kept in the Notices list</span></div>
+          <sc-for list="{{ notes }}" as="n" hint-placeholder-count="5">
+            <div class="row"><div class="k"><span>{{ n.k }}</span><span class="lbl">{{ n.note }}</span></div><span role="switch" aria-checked="{{ n.on }}" aria-label="{{ n.k }}" style="width: 36px; height: 20px; border-radius: 999px; background: {{ n.bg }}; display: inline-flex; align-items: center; padding: 2px; justify-content: {{ n.j }}"><span style="width: 16px; height: 16px; border-radius: 999px; background: {{ n.kn }}"></span></span></div>
+          </sc-for>
+        </section>
+
+        <section class="card" id="research" style="overflow: hidden">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 20px"><div style="flex: 1 1 260px"><h2 class="h2">Research defaults</h2><span class="lbl">Read from the Simulation Computer. Every run records the revision it used.</span></div><button class="btn"><dc-import name="Icon" n="copy" s="14" hint-size="14px,14px"></dc-import>Copy JSON</button></div>
+          <pre class="m" style="margin: 0; padding: 14px 20px 18px; font-size: 12px; line-height: 20px; color: #B3AEA4; background: #100F0E; border-top: 1px solid #EDE9E017; overflow-x: auto">{
+  <span style="color: #8DB9E8">"revision"</span>: <span style="color: #E39A72">14</span>,
+  <span style="color: #8DB9E8">"dataset"</span>: { <span style="color: #8DB9E8">"max_sources"</span>: <span style="color: #E39A72">256</span>, <span style="color: #8DB9E8">"validation_fraction"</span>: <span style="color: #E39A72">0.1</span> },
+  <span style="color: #8DB9E8">"training"</span>: { <span style="color: #8DB9E8">"epochs"</span>: <span style="color: #E39A72">12</span>, <span style="color: #8DB9E8">"learning_rate"</span>: <span style="color: #E39A72">0.03</span>, <span style="color: #8DB9E8">"fine_tune_learning_rate"</span>: <span style="color: #E39A72">0.01</span> },
+  <span style="color: #8DB9E8">"openvla_lora"</span>: { <span style="color: #8DB9E8">"rank"</span>: <span style="color: #E39A72">8</span>, <span style="color: #8DB9E8">"alpha"</span>: <span style="color: #E39A72">16</span>, <span style="color: #8DB9E8">"targets"</span>: [<span style="color: #86C9A4">"q_proj"</span>, <span style="color: #86C9A4">"v_proj"</span>], <span style="color: #8DB9E8">"dtype"</span>: <span style="color: #86C9A4">"bfloat16"</span> }
+}</pre>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1500}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var N = function (k, note, on) { return { k: k, note: note, on: on ? 'true' : 'false', bg: on ? '#A5B1FF' : '#EDE9E02E', j: on ? 'flex-end' : 'flex-start', kn: on ? '#151412' : '#B3AEA4' }; };
+    return {
+      notes: [
+        N('Run finished or failed', 'Simulation runs, fine-tuning and benchmarks', true),
+        N('Checkpoint saved', 'Every saved step of a fine-tuning run', false),
+        N('Device lost signal', 'D455, Arm A or Arm B stops reporting for more than 2 s', true),
+        N('GPU memory above 95%', 'Peak VRAM on the RTX host', true),
+        N('Benchmark task scored', 'One notice per task as results arrive', false)
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

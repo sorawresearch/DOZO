@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Error page</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width:1440px;height:900px;display:flex;background:#100F0E;color:#EDE9E0;font-family:Figtree,'PingFang SC',system-ui,sans-serif;font-size:14px;line-height:20px;overflow:hidden">
+  <div style="width:248px;flex:none;height:900px;overflow:hidden;background:#141312;border-right:1px solid #EDE9E017"><dc-import name="Sidebar" active="runs" hint-size="248px,980px"></dc-import></div>
+  <main style="flex:1;display:flex;align-items:center;gap:56px;padding:0 64px">
+    <div style="flex:1;min-width:0;display:grid;gap:22px;align-content:center">
+      <span style="justify-self:start;display:inline-flex;align-items:center;gap:8px;height:26px;padding:0 10px;border-radius:999px;border:1px solid #A5B1FF55;background:#A5B1FF14;color:#A5B1FF;font:500 12px/16px 'JetBrains Mono',ui-monospace,monospace"><i style="width:6px;height:6px;border-radius:9px;background:#A5B1FF"></i>Error 404</span>
+      <h1 style="margin:0;font-size:40px;line-height:48px;font-weight:600;letter-spacing:-.015em;max-width:440px">This page isn’t on the table</h1>
+      <p style="margin:0;color:#B3AEA4;font-size:16px;line-height:24px;max-width:430px">The link may be old, or the run was moved or deleted. Check the address, or search for what you were looking for.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><span style="display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:10px;background:#EDE9E0;color:#151412;border:1px solid #EDE9E0;font:500 14px/20px Figtree,'PingFang SC',system-ui,sans-serif;white-space:nowrap">Go back</span><span style="display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:10px;background:transparent;color:#EDE9E0;border:1px solid #EDE9E02E;font:500 14px/20px Figtree,'PingFang SC',system-ui,sans-serif;white-space:nowrap">Open Spatial</span></div>
+      <div style="display:flex;align-items:center;gap:10px;height:38px;padding:0 12px;border-radius:10px;border:1px solid #EDE9E02E;background:#100F0E;color:#8E8980;font-size:13px;max-width:420px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M20 20l-4.8-4.8" stroke="#8E8980" stroke-width="1.6" stroke-linecap="round"></path></svg>Search runs, datasets and models<span style="margin-left:auto"><span style="font:400 12px/16px 'JetBrains Mono',ui-monospace,monospace;color:#8E8980">⌘K</span></span></div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;padding-top:6px;border-top:1px solid #EDE9E017"><span style="display:inline-flex;gap:6px"><span style="font:400 12px/16px 'JetBrains Mono',ui-monospace,monospace;color:#8E8980">Requested:</span><span style="font:400 12px/16px 'JetBrains Mono',ui-monospace,monospace;color:#B3AEA4">#runs?run=run-8f2c41</span></span><span style="display:inline-flex;gap:6px"><span style="font:400 12px/16px 'JetBrains Mono',ui-monospace,monospace;color:#8E8980">Workspace:</span><span style="font:400 12px/16px 'JetBrains Mono',ui-monospace,monospace;color:#B3AEA4">Existing lab resources</span></span></div>
+    </div>
+    <div style="position:relative;width:640px;height:480px;flex:none;border-radius:20px;overflow:hidden;border:1px solid #EDE9E017;background:#141312"><img src="err/hero-notFound.webp" alt="" style="width:100%;height:100%;object-fit:cover;display:block"><span style="position:absolute;left:14px;bottom:12px;display:inline-flex;align-items:center;gap:8px;color:#8E8980;font-size:12px"><i style="width:6px;height:6px;border-radius:9px;background:#86C9A4"></i>Live scene · pauses when hidden</span></div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

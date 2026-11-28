@@ -1,0 +1,23 @@
+.foundation-workspace { display: grid; gap: 18px; }
+.foundation-toolbar, .foundation-picker, .foundation-links { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.foundation-toolbar { gap: 12px 24px; }
+.foundation-picker label { color: var(--muted); font-size: 13px; }
+.foundation-picker .dozo-select { min-width: 170px; }
+.foundation-recipe .tl-summary { min-width: 0; }
+.foundation-recipe h2 + p, .foundation-sources p { margin: 8px 0; }
+.foundation-facts { margin: 0; }
+.foundation-sources { border-top: 1px solid var(--rule-soft); padding-top: 14px; overflow-wrap: anywhere; }
+.foundation-sources summary { cursor: pointer; font-weight: 500; }
+.foundation-weight { display: grid; gap: 3px; margin-top: 10px; }
+.foundation-weight strong { font-weight: 500; }
+.foundation-links a { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-size: 13px; }
+.foundation-checks { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.foundation-checks li { display: flex; align-items: baseline; gap: 8px; }
+.foundation-checks strong { display: block; font-weight: 500; }
+.foundation-checks .label { display: block; overflow-wrap: anywhere; }
+.foundation-unavailable { display: grid; gap: 5px; }
+@media (max-width: 719px) {
+  .foundation-picker, .foundation-recipe > :is(section, aside) { width: 100%; }
+  .foundation-picker .dozo-select { flex: 1; }
+}
+.foundation-parameters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 14px; margin: 12px 0; }

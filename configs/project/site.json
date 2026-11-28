@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "network": {
+    "research": {
+      "host": "127.0.0.1",
+      "listen_host": "127.0.0.1",
+      "port": 8765,
+      "tunnel_port": 18765,
+      "browser_origins": []
+    },
+    "workcell": {
+      "host": "127.0.0.1",
+      "listen_host": "127.0.0.1",
+      "port": 8768,
+      "tunnel_port": 18768,
+      "enabled": false
+    },
+    "operator_clients": [],
+    "camera_preview_port": 8766,
+    "studio_port": 8769
+  },
+  "camera": {
+    "serial": "",
+    "width": 848,
+    "height": 480,
+    "sensor_fps": 30,
+    "publish_fps": 15,
+    "preview_fps": 5,
+    "remote_width": 424,
+    "remote_height": 240,
+    "remote_fps": 6,
+    "remote_jpeg_quality": 76
+  },
+  "arms": {
+    "supply_voltage_range_v": [
+      7,
+      12.6
+    ],
+    "ports": {},
+    "baudrate": 115200,
+    "query_interval_s": 0.5,
+    "feedback_reopen_s": 15
+  },
+  "spatial_reference": {
+    "base_spacing_m": 0.3,
+    "base_center_y_m": 0.0
+  },
+  "telemetry": {
+    "interval_s": 2,
+    "retention_s": 2592000,
+    "chart_window_s": 120,
+    "page_size": 240
+  },
+  "ui": {
+    "catalog_preview_ms": 30000,
+    "report_concurrency": 3,
+    "response_cache_entries": 48,
+    "response_cache_bytes": 8388608,
+    "response_cache_item_bytes": 1048576,
+    "monitor_poll_ms": 650,
+    "tasks_poll_ms": 2500,
+    "catalog_poll_ms": 60000,
+    "launch_poll_ms": 2200,
+    "history_reconcile_s": 300,
+    "library_poll_ms": 30000,
+    "run_poll_ms": 750,
+    "telemetry_poll_ms": 2000,
+    "calibration_poll_ms": 30000,
+    "insights_poll_ms": 30000,
+    "request_timeout_ms": 5000,
+    "action_timeout_ms": 12000,
+    "history_page_size": 8,
+    "monitor_stale_s": 4,
+    "monitor_confirmation_samples": 2,
+    "notice_duration_ms": 6000,
+    "notice_stack_limit": 3
+  },
+  "labels": {
+    "research": "Research host",
+    "workcell": "Workcell",
+    "camera": "Depth camera",
+    "arm_A": "Arm channel A",
+    "arm_B": "Arm channel B"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "suite": "scene-heldout-actions",
+  "label": "Scene Studio · held-out motion",
+  "kind": "offline",
+  "input": "scene_demonstrations",
+  "description": "Compare the original and adapted OpenVLA on the saved scene's held-out episodes. Translation uses metres, rotation uses radians, and the gripper uses its recorded open/closed state.",
+  "split": "validation",
+  "tasks": [{"id":"scene_motion","label":"Recorded arm motion"}]
+}

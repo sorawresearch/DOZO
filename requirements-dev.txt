@@ -1,0 +1,11 @@
+# Static checks and the offline CPU test suites. Native simulators and model workers
+# use the independent environment locks documented in their operator guides.
+-r web/access-requirements.txt
+ruff==0.12.0
+-r simulation/deploy/research-requirements.txt
+# The workspace integration tests load this bundled plugin through its installed entry point.
+./examples/adapters/radial-step
+# Exercise the version-pinned external robot-policy interface in the integration suite.
+./examples/policies/rgb_linear
+# Read human-authored site setup files. Live services use the validated JSON profile.
+-r scripts/setup-requirements.txt

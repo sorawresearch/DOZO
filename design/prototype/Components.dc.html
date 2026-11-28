@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DOZO components</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.cap{font-size:11px;line-height:16px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8E8980}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:16px}
+.rowx{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.b{border-radius:12px;font:500 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;white-space:nowrap;height:36px;padding:0 14px;border:1px solid transparent}
+.bp{background:#EDE9E0;color:#151412;font-weight:600}
+.bs{background:#201F1D;color:#EDE9E0;border-color:#EDE9E02E}
+.bg{background:transparent;color:#B3AEA4}
+.bd{background:#EC8079;color:#151412;font-weight:600}
+.bi{width:36px;padding:0}
+.in{height:36px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:12px;background:#100F0E;color:#EDE9E0;font:400 14px/1 Figtree,sans-serif;width:100%;display:flex;align-items:center;gap:8px}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:12px}
+.seg>*{height:28px;padding:0 12px;border:0;border-radius:9px;background:transparent;color:#B3AEA4;font:500 13px/1 Figtree,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.seg>.on{background:#292826;color:#EDE9E0}
+.chip{height:26px;padding:0 10px;border-radius:999px;border:1px solid #EDE9E02E;background:#201F1D;color:#B3AEA4;font-size:12px;display:inline-flex;align-items:center;gap:6px}
+.tr{display:grid;grid-template-columns:28px 1.6fr 1fr 108px 120px 64px;gap:12px;align-items:center;padding:0 16px;min-height:44px;border-top:1px solid #EDE9E010}
+</style>
+</helmet>
+<div style="width: 1440px; min-height: 2000px; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif; font-size: 14px; line-height: 20px; padding: 64px 72px 72px; display: flex; flex-direction: column; gap: 40px">
+
+  <header style="display: flex; flex-direction: column; gap: 12px">
+    <span class="m" style="font-size: 13px; color: #A5B1FF">COMPONENTS</span>
+    <h1 style="margin: 0; font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: -0.01em">Core components</h1>
+    <p style="margin: 0; max-width: 760px; font-size: 16px; line-height: 24px; color: #B3AEA4">The DOZO palette applies to the Astryx Button, TextInput, Select, SegmentedControl, TabList, Badge, Table and ProgressBar. Controls retain their 28, 32 and 36 px heights and 12 px corner radius.</p>
+  </header>
+
+  <div style="display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px">
+
+    <section class="card" style="grid-column: span 7">
+      <span class="cap">Buttons</span>
+      <div class="rowx">
+        <button class="b bp"><dc-import name="Icon" n="play" s="14" w="2" hint-size="14px,14px"></dc-import>Start simulation</button>
+        <button class="b bs">Run details</button>
+        <button class="b bg">Cancel</button>
+        <button class="b bd"><dc-import name="Icon" n="trash" s="14" hint-size="14px,14px"></dc-import>Move to Trash</button>
+        <button class="b bs bi" aria-label="More"><dc-import name="Icon" n="more" s="16" hint-size="16px,16px"></dc-import></button>
+      </div>
+      <div class="rowx">
+        <button class="b bp" style="background: #FFFFFF">Hover</button>
+        <button class="b bp" style="box-shadow: 0 0 0 2px #100F0E, 0 0 0 4px #A5B1FF">Focus</button>
+        <button class="b bp" disabled style="opacity: 0.4; cursor: not-allowed">Disabled</button>
+        <button class="b bp" disabled style="opacity: 0.8"><dc-import name="Icon" n="running" s="14" w="2.2" hint-size="14px,14px"></dc-import>Submitting…</button>
+        <span class="lbl">Primary button states</span>
+      </div>
+      <div class="rowx">
+        <button class="b bs" style="height: 28px; padding: 0 10px; font-size: 12px; border-radius: 9px">Small 28</button>
+        <button class="b bs" style="height: 32px; padding: 0 12px; font-size: 13px; border-radius: 10px">Medium 32</button>
+        <button class="b bs">Large 36</button>
+        <button class="b bs" style="color: #EC8079; border-color: #EC807966"><dc-import name="Icon" n="stop" s="14" hint-size="14px,14px"></dc-import>Cancel run</button>
+        <button class="b bg" style="color: #EDE9E0">Open report<dc-import name="Icon" n="external" s="14" hint-size="14px,14px"></dc-import></button>
+      </div>
+    </section>
+
+    <section class="card" style="grid-column: span 5">
+      <span class="cap">Status badges</span>
+      <div class="rowx">
+        <dc-import name="Badge" s="running" hint-size="84px,22px"></dc-import><dc-import name="Badge" s="starting" hint-size="84px,22px"></dc-import><dc-import name="Badge" s="queued" hint-size="80px,22px"></dc-import><dc-import name="Badge" s="completed" hint-size="96px,22px"></dc-import><dc-import name="Badge" s="finished" hint-size="84px,22px"></dc-import>
+        <dc-import name="Badge" s="failed" hint-size="70px,22px"></dc-import><dc-import name="Badge" s="cancelled" hint-size="90px,22px"></dc-import><dc-import name="Badge" s="interrupted" hint-size="100px,22px"></dc-import><dc-import name="Badge" s="unfinalized" hint-size="100px,22px"></dc-import><dc-import name="Badge" s="preview" hint-size="80px,22px"></dc-import>
+        <dc-import name="Badge" s="online" hint-size="70px,22px"></dc-import><dc-import name="Badge" s="offline" hint-size="84px,22px"></dc-import><dc-import name="Badge" s="readonly" hint-size="90px,22px"></dc-import>
+      </div>
+      <span class="cap" style="padding-top: 4px">Chips</span>
+      <div class="rowx">
+        <span class="chip"><dc-import name="Icon" n="sim" s="13" hint-size="13px,13px"></dc-import>Isaac Sim</span>
+        <span class="chip"><dc-import name="Icon" n="agent" s="13" hint-size="13px,13px"></dc-import>Agentic Policy Base</span>
+        <span class="chip m">v7</span><span class="chip m">GPU</span><span class="chip m">CPU</span>
+        <span class="chip" style="background: #A5B1FF24; border-color: #A5B1FF66; color: #EDE9E0">Training split<dc-import name="Icon" n="close" s="12" w="2" hint-size="12px,12px"></dc-import></span>
+      </div>
+    </section>
+
+    <section class="card" style="grid-column: span 6">
+      <span class="cap">Inputs and selects</span>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+        <label style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; font-weight: 500">Dataset name</span><span class="in">Yellow cube grasp trials</span><span class="lbl">Up to 100 characters</span></label>
+        <label style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; font-weight: 500">Simulator</span><span class="in" style="justify-content: space-between">Isaac Sim<dc-import name="Icon" n="down" s="16" hint-size="16px,16px"></dc-import></span><span class="lbl">Select</span></label>
+        <label style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; font-weight: 500">Search</span><span class="in" style="color: #8E8980; border-color: #A5B1FF; box-shadow: 0 0 0 3px #A5B1FF33"><dc-import name="Icon" n="search" s="16" hint-size="16px,16px"></dc-import>Search runs, tasks, sources…</span><span class="lbl">Focus</span></label>
+        <label style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; font-weight: 500">Learning rate</span><span class="in m" style="border-color: #EC8079">0</span><span style="font-size: 12px; color: #EC8079">Learning rate must be greater than zero.</span></label>
+        <label style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; font-weight: 500; color: #8E8980">Model</span><span class="in" style="justify-content: space-between; color: #5F5B55; background: #181716">No model<dc-import name="Icon" n="down" s="16" hint-size="16px,16px"></dc-import></span><span class="lbl">Disabled</span></label>
+        <label style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; font-weight: 500">Epochs</span><span class="in m" style="justify-content: space-between">12<span class="lbl">1–500</span></span><span class="lbl">Number, mono digits</span></label>
+      </div>
+    </section>
+
+    <section class="card" style="grid-column: span 6">
+      <span class="cap">Selection controls</span>
+      <div class="rowx" style="gap: 24px">
+        <label class="rowx" style="gap: 8px"><input type="checkbox" checked style="accent-color: #A5B1FF; width: 16px; height: 16px">Arm models</label>
+        <label class="rowx" style="gap: 8px"><input type="checkbox" style="accent-color: #A5B1FF; width: 16px; height: 16px">Optical frames</label>
+        <label class="rowx" style="gap: 8px"><input type="radio" checked name="c-r" style="accent-color: #A5B1FF; width: 16px; height: 16px">Fine-tune checkpoint</label>
+        <label class="rowx" style="gap: 8px"><input type="radio" name="c-r" style="accent-color: #A5B1FF; width: 16px; height: 16px">Train from scratch</label>
+      </div>
+      <div class="rowx" style="gap: 24px">
+        <span class="rowx" style="gap: 10px"><span role="switch" aria-checked="true" aria-label="Mouse look" style="width: 36px; height: 20px; border-radius: 999px; background: #A5B1FF; display: inline-flex; align-items: center; padding: 2px; justify-content: flex-end"><span style="width: 16px; height: 16px; border-radius: 999px; background: #151412"></span></span>Mouse look</span>
+        <span class="rowx" style="gap: 10px"><span role="switch" aria-checked="false" aria-label="Show instruments" style="width: 36px; height: 20px; border-radius: 999px; background: #EDE9E02E; display: inline-flex; align-items: center; padding: 2px"><span style="width: 16px; height: 16px; border-radius: 999px; background: #B3AEA4"></span></span>Show instruments</span>
+        <label class="rowx" style="gap: 10px; color: #B3AEA4">Smoothing<input type="range" min="0" max="0.95" step="0.05" value="0.3" style="width: 140px; accent-color: #A5B1FF"><span class="m" style="font-size: 12px; color: #EDE9E0">0.30</span></label>
+      </div>
+      <div class="rowx" style="gap: 16px">
+        <div class="seg"><button class="on">Step</button><button>Time</button></div>
+        <div class="seg"><button class="on">Color</button><button>Aligned depth</button></div>
+        <div class="seg"><button><dc-import name="Icon" n="episode" s="14" hint-size="14px,14px"></dc-import>Live</button><button class="on"><dc-import name="Icon" n="split" s="14" hint-size="14px,14px"></dc-import>Side by side</button></div>
+      </div>
+      <div style="display: flex; gap: 4px; border-bottom: 1px solid #EDE9E017">
+        <span style="padding: 10px 12px; font-weight: 500; border-bottom: 2px solid #EDE9E0; margin-bottom: -1px">Samples</span><span style="padding: 10px 12px; font-weight: 500; color: #B3AEA4">Sources<span class="m lbl" style="padding-left: 6px">96</span></span><span style="padding: 10px 12px; font-weight: 500; color: #B3AEA4">Version changes</span>
+      </div>
+    </section>
+
+    <section class="card" style="grid-column: span 8; padding: 0; gap: 0; overflow: hidden">
+      <div style="display: flex; align-items: center; gap: 12px; padding: 16px 20px"><span class="cap" style="flex: 1 1 0">Table · 44 px rows</span><span class="lbl">2 selected</span><button class="b bs" style="height: 28px; padding: 0 10px; font-size: 12px; border-radius: 9px"><dc-import name="Icon" n="compare" s="13" hint-size="13px,13px"></dc-import>Compare</button></div>
+      <div class="tr lbl" style="min-height: 36px; background: #201F1D"><span></span><span style="display: inline-flex; align-items: center; gap: 4px; color: #EDE9E0">Run / task<dc-import name="Icon" n="arrow-down" s="12" w="2" hint-size="12px,12px"></dc-import></span><span>Simulator</span><span>State</span><span style="text-align: right">Updated</span><span></span></div>
+      <sc-for list="{{ rows }}" as="r" hint-placeholder-count="5">
+        <div class="tr" style="background: {{ r.bg }}">
+          <input type="checkbox" aria-label="Select run" checked="{{ r.on }}" style="accent-color: #A5B1FF; width: 16px; height: 16px">
+          <span style="display: flex; flex-direction: column; min-width: 0"><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.task }}</span><span class="m lbl">{{ r.id }}</span></span>
+          <span style="color: #B3AEA4">{{ r.sim }}</span>
+          <span><dc-import name="Badge" s="{{ r.state }}" hint-size="90px,22px"></dc-import></span>
+          <span class="m" style="text-align: right; font-size: 13px; color: #B3AEA4">{{ r.t }}</span>
+          <span style="display: flex; justify-content: flex-end; color: #8E8980"><dc-import name="Icon" n="more" s="16" hint-size="16px,16px"></dc-import></span>
+        </div>
+      </sc-for>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid #EDE9E017"><span class="m lbl" style="flex: 1 1 0">1–5 of 214 runs</span><button class="b bs" disabled style="height: 28px; padding: 0 10px; font-size: 12px; border-radius: 9px; opacity: 0.4">Previous</button><button class="b bs" style="height: 28px; padding: 0 10px; font-size: 12px; border-radius: 9px">Next</button></div>
+    </section>
+
+    <section class="card" style="grid-column: span 4">
+      <span class="cap">Statistics and progress</span>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: #EDE9E017; border: 1px solid #EDE9E017; border-radius: 12px; overflow: hidden">
+        <div style="background: #181716; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px"><span class="lbl">Task success</span><span class="m" style="font-size: 22px; line-height: 28px; font-weight: 500">0.871<span style="font-size: 12px; color: #86C9A4; padding-left: 6px">▲0.650</span></span></div>
+        <div style="background: #181716; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px"><span class="lbl">Train loss</span><span class="m" style="font-size: 22px; line-height: 28px; font-weight: 500">0.412<span style="font-size: 12px; color: #86C9A4; padding-left: 6px">▼0.018</span></span></div>
+        <div style="background: #181716; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px"><span class="lbl">Peak VRAM</span><span class="m" style="font-size: 22px; line-height: 28px; font-weight: 500">21.8<span class="lbl" style="padding-left: 6px">/ 24 GiB</span></span></div>
+        <div style="background: #181716; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px"><span class="lbl">Arm A voltage</span><span class="m" style="font-size: 22px; line-height: 28px; font-weight: 500; color: #E0B865">11.4<span class="lbl" style="padding-left: 6px">V · low</span></span></div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px"><div class="m lbl" style="display: flex; justify-content: space-between"><span>step 8,400 / 12,000</span><span>70%</span></div><div style="height: 6px; border-radius: 999px; background: #EDE9E017"><div style="width: 70%; height: 6px; border-radius: 999px; background: #A5B1FF"></div></div></div>
+      <div style="display: flex; flex-direction: column; gap: 6px"><div class="m lbl" style="display: flex; justify-content: space-between"><span>Disk · 412 / 476 GiB</span><span style="color: #E0B865">87%</span></div><div style="height: 6px; border-radius: 999px; background: #EDE9E017"><div style="width: 87%; height: 6px; border-radius: 999px; background: #E0B865"></div></div></div>
+      <div style="display: flex; flex-direction: column; gap: 8px"><span class="lbl">Score lane · 0–100%</span><span style="position: relative; height: 16px; display: block"><span style="position: absolute; left: 0; right: 0; top: 7px; height: 2px; background: #EDE9E017"></span><span style="position: absolute; top: 3px; left: 25%; width: 10px; height: 10px; margin-left: -5px; border-radius: 999px; background: #8E8980; border: 2px solid #181716"></span><span style="position: absolute; top: 3px; left: 71%; width: 10px; height: 10px; margin-left: -5px; border-radius: 999px; background: #6FB1D6; border: 2px solid #181716"></span><span style="position: absolute; top: 2px; left: 87%; width: 12px; height: 12px; margin-left: -6px; border-radius: 999px; background: #E39A72; border: 2px solid #181716"></span></span></div>
+    </section>
+
+    <section style="grid-column: span 12; display: flex; flex-direction: column; gap: 12px">
+      <span class="cap">Charts · Single series, comparison, spikes and live data</span>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+        <dc-import name="Chart" t="train_loss" g="optimization/" unit="Training loss · nats" shape="down" lo="0.41" hi="2.6" fmt="f3" seed="11" two="false" h="112" hint-size="100%,206px"></dc-import>
+        <dc-import name="Chart" t="token_accuracy" g="action/" unit="Action token accuracy" shape="up" lo="0.28" hi="0.71" fmt="pct" seed="21" h="112" hint-size="100%,206px"></dc-import>
+        <dc-import name="Chart" t="grad_norm" g="optimization/" unit="Gradient norm · L2" shape="spike" lo="0.4" hi="3.2" fmt="f2" seed="12" h="112" hint-size="100%,206px"></dc-import>
+        <dc-import name="Chart" t="success_rate" g="rollout/" unit="Primary run still training" shape="up" lo="0.23" hi="0.87" fmt="pct" seed="31" partial="0.55" h="112" hint-size="100%,206px"></dc-import>
+      </div>
+    </section>
+
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var R = function (task, id, sim, state, t, on) { return { task: task, id: id, sim: sim, state: state, t: t, on: !!on, bg: on ? '#A5B1FF14' : 'transparent' }; };
+    return {
+      rows: [
+        R('Yellow cube grasp', '8f3c21', 'Isaac Sim', 'running', '09:58:41', true),
+        R('Pack objects into a box', 'c02e7d', 'RoboDojo', 'finished', '09:12:07', true),
+        R('D455 workcell reconstruction', '5d90aa', 'Isaac Sim', 'unfinalized', '08:47:55'),
+        R('Yellow cube grasp', '71ab09', 'MuJoCo', 'failed', 'Nov 23 22:14'),
+        R('Build a tower', 'e44cd2', 'RoboDojo', 'interrupted', 'Nov 23 19:02')
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

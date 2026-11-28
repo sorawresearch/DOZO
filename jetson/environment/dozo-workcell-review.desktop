@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=DOZO Workcell Review
+Exec=/opt/dozo/current/bin/dozo-review-wrist --desktop-uri %u
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/dozo-workcell;

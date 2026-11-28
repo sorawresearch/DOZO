@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workspace panels</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.cap{font-size:11px;line-height:16px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8E8980}
+.pn{background:#181716;border:1px solid #EDE9E02E;border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
+.ph{display:flex;align-items:center;gap:8px;padding:10px 10px 10px 14px;border-bottom:1px solid #EDE9E017;font-size:13px;font-weight:600}
+.ib{width:28px;height:28px;border:0;border-radius:8px;background:transparent;color:#8E8980;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:none}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.mi{height:34px;border-radius:8px;padding:0 10px;display:flex;align-items:center;gap:10px;cursor:pointer}
+.stage{background:#0A0A09;border:1px solid #EDE9E017;border-radius:16px;padding:24px;display:flex;align-items:center;justify-content:center}
+.dl{display:flex;justify-content:space-between;gap:16px;padding:8px 14px;border-top:1px solid #EDE9E010;font-size:13px}
+</style>
+</helmet>
+<div style="width: 1440px; min-height: 1760px; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif; font-size: 14px; line-height: 20px; padding: 64px 72px 72px; display: flex; flex-direction: column; gap: 36px">
+
+  <header style="display: flex; flex-direction: column; gap: 12px">
+    <span class="m" style="font-size: 13px; color: #A5B1FF">WORKSPACE PANELS</span>
+    <h1 style="margin: 0; font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: -0.01em">Workcell panels</h1>
+    <p style="margin: 0; max-width: 780px; font-size: 16px; line-height: 24px; color: #B3AEA4">All 26 panels above the first-person scene share a title bar with pop-out, expand and close controls. Panels snap to a 12-column grid and support the four window states below.</p>
+  </header>
+
+  <div style="display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px; align-items: start">
+
+    <div style="grid-column: span 4; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Panel catalog · Panels menu</span>
+      <div class="stage" style="align-items: flex-start"><div role="menu" aria-label="Workspace panels" style="width: 100%; background: #292826; border: 1px solid #EDE9E02E; border-radius: 16px; box-shadow: 0 2px 2px rgba(0,0,0,.2), 0 24px 64px rgba(0,0,0,.6); padding: 6px">
+        <div style="display: flex; align-items: center; padding: 8px 10px 6px"><span style="flex: 1 1 0; font-weight: 600">Workspace panels</span><button style="border: 0; background: transparent; color: #B3AEA4; font: 500 12px Figtree, sans-serif; cursor: pointer; display: inline-flex; align-items: center; gap: 5px"><dc-import name="Icon" n="retry" s="12" w="2" hint-size="12px,12px"></dc-import>Reset layout</button></div>
+        <sc-for list="{{ cat }}" as="g" hint-placeholder-count="3">
+          <span class="cap" style="display: block; padding: 10px 10px 4px">{{ g.title }}</span>
+          <sc-for list="{{ g.items }}" as="i" hint-placeholder-count="6">
+            <div class="mi" role="menuitemcheckbox" aria-checked="{{ i.on }}" style="color: {{ i.fg }}"><span style="width: 16px; height: 16px; border-radius: 5px; border: 1px solid {{ i.bc }}; background: {{ i.bg }}; color: #151412; display: inline-flex; align-items: center; justify-content: center; flex: none"><dc-import name="Icon" n="{{ i.ck }}" s="11" w="2.6" hint-size="11px,11px"></dc-import></span><span style="display: inline-flex; color: #8E8980"><dc-import name="Icon" n="{{ i.icon }}" s="15" hint-size="15px,15px"></dc-import></span><span style="flex: 1 1 0; font-size: 13px">{{ i.name }}</span></div>
+          </sc-for>
+        </sc-for>
+      </div></div>
+    </div>
+
+    <div style="grid-column: span 8; display: flex; flex-direction: column; gap: 24px">
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <span class="cap">Panel window states</span>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+          <div style="display: flex; flex-direction: column; gap: 8px"><div class="pn">
+            <div class="ph"><span style="color: #8E8980; display: inline-flex; cursor: grab"><dc-import name="Icon" n="menu" s="14" hint-size="14px,14px"></dc-import></span><span style="flex: 1 1 0">Joint feedback</span><button class="ib" aria-label="Open separate window for Joint feedback"><dc-import name="Icon" n="external" s="14" hint-size="14px,14px"></dc-import></button><button class="ib" aria-label="Expand Joint feedback"><dc-import name="Icon" n="expand" s="14" hint-size="14px,14px"></dc-import></button><button class="ib" aria-label="Close Joint feedback"><dc-import name="Icon" n="close" s="14" hint-size="14px,14px"></dc-import></button></div>
+            <div class="dl" style="border-top: 0"><span style="color: #B3AEA4">Arm B · feedback rate</span><span class="m">19.6 Hz</span></div><div class="dl"><span style="color: #B3AEA4">Arm B · sample age</span><span class="m">0.05 s</span></div><div class="dl"><span style="color: #B3AEA4">Arm A · feedback rate</span><span class="m" style="color: #EC8079">No signal</span></div>
+          </div><span class="lbl"><span style="color: #EDE9E0; font-weight: 600">1 Docked</span> · Drag the title bar to move or the lower-right corner to resize. Docked panels snap to the 12-column grid by default.</span></div>
+
+          <div style="display: flex; flex-direction: column; gap: 8px"><div class="pn" style="border-color: #A5B1FF; box-shadow: 0 0 0 3px #A5B1FF33">
+            <div class="ph"><span style="color: #A5B1FF; display: inline-flex"><dc-import name="Icon" n="menu" s="14" hint-size="14px,14px"></dc-import></span><span style="flex: 1 1 0">Trends<span class="lbl" style="padding-left: 8px; font-weight: 400; color: #A5B1FF">detached from Instruments</span></span><button class="btn" style="height: 26px; font-size: 12px">Dock ↙</button></div>
+            <div style="padding: 10px"><dc-import name="Chart" t="arm_b_joints" g="motion/" unit="Shoulder and elbow · degrees" shape="flat" lo="34" hi="74" fmt="f2" seed="74" h="72" xmax="120" xunit=" s" hint-size="100%,166px"></dc-import></div>
+          </div><span class="lbl"><span style="color: #EDE9E0; font-weight: 600">2 Detached</span> · Drag an Instruments tab onto the scene. An Iris outline marks the panel during the drag and just after it lands.</span></div>
+
+          <div style="display: flex; flex-direction: column; gap: 8px"><div class="stage" style="padding: 16px"><div class="pn" style="width: 100%; background: #201F1D; box-shadow: 0 2px 2px rgba(0,0,0,.2), 0 24px 64px rgba(0,0,0,.6)">
+            <div class="ph"><span style="flex: 1 1 0">Camera feed</span><button class="btn" style="height: 26px; font-size: 12px"><dc-import name="Icon" n="left" s="12" w="2" hint-size="12px,12px"></dc-import>Return to layout</button></div>
+            <div style="margin: 10px; aspect-ratio: 16 / 7; border-radius: 10px; border: 1px solid #EDE9E017; background: repeating-linear-gradient(135deg, #292826 0 10px, #201F1D 10px 20px); display: flex; align-items: center; justify-content: center"><span class="m lbl">Full · 848 × 480</span></div>
+          </div></div><span class="lbl"><span style="color: #EDE9E0; font-weight: 600">3 Expanded</span> · The panel opens in a centered overlay with a dimmed backdrop. Press Esc or choose Return to layout to restore its position.</span></div>
+
+          <div style="display: flex; flex-direction: column; gap: 8px"><div class="pn" style="border-radius: 12px">
+            <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #292826; border-bottom: 1px solid #EDE9E017"><span style="display: inline-flex; gap: 5px"><span style="width: 9px; height: 9px; border-radius: 999px; background: #5F5B55"></span><span style="width: 9px; height: 9px; border-radius: 999px; background: #5F5B55"></span><span style="width: 9px; height: 9px; border-radius: 999px; background: #5F5B55"></span></span><span class="m lbl" style="flex: 1 1 0; text-align: center">192.0.2.11:8768/?panel=utilization</span></div>
+            <div style="padding: 10px"><dc-import name="Chart" t="utilization" g="system/" unit="CPU and GPU load %" shape="flat" lo="22" hi="78" fmt="int" seed="71" h="72" xmax="120" xunit=" s" hint-size="100%,166px"></dc-import></div>
+          </div><span class="lbl"><span style="color: #EDE9E0; font-weight: 600">4 Separate window</span> · ↗ Open one panel in its own browser window, without the workspace navigation or panel title bar controls.</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="grid-column: span 12; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Telemetry panels · Shared chart layout</span>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+        <sc-for list="{{ charts }}" as="c" hint-placeholder-count="8">
+          <dc-import name="Chart" t="{{ c.t }}" g="{{ c.g }}" unit="{{ c.unit }}" shape="{{ c.shape }}" lo="{{ c.lo }}" hi="{{ c.hi }}" fmt="{{ c.fmt }}" seed="{{ c.seed }}" two="{{ c.two }}" h="84" xmax="120" xunit=" s" hint-size="100%,178px"></dc-import>
+        </sc-for>
+      </div>
+    </div>
+
+    <div style="grid-column: span 4; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Device status</span>
+      <div class="pn"><div class="ph"><span style="flex: 1 1 0">Device status</span><button class="ib" aria-label="Close Device status"><dc-import name="Icon" n="close" s="14" hint-size="14px,14px"></dc-import></button></div>
+        <div class="dl" style="border-top: 0"><span style="color: #B3AEA4">D455</span><span class="m" style="color: #86C9A4">Live · 0.03 s</span></div><div class="dl"><span style="color: #B3AEA4">Arm B</span><span class="m" style="color: #86C9A4">Live · 0.05 s · 12.1 V</span></div><div class="dl"><span style="color: #B3AEA4">Arm A</span><span class="m" style="color: #EC8079">Offline</span></div><div class="dl"><span style="color: #B3AEA4">Base registration</span><span class="m" style="color: #E0B865">1 / 2 calibrated</span></div><div class="dl"><span style="color: #B3AEA4">Default uplink</span><span class="m">tailscale0</span></div><div class="dl"><span style="color: #B3AEA4">Storage device</span><span class="m">nvme0n1 · 64 GiB free</span></div>
+      </div>
+    </div>
+    <div style="grid-column: span 4; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Temperatures</span>
+      <div class="pn"><div class="ph"><span style="flex: 1 1 0">Temperatures</span><button class="ib" aria-label="Close Temperatures"><dc-import name="Icon" n="close" s="14" hint-size="14px,14px"></dc-import></button></div>
+        <sc-for list="{{ temps }}" as="t" hint-placeholder-count="3">
+          <div style="display: grid; grid-template-columns: 56px 1fr 64px; gap: 12px; align-items: center; padding: 12px 14px; border-top: 1px solid #EDE9E010"><span style="color: #B3AEA4; font-size: 13px">{{ t.k }}</span><span style="height: 6px; border-radius: 999px; background: #EDE9E017; display: block"><span style="display: block; height: 6px; border-radius: 999px; width: {{ t.w }}; background: {{ t.c }}"></span></span><span class="m" style="text-align: right; font-size: 13px; color: {{ t.tc }}">{{ t.v }}</span></div>
+        </sc-for>
+        <div class="dl"><span class="lbl">Throttling starts at 85 °C</span></div>
+      </div>
+    </div>
+    <div style="grid-column: span 4; display: flex; flex-direction: column; gap: 10px">
+      <span class="cap">Experiment log</span>
+      <div class="pn"><div class="ph"><span style="flex: 1 1 0">Experiment log</span><button class="ib" aria-label="Close Experiment log"><dc-import name="Icon" n="close" s="14" hint-size="14px,14px"></dc-import></button></div>
+        <sc-for list="{{ log }}" as="l" hint-placeholder-count="5">
+          <div style="display: flex; gap: 12px; padding: 8px 14px; border-top: 1px solid #EDE9E010"><span class="m lbl" style="flex: 0 0 60px">{{ l.t }}</span><span class="m" style="font-size: 12px; line-height: 16px; color: {{ l.c }}">{{ l.text }}</span></div>
+        </sc-for>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var I = function (name, icon, on) { return { name: name, icon: icon, on: on ? 'true' : 'false', ck: on ? 'check' : 'dot', bg: on ? '#EDE9E0' : 'transparent', bc: on ? '#EDE9E0' : '#EDE9E02E', fg: on ? '#EDE9E0' : '#B3AEA4' }; };
+    var C = function (g, t, unit, shape, lo, hi, fmt, seed, two) { return { g: g, t: t, unit: unit, shape: shape, lo: lo, hi: hi, fmt: fmt, seed: seed, two: two ? 'true' : 'false' }; };
+    var T = function (k, v) { var hot = v > 70; return { k: k, v: v.toFixed(1) + ' °C', w: Math.round(v) + '%', c: hot ? '#E0B865' : '#EDE9E0', tc: hot ? '#E0B865' : '#EDE9E0' }; };
+    var L = function (t, text, c) { return { t: t, text: text, c: c || '#B3AEA4' }; };
+    return {
+      cat: [
+        { title: 'Workspace', items: [I('Spatial view', 'spatial', true), I('Camera feed', 'video', true), I('Joint feedback', 'joint', false), I('Experiment log', 'terminal', false), I('Instruments', 'gauge', true), I('Device status', 'chip', false)] },
+        { title: 'System telemetry', items: [I('System utilization', 'chip', true), I('GPU load', 'chip', false), I('Shared memory', 'memory', false), I('Network', 'signal', true), I('Disk throughput', 'disk', true), I('Temperatures', 'thermo', false)] },
+        { title: 'Sensors & motion', items: [I('Camera throughput', 'camera', false), I('Valid depth', 'depth', false), I('Cloud size', 'points', false), I('Supply voltage', 'bolt', false), I('arm A joints', 'arm', false), I('arm B joints', 'arm', false)] }
+      ],
+      charts: [
+        C('system/', 'cpu_load', 'CPU load %', 'flat', 18, 64, 'int', 101, false), C('system/', 'gpu_load', 'GPU load %', 'flat', 30, 92, 'int', 102, false), C('system/', 'shared_memory', 'RAM and swap · GiB', 'ramp', 9.2, 13.8, 'f2', 103, true), C('system/', 'disk_throughput', 'Read and write · MiB/s', 'spike', 0.2, 48, 'f2', 104, true),
+        C('sensors/', 'cloud_size', 'Points in the cloud', 'flat', 44000, 51000, 'k', 105, false), C('sensors/', 'supply_voltage', 'Arm A and Arm B · V', 'flat', 11.6, 12.3, 'f2', 106, true), C('sensors/', 'joint_feedback_rate', 'Hz per arm', 'flat', 18.2, 20.4, 'f2', 107, true), C('sensors/', 'sample_age', 'Seconds since last sample', 'spike', 0.02, 0.6, 'f2', 108, false)
+      ],
+      temps: [T('CPU', 58.5), T('GPU', 71.0), T('SoC', 61.5)],
+      log: [L('09:58:41', 'stage lift · 42.6 s', '#EDE9E0'), L('09:58:22', 'stage close · both pads in contact'), L('09:58:09', 'stage approach · target 3.2 mm from reference'), L('09:57:58', 'run 8f3c21 started · Agentic Policy Base'), L('09:41:12', 'table refitted · 1.8 mm RMSE', '#86C9A4')]
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+image=${DOZO_ISAAC_IMAGE:-dozo-isaac:local}
+container_env=(-e DOZO_ROOT="$root" -e PYTHONPATH="$root/runtime" -e ACCEPT_EULA -e PRIVACY_CONSENT -e OMNI_KIT_ACCEPT_EULA)
+
+# A managed run exposes exactly the pinned host device as container ordinal zero.
+# Direct CLI callers may continue to supply their own CUDA visibility mask.
+if [[ -n ${DOZO_GPU_INDEX:-} || -z ${CUDA_VISIBLE_DEVICES:-} ]]; then
+  gpu=${DOZO_GPU_INDEX:-$(PYTHONPATH="$root/deploy" python3 -c 'from simulation_catalog import EXECUTION; print(EXECUTION["gpu_index"])')}
+  [[ $gpu =~ ^[0-9]+$ ]] || { echo 'Invalid GPU index' >&2; exit 2; }
+  devices="device=$gpu"
+  visible=0
+else
+  devices=all
+  visible=$CUDA_VISIBLE_DEVICES
+fi
+# A named authored-scene container lets its worker terminate precisely this run on timeout.
+run_args=(--rm -i --init)
+if [[ -n ${DOZO_SCENE_RUN_ID:-} ]]; then
+  [[ $DOZO_SCENE_RUN_ID =~ ^scene-run-[0-9a-f]{32}$ ]] || exit 2
+  run_args+=(--name "dozo-$DOZO_SCENE_RUN_ID")
+fi
+# Scene Studio evaluates downloaded USD assets. Give that process its own Kit home
+# and writable result directory. It reads only DOZO code, CAD, settings and pinned assets.
+case "${1:-}" in
+  "$root/deploy/isaac/authored_scene.py"|"$root/deploy/isaac/isaaclab_reuse.py")
+    scene_root="$root/var/dozo/scenes"
+    if [[ $1 == */authored_scene.py ]]; then
+      [[ ${DOZO_SCENE_RUN_ID:-} =~ ^scene-run-[0-9a-f]{32}$ && $2 == "$scene_root/runs/$DOZO_SCENE_RUN_ID" ]] || exit 2
+      result=$2
+      archive=()
+    else
+      [[ $2 =~ ^scene-run-[0-9a-f]{32}$ && $3 == "$scene_root/isaaclab/$2."*/result.json ]] || exit 2
+      result=$(dirname -- "$3")
+      archive=(-v "$scene_root/runs/$2:$scene_root/runs/$2:ro")
+    fi
+    [[ -d "$result" ]] || exit 2
+    user_id=$(id -u)
+    isolated=(--network none --shm-size=2g --cap-drop ALL --security-opt no-new-privileges
+      --tmpfs "/home/simulator:uid=$user_id,mode=0700" -e XDG_CACHE_HOME=/home/simulator/.cache)
+    # Reuse compiled shaders across Scene Studio runs; this cache is separate
+    # from the agentic simulator and contains no account or experiment files.
+    render_cache="$root/cache/scene-studio/kit"
+    mkdir -p "$render_cache"
+    isolated+=(-v "$render_cache:/isaac-sim/kit/cache")
+    for kit_dir in data logs; do
+      isolated+=(--tmpfs "/isaac-sim/kit/$kit_dir:uid=$user_id,mode=0700")
+    done
+    for src in runtime/dozo deploy/isaac configs/project/site.json configs/simulation mujoco/description var/dozo/scenes/assets var/dozo/scenes/definitions; do
+      isolated+=(-v "$root/$src:$root/$src:ro")
+    done
+    exec docker run "${run_args[@]}" "${container_env[@]}" --gpus "$devices" "${isolated[@]}" ${archive[@]+"${archive[@]}"} \
+      --user "$user_id:$(id -g)" --group-add "$(id -g)" -e HOME=/home/simulator -e USER=simulator \
+      -e CUDA_VISIBLE_DEVICES="$visible" -e NVIDIA_DRIVER_CAPABILITIES=all \
+      -v "$result:$result" -w "$root/runtime" "$image" "$@"
+    ;;
+esac
+
+mkdir -p "$root/cache/kit" "$root/cache/kit-data" "$root/cache/registry" "$root/logs/isaac" \
+  "$root/cache/ov" "$root/cache/xdg" "$root/cache/local-share"
+api_env=(-e HOME=/home/simulator -e USER=simulator)
+provider=${DOZO_VLM_PROVIDER:-}
+if [[ -z "$provider" && -n ${DOZO_SIM_CONFIG:-} ]]; then
+  provider=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("provider",""))' "$DOZO_SIM_CONFIG")
+fi
+case "$provider" in
+  openai) api_env+=(-e OPENAI_API_KEY) ;;
+  anthropic) api_env+=(-e ANTHROPIC_API_KEY) ;;
+  codex)
+    credential_home=${CODEX_HOME:-"$HOME/.codex"}
+    [[ -d "$credential_home" ]] || { echo 'Sign in to the selected model client before running this policy.' >&2; exit 2; }
+    api_env+=(-v "$credential_home:/home/simulator/.codex")
+    ;;
+esac
+exec docker run "${run_args[@]}" "${container_env[@]}" --gpus "$devices" --network host --ipc host \
+  "${api_env[@]}" --user "$(id -u):$(id -g)" --group-add "$(id -g)" \
+  -e CUDA_VISIBLE_DEVICES="$visible" \
+  -e DOZO_SIM_CONFIG -e DOZO_GRASP_CONFIG \
+  -e XDG_CACHE_HOME="$root/cache/xdg" \
+  -e NVIDIA_DRIVER_CAPABILITIES=all \
+  -v "$root:$root" \
+  -v "$root/cache/kit:/isaac-sim/kit/cache" \
+  -v "$root/cache/kit-data:/isaac-sim/kit/data" \
+  -v "$root/logs/isaac:/isaac-sim/kit/logs" \
+  -v "$root/cache/ov:/home/simulator/.cache/ov" \
+  -v "$root/cache/local-share:/home/simulator/.local/share" \
+  -w "$root/runtime" "$image" "$@"

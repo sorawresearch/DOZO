@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RA settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px;overflow:hidden}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:11px}
+.seg>*{height:28px;padding:0 11px;border-radius:8px;color:#B3AEA4;font:500 12.5px/28px Figtree,sans-serif;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.seg>.on{background:#292826;color:#EDE9E0}
+.head{display:flex;align-items:center;gap:10px;padding:16px 20px}
+.head h2{margin:0;font-size:15px;line-height:22px;font-weight:600}
+.scope{margin-left:auto;display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;font:500 11.5px/1 Figtree,sans-serif;white-space:nowrap}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding:13px 20px;border-top:1px solid #EDE9E010}
+.row>.k{flex:1 1 240px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.in{height:34px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#100F0E;color:#EDE9E0;font:400 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:8px;min-width:220px}
+.sw{width:36px;height:20px;border-radius:999px;display:inline-flex;align-items:center;padding:2px;flex:none}
+.sw>i{width:16px;height:16px;border-radius:999px}
+.sn{height:36px;border-radius:10px;padding:0 12px;display:flex;align-items:center;gap:10px;font-weight:500;color:#B3AEA4;font-size:13.5px}
+.sn.on{background:#201F1D;color:#EDE9E0}
+.prov{border:1px solid #EDE9E017;border-radius:14px;background:#1A1918;padding:14px;display:flex;flex-direction:column;gap:10px}
+.logo{width:30px;height:30px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;font:700 13px/1 Figtree,sans-serif;flex:none}
+</style>
+</helmet>
+<div style="display: flex; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 0 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="ra" hint-size="248px,980px"></dc-import>
+  </div>
+
+  <main style="flex: 1 1 0; min-width: 0; padding: 0 32px 0; display: flex; flex-direction: column; gap: 18px; position: relative">
+    <header style="display: flex; flex-direction: column; gap: 4px; padding-top: 16px; border-bottom: 1px solid #EDE9E017">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px">
+        <span style="display: inline-flex; width: 40px; height: 40px; border-radius: 11px; align-items: center; justify-content: center; background: linear-gradient(135deg, #A5B1FF, #6F7BD9)"><dc-import name="Icon" n="spark" s="22" w="2" c="#151412" hint-size="22px,22px"></dc-import></span>
+        <div style="display: flex; flex-direction: column; flex: 1 1 320px"><h1 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600">Research assistant</h1><span style="font-size: 13px; color: #8E8980">Providers, models, what RA may do, and what it may read.</span></div>
+        <span style="display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 10px; background: #86C9A414; border: 1px solid #86C9A44D; color: #A8DCBF; font-size: 13px"><dc-import name="Icon" n="ok" s="16" c="#86C9A4" hint-size="16px,16px"></dc-import>Saved on the Simulation Computer<span class="m" style="color: #8E8980; font-size: 11.5px">rev 7 · 2 min ago</span></span>
+      </div>
+      <nav style="display: flex; gap: 26px; margin-top: 6px">
+        <a href="RAChat.dc.html" style="height: 46px; display: inline-flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 500; color: #8E8980; border-bottom: 2px solid transparent"><dc-import name="Icon" n="chat" s="18" c="#8E8980" hint-size="18px,18px"></dc-import>Conversations</a>
+        <span style="height: 46px; display: inline-flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 500; color: #EDE9E0; border-bottom: 2px solid #A5B1FF"><dc-import name="Icon" n="sliders" s="18" c="#A5B1FF" hint-size="18px,18px"></dc-import>Settings</span>
+        <span style="height: 46px; display: inline-flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 500; color: #8E8980"><dc-import name="Icon" n="gauge" s="18" c="#8E8980" hint-size="18px,18px"></dc-import>Usage</span>
+      </nav>
+    </header>
+
+    <div style="display: flex; gap: 24px; align-items: flex-start">
+      <nav aria-label="Assistant settings" style="flex: 0 0 210px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: 16px">
+        <div style="display: flex; flex-direction: column; gap: 6px; padding: 4px 4px 14px">
+          <span class="lbl">Editing</span>
+          <div class="seg" style="flex-direction: column; align-items: stretch"><span class="on"><dc-import name="Icon" n="user" s="14" c="#EDE9E0" hint-size="14px,14px"></dc-import>My settings</span><span><dc-import name="Icon" n="lock" s="14" c="#B3AEA4" hint-size="14px,14px"></dc-import>Workspace defaults</span></div>
+          <span class="lbl" style="font-size: 11.5px">Providers and tool limits belong to the workspace. Editors change them.</span>
+        </div>
+        <a class="sn on"><dc-import name="Icon" n="key" s="16" hint-size="16px,16px"></dc-import>Providers</a>
+        <a class="sn"><dc-import name="Icon" n="chip" s="16" hint-size="16px,16px"></dc-import>Models</a>
+        <a class="sn"><dc-import name="Icon" n="agent" s="16" hint-size="16px,16px"></dc-import>Tools and limits</a>
+        <a class="sn"><dc-import name="Icon" n="eye" s="16" hint-size="16px,16px"></dc-import>Page context</a>
+        <a class="sn"><dc-import name="Icon" n="language" s="16" hint-size="16px,16px"></dc-import>Instructions and skills</a>
+        <a class="sn"><dc-import name="Icon" n="history" s="16" hint-size="16px,16px"></dc-import>Conversations and memory</a>
+        <a class="sn"><dc-import name="Icon" n="spark" s="16" hint-size="16px,16px"></dc-import>Launcher</a>
+      </nav>
+
+      <div style="flex: 1 1 0; min-width: 0; max-width: 940px; display: flex; flex-direction: column; gap: 16px; padding-bottom: 96px">
+        <!-- Providers -->
+        <section class="card">
+          <div class="head"><h2>Providers</h2><span class="lbl">pi-ai connects to each. Keys stay in an owner-only file on the Simulation Computer and are never sent back to a browser.</span><span class="scope" style="background: #E0B86524; color: #E0B865"><dc-import name="Icon" n="lock" s="12" c="#E0B865" hint-size="12px,12px"></dc-import>Workspace · editors</span></div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 20px 20px">
+            <sc-for list="{{ providers }}" as="p" hint-placeholder-count="6">
+              <div class="prov" style="border-color: {{ p.ring }}">
+                <div style="display: flex; align-items: center; gap: 10px"><span class="logo" style="background: {{ p.bg }}; color: {{ p.fg }}">{{ p.mono }}</span><div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column"><b style="font-size: 14px">{{ p.name }}</b><span class="lbl">{{ p.api }}</span></div><span class="sw" style="background: {{ p.swb }}; justify-content: {{ p.swj }}"><i style="background: {{ p.swk }}"></i></span></div>
+                <div style="display: flex; align-items: center; gap: 8px"><span class="in" style="flex: 1 1 0; min-width: 0; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: {{ p.kc }}"><dc-import name="Icon" n="{{ p.kicon }}" s="14" c="#8E8980" hint-size="14px,14px"></dc-import>{{ p.key }}</span><span class="btn">{{ p.act }}</span></div>
+                <div style="display: flex; align-items: center; gap: 8px; font-size: 12.5px"><span style="width: 7px; height: 7px; border-radius: 99px; background: {{ p.dot }}"></span><span style="color: {{ p.sc }}">{{ p.status }}</span><div style="flex: 1 1 0"></div><span class="lbl">{{ p.models }}</span></div>
+              </div>
+            </sc-for>
+          </div>
+        </section>
+
+        <!-- Models -->
+        <section class="card">
+          <div class="head"><h2>Models</h2><span class="lbl">Each place RA runs can use its own model.</span><span class="scope" style="background: #A5B1FF24; color: #A5B1FF"><dc-import name="Icon" n="user" s="12" c="#A5B1FF" hint-size="12px,12px"></dc-import>Personal</span></div>
+          <sc-for list="{{ roles }}" as="r" hint-placeholder-count="4">
+            <div class="row"><div class="k"><span>{{ r.k }}</span><span class="lbl">{{ r.d }}</span></div><span class="in" style="min-width: 280px; justify-content: space-between"><span style="display: inline-flex; align-items: center; gap: 8px"><span class="logo" style="width: 20px; height: 20px; border-radius: 6px; font-size: 10px; background: {{ r.bg }}; color: #151412">{{ r.mono }}</span>{{ r.model }}</span><dc-import name="Icon" n="down" s="14" c="#8E8980" hint-size="14px,14px"></dc-import></span></div>
+          </sc-for>
+          <div class="row"><div class="k"><span>Thinking</span><span class="lbl">More thinking costs time and tokens. The composer can change it per message.</span></div><div class="seg"><span>Off</span><span>Low</span><span>Medium</span><span class="on">High</span></div></div>
+          <div class="row"><div class="k"><span>Longest answer</span><span class="lbl">Output tokens per reply</span></div><span class="in m" style="min-width: 120px">8,192</span><div class="k" style="flex: 0 1 220px"><span>Compact long conversations</span><span class="lbl">Summarize older turns at 80% of the context window</span></div><span class="sw" style="background: #A5B1FF; justify-content: flex-end"><i style="background: #151412"></i></span></div>
+        </section>
+
+        <!-- Tools -->
+        <section class="card">
+          <div class="head"><h2>Tools and limits</h2><span class="lbl">RA acts as you, with your workspace role. A viewer's assistant cannot launch a run whatever is set here.</span><span class="scope" style="background: #E0B86524; color: #E0B865"><dc-import name="Icon" n="lock" s="12" c="#E0B865" hint-size="12px,12px"></dc-import>Workspace · editors</span></div>
+          <sc-for list="{{ toolGroups }}" as="g" hint-placeholder-count="3">
+            <div style="padding: 10px 20px 6px; border-top: 1px solid #EDE9E017; display: flex; align-items: center; gap: 8px"><dc-import name="Icon" n="{{ g.icon }}" s="16" c="{{ g.c }}" hint-size="16px,16px"></dc-import><b style="font-size: 13px">{{ g.t }}</b><span class="lbl">{{ g.d }}</span></div>
+            <sc-for list="{{ g.items }}" as="t" hint-placeholder-count="4">
+              <div style="display: grid; grid-template-columns: 190px 1fr auto; gap: 14px; align-items: center; padding: 8px 20px; border-top: 1px solid #EDE9E00A"><span class="m" style="font-size: 12.5px">{{ t.n }}</span><span class="lbl" style="font-size: 12.5px">{{ t.d }}</span><div class="seg"><span class="{{ t.a }}">Allow</span><span class="{{ t.q }}">Ask</span><span class="{{ t.o }}">Off</span></div></div>
+            </sc-for>
+          </sc-for>
+          <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid #EDE9E017">
+            <sc-for list="{{ limits }}" as="l" hint-placeholder-count="4">
+              <div style="padding: 14px 20px; border-right: 1px solid #EDE9E010; display: flex; flex-direction: column; gap: 6px"><span class="lbl">{{ l.k }}</span><span class="in m" style="min-width: 0; height: 32px">{{ l.v }}</span><span class="lbl" style="font-size: 11.5px">{{ l.d }}</span></div>
+            </sc-for>
+          </div>
+        </section>
+
+        <!-- Page context -->
+        <section class="card">
+          <div class="head"><h2>Page context</h2><span class="lbl">What the window may read from the page you are on.</span><span class="scope" style="background: #A5B1FF24; color: #A5B1FF"><dc-import name="Icon" n="user" s="12" c="#A5B1FF" hint-size="12px,12px"></dc-import>Personal</span></div>
+          <div class="row"><div class="k"><span>Let RA read the current page</span><span class="lbl">Off: the window answers from tools only. You can still attach a page by hand.</span></div><span class="sw" style="background: #A5B1FF; justify-content: flex-end"><i style="background: #151412"></i></span></div>
+          <div class="row" style="align-items: flex-start"><div class="k"><span>What it sends</span><span class="lbl">Shown on the window's “What is sent” before each message</span></div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px 22px; flex: 1 1 420px">
+              <sc-for list="{{ ctx }}" as="c" hint-placeholder-count="5">
+                <span style="display: flex; align-items: flex-start; gap: 9px"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; margin-top: 1px; display: inline-flex; align-items: center; justify-content: center; background: {{ c.bg }}; border: 1.5px solid {{ c.bc }}"><sc-if value="{{ c.on }}" hint-placeholder-val="{{ true }}"><dc-import name="Icon" n="check" s="12" w="2.6" c="#151412" hint-size="12px,12px"></dc-import></sc-if></span><span style="display: flex; flex-direction: column"><span style="font-size: 13.5px">{{ c.k }}</span><span class="lbl">{{ c.d }}</span></span></span>
+              </sc-for>
+            </div>
+          </div>
+          <div class="row"><div class="k"><span>Never read</span><span class="lbl">Pages RA does not read even when asked</span></div><span style="display: flex; gap: 6px; flex-wrap: wrap"><span class="btn" style="height: 28px">Account and access<dc-import name="Icon" n="close" s="12" c="#8E8980" hint-size="12px,12px"></dc-import></span><span class="btn" style="height: 28px">Settings<dc-import name="Icon" n="close" s="12" c="#8E8980" hint-size="12px,12px"></dc-import></span><span class="btn" style="height: 28px; color: #B3AEA4"><dc-import name="Icon" n="plus" s="12" c="#B3AEA4" hint-size="12px,12px"></dc-import>Add page</span></span></div>
+          <div class="row"><div class="k"><span>Remove secrets</span><span class="lbl">Tokens, keys and passwords are replaced before anything leaves the browser</span></div><span class="lbl" style="display: inline-flex; align-items: center; gap: 6px"><dc-import name="Icon" n="lock" s="14" c="#8E8980" hint-size="14px,14px"></dc-import>Always on</span></div>
+        </section>
+
+        <!-- Instructions -->
+        <section class="card">
+          <div class="head"><h2>Instructions and skills</h2><span class="lbl">Added to every conversation in this workspace, after RA's own instructions.</span><span class="scope" style="background: #E0B86524; color: #E0B865"><dc-import name="Icon" n="lock" s="12" c="#E0B865" hint-size="12px,12px"></dc-import>Workspace · editors</span></div>
+          <div style="padding: 0 20px 14px"><div style="border: 1px solid #EDE9E02E; border-radius: 12px; background: #100F0E; padding: 12px 14px; font: 13px/21px 'JetBrains Mono', monospace; color: #B3AEA4; min-height: 96px">Report success rates with episodes and a 95% Wilson interval.<br>Name the protocol and the split for every number.<br>Use “Simulation Computer” and “Onboard Computer” for the hosts.<span style="display: inline-block; width: 7px; height: 15px; background: #A5B1FF; vertical-align: -2px; margin-left: 2px"></span></div><span class="lbl" style="display: block; text-align: right; margin-top: 6px">186 of 4,000 characters</span></div>
+          <sc-for list="{{ skills }}" as="s" hint-placeholder-count="3">
+            <div class="row"><dc-import name="Icon" n="{{ s.icon }}" s="18" c="#A5B1FF" hint-size="18px,18px"></dc-import><div class="k"><span><span class="m" style="color: #C3CBFF">/{{ s.cmd }}</span> · {{ s.k }}</span><span class="lbl">{{ s.d }}</span></div><span class="sw" style="background: {{ s.swb }}; justify-content: {{ s.swj }}"><i style="background: {{ s.swk }}"></i></span></div>
+          </sc-for>
+        </section>
+
+        <!-- Memory -->
+        <section class="card">
+          <div class="head"><h2>Conversations and memory</h2><span class="lbl">Stored on the Simulation Computer under var/dozo/ra, per account and workspace.</span><span class="scope" style="background: #A5B1FF24; color: #A5B1FF"><dc-import name="Icon" n="user" s="12" c="#A5B1FF" hint-size="12px,12px"></dc-import>Personal</span></div>
+          <div class="row"><div class="k"><span>Keep conversations</span><span class="lbl">Branches and files are kept with them. Pinned conversations are never removed.</span></div><div class="seg"><span>30 days</span><span class="on">180 days</span><span>Always</span></div></div>
+          <div class="row"><div class="k"><span>Memory</span><span class="lbl">Facts RA saved from earlier conversations. It tells you when it saves one.</span></div><span class="sw" style="background: #A5B1FF; justify-content: flex-end"><i style="background: #151412"></i></span></div>
+          <sc-for list="{{ memory }}" as="m" hint-placeholder-count="3">
+            <div style="display: flex; align-items: center; gap: 10px; padding: 9px 20px 9px 36px; border-top: 1px solid #EDE9E00A; font-size: 13px"><span style="flex: 1 1 0">{{ m.t }}</span><span class="lbl">{{ m.at }}</span><dc-import name="Icon" n="trash" s="15" c="#8E8980" hint-size="15px,15px"></dc-import></div>
+          </sc-for>
+          <div class="row"><span class="btn"><dc-import name="Icon" n="download" s="14" hint-size="14px,14px"></dc-import>Export all as JSONL</span><div style="flex: 1 1 0"></div><span class="btn" style="color: #EC8079; border-color: #EC807966">Delete all conversations…</span></div>
+        </section>
+
+        <!-- Launcher -->
+        <section class="card">
+          <div class="head"><h2>Launcher</h2><span class="lbl">The button on every page and how lab objects open.</span><span class="scope" style="background: #A5B1FF24; color: #A5B1FF"><dc-import name="Icon" n="user" s="12" c="#A5B1FF" hint-size="12px,12px"></dc-import>Personal</span></div>
+          <div class="row"><div class="k"><span>Show the button on every page</span><span class="lbl">⌘J opens RA either way</span></div><span class="sw" style="background: #A5B1FF; justify-content: flex-end"><i style="background: #151412"></i></span><div class="seg"><span>Bottom left</span><span class="on">Bottom right</span></div></div>
+          <div class="row"><div class="k"><span>“Ask RA” on a selection</span><span class="lbl">Select a cell, a row or text to ask about exactly that</span></div><span class="sw" style="background: #A5B1FF; justify-content: flex-end"><i style="background: #151412"></i></span></div>
+          <div class="row"><div class="k"><span>A task started in the window</span><span class="lbl">Long tasks continue when the window closes</span></div><div class="seg"><span class="on">Stays in the window</span><span>Moves to the full page</span></div></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Save bar -->
+    <div style="position: absolute; left: 32px; right: 32px; bottom: 20px; display: flex; justify-content: center; pointer-events: none">
+      <div style="pointer-events: auto; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 14px; background: #201F1DF2; border: 1px solid #A5B1FF4D; box-shadow: 0 12px 32px #000000AA">
+        <span style="width: 8px; height: 8px; border-radius: 99px; background: #E0B865"></span><span style="font-size: 14px">2 unsaved changes</span><span class="lbl">Tools · benchmark.launch → Ask · Thinking → High</span>
+        <span class="btn">Discard</span><span class="btn" style="background: #EDE9E0; color: #151412; border: 0; font-weight: 600">Save</span>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":3520}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var on = function (v) { return { swb: v ? '#A5B1FF' : '#EDE9E02E', swj: v ? 'flex-end' : 'flex-start', swk: v ? '#151412' : '#B3AEA4' }; };
+    var P = function (name, api, mono, bg, fg, key, kicon, act, status, state, models, enabled) {
+      var s = on(enabled);
+      var dot = state === 'ok' ? '#86C9A4' : state === 'warn' ? '#E0B865' : '#5F5B55';
+      return Object.assign({ name: name, api: api, mono: mono, bg: bg, fg: fg, key: key, kicon: kicon, act: act, status: status, models: models,
+        dot: dot, sc: state === 'ok' ? '#B3AEA4' : state === 'warn' ? '#E0B865' : '#8E8980', kc: state === 'off' ? '#5F5B55' : '#EDE9E0',
+        ring: state === 'ok' ? '#EDE9E017' : state === 'warn' ? '#E0B86540' : '#EDE9E010' }, s);
+    };
+    var R = function (k, d, model, mono, bg) { return { k: k, d: d, model: model, mono: mono, bg: bg }; };
+    var T = function (n, d, p) { return { n: n, d: d, a: p === 'a' ? 'on' : '', q: p === 'q' ? 'on' : '', o: p === 'o' ? 'on' : '' }; };
+    var C = function (k, d, v) { return { k: k, d: d, on: v, bg: v ? '#A5B1FF' : 'transparent', bc: v ? '#A5B1FF' : '#EDE9E04D' }; };
+    var Sk = function (cmd, k, d, icon, v) { return Object.assign({ cmd: cmd, k: k, d: d, icon: icon }, on(v)); };
+    return {
+      providers: [
+        P('Anthropic', 'Messages API', 'A', '#D97757', '#151412', 'sk-ant-•••••••••••3f9a', 'key', 'Replace', 'Connected · tested 212 ms ago today', 'ok', 'Opus · Sonnet · Haiku 5.5', true),
+        P('OpenAI', 'Responses API', 'O', '#EDE9E0', '#151412', 'sk-proj-••••••••••81c0', 'key', 'Replace', 'Connected · tested yesterday', 'ok', 'GPT-6.1 sol · terra', true),
+        P('Codex subscription', 'Device sign-in on the Simulation Computer', 'C', '#292826', '#EDE9E0', 'Signed in · expires in 26 days', 'user', 'Sign out', 'Connected · uses the lab’s ChatGPT plan', 'ok', 'gpt-6-astra', true),
+        P('Local · OpenAI-compatible', 'vLLM on the Simulation Computer', 'L', '#4A5187', '#EDE9E0', 'http://127.0.0.1:8000/v1', 'link', 'Test', 'Shares the RTX 3090 with training · 18.2 GiB loaded', 'warn', 'Qwen3-32B-AWQ', true),
+        P('Google Gemini', 'Gemini API', 'G', '#6FB1D6', '#151412', 'No key', 'key', 'Add key', 'Not set up', 'off', '—', false),
+        P('OpenRouter', 'OpenAI-compatible', 'R', '#B3AEA4', '#151412', 'No key', 'key', 'Add key', 'Not set up', 'off', '—', false)
+      ],
+      roles: [
+        R('Full-page conversations', 'Research tasks with tools, files and plans', 'Claude Opus 5.5', 'A', '#D97757'),
+        R('The window on a page', 'Fast answers about what you are looking at', 'Claude Haiku 5.5', 'A', '#D97757'),
+        R('Background tasks', 'Reports and long runs that continue after you leave', 'Claude Sonnet 5.5', 'A', '#D97757'),
+        R('When a provider fails', 'Used once, then the conversation says it switched', 'GPT-6.1 sol', 'O', '#EDE9E0')
+      ],
+      toolGroups: [
+        { t: 'Read', d: 'Looks things up. Nothing changes.', icon: 'eye', c: '#86C9A4', items: [
+          T('arena.results', 'Published and lab results, ranks and sources', 'a'),
+          T('runs.list · runs.get', 'Training and benchmark runs with metrics', 'a'),
+          T('datasets.inspect', 'Dataset versions, splits and sample frames', 'a'),
+          T('web.fetch', 'Public pages and papers; downloads are kept as files', 'q')
+        ] },
+        { t: 'Compute', d: 'Runs code in a sandbox with no lab write access.', icon: 'terminal', c: '#A5B1FF', items: [
+          T('python', 'NumPy, SciPy, pandas, matplotlib · 60 s per call', 'a')
+        ] },
+        { t: 'Act', d: 'Changes the lab or uses the GPU.', icon: 'bolt', c: '#E0B865', items: [
+          T('benchmark.launch', 'Queue a benchmark on the Simulation Computer', 'q'),
+          T('training.launch', 'Queue fine-tuning; shows GPU time before asking', 'q'),
+          T('arena.import', 'Add a leaderboard or a paper to this workspace', 'q'),
+          T('dataset.build', 'Build a new dataset version', 'o')
+        ] }
+      ],
+      limits: [
+        { k: 'Steps per task', v: '40', d: 'then it stops and asks' },
+        { k: 'GPU time a task may queue', v: '4 h', d: 'across all its runs' },
+        { k: 'Spend per member per day', v: '$20', d: 'across providers' },
+        { k: 'Tasks at once', v: '2', d: 'per member' }
+      ],
+      ctx: [
+        C('Page and view', 'URL, tab, filters, sort', true),
+        C('Visible tables and values', 'Rows on screen, with units', true),
+        C('Your selection', 'Highlighted cells, rows or text', true),
+        C('Open lab objects', 'The run, model or dataset on the page', true),
+        C('A screenshot of the page', 'Only when you attach one', false),
+        C('Form fields you are editing', 'Drafts stay in the browser', false)
+      ],
+      skills: [
+        Sk('report', 'Weekly lab report', 'Collects finished runs and arena changes into a report with figures', 'file', true),
+        Sk('plan-benchmark', 'Benchmark planner', 'Chooses suites and episode counts to reach a target interval', 'gauge', true),
+        Sk('import-paper', 'Paper import', 'Reads result tables from a paper and opens the import page with them', 'download', false)
+      ],
+      memory: [
+        { t: 'Our LIBERO runs use the reference protocol unless the run says otherwise.', at: 'Nov 24' },
+        { t: 'Report RoboDojo results in points and success separately.', at: 'Nov 25' },
+        { t: 'Ray prefers comparisons as tables with intervals.', at: 'Nov 26' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

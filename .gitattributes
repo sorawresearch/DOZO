@@ -1,0 +1,2 @@
+# Preserve the original nvidia-smi timestamp's trailing spaces in recorded evidence.
+verification/2026-11-17/hardware-and-tools.txt whitespace=-blank-at-eol

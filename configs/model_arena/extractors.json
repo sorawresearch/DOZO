@@ -1,0 +1,345 @@
+{
+  "transport": {
+    "timeout_seconds": 12,
+    "max_source_bytes": 4000000
+  },
+  "tables": [
+    {
+      "source": "1",
+      "benchmark": "libero",
+      "anchor": "A5.T12",
+      "locator": "Table 12 · LIBERO success rate",
+      "header": [
+        "",
+        "LIBERO-Spatial",
+        "LIBERO-Object",
+        "LIBERO-Goal",
+        "LIBERO-Long",
+        "Average"
+      ],
+      "columns": {
+        "spatial": 1,
+        "object": 3,
+        "goal": 5,
+        "long": 7,
+        "average": 9
+      },
+      "row_width": 11,
+      "rows": [
+        {
+          "model": "openvla",
+          "method": "OpenVLA fine-tuned (ours)"
+        },
+        {
+          "model": "octo-base",
+          "method": "Octo fine-tuned"
+        }
+      ]
+    },
+    {
+      "source": "2",
+      "benchmark": "libero",
+      "anchor": "S5.T1",
+      "locator": "Table I · filtered demonstrations, third-person and wrist views",
+      "header": [
+        "",
+        "Spatial",
+        "Object",
+        "Goal",
+        "Long",
+        "Average"
+      ],
+      "columns": {
+        "spatial": 1,
+        "object": 2,
+        "goal": 3,
+        "long": 4,
+        "average": 5
+      },
+      "row_width": 6,
+      "rows": [
+        {
+          "model": "openvla-oft",
+          "method": "OpenVLA-OFT (OpenVLA (fine-tuned) + PD&AC, Cont-L1) (ours)",
+          "after": "π 0 (fine-tuned) [ 3 ]"
+        },
+        {
+          "model": "pi0",
+          "method": "π 0 (fine-tuned) [ 3 ]"
+        },
+        {
+          "model": "pi0-fast",
+          "method": "π 0 + FAST (fine-tuned) [ 38 ]"
+        }
+      ]
+    },
+    {
+      "source": "15",
+      "benchmark": "libero",
+      "anchor": "results",
+      "locator": "Results · π0.5 @ 30k (finetuned)",
+      "header": [
+        "Model",
+        "Libero Spatial",
+        "Libero Object",
+        "Libero Goal",
+        "Libero 10",
+        "Average"
+      ],
+      "columns": {
+        "spatial": 1,
+        "object": 2,
+        "goal": 3,
+        "long": 4,
+        "average": 5
+      },
+      "row_width": 6,
+      "rows": [
+        {
+          "model": "pi05-libero",
+          "method": "π0.5 @ 30k (finetuned)"
+        }
+      ]
+    },
+    {
+      "source": "4",
+      "benchmark": "libero",
+      "anchor": "S4.T2",
+      "locator": "Table 2 · LIBERO, SmolVLA 0.45B without VLA pretraining",
+      "header": [
+        "LIBERO",
+        "Spatial",
+        "Object",
+        "Goal",
+        "Long",
+        "Avg."
+      ],
+      "columns": {
+        "spatial": 3,
+        "object": 4,
+        "goal": 5,
+        "long": 6,
+        "average": 7
+      },
+      "row_width": 8,
+      "rows": [
+        {
+          "model": "smolvla",
+          "method": "SmolVLA (0.45B)"
+        }
+      ],
+      "stop_header": [
+        "Meta-World",
+        "Easy",
+        "Medium",
+        "Hard",
+        "Very Hard",
+        "Avg."
+      ],
+      "method_column": 1
+    },
+    {
+      "source": "4",
+      "benchmark": "metaworld",
+      "anchor": "S4.T2",
+      "locator": "Table 2 · Meta-World, SmolVLA 0.45B without VLA pretraining",
+      "header": [
+        "Meta-World",
+        "Easy",
+        "Medium",
+        "Hard",
+        "Very Hard",
+        "Avg."
+      ],
+      "columns": {
+        "easy": 3,
+        "medium": 4,
+        "hard": 5,
+        "very-hard": 6,
+        "average": 7
+      },
+      "row_width": 8,
+      "rows": [
+        {
+          "model": "smolvla",
+          "method": "SmolVLA (0.45B)"
+        }
+      ],
+      "method_column": 1
+    },
+    {
+      "source": "5",
+      "benchmark": "libero",
+      "anchor": "S4.T3",
+      "locator": "Table III · LIBERO success rate",
+      "header": [
+        "",
+        "LIBERO-Spatial",
+        "LIBERO-Object",
+        "LIBERO-Goal",
+        "LIBERO-Long",
+        "Average"
+      ],
+      "columns": {
+        "spatial": 1,
+        "object": 3,
+        "goal": 5,
+        "long": 7,
+        "average": 9
+      },
+      "row_width": 11,
+      "rows": [
+        {
+          "model": "spatialvla",
+          "method": "SpatialVLA fine-tuned"
+        }
+      ]
+    },
+    {
+      "source": "16",
+      "benchmark": "robocasa",
+      "anchor": "S3.T2",
+      "locator": "Table 2 · RoboCasa",
+      "header": [
+        "Method",
+        "Avg. Success (%)"
+      ],
+      "columns": {
+        "average": 1
+      },
+      "row_width": 2,
+      "rows": [
+        {
+          "model": "xiaomi-robotics-1-paper",
+          "method": "Xiaomi-Robotics-1 (Ours)"
+        },
+        {
+          "model": "pi05",
+          "method": "π 0.5 [ 5 ]"
+        },
+        {
+          "model": "pi0-fast",
+          "method": "π 0 -FAST [ 58 ]"
+        }
+      ]
+    },
+    {
+      "source": "16",
+      "benchmark": "robocasa365",
+      "anchor": "S3.T3",
+      "locator": "Table 3 · RoboCasa365",
+      "header": [
+        "Method",
+        "Average",
+        "Atomic",
+        "Comp.-Seen",
+        "Comp.-Unseen"
+      ],
+      "columns": {
+        "average": 1,
+        "atomic": 2,
+        "composite-seen": 3,
+        "composite-unseen": 4
+      },
+      "row_width": 5,
+      "rows": [
+        {
+          "model": "xiaomi-robotics-1-paper",
+          "method": "Xiaomi-Robotics-1 (Ours)"
+        },
+        {
+          "model": "pi05",
+          "method": "π 0.5 [ 5 ]"
+        }
+      ]
+    },
+    {
+      "source": "17",
+      "benchmark": "molmospace",
+      "anchor": "S6.T4",
+      "locator": "Table 4 · MolmoSpace DROID transfer",
+      "header": [
+        "Models/Tasks",
+        "Pick",
+        "Pick & Place",
+        "Open",
+        "Close",
+        "Average"
+      ],
+      "columns": {
+        "pick": 1,
+        "pick-place": 2,
+        "open": 3,
+        "close": 4,
+        "average": 5
+      },
+      "row_width": 6,
+      "rows": [
+        {
+          "model": "molmoact2-droid",
+          "method": "MolmoAct2-DROID"
+        },
+        {
+          "model": "pi0-droid",
+          "method": "π 0 -DROID ( Black et al., 2024 )"
+        },
+        {
+          "model": "pi05-droid",
+          "method": "π 0.5 -DROID ( Intelligence et al., 2025 )"
+        }
+      ]
+    },
+    {
+      "source": "18",
+      "benchmark": "robocasa",
+      "model": "xiaomi-robotics-1-robocasa",
+      "anchor": "robocasa-evaluation",
+      "locator": "Model card · RoboCasa evaluation · Reference result",
+      "header": [
+        "Metric",
+        "Value"
+      ],
+      "layout": "counted_rate"
+    },
+    {
+      "source": "19",
+      "benchmark": "robocasa365",
+      "model": "xiaomi-robotics-1-robocasa365",
+      "anchor": "robocasa365-evaluation",
+      "locator": "Model card · RoboCasa365 evaluation · Reference result",
+      "header": [
+        "Metric",
+        "Value"
+      ],
+      "layout": "counted_rate"
+    },
+    {
+      "source": "21",
+      "benchmark": "libero",
+      "anchor": "results",
+      "locator": "Results · LeRobot reproduction after 6,000 additional fine-tuning steps",
+      "header": [
+        "Model",
+        "LIBERO Spatial",
+        "LIBERO Object",
+        "LIBERO Goal",
+        "LIBERO 10",
+        "Average"
+      ],
+      "row_width": 6,
+      "columns": {
+        "spatial": 1,
+        "object": 2,
+        "goal": 3,
+        "long": 4,
+        "average": 5
+      },
+      "rows": [
+        {
+          "model": "pi05-libero-lerobot",
+          "method": "**Pi0.5 (LeRobot)**"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "name": "Simulated yellow-cube grasp",
+  "objects": [
+    {
+      "asset_id": "roarm-m3",
+      "id": "arm",
+      "position_m": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "asset_id": "cube",
+      "id": "yellow",
+      "position_m": [
+        0.255,
+        0.0,
+        0.0001
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  ]
+}

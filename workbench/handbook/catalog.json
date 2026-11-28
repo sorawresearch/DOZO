@@ -1,0 +1,252 @@
+[
+  {
+    "slug": "start",
+    "guide": "handbook/start",
+    "group": "orientation",
+    "title": "Start here",
+    "routes": [],
+    "publicSections": "all"
+  },
+  {
+    "slug": "workspace",
+    "guide": "handbook/workspace",
+    "group": "orientation",
+    "title": "Accounts and settings",
+    "routes": [
+      "access",
+      "settings"
+    ],
+    "publicSections": "all"
+  },
+  {
+    "slug": "workcell",
+    "guide": "handbook/workcell",
+    "group": "experiments",
+    "title": "Spatial, camera and calibration",
+    "routes": [
+      "spatial",
+      "depth"
+    ],
+    "publicSections": "all"
+  },
+  {
+    "slug": "telemetry",
+    "guide": "monitoring-metrics",
+    "englishFile": "monitoring-metrics.md",
+    "group": "experiments",
+    "title": "Read workcell and GPU telemetry",
+    "routes": [],
+    "publicSections": "all"
+  },
+  {
+    "slug": "scene-studio",
+    "guide": "scene-studio",
+    "group": "experiments",
+    "title": "Build and run a scene",
+    "routes": [
+      "simulation"
+    ],
+    "publicSections": [
+      "build-and-run-a-workcell",
+      "manage-scene-files",
+      "bring-in-assets-from-hugging-face",
+      "choose-an-engine",
+      "from-native-frames-to-an-openvla-checkpoint",
+      "train-and-test-a-checkpoint-in-the-editor"
+    ]
+  },
+  {
+    "slug": "world-transfer",
+    "guide": "world-transfer",
+    "group": "experiments",
+    "title": "Transfer a policy between simulation and a workcell",
+    "routes": [],
+    "publicSections": [
+      "run-your-first-simulation-experiment",
+      "start-from-an-observation",
+      "register-the-physical-base-frame",
+      "record-train-and-evaluate",
+      "prepare-the-physical-trial",
+      "configuration-and-reproducibility",
+      "calibrate-and-inspect-a-generated-world",
+      "run-the-reconstruction-and-policy-experiment-in-the-browser"
+    ]
+  },
+  {
+    "slug": "photo-reconstruction",
+    "guide": "photo-reconstruction",
+    "group": "experiments",
+    "title": "Reconstruct scenes from photographs or video",
+    "routes": [],
+    "publicSections": "all"
+  },
+  {
+    "slug": "world-learning",
+    "guide": "world-learning",
+    "group": "experiments",
+    "title": "Learn a grasp from failure replays",
+    "routes": [],
+    "publicSections": [
+      "from-failure-to-a-frozen-skill",
+      "running-a-study",
+      "apply-a-saved-skill",
+      "study-settings"
+    ]
+  },
+  {
+    "slug": "physical-station",
+    "guide": "physical-station",
+    "group": "experiments",
+    "title": "Commission a physical station",
+    "routes": [],
+    "publicSections": "all"
+  },
+  {
+    "slug": "records",
+    "guide": "experiment-records",
+    "group": "experiments",
+    "title": "Experiment records and replay",
+    "routes": [
+      "runs"
+    ],
+    "publicSections": "all"
+  },
+  {
+    "slug": "datasets",
+    "guide": "handbook/datasets",
+    "group": "models",
+    "title": "Datasets, annotation and augmentation",
+    "routes": [
+      "data",
+      "annotation",
+      "augmentation"
+    ],
+    "publicSections": "all"
+  },
+  {
+    "slug": "data-versions",
+    "guide": "data-training",
+    "group": "models",
+    "title": "Dataset versions and sampling",
+    "routes": [],
+    "publicSections": [
+      "build-and-inspect-a-version",
+      "label-episodes-and-set-an-augmentation-recipe",
+      "train-fine-tune-and-interpret-results",
+      "test-a-numerical-checkpoint"
+    ]
+  },
+  {
+    "slug": "training",
+    "guide": "training-benchmarks",
+    "group": "models",
+    "title": "Train and monitor a policy",
+    "routes": [
+      "training",
+      "metrics",
+      "jobs"
+    ],
+    "publicSections": [
+      "select-training-hardware-and-a-time-limit",
+      "read-the-training-dashboard",
+      "read-the-panels-together",
+      "manage-checkpoints"
+    ]
+  },
+  {
+    "slug": "foundation",
+    "guide": "foundation-training",
+    "group": "models",
+    "title": "Foundation models and GPU selection",
+    "routes": [
+      "foundation"
+    ],
+    "publicSections": [
+      "register-a-dataset-and-tune-a-run"
+    ]
+  },
+  {
+    "slug": "checkpoints",
+    "guide": "handbook/checkpoints",
+    "group": "evaluation",
+    "title": "Checkpoints and comparisons",
+    "routes": [
+      "checkpoints",
+      "compare"
+    ],
+    "publicSections": "all"
+  },
+  {
+    "slug": "benchmarks",
+    "guide": "robot-benchmarks",
+    "group": "evaluation",
+    "title": "Evaluate a checkpoint",
+    "routes": [
+      "benchmarks"
+    ],
+    "publicSections": [
+      "what-the-measurements-mean",
+      "how-the-camera-and-simulator-interact",
+      "how-arena-verifies-local-scores"
+    ]
+  },
+  {
+    "slug": "arena-overview",
+    "guide": "workbench",
+    "group": "evaluation",
+    "title": "Read the Model Arena",
+    "routes": [
+      "arena"
+    ],
+    "chapter": "## Model arena",
+    "publicSections": "all"
+  },
+  {
+    "slug": "arena",
+    "guide": "arena-ingestion",
+    "group": "evaluation",
+    "title": "Model Arena, papers and submissions",
+    "routes": [],
+    "publicSections": "all"
+  },
+  {
+    "slug": "integrations",
+    "guide": "integrations",
+    "group": "tools",
+    "title": "Connect external resources",
+    "routes": [
+      "integrations"
+    ],
+    "publicSections": [
+      "try-a-model-or-algorithm",
+      "admission-and-reproducibility",
+      "publish-measurements-from-a-new-sensor",
+      "hub-snapshot-integrity"
+    ]
+  },
+  {
+    "slug": "inference",
+    "guide": "inference-adapters",
+    "group": "tools",
+    "title": "Register and test inference",
+    "routes": [],
+    "publicSections": [
+      "register-a-first-version",
+      "transformer-and-openvla-checkpoints",
+      "manifest-fields",
+      "bring-a-trained-pytorch-model",
+      "limits-and-permissions",
+      "http-interface"
+    ]
+  },
+  {
+    "slug": "assistant",
+    "guide": "research-assistant",
+    "group": "tools",
+    "title": "Research Assistant",
+    "routes": [
+      "assistant"
+    ],
+    "publicSections": "all"
+  }
+]

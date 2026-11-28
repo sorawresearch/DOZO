@@ -1,0 +1,16 @@
+[Unit]
+Description=DOZO by CyPhAI Labs — simulation workbench and launcher
+After=network-online.target tailscaled.service docker.service
+
+[Service]
+Environment=DOZO_ROOT=/opt/dozo/current
+User=dozo
+WorkingDirectory=/opt/dozo/current
+ExecStart=/opt/dozo/current/bin/serve-simulation
+Restart=on-failure
+RestartSec=3
+# A viewer restart leaves an accepted finite simulation running.
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target

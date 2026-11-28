@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Model arena</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.btnp{height:36px;padding:0 14px;border:0;border-radius:12px;background:#EDE9E0;color:#151412;font:600 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:12px}
+.seg>*{height:28px;padding:0 11px;border:0;border-radius:9px;background:transparent;color:#B3AEA4;font:500 13px/1 Figtree,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.seg>.on{background:#292826;color:#EDE9E0}
+.h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;min-height:64px;border-bottom:1px solid #EDE9E017}
+.fchip{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:999px;background:transparent;color:#B3AEA4;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.fchip.on{border-color:#A5B1FF80;background:#A5B1FF14;color:#EDE9E0}
+.achip{height:26px;padding:0 6px 0 10px;border-radius:8px;background:#201F1D;border:1px solid #EDE9E017;color:#EDE9E0;font:500 12px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.tab{height:42px;padding:0 4px;display:inline-flex;align-items:center;gap:6px;font:500 14px/1 Figtree,sans-serif;color:#8E8980;border-bottom:2px solid transparent;white-space:nowrap}
+.tab.on{color:#EDE9E0;border-bottom-color:#A5B1FF}
+.row{display:grid;grid-template-columns:44px 22px minmax(176px,1.5fr) 48px 92px 74px repeat(4,58px) 82px 108px 56px 24px;gap:6px;align-items:center;padding:0 16px}
+.cell{height:36px;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;overflow:hidden;font:500 13px/1 'JetBrains Mono',Menlo,monospace;color:#EDE9E0}
+.cell .bar{position:absolute;left:0;bottom:0;height:2px}
+.corner{position:absolute;top:0;right:0;width:0;height:0;border-style:solid;border-color:transparent;border-width:0 9px 9px 0}
+.mk{position:absolute;top:2px;right:4px;font:600 10px/1 'JetBrains Mono',Menlo,monospace}
+.chip{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;font:500 11px/1 Figtree,sans-serif;white-space:nowrap}
+.kpi{position:relative;overflow:hidden;padding:16px 18px;display:flex;flex-direction:column;gap:6px}
+.kpi::before{content:'';position:absolute;inset:0 0 auto 0;height:2px;background:var(--accent)}
+.axis{font:500 10px/1 'JetBrains Mono',Menlo,monospace;color:#8E8980;position:absolute;white-space:nowrap}
+.pt{position:absolute;transform:translate(-50%,-50%);border-radius:999px;box-shadow:0 0 0 2px #181716,0 4px 14px #00000080}
+.ptl{position:absolute;font:500 11px/14px Figtree,sans-serif;color:#EDE9E0;white-space:nowrap;text-shadow:0 1px 2px #000}
+.fit{display:inline-flex;align-items:center;gap:3px}
+.fit i{width:9px;height:9px;border-radius:2px;display:inline-block}
+.inp{display:inline-flex;align-items:center;gap:5px}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="arena" hint-size="248px,980px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 40px; display: flex; flex-direction: column; gap: 18px">
+
+    <dc-import name="ArenaNav" a="leaderboards" d="One benchmark at a time. Ranks use only results from the same protocol." cmp="3" rev="49" hint-size="1128px,118px"></dc-import>
+
+    <a href="ArenaSources.dc.html" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 14px; border-radius: 12px; background: linear-gradient(90deg, #E0B86514, transparent 70%); border: 1px solid #E0B86540; font-size: 13px">
+      <span style="color: #E0B865; display: inline-flex"><dc-import name="Icon" n="warn" s="15" w="2" hint-size="15px,15px"></dc-import></span>
+      <span><b style="font-weight: 600">10 sources</b> <span style="color: #8E8980">· pulled 2 h ago</span></span>
+      <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 7px; height: 7px; border-radius: 999px; background: #E0B865"></span>1 change to review · π0.5</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 7px; height: 7px; border-radius: 999px; background: #EC8079"></span>1 unreachable · showing the Nov 18 copy</span>
+      <div style="flex: 1 1 0"></div>
+      <span style="color: #B3AEA4">Open sources →</span>
+    </a>
+
+    <section style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+      <sc-for list="{{ kpis }}" as="k" hint-placeholder-count="4">
+        <a class="card kpi" href="{{ k.href }}" style="--accent: {{ k.accent }}">
+          <span class="lbl" style="display: flex; align-items: center; gap: 6px"><span style="flex: 1 1 0">{{ k.label }}</span><span style="color: #B3AEA4">{{ k.go }} →</span></span>
+          <span style="display: flex; align-items: baseline; gap: 8px; min-width: 0"><span class="m" style="font-size: 26px; line-height: 34px; font-weight: 500; color: {{ k.vc }}; white-space: nowrap">{{ k.value }}</span><span style="font-size: 13px; color: #B3AEA4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ k.unit }}</span></span>
+          <span style="font-size: 12px; color: #8E8980; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ k.sub }}</span>
+        </a>
+      </sc-for>
+    </section>
+
+    <section class="card" style="overflow: hidden">
+      <div style="display: flex; align-items: end; gap: 22px; padding: 0 16px; border-bottom: 1px solid #EDE9E017; overflow-x: auto">
+        <sc-for list="{{ tabs }}" as="g" hint-placeholder-count="5">
+          <div style="display: flex; flex-direction: column; padding-top: 10px">
+            <span class="lbl" style="font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; line-height: 12px">{{ g.group }}</span>
+            <div style="display: flex; gap: 14px">
+              <sc-for list="{{ g.items }}" as="t" hint-placeholder-count="2"><span class="tab {{ t.on }}">{{ t.t }}<span class="m" style="font-size: 10px; color: #5F5B55">{{ t.n }}</span></span></sc-for>
+            </div>
+          </div>
+        </sc-for>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 16px 8px">
+        <button class="btn"><dc-import name="Icon" n="layers" s="16" hint-size="16px,16px"></dc-import>View · All models<dc-import name="Icon" n="down" s="14" hint-size="14px,14px"></dc-import></button>
+        <div class="seg"><button class="{{ famOn }}">By family</button><button class="{{ flatOn }}">Ranked</button></div>
+        <div class="seg"><button class="on">Both</button><button>Published</button><button>Ours</button></div>
+        <div style="flex: 1 1 0"></div>
+        <span style="height: 32px; width: 200px; border: 1px solid #EDE9E02E; border-radius: 10px; background: #100F0E; display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; color: #8E8980; font-size: 13px"><dc-import name="Icon" n="search" s="16" hint-size="16px,16px"></dc-import><span style="flex: 1 1 0">Search models</span><span class="m" style="font-size: 11px; border: 1px solid #EDE9E017; border-radius: 5px; padding: 0 5px; line-height: 16px">/</span></span>
+        <button class="btn"><dc-import name="Icon" n="grid" s="16" hint-size="16px,16px"></dc-import>Columns</button>
+        <button class="btn" aria-label="Row density"><dc-import name="Icon" n="menu" s="16" hint-size="16px,16px"></dc-import></button>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 16px 10px">
+        <sc-for list="{{ filters }}" as="f" hint-placeholder-count="10"><span class="fchip {{ f.on }}">{{ f.t }}<dc-import name="Icon" n="{{ f.icon }}" s="14" hint-size="14px,14px"></dc-import></span></sc-for>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-top: 1px solid #EDE9E00D; background: #100F0E66">
+        <span class="m" style="font-size: 12px; color: #EDE9E0">9 of 14 models</span>
+        <span class="lbl">·</span>
+        <span class="achip">Ours pinned to the top<dc-import name="Icon" n="close" s="14" w="2" hint-size="14px,14px"></dc-import></span>
+        <span class="achip">Has a LIBERO result<dc-import name="Icon" n="close" s="14" w="2" hint-size="14px,14px"></dc-import></span>
+        <a class="lbl" href="#" style="color: #B3AEA4; padding-left: 4px">Clear all</a>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 9px 16px; border-top: 1px solid #EDE9E017; font-size: 12px; color: #B3AEA4">
+        <span class="chip" style="background: #A5B1FF1F; color: #A5B1FF; height: 22px">Reference protocol</span>
+        <span>Fine-tuned on each LIBERO suite · 50 episodes × 10 tasks per suite · success rate ± 95% interval · results on other protocols are ranked and marked ≠</span>
+        <a href="Benchmarks.dc.html" class="lbl" style="color: #B3AEA4">Defined on Benchmarks ↗</a>
+      </div>
+
+      <div style="overflow-x: auto"><div style="min-width: 1080px; padding-bottom: 6px">
+        <div class="row lbl" style="height: 50px; align-items: end; padding-bottom: 8px; border-top: 1px solid #EDE9E017">
+          <span>Rank</span><span></span><span>Model</span><span style="text-align: right">Params</span>
+          <span style="display: flex; flex-direction: column; gap: 3px"><span>Fits</span><span class="m" style="font-size: 10px; color: #5F5B55">Sim · Onb</span></span>
+          <span>Inputs</span>
+          <span style="grid-column: span 4; display: flex; flex-direction: column; gap: 6px"><span style="display: flex; align-items: center; gap: 6px; color: #B3AEA4"><span style="flex: 1 1 0; height: 1px; background: #EDE9E02E"></span>Published<span style="flex: 1 1 0; height: 1px; background: #EDE9E02E"></span></span><span style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center"><span>Spatial</span><span>Object</span><span>Goal</span><span>Long</span></span></span>
+          <span style="text-align: center; color: #EDE9E0; display: inline-flex; align-items: center; justify-content: center; gap: 4px">Average<dc-import name="Icon" n="down" s="14" w="2" hint-size="14px,14px"></dc-import></span>
+          <span style="text-align: center; color: #A5B1FF">Ours · gap</span>
+          <span>Updated</span><span></span>
+        </div>
+
+        <sc-for list="{{ groups }}" as="g" hint-placeholder-count="6">
+          <sc-if value="{{ g.header }}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; align-items: center; gap: 10px; padding: 12px 16px 6px; border-top: 1px solid #EDE9E017; box-shadow: inset 3px 0 0 {{ g.rule }}">
+              <dc-import name="ArenaMark" f="{{ g.id }}" s="28" hint-size="28px,28px"></dc-import>
+              <span style="font-weight: 600; font-size: 13px">{{ g.name }}</span>
+              <span class="lbl">{{ g.meta }}</span>
+              <div style="flex: 1 1 0"></div>
+              <span class="m lbl">{{ g.best }}</span>
+            </div>
+          </sc-if>
+          <sc-for list="{{ g.models }}" as="r" hint-placeholder-count="2">
+            <div class="row" style="min-height: 50px; background: {{ r.rowBg }}">
+              <span style="display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 26px; padding: 0 6px; justify-self: start; border-radius: 999px; font: 600 12px/1 'JetBrains Mono', Menlo, monospace; background: {{ r.medal }}; color: {{ r.medalFg }}; box-shadow: {{ r.medalRing }}" title="{{ r.rankTip }}">{{ r.rank }}</span>
+              <span style="display: inline-flex; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid {{ r.chkBd }}; background: {{ r.chkBg }}; align-items: center; justify-content: center; color: #151412"><sc-if value="{{ r.picked }}" hint-placeholder-val="{{ false }}"><dc-import name="Icon" n="check" s="14" w="2.4" hint-size="14px,14px"></dc-import></sc-if></span>
+              <a href="ArenaModel.dc.html" style="display: flex; align-items: center; gap: 10px; min-width: 0" title="{{ r.full }}">
+                <sc-if value="{{ r.showMark }}" hint-placeholder-val="{{ false }}"><dc-import name="ArenaMark" f="{{ r.fam }}" s="28" hint-size="28px,28px"></dc-import></sc-if>
+                <span style="display: flex; flex-direction: column; min-width: 0">
+                  <span style="display: flex; align-items: center; gap: 6px; min-width: 0"><span style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.name }}</span><sc-if value="{{ r.tag }}" hint-placeholder-val="{{ false }}"><span class="chip" style="background: {{ r.tagBg }}; color: {{ r.tagFg }}">{{ r.tag }}</span></sc-if></span>
+                  <span class="lbl" style="font-size: 11px; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.sub }}</span>
+                </span>
+              </a>
+              <span class="m" style="text-align: right; font-size: 12px; color: #B3AEA4">{{ r.params }}</span>
+              <span style="display: flex; align-items: center; gap: 8px" title="{{ r.fitTip }}">
+                <span class="fit"><sc-for list="{{ r.sim }}" as="q" hint-placeholder-count="3"><i style="background: {{ q.bg }}; border: 1px solid {{ q.bd }}"></i></sc-for></span>
+                <span style="width: 1px; height: 12px; background: #EDE9E02E"></span>
+                <span class="fit"><sc-for list="{{ r.onb }}" as="q" hint-placeholder-count="2"><i style="background: {{ q.bg }}; border: 1px solid {{ q.bd }}"></i></sc-for></span>
+              </span>
+              <span class="inp" title="{{ r.inTip }}"><sc-for list="{{ r.inputs }}" as="q" hint-placeholder-count="4"><dc-import name="Icon" n="{{ q.i }}" s="16" c="{{ q.c }}" hint-size="16px,16px"></dc-import></sc-for></span>
+              <sc-for list="{{ r.cells }}" as="c" hint-placeholder-count="4">
+                <span class="cell" title="{{ c.tip }}" style="background: {{ c.bg }}; border: 1px {{ c.bs }} {{ c.bc }}; font-weight: {{ c.fw }}; color: {{ c.fg }}">{{ c.t }}<span class="bar" style="width: {{ c.w }}; background: {{ c.bar }}"></span><span class="corner" style="border-right-color: {{ c.corner }}"></span><span class="mk" style="color: {{ c.mkc }}">{{ c.mk }}</span></span>
+              </sc-for>
+              <span class="cell" title="{{ r.avg.tip }}" style="background: {{ r.avg.full }}; border: 1px {{ r.avg.bs }} {{ r.avg.bc }}; font-size: 14px; font-weight: 600; color: {{ r.avg.fg }}; box-shadow: {{ r.avg.glow }}">{{ r.avg.t }}<span class="m" style="font-size: 9px; font-weight: 500; color: #EDE9E0B3; margin-top: 2px">{{ r.avg.ci }}</span><span class="corner" style="border-right-color: {{ r.avg.corner }}"></span><span class="mk" style="color: {{ r.avg.mkc }}">{{ r.avg.mk }}</span></span>
+              <span style="display: flex; align-items: center; gap: 6px">
+                <span class="cell" style="flex: 1 1 0; background: {{ r.ours.bg }}; border: 1px {{ r.ours.bs }} {{ r.ours.bc }}; color: {{ r.ours.fg }}; font-size: 12px">{{ r.ours.t }}<span class="bar" style="width: {{ r.ours.w }}; background: {{ r.ours.bar }}"></span></span>
+                <span class="m" style="width: 36px; font-size: 11px; display: inline-flex; align-items: center; gap: 4px; color: #B3AEA4"><span style="width: 6px; height: 6px; border-radius: 999px; background: {{ r.gapDot }}; flex: none"></span>{{ r.gap }}</span>
+              </span>
+              <span class="m" style="font-size: 11px; color: {{ r.updFg }}">{{ r.upd }}</span>
+              <span style="display: inline-flex; color: #B3AEA4; opacity: {{ r.hover }}" title="Run in the lab"><dc-import name="Icon" n="play" s="16" hint-size="16px,16px"></dc-import></span>
+            </div>
+          </sc-for>
+        </sc-for>
+
+        <div style="display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid #EDE9E017; color: #8E8980; font-size: 13px">
+          <dc-import name="ArenaMark" f="nvidia" s="24" hint-size="24px,24px"></dc-import><dc-import name="ArenaMark" f="tsinghua" s="24" hint-size="24px,24px"></dc-import><dc-import name="ArenaMark" f="xiaomi" s="24" hint-size="24px,24px"></dc-import>
+          <span>3 families without a LIBERO result · GR00T N1.5, RDT-1B, MiMo-Embodied</span>
+          <a href="#" style="color: #B3AEA4">Show</a>
+          <div style="flex: 1 1 0"></div>
+          <span class="lbl">Run one in the lab to place it on this board</span>
+        </div>
+      </div></div>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 16px; border-top: 1px solid #EDE9E017" class="lbl">
+        <span style="display: inline-flex; align-items: center; gap: 8px">Success <span class="m">50</span><span style="width: 120px; height: 8px; border-radius: 3px; background: {{ legend }}"></span><span class="m">100</span></span>
+        <span style="display: inline-flex; align-items: center; gap: 6px"><span class="fit"><i style="background: #86C9A4; border: 1px solid #86C9A4"></i><i style="background: #E0B865; border: 1px solid #E0B865"></i><i style="border: 1px solid #8E8980"></i><i style="border: 1px solid #EC8079"></i></span>fits · tight · unclear · does not fit</span>
+        <span>I inference · L LoRA · F full · Q 4-bit</span>
+        <span style="display: inline-flex; align-items: center; gap: 4px"><span class="m" style="color: #E0B865">≠</span>other protocol, ranked with a mark</span>
+        <span style="display: inline-flex; align-items: center; gap: 4px"><span style="width: 14px; height: 10px; border-radius: 2px; background: repeating-linear-gradient(135deg, #EDE9E02E 0 2px, transparent 2px 4px)"></span>third-party run</span>
+        <span style="display: inline-flex; align-items: center; gap: 4px"><span style="width: 0; height: 0; border-style: solid; border-width: 0 8px 8px 0; border-color: transparent #E0B865 transparent transparent"></span>change to review</span>
+        <span>=5 tied within the 95% interval</span>
+      </div>
+    </section>
+
+    <div style="position: sticky; bottom: 16px; z-index: 2; align-self: center; display: inline-flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 14px; background: #201F1DF2; border: 1px solid #A5B1FF4D; box-shadow: 0 12px 32px #000000AA">
+      <span style="font-size: 13px">3 of 4 selected</span>
+      <span style="display: inline-flex; gap: 4px"><dc-import name="ArenaMark" f="stanford" s="28" hint-size="28px,28px"></dc-import><dc-import name="ArenaMark" f="pi" s="28" hint-size="28px,28px"></dc-import><dc-import name="ArenaMark" f="hf" s="28" hint-size="28px,28px"></dc-import></span>
+      <span class="lbl">OpenVLA-OFT · π0 · SmolVLA</span>
+      <button class="btn" style="height: 30px">Clear</button>
+      <a class="btnp" href="ArenaCompare.dc.html" style="height: 32px; font-size: 13px; border-radius: 10px"><dc-import name="Icon" n="compare" s="16" w="2" hint-size="16px,16px"></dc-import>Compare</a>
+    </div>
+
+    <section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 12px; align-items: start">
+      <div class="card" style="padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px"><h2 class="h2" style="flex: 1 1 auto">What fits our computers</h2><div class="seg"><button class="on">Inference</button><button>LoRA</button><button>Full</button></div></div>
+        <span class="lbl" style="margin-top: -6px">LIBERO average against memory needed (GB) · dashed: best for its memory · hollow: not ranked</span>
+        <div style="position: relative; height: 290px; margin: 6px 8px 22px 34px">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible">
+            <defs>
+              <linearGradient id="fit-zone" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#86C9A4" stop-opacity="0.10"></stop><stop offset="1" stop-color="#86C9A4" stop-opacity="0.03"></stop></linearGradient>
+              <linearGradient id="frontier" x1="0" x2="1" y1="1" y2="0"><stop offset="0" stop-color="#6FB1D6"></stop><stop offset="0.6" stop-color="#A5B1FF"></stop><stop offset="1" stop-color="#D8C07E"></stop></linearGradient>
+            </defs>
+            <rect x="0" y="0" width="{{ simX }}" height="100" fill="url(#fit-zone)"></rect>
+            <path d="{{ grid }}" stroke="#EDE9E012" stroke-width="1" vector-effect="non-scaling-stroke" fill="none"></path>
+            <path d="{{ frontier }}" stroke="url(#frontier)" stroke-width="2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke" fill="none"></path>
+            <path d="M{{ simX }} 0V100" stroke="#86C9A4" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"></path>
+            <path d="M{{ onbX }} 0V100" stroke="#6FB1D6" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"></path>
+          </svg>
+          <span class="axis" style="left: calc({{ simX }}% - 6px); bottom: 8px; transform: translateX(-100%); color: #86C9A4; font-family: Figtree, sans-serif; font-size: 11px">Simulation Computer · 24 GB</span>
+          <span class="axis" style="left: calc({{ onbX }}% + 6px); bottom: 8px; color: #6FB1D6; font-family: Figtree, sans-serif; font-size: 11px">Onboard · 64 GB</span>
+          <sc-for list="{{ yTicks }}" as="t" hint-placeholder-count="4"><span class="axis" style="left: -32px; top: {{ t.y }}; transform: translateY(-50%)">{{ t.t }}</span></sc-for>
+          <sc-for list="{{ xTicks }}" as="t" hint-placeholder-count="9"><span class="axis" style="left: {{ t.x }}; bottom: -18px; transform: translateX(-50%)">{{ t.t }}</span></sc-for>
+          <sc-for list="{{ dots }}" as="d" hint-placeholder-count="8">
+            <span class="pt" title="{{ d.tip }}" style="left: {{ d.x }}; top: {{ d.y }}; width: {{ d.s }}; height: {{ d.s }}; background: {{ d.bg }}; border: {{ d.bd }}"></span>
+            <span class="ptl" style="left: {{ d.x }}; top: {{ d.y }}; transform: {{ d.lt }}; color: {{ d.fg }}">{{ d.name }}</span>
+          </sc-for>
+        </div>
+      </div>
+
+      <div class="card" style="padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px"><h2 class="h2">Published against ours</h2><span class="lbl">LIBERO average · same protocol · ticks mark the 95% interval</span></div>
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <sc-for list="{{ repro }}" as="p" hint-placeholder-count="4">
+            <div style="display: grid; grid-template-columns: 140px 1fr 58px; gap: 12px; align-items: center; min-height: 40px">
+              <span style="display: flex; align-items: center; gap: 8px; min-width: 0"><dc-import name="ArenaMark" f="{{ p.fam }}" s="24" hint-size="24px,24px"></dc-import><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ p.name }}</span></span>
+              <span style="position: relative; height: 26px; background: linear-gradient(90deg, #EDE9E008 1px, transparent 1px) 0 0 / 16.66% 100%; border-radius: 6px">
+                <span style="position: absolute; top: 12px; height: 2px; left: {{ p.l }}; width: {{ p.w }}; background: {{ p.line }}"></span>
+                <span style="position: absolute; top: 8px; height: 10px; left: {{ p.pl }}; width: {{ p.pw }}; border-left: 1px solid #EDE9E080; border-right: 1px solid #EDE9E080"></span>
+                <span style="position: absolute; top: 8px; height: 10px; left: {{ p.ol }}; width: {{ p.ow }}; border-left: 1px solid {{ p.oc }}; border-right: 1px solid {{ p.oc }}"></span>
+                <span title="Published · {{ p.pub }}%" style="position: absolute; top: 6px; left: {{ p.px }}; width: 14px; height: 14px; margin-left: -7px; border-radius: 999px; background: #181716; border: 2px solid #EDE9E0"></span>
+                <span title="Ours · {{ p.ours }}%" style="position: absolute; top: 6px; left: {{ p.ox }}; width: 14px; height: 14px; margin-left: -7px; border-radius: 999px; background: {{ p.oc }}; box-shadow: 0 0 12px {{ p.oc }}"></span>
+              </span>
+              <span class="m" style="text-align: right; font-size: 13px; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px"><span style="width: 6px; height: 6px; border-radius: 999px; background: {{ p.oc }}"></span>{{ p.gap }}</span>
+            </div>
+          </sc-for>
+          <div style="display: grid; grid-template-columns: 140px 1fr 58px; gap: 12px"><span></span><span class="m lbl" style="display: flex; justify-content: space-between; font-size: 10px"><span>70</span><span>75</span><span>80</span><span>85</span><span>90</span><span>95</span><span>100</span></span><span></span></div>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px 14px" class="lbl">
+          <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 11px; height: 11px; border-radius: 999px; border: 2px solid #EDE9E0"></span>Published</span>
+          <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 11px; height: 11px; border-radius: 999px; background: #86C9A4"></span>Ours within 2</span>
+          <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 11px; height: 11px; border-radius: 999px; background: #E0B865"></span>2–4 lower</span>
+          <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 11px; height: 11px; border-radius: 999px; background: #EC8079"></span>more than 4 lower · check the setup</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid #EDE9E00D; color: #8E8980; font-size: 13px"><dc-import name="Icon" n="right" s="16" hint-size="16px,16px"></dc-import>History · best published LIBERO average by release date</div>
+      </div>
+    </section>
+
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"view":{"editor":"enum","default":"grouped","options":["grouped","ranked"]},"$preview":{"width":1440,"height":2122}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Example values for the prototype. The live page reads every value from the source shown with it.
+    var STOPS = [[50, [38, 40, 66]], [70, [51, 64, 122]], [80, [63, 104, 166]], [88, [76, 152, 179]], [93, [98, 185, 166]], [96, [143, 211, 176]], [98.5, [240, 215, 140]]];
+    var hex = function (c) { return '#' + c.map(function (v) { return ('0' + Math.round(v).toString(16)).slice(-2); }).join(''); };
+    var tone = function (v) {
+      if (v <= STOPS[0][0]) return STOPS[0][1];
+      for (var i = 1; i < STOPS.length; i++) if (v <= STOPS[i][0]) { var a = STOPS[i - 1], b = STOPS[i], k = (v - a[0]) / (b[0] - a[0]); return a[1].map(function (x, j) { return x + (b[1][j] - x) * k; }); }
+      return STOPS[STOPS.length - 1][1];
+    };
+    var f1 = function (v) { return (Math.round(v * 10 + 1e-6) / 10).toFixed(1); };
+    var ci = function (v, n) { var p = v / 100; return 196 * Math.sqrt(p * (1 - p) / n); };
+    var legend = 'linear-gradient(90deg, ' + STOPS.map(function (s) { return hex(s[1]) + ' ' + ((s[0] - 50) * 2) + '%'; }).join(', ') + ')';
+
+    // A quiet cell: ivory number on an 18% tint with a thin value bar. The sorted column gets the full tile.
+    var none = { t: '—', bg: 'transparent', bs: 'solid', bc: 'transparent', fg: '#5F5B55', fw: 400, w: '0%', bar: 'transparent', corner: 'transparent', mk: '', mkc: '', tip: 'No result', full: 'transparent', glow: 'none', ci: '' };
+    var cell = function (v, o) {
+      o = o || {};
+      if (v == null) return Object.assign({}, none);
+      var c = hex(tone(v)), third = o.third, dev = o.dev;
+      return {
+        t: f1(v), fg: dev ? '#B3AEA4' : '#EDE9E0', fw: o.best ? 700 : 500,
+        bg: third ? 'repeating-linear-gradient(135deg, ' + c + '40 0 3px, ' + c + '1A 3px 6px)' : c + '2E',
+        bs: o.ours ? 'dashed' : 'solid', bc: o.ours ? '#A5B1FFAA' : o.best ? c + 'AA' : 'transparent',
+        w: Math.max(0, (v - 50) * 2) + '%', bar: c,
+        corner: o.pending ? '#E0B865' : 'transparent', mk: dev ? '≠' : '', mkc: '#E0B865',
+        full: third ? 'repeating-linear-gradient(135deg, ' + c + 'B3 0 4px, ' + c + '73 4px 8px)' : dev ? c + '33' : 'linear-gradient(160deg, ' + c + 'CC, ' + c + '66)', glow: o.best ? '0 0 16px ' + c + '44' : 'none',
+        ci: o.n ? '±' + ci(v, o.n).toFixed(1) : '',
+        tip: f1(v) + '%' + (o.n ? ' ± ' + ci(v, o.n).toFixed(1) : '') + ' · source ' + (o.src || '') + (third ? ' · third-party run' : '') + (dev ? ' · ' + dev : '') + (o.pending ? ' · change to review' : '')
+      };
+    };
+
+    // Fit per mode: y fits · t tight · u unclear (only a lower bound is published) · n does not fit
+    var FIT = { y: ['#86C9A4', '#86C9A4'], t: ['#E0B865', '#E0B865'], u: ['transparent', '#8E8980'], n: ['transparent', '#EC8079'] };
+    var fitCells = function (s) { return s.split('').map(function (k) { return { bg: FIT[k][0], bd: FIT[k][1] }; }); };
+    var IN = function (s) {
+      return [['language', 'L'], ['camera', 'C'], ['gripper', 'W'], ['arm', 'P']].map(function (a) { return { i: a[0], c: s.indexOf(a[1]) >= 0 ? '#D4CFC4' : '#34322F' }; });
+    };
+    var all = 'Language, third-person and wrist cameras, proprioception', one = 'Language, one third-person camera';
+    var M = [
+      { fam: 'dozo', name: 'r0412 · step 8,400', sub: 'OpenVLA 7B · LoRA on dataset v7', params: '7.5B', sim: 'ytn', onb: 'yy', inp: 'LC', inTip: one, lib: [87.1, null, null, null], ours: true, tag: 'Ours', upd: 'Today', partial: true },
+      { fam: 'stanford', name: 'OpenVLA-OFT', sub: 'Llama 2 · parallel decoding · action chunks', params: '7.5B', sim: 'yun', onb: 'yy', inp: 'LCWP', inTip: all, lib: [97.6, 98.4, 97.9, 94.5], avg: 97.1, src: '2', ours: 96.0, upd: '2 h' },
+      { fam: 'stanford', name: 'OpenVLA', sub: 'Llama 2 · 256-bin action tokens', params: '7.5B', sim: 'ytn', onb: 'yy', inp: 'LC', inTip: one, lib: [84.7, 88.4, 79.2, 53.7], avg: 76.5, src: '1', ours: 74.9, upd: '2 h' },
+      { fam: 'pi', name: 'π0', sub: 'PaliGemma · flow-matching action expert', params: '3.3B', sim: 'yun', onb: 'yy', inp: 'LCWP', inTip: all, lib: [96.8, 98.8, 95.8, 85.2], avg: 94.2, src: '2', third: true, ours: 92.8, upd: '2 h' },
+      { fam: 'pi', name: 'π0.5', sub: 'One model trained on all four suites', params: '≈3B', sim: 'yun', onb: 'yy', inp: 'LCWP', inTip: all, lib: [98.8, 98.2, 98.0, 92.4], avg: 96.85, src: '3', dev: 'trained once on all four suites', pending: true, ours: null, upd: 'Change', updFg: '#E0B865' },
+      { fam: 'pi', name: 'π0-FAST', sub: 'PaliGemma · FAST action tokens', params: '3.3B', sim: 'yun', onb: 'yy', inp: 'LCWP', inTip: all, lib: [96.4, 96.8, 88.6, 60.2], avg: 85.5, src: '2', third: true, ours: null, upd: '2 h' },
+      { fam: 'hf', name: 'SmolVLA', sub: 'SmolVLM-2 · flow-matching action expert', params: '0.45B', sim: 'yyy', onb: 'yy', inp: 'LCWP', inTip: all, lib: [90.0, 96.0, 92.0, 71.0], avg: 87.3, src: '4', ours: 82.6, upd: '2 h' },
+      { fam: 'shailab', name: 'SpatialVLA', sub: 'PaliGemma 2 · Ego3D position encoding', params: '4B', sim: 'ytn', onb: 'yy', inp: 'LC', inTip: one, lib: [88.2, 89.9, 78.6, 55.5], avg: 78.1, src: '5', ours: null, upd: '2 h' },
+      { fam: 'berkeley', name: 'Octo-Base', sub: 'Transformer · diffusion head', params: '93M', sim: 'yyy', onb: 'yy', inp: 'LCWP', inTip: all, lib: [78.9, 85.7, 84.6, 51.1], avg: 75.1, src: '1', ours: null, upd: '2 h' }
+    ];
+    var N = 2000;
+    // Rank only same-protocol results; a model whose interval overlaps the group leader's shares its rank.
+    // Ranks cover every published result; another protocol keeps its rank with a ≠ mark.
+    var ranked = M.filter(function (m) { return m.avg != null; }).sort(function (a, b) { return b.avg - a.avg; });
+    var rank = {}, r = 0, leadLo = null;
+    ranked.forEach(function (m, i) {
+      var lo = m.avg - ci(m.avg, N), hi = m.avg + ci(m.avg, N);
+      if (leadLo == null || hi < leadLo) { r = i + 1; leadLo = lo; }
+      rank[m.name] = r;
+    });
+    var tied = {};
+    ranked.forEach(function (m) { tied[rank[m.name]] = (tied[rank[m.name]] || 0) + 1; });
+    var colBest = [0, 1, 2, 3].map(function (i) { return Math.max.apply(null, M.filter(function (m) { return !m.dev && !m.partial; }).map(function (m) { return m.lib[i] || 0; })); });
+    var bestAvg = ranked[0].avg;
+    var picked = { 'OpenVLA-OFT': 1, 'π0': 1, 'SmolVLA': 1 };
+    var medals = { 1: ['linear-gradient(140deg, #F2DC9A, #D8C07E 50%, #A88A3E)', '#1C170B', '0 0 14px #D8C07E55'], 2: ['linear-gradient(140deg, #FFFFFF, #D4CFC4 50%, #8E8980)', '#151412', 'none'], 3: ['linear-gradient(140deg, #F0B48F, #E39A72 50%, #B0603F)', '#1E140F', 'none'] };
+    var flat = this.props.view === 'ranked';
+    var row = function (m, showMark) {
+      var k = rank[m.name], tie = k && tied[k] > 1, md = flat && medals[k];
+      var gap = typeof m.ours === 'number' && m.avg != null ? m.ours - m.avg : null;
+      var gd = gap == null ? 'transparent' : gap >= -2 ? '#86C9A4' : gap >= -4 ? '#E0B865' : '#EC8079';
+      var label = m.partial ? '—' : (tie ? '=' : '') + k + (m.dev ? '≠' : '');
+      return {
+        fam: m.fam, showMark: showMark, name: m.name, sub: m.sub, full: m.name + ' · ' + m.sub, params: m.params, tag: m.tag,
+        tagBg: '#A5B1FF24', tagFg: '#A5B1FF',
+        rank: flat || m.partial || tie ? label : '#' + label, rankTip: m.dev ? 'Ranked with a mark: ' + m.dev : m.partial ? 'Not ranked: 1 of 4 suites' : tie ? 'Tied within the 95% interval' : 'Rank ' + k,
+        medal: md ? md[0] : 'transparent', medalFg: md ? md[1] : m.dev ? '#E0B865' : '#8E8980', medalRing: md ? md[2] : 'none',
+        picked: !!picked[m.name], chkBd: picked[m.name] ? '#A5B1FF' : '#EDE9E04D', chkBg: picked[m.name] ? '#A5B1FF' : 'transparent',
+        rowBg: m.ours === true ? 'linear-gradient(90deg, #A5B1FF0F, transparent 50%)' : m.name === 'π0.5' ? '#EDE9E008' : 'transparent',
+        sim: fitCells(m.sim), onb: fitCells(m.onb), fitTip: 'Simulation Computer: inference, LoRA, full · Onboard Computer: bf16, 4-bit',
+        inputs: IN(m.inp), inTip: m.inTip,
+        cells: m.lib.map(function (v, i) { return cell(v, { src: m.ours === true ? 'L3' : m.src, third: m.third, dev: m.dev, pending: m.pending && i === 3, best: !m.dev && v === colBest[i], ours: m.ours === true }); }),
+        avg: m.partial ? Object.assign({}, none, { t: '1 of 4', fg: '#8E8980', tip: 'Only LIBERO Spatial has been run', bc: '#EDE9E01F', bs: 'dashed' }) : cell(m.avg, { src: m.src, n: N, third: m.third, dev: m.dev, pending: m.pending, best: m.avg === bestAvg }),
+        ours: m.ours === true ? Object.assign({}, none, { t: '' }) : typeof m.ours === 'number' ? cell(m.ours, { ours: true, src: 'L1' }) : Object.assign({}, none, { t: 'Not run', fg: '#5F5B55' }),
+        gap: gap == null ? '' : (gap >= 0 ? '+' : '−') + Math.abs(gap).toFixed(1), gapDot: gd,
+        upd: m.upd, updFg: m.updFg || '#8E8980', hover: m.name === 'π0.5' ? 1 : 0.25
+      };
+    };
+    var groups;
+    if (flat) {
+      groups = [{ header: false, models: [M[0]].concat(ranked, M.filter(function (m) { return m.dev; })).map(function (m) { return row(m, true); }) }];
+    } else {
+      // Ours first, then families by their best comparable score.
+      var fams = [['dozo', 'CyPhAI Labs · ours', 'Checkpoints trained on the Simulation Computer', '#A5B1FF'], ['stanford', 'Stanford', '2 models · open weights · MIT', 'transparent'], ['pi', 'Physical Intelligence', '3 models · openpi · Apache-2.0', 'transparent'], ['hf', 'Hugging Face', '1 model · LeRobot', 'transparent'], ['shailab', 'Shanghai AI Lab', '1 model', 'transparent'], ['berkeley', 'UC Berkeley', '1 of 2 models has a LIBERO result', 'transparent']];
+      groups = fams.map(function (f) {
+        var ms = M.filter(function (m) { return m.fam === f[0]; }).sort(function (a, b) { return (a.dev ? 1 : 0) - (b.dev ? 1 : 0) || (b.avg || 0) - (a.avg || 0); });
+        var best = ms.filter(function (m) { return m.avg != null && !m.dev; })[0];
+        return { header: true, id: f[0], name: f[1], meta: f[2], rule: f[3], best: best ? 'best ' + f1(best.avg) : 'LIBERO Spatial only', models: ms.map(function (m) { return row(m, false); }) };
+      });
+    }
+
+    // Charts share a 70–100% axis; memory on a log axis from 0.5 to 128 GB.
+    var Y = function (v) { return (100 - v) / 30 * 100; };
+    var X = function (gb) { return (Math.log(gb) / Math.LN2 + 1) / 9 * 100; };
+    var pct = function (v) { return v.toFixed(2) + '%'; };
+    var col = { stanford: '#E39A72', pi: '#C99BD0', hf: '#D8C07E', shailab: '#6FC2B2', berkeley: '#6FB1D6' };
+    var radial = function (c) { return 'radial-gradient(circle at 35% 30%, #FFFFFFCC 0%, ' + c + ' 38%, ' + c + 'B0 100%)'; };
+    var mem = { 'OpenVLA-OFT': 16, 'OpenVLA': 16, 'π0': 8, 'π0.5': 8, 'π0-FAST': 8, 'SmolVLA': 2, 'SpatialVLA': 9, 'Octo-Base': 0.75 };
+    var size = { '7.5B': 20, '≈3B': 15, '3.3B': 15, '0.45B': 10, '4B': 16, '93M': 8 };
+    var place = { 'OpenVLA-OFT': 'translate(12px, 6px)', 'π0.5': 'translate(calc(-100% - 12px), -110%)', 'π0': 'translate(12px, -50%)', 'π0-FAST': 'translate(12px, -50%)', 'SmolVLA': 'translate(12px, -50%)', 'OpenVLA': 'translate(14px, -20%)', 'SpatialVLA': 'translate(calc(-100% - 12px), -70%)', 'Octo-Base': 'translate(10px, -120%)' };
+    var dots = M.filter(function (m) { return m.avg != null; }).map(function (m) {
+      var c = col[m.fam];
+      return { x: pct(X(mem[m.name])), y: pct(Y(m.avg)), s: size[m.params] + 'px', bg: m.dev ? '#181716' : radial(c), bd: m.dev ? '2px solid ' + c : '0', name: m.name + (m.dev ? ' ≠' : ''), lt: place[m.name], fg: m.dev ? '#B3AEA4' : '#EDE9E0', tip: m.name + ' · ' + mem[m.name] + ' GB · ' + f1(m.avg) + '%' };
+    });
+    var fr = [[0.75, 75.1], [2, 87.3], [8, 94.2], [16, 97.1], [128, 97.1]];
+    var repro = [['stanford', 'OpenVLA-OFT', 97.1, 96.0], ['pi', 'π0', 94.2, 92.8], ['hf', 'SmolVLA', 87.3, 82.6], ['stanford', 'OpenVLA', 76.5, 74.9]].map(function (p) {
+      var P = function (v) { return ((v - 70) / 30 * 100) + '%'; }, g = p[3] - p[2], c = g >= -2 ? '#86C9A4' : g >= -4 ? '#E0B865' : '#EC8079';
+      var cp = ci(p[2], N), co = ci(p[3], N);
+      return { fam: p[0], name: p[1], pub: p[2], ours: p[3], px: P(p[2]), ox: P(p[3]), l: P(Math.min(p[2], p[3])), w: (Math.abs(g) / 30 * 100) + '%', oc: c,
+        pl: P(p[2] - cp), pw: (2 * cp / 30 * 100) + '%', ol: P(p[3] - co), ow: (2 * co / 30 * 100) + '%',
+        gap: (g >= 0 ? '+' : '−') + Math.abs(g).toFixed(1), line: 'linear-gradient(90deg, ' + c + ', #EDE9E0)' };
+    });
+    var T = function (t, n, on) { return { t: t, n: n, on: on ? 'on' : '' }; };
+    return {
+      famOn: flat ? '' : 'on', flatOn: flat ? 'on' : '',
+      kpis: [
+        { label: 'Top comparable · LIBERO average', go: 'Ranked', href: '#', value: '97.1', vc: '#F2DC9A', unit: 'OpenVLA-OFT ± 0.7', sub: 'Tied with π0.5 (96.9 ≠, trained once on all suites)', accent: 'linear-gradient(90deg, #D8C07E, #E39A72)' },
+        { label: 'Fine-tunes on the Simulation Computer', go: 'Filter', href: '#', value: '5', vc: '#A9DEC0', unit: 'of 12 · LoRA in 24 GB', sub: '2 tight · 3 unclear (only a lower bound)', accent: 'linear-gradient(90deg, #86C9A4, #6FC2B2)' },
+        { label: 'Not reproduced in the lab', go: 'View', href: '#', value: '8', vc: '#C3CBFF', unit: 'of 12 models', sub: 'Best unreproduced: π0.5 · 96.9', accent: 'linear-gradient(90deg, #6FB1D6, #A5B1FF)' },
+        { label: 'Needs attention', go: 'Sources', href: 'ArenaSources.dc.html', value: '2', vc: '#F2D48F', unit: 'sources', sub: '1 change to review · 1 unreachable', accent: 'linear-gradient(90deg, #E0B865, #EC8079)' }
+      ],
+      tabs: [
+        { group: '★ Official leaderboards', items: [T('RoboDojo Sim', '60'), T('RoboDojo Real', '14')] },
+        { group: 'From papers', items: [T('LIBERO', '9', true), T('RoboCasa', '4'), T('More…', '')] },
+        { group: 'Lab · ours', items: [T('Spatial · 10', '2')] },
+        { group: 'Deployment', items: [T('Memory and fit', '14')] }
+      ],
+      filters: [
+        { t: 'Fits', icon: 'down', on: '' }, { t: 'Size', icon: 'down', on: '' }, { t: 'Family', icon: 'down', on: '' }, { t: 'Inputs', icon: 'down', on: '' }, { t: 'Arms', icon: 'down', on: '' },
+        { t: 'Weights and license', icon: 'down', on: '' }, { t: 'Reproduction', icon: 'down', on: '' }, { t: 'Source health', icon: 'down', on: '' }, { t: 'Released', icon: 'down', on: '' },
+        { t: 'Same protocol only', icon: 'down', on: '' }
+      ],
+      groups: groups, legend: legend,
+      grid: 'M0 ' + Y(80) + 'H100M0 ' + Y(90) + 'H100', simX: X(24), onbX: X(64),
+      frontier: fr.map(function (p, i) { return (i ? 'L' : 'M') + X(p[0]) + ' ' + Y(p[1]); }).join(''), dots: dots,
+      yTicks: [70, 80, 90, 100].map(function (v) { return { y: pct(Y(v)), t: v + '%' }; }),
+      xTicks: [0.5, 1, 2, 4, 8, 16, 32, 64, 128].map(function (g) { return { x: pct(X(g)), t: g + '' }; }),
+      repro: repro
+    };
+  }
+}
+</script>
+</body>
+</html>

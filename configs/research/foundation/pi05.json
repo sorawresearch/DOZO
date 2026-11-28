@@ -1,0 +1,387 @@
+{
+  "id": "pi05",
+  "label": "π0.5",
+  "description": "Physical Intelligence VLA with a PaliGemma backbone and a flow-matching action expert.",
+  "availability_note": "Openpi publishes the base JAX checkpoint and fine-tuning code. The original generalist pretraining recipe and mixture are not released.",
+  "source": {
+    "url": "https://github.com/Physical-Intelligence/openpi",
+    "revision": "215abfb217dbac7d5f1273282331b9b1866c0479",
+    "license": "Apache-2.0 (code); Gemma Terms of Use apply to model derivatives."
+  },
+  "weights": [
+    {
+      "id": "base",
+      "provider": "gcs",
+      "url": "https://console.cloud.google.com/storage/browser/openpi-assets/checkpoints/pi05_base",
+      "repo": "gs://openpi-assets/checkpoints/pi05_base",
+      "revision": "31fec0cf1722fe747587909da4fb42e0cfa09315e3051e518e60ef9386cb0a45",
+      "description": "Official JAX Orbax base parameters and transfer statistics, with the public PaliGemma SentencePiece tokenizer needed by openpi.",
+      "bytes": 12446013604,
+      "objects": [
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/assets/arx/norm_stats.json",
+          "path": "assets/arx/norm_stats.json",
+          "generation": "1757354310096104",
+          "size": 3476,
+          "crc32c": "6nyXHA==",
+          "md5": "Qy/oPSHJD94BHxRaLllgsg=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/assets/arx_mobile/norm_stats.json",
+          "path": "assets/arx_mobile/norm_stats.json",
+          "generation": "1757354310086315",
+          "size": 3677,
+          "crc32c": "3XZHoA==",
+          "md5": "Cs4bLtdB+15zZI0ObagbEQ=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/assets/droid/norm_stats.json",
+          "path": "assets/droid/norm_stats.json",
+          "generation": "1757354310090122",
+          "size": 2062,
+          "crc32c": "sr4eWw==",
+          "md5": "HQC4cGUtEo+86jMc1vBR7w=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/assets/fibocom_mobile/norm_stats.json",
+          "path": "assets/fibocom_mobile/norm_stats.json",
+          "generation": "1757354310088094",
+          "size": 3951,
+          "crc32c": "Fh5IlA==",
+          "md5": "w0SZXV8c/ogHVtS7Ckh++Q=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/assets/franka/norm_stats.json",
+          "path": "assets/franka/norm_stats.json",
+          "generation": "1757354310090331",
+          "size": 2081,
+          "crc32c": "LDm8qg==",
+          "md5": "LC6+FS5cfmXjBJKG9hderA=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/assets/trossen/norm_stats.json",
+          "path": "assets/trossen/norm_stats.json",
+          "generation": "1757354310095901",
+          "size": 3394,
+          "crc32c": "ej6a+A==",
+          "md5": "OfbauPUY0C6yjwF1jFjdsg=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/assets/trossen_mobile/norm_stats.json",
+          "path": "assets/trossen_mobile/norm_stats.json",
+          "generation": "1757354310090749",
+          "size": 3699,
+          "crc32c": "l2F3EA==",
+          "md5": "PEW+oUP3c2vo1fwB0Qtp+A=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/assets/ur5e/norm_stats.json",
+          "path": "assets/ur5e/norm_stats.json",
+          "generation": "1757354310089361",
+          "size": 1851,
+          "crc32c": "o9bKwg==",
+          "md5": "ljxT2aK0MQVTC87Sw+ZeQw=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/assets/ur5e_dual/norm_stats.json",
+          "path": "assets/ur5e_dual/norm_stats.json",
+          "generation": "1757354310089903",
+          "size": 3459,
+          "crc32c": "X5QwQA==",
+          "md5": "YxVr2ClglFN0p/7g43ycPw=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/_CHECKPOINT_METADATA",
+          "path": "params/_CHECKPOINT_METADATA",
+          "generation": "1757354310086279",
+          "size": 258,
+          "crc32c": "3q5lUQ==",
+          "md5": "uDrD0GJ9/soyYRTjoi8CTw=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/_METADATA",
+          "path": "params/_METADATA",
+          "generation": "1757354310086139",
+          "size": 21402,
+          "crc32c": "frXw2w==",
+          "md5": "2KbT3SeW+TztM+bI4gRvTQ=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/_sharding",
+          "path": "params/_sharding",
+          "generation": "1757354310089508",
+          "size": 11420,
+          "crc32c": "4PKBJg==",
+          "md5": "fWlnNNk1SS+IQh+CEMIX6g=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/array_metadatas/process_0",
+          "path": "params/array_metadatas/process_0",
+          "generation": "1757354310090622",
+          "size": 8856,
+          "crc32c": "CS/yRg==",
+          "md5": "/YmvRR2S0+o29qZiGEPt0w=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/commit_success.txt",
+          "path": "params/commit_success.txt",
+          "generation": "1757354310089792",
+          "size": 0,
+          "crc32c": "AAAAAA==",
+          "md5": "1B2M2Y8AsgTpgAmY7PhCfg=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/d/1c4302d2d2000b5f3eb4fa1350fdef9a",
+          "path": "params/d/1c4302d2d2000b5f3eb4fa1350fdef9a",
+          "generation": "1757354310119002",
+          "size": 2132,
+          "crc32c": "SGdLxw==",
+          "md5": "M9VQtg9mmNpNxUk3PFqKaA=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/manifest.ocdbt",
+          "path": "params/manifest.ocdbt",
+          "generation": "1757354310086335",
+          "size": 117,
+          "crc32c": "SGdLxw==",
+          "md5": "JHMt8vA2+4zTj7e08rGstQ=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/ocdbt.process_0/d/0832cad6c37f82d4eedd897dcbb8da9d",
+          "path": "params/ocdbt.process_0/d/0832cad6c37f82d4eedd897dcbb8da9d",
+          "generation": "1757354310220587",
+          "size": 2240590484,
+          "crc32c": "4YAIHA=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/ocdbt.process_0/d/247d4b7c814d8b1a23fa8a20f36a88f7",
+          "path": "params/ocdbt.process_0/d/247d4b7c814d8b1a23fa8a20f36a88f7",
+          "generation": "1757354310092980",
+          "size": 34945019,
+          "crc32c": "ceM1dg==",
+          "md5": "OXwd3VCCtNmDWnq+Av+/8w=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/ocdbt.process_0/d/35a545f74995e511808d4f94dfbef3b6",
+          "path": "params/ocdbt.process_0/d/35a545f74995e511808d4f94dfbef3b6",
+          "generation": "1757354310090576",
+          "size": 70041571,
+          "crc32c": "Iq8YUA==",
+          "md5": "H9E9107OxwddcrM7+5WzAw=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/ocdbt.process_0/d/73bbae8a4deba6498bf07d96b215a574",
+          "path": "params/ocdbt.process_0/d/73bbae8a4deba6498bf07d96b215a574",
+          "generation": "1757354310087457",
+          "size": 2935855,
+          "crc32c": "2IEHcA==",
+          "md5": "HVlWzNlQc0i4zG5dA3jWrA=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/ocdbt.process_0/d/7bc9d3296d23a6fb83a6b3778ac6e964",
+          "path": "params/ocdbt.process_0/d/7bc9d3296d23a6fb83a6b3778ac6e964",
+          "generation": "1757354310232242",
+          "size": 2240315383,
+          "crc32c": "R6AiOQ=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/ocdbt.process_0/d/7d78f38c5d8be1eea31406644dde9bd6",
+          "path": "params/ocdbt.process_0/d/7d78f38c5d8be1eea31406644dde9bd6",
+          "generation": "1757354310097613",
+          "size": 133821,
+          "crc32c": "3ljcDg==",
+          "md5": "qA3aTOnuJOm8TSyveL+ScA=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/ocdbt.process_0/d/828bee85475e37c61e1cc19e32d1c5ef",
+          "path": "params/ocdbt.process_0/d/828bee85475e37c61e1cc19e32d1c5ef",
+          "generation": "1757354310090811",
+          "size": 929,
+          "crc32c": "SGdLxw==",
+          "md5": "l5njiIkDe+WMHZv9hjz9yQ=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/ocdbt.process_0/d/8c5d7070ea57bdce2f0a19f95b8a21b4",
+          "path": "params/ocdbt.process_0/d/8c5d7070ea57bdce2f0a19f95b8a21b4",
+          "generation": "1757354310234847",
+          "size": 3077149148,
+          "crc32c": "gQSvJQ=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/ocdbt.process_0/d/b4349aaadb7dfa45c3a53fc67c04b8f6",
+          "path": "params/ocdbt.process_0/d/b4349aaadb7dfa45c3a53fc67c04b8f6",
+          "generation": "1757354310188883",
+          "size": 1120156687,
+          "crc32c": "FlwBrA=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/ocdbt.process_0/d/caf01a82962cbd4651563d2ac1063e0b",
+          "path": "params/ocdbt.process_0/d/caf01a82962cbd4651563d2ac1063e0b",
+          "generation": "1757354310098105",
+          "size": 27445152,
+          "crc32c": "Yosa6g==",
+          "md5": "eKeUW1e7wkNVuJ7OtsXgXQ=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/ocdbt.process_0/d/deefd3c43390a50472cbcd317b0fff58",
+          "path": "params/ocdbt.process_0/d/deefd3c43390a50472cbcd317b0fff58",
+          "generation": "1757354310196805",
+          "size": 2393670849,
+          "crc32c": "JyiHIA=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/ocdbt.process_0/d/ec484cf8f02dcf59e1892180f0862e40",
+          "path": "params/ocdbt.process_0/d/ec484cf8f02dcf59e1892180f0862e40",
+          "generation": "1757354310192419",
+          "size": 1234292390,
+          "crc32c": "TP2sFA=="
+        },
+        {
+          "bucket": "openpi-assets",
+          "name": "checkpoints/pi05_base/params/ocdbt.process_0/manifest.ocdbt",
+          "path": "params/ocdbt.process_0/manifest.ocdbt",
+          "generation": "1757354310097331",
+          "size": 458,
+          "crc32c": "SGdLxw==",
+          "md5": "76clmla5BpNyk9xZmuw44g=="
+        },
+        {
+          "bucket": "big_vision",
+          "name": "paligemma_tokenizer.model",
+          "path": "tokenizer/paligemma_tokenizer.model",
+          "generation": "1711547605575873",
+          "size": 4264023,
+          "crc32c": "cKDEzw==",
+          "md5": "FCCtyYVnIKVZ6KhyhLGV4g=="
+        }
+      ],
+      "license": "Gemma Terms of Use (upstream LICENSE_GEMMA.txt).",
+      "publisher_inventory_sha256": "ebf6d732acf3cdea455c2c580034f28667e4fcaab0f3156be779c84129c53642",
+      "verified_files_sha256": "45c47c6f41e6ee0c5b106863914864990d6ac0403e715f648191a2d0b1d1aaa4"
+    }
+  ],
+  "runtime_setup": [
+    "From the DOZO project on the training host run python -m dozo.robot_learning.training.publisher.setup.native_linux pi05 --home /opt/dozo/foundation --uv ~/.local/bin/uv --python /usr/bin/python3.11. The installer verifies the pinned source and writes the package inventory to the revision-specific environment.",
+    "Use Linux and the pinned openpi uv.lock. From the pinned checkout run GIT_LFS_SKIP_SMUDGE=1 uv sync --frozen and GIT_LFS_SKIP_SMUDGE=1 uv pip install -e . in the dedicated environment.",
+    "Prepare a local LeRobot v2 training split in the LIBERO feature convention. The adapter computes normalization statistics from that split and reads the pinned PaliGemma tokenizer from the weight bundle."
+  ],
+  "runtime_imports": [
+    "jax",
+    "openpi.training.config",
+    "openpi.training.data_loader",
+    "orbax.checkpoint"
+  ],
+  "stages": {
+    "finetune": {
+      "description": "JAX fine-tuning with the published pi05_libero task and an optional DOZO low-memory adaptation using openpi LoRA layers.",
+      "weight": "base",
+      "inputs": "One materialized LeRobot v2 training split with image and wrist_image RGB features, float32 state[8], float32 actions[7] (delta end-effector pose and gripper) and task prompts. The trainer forms 10-step action chunks and computes quantile statistics.",
+      "hardware": "Linux CUDA/JAX. On one GPU, openpi estimates >22.5 GB for LoRA and >70 GB for full tuning. The single-host FSDP option shards the state across the selected GPUs. The gateway checks these approximate floors against total allocated memory. Batch size and per-device overhead also affect fit.",
+      "min_gpus": 1,
+      "checkpoint_globs": [
+        "checkpoints/pi05_libero/run/[0-9]*/params/ocdbt.process_*/d/*"
+      ],
+      "sample_settings": {
+        "tuning": "lora",
+        "steps": 1000,
+        "batch_size": 1,
+        "save_interval": 250,
+        "seed": 42,
+        "memory_fraction": 0.95
+      },
+      "settings_help": {
+        "tuning": "lora enables the PaliGemma and action-expert LoRA variants; full updates the original model parameters.",
+        "steps": "Positive optimizer update count.",
+        "batch_size": "Global examples per update, divisible by the selected GPU count.",
+        "save_interval": "Positive interval in optimizer steps between native Orbax saves. The last step is also saved.",
+        "seed": "Unsigned 32-bit seed for JAX and the dataset order.",
+        "memory_fraction": "Fraction of each selected GPU available to JAX, strictly between 0 and 1. DOZO defaults to 0.95 for the 24 GiB worker; openpi demonstrates 0.9."
+      },
+      "memory_by_setting": {
+        "key": "tuning",
+        "default": "lora",
+        "min_total_memory_gib": {
+          "lora": 23,
+          "full": 71
+        }
+      },
+      "job_parameters": [
+        "tuning",
+        "steps",
+        "batch_size",
+        "save_interval",
+        "seed",
+        "memory_fraction"
+      ],
+      "metrics": [
+        {
+          "key": "train_loss",
+          "label": "Action flow loss",
+          "unit": "MSE",
+          "group": "Optimization",
+          "description": "Mean squared difference between the predicted action velocity and the target (sampled noise minus normalized action), averaged by openpi across action dimensions, examples, horizon and logged updates.",
+          "featured": true
+        },
+        {
+          "key": "grad_norm",
+          "label": "Gradient norm",
+          "unit": "L2",
+          "group": "Optimization",
+          "description": "Global L2 norm of the trainable gradients from the native JAX step.",
+          "featured": true
+        },
+        {
+          "key": "param_norm",
+          "label": "Kernel parameter norm",
+          "unit": "L2",
+          "group": "Optimization",
+          "description": "Global L2 norm over native kernel parameters after excluding embeddings, scale and bias.",
+          "featured": false
+        }
+      ],
+      "min_total_memory_gib": 23
+    }
+  },
+  "references": [
+    {
+      "label": "Publisher installation, checkpoints and memory estimates",
+      "url": "https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/README.md"
+    },
+    {
+      "label": "Official LIBERO LeRobot conversion",
+      "url": "https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/examples/libero/convert_libero_data_to_lerobot.py"
+    },
+    {
+      "label": "Native pi05_libero training configuration",
+      "url": "https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/training/config.py"
+    }
+  ]
+}

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DOZO icon system</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+</style>
+</helmet>
+<div style="width: 1440px; min-height: 1700px; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif; font-size: 14px; line-height: 20px; padding: 64px 72px 72px; display: flex; flex-direction: column; gap: 44px">
+
+  <header style="display: flex; gap: 48px; align-items: stretch">
+    <div style="flex: 1 1 0; display: flex; flex-direction: column; gap: 16px">
+      <span style="font-family: 'JetBrains Mono', Menlo, monospace; font-size: 13px; color: #A5B1FF">ICONS</span>
+      <h1 style="margin: 0; font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: -0.01em">Recognizable icons</h1>
+      <p style="margin: 0; max-width: 560px; font-size: 16px; line-height: 24px; color: #B3AEA4">Pair each icon with a text label. Twin lenses represent a depth camera, a flag marks a checkpoint and scales indicate comparison. Draw each icon on a 24 px grid with a 1.6 px stroke, round caps and round joins. Use a single outline color.</p>
+    </div>
+    <div style="flex: 0 0 660px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+      <div style="background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <span style="font-size: 12px; color: #8E8980">Grid</span>
+        <div style="width: 96px; height: 96px; border-radius: 8px; border: 1px dashed #EDE9E02E; background-image: linear-gradient(#EDE9E010 1px, transparent 1px), linear-gradient(90deg, #EDE9E010 1px, transparent 1px); background-size: 12px 12px; display: flex; align-items: center; justify-content: center">
+          <dc-import name="Icon" n="arm" s="96" c="#EDE9E0" hint-size="96px,96px"></dc-import>
+        </div>
+        <span style="font-size: 12px; line-height: 18px; color: #B3AEA4">24 × 24 px with a 3 px inset</span>
+      </div>
+      <div style="background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <span style="font-size: 12px; color: #8E8980">Sizes</span>
+        <div style="height: 96px; display: flex; align-items: flex-end; gap: 16px; color: #EDE9E0">
+          <dc-import name="Icon" n="checkpoint" s="16" hint-size="16px,16px"></dc-import>
+          <dc-import name="Icon" n="checkpoint" s="20" hint-size="20px,20px"></dc-import>
+          <dc-import name="Icon" n="checkpoint" s="24" hint-size="24px,24px"></dc-import>
+          <dc-import name="Icon" n="checkpoint" s="32" hint-size="32px,32px"></dc-import>
+        </div>
+        <span style="font-size: 12px; line-height: 18px; color: #B3AEA4">Inline 16 · Navigation 20 · Empty states 24 · Illustrations 32</span>
+      </div>
+      <div style="background: #181716; border: 1px solid #EDE9E017; border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <span style="font-size: 12px; color: #8E8980">Color</span>
+        <div style="height: 96px; display: flex; flex-direction: column; justify-content: flex-end; gap: 10px">
+          <div style="display: flex; align-items: center; gap: 10px; color: #B3AEA4"><dc-import name="Icon" n="curve" s="20" hint-size="20px,20px"></dc-import><span style="font-size: 13px">Default · Secondary</span></div>
+          <div style="display: flex; align-items: center; gap: 10px; color: #EDE9E0"><dc-import name="Icon" n="curve" s="20" hint-size="20px,20px"></dc-import><span style="font-size: 13px">Hover · Primary</span></div>
+          <div style="display: flex; align-items: center; gap: 10px; color: #A5B1FF"><dc-import name="Icon" n="curve" s="20" hint-size="20px,20px"></dc-import><span style="font-size: 13px">Active · Iris</span></div>
+        </div>
+        <span style="font-size: 12px; line-height: 18px; color: #B3AEA4">Icons inherit their text color</span>
+      </div>
+    </div>
+  </header>
+
+  <section style="display: flex; flex-direction: column; gap: 16px">
+    <div style="display: flex; align-items: baseline; gap: 12px">
+      <h2 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Navigation icons and labels</h2>
+      <span style="font-size: 13px; color: #8E8980">Shown at sidebar size</span>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px">
+      <sc-for list="{{ nav }}" as="v" hint-placeholder-count="12">
+        <div style="height: 52px; background: #181716; border: 1px solid #EDE9E017; border-radius: 12px; padding: 0 14px; display: flex; align-items: center; gap: 12px; color: #EDE9E0">
+          <dc-import name="Icon" n="{{ v.n }}" s="20" hint-size="20px,20px"></dc-import>
+          <div style="display: flex; flex-direction: column; min-width: 0">
+            <span style="font-size: 14px; line-height: 18px; font-weight: 500; white-space: nowrap">{{ v.label }}</span>
+          </div>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+
+  <sc-for list="{{ groups }}" as="g" hint-placeholder-count="5">
+    <section style="display: flex; flex-direction: column; gap: 16px">
+      <div style="display: flex; align-items: baseline; gap: 12px">
+        <h2 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">{{ g.title }}</h2>
+        <span style="font-size: 13px; color: #8E8980">{{ g.note }}</span>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 12px">
+        <sc-for list="{{ g.items }}" as="i" hint-placeholder-count="10">
+          <div style="background: #181716; border: 1px solid #EDE9E017; border-radius: 12px; padding: 16px 6px 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; color: #EDE9E0; text-align: center">
+            <dc-import name="Icon" n="{{ i.n }}" s="24" hint-size="24px,24px"></dc-import>
+            <div style="display: flex; flex-direction: column; gap: 1px">
+              <span style="font-size: 13px; line-height: 18px; font-weight: 500">{{ i.label }}</span>
+            </div>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+  </sc-for>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var mk = function (rows) { return rows.map(function (r) { return { n: r[0], label: r[1] }; }); };
+    return {
+      nav: mk([
+        ['spatial', 'Spatial'], ['depth', 'Depth camera'], ['sim', 'Simulation'], ['history', 'Run history'],
+        ['data', 'Datasets'], ['edit', 'Annotation'], ['wand', 'Augmentation'], ['curve', 'Overview'], ['bars', 'Metrics'], ['queue', 'Manage runs'],
+        ['gauge', 'Benchmarks'], ['compare', 'Compare'], ['checkpoint', 'Checkpoints'], ['sliders', 'Settings']
+      ]),
+      groups: [
+        { title: 'Robots and workcells', note: 'Device silhouettes and sensor views', items: mk([
+          ['arm', 'Robot arm'], ['gripper', 'Gripper'], ['joint', 'Joint'], ['spatial', 'Spatial'], ['depth', 'Depth camera'],
+          ['camera', 'Color camera'], ['video', 'Camera feed'], ['points', 'Point cloud'], ['crosshair', 'Calibrate'], ['scan', 'Inspect frame']
+        ]) },
+        { title: 'Experiments, data and models', note: 'Objects in the workspace', items: mk([
+          ['sim', 'Simulation'], ['history', 'Run history'], ['episode', 'Replay'], ['data', 'Dataset'], ['tag', 'Version'],
+          ['branch', 'Lineage'], ['curve', 'Training'], ['bars', 'Metrics'], ['queue', 'Run queue'], ['gauge', 'Benchmark'],
+          ['target', 'Task goal'], ['compare', 'Compare'], ['checkpoint', 'Checkpoint'], ['layers', 'Model'], ['agent', 'Policy'],
+          ['world', 'World model'], ['flow', 'Recipe'], ['task', 'Tasks'], ['grid', 'Suite'], ['table', 'Matrix'],
+          ['image', 'Frame'], ['pair', 'Pair'], ['bbox', 'Box'], ['edit', 'Annotate'], ['wand', 'Augment'], ['language', 'Instruction']
+        ]) },
+        { title: 'Device telemetry', note: 'Jetson and RTX host measurements', items: mk([
+          ['chip', 'Processor'], ['memory', 'Memory'], ['disk', 'Storage'], ['signal', 'Network'], ['thermo', 'Temperature'],
+          ['bolt', 'Voltage'], ['timer', 'Elapsed'], ['clock', 'Time'], ['hash', 'Step']
+        ]) },
+        { title: 'Actions', note: 'Buttons, toolbars and table rows', items: mk([
+          ['play', 'Start'], ['pause', 'Pause'], ['stop', 'Stop'], ['retry', 'Retry'], ['undo', 'Restore'],
+          ['record', 'Record'], ['download', 'Download'], ['upload', 'Upload'], ['trash', 'Move to Trash'], ['search', 'Search'],
+          ['filter', 'Filter'], ['sort', 'Sort'], ['copy', 'Copy'], ['link', 'Copy link'], ['external', 'Open'],
+          ['expand', 'Expand'], ['fullscreen', 'Fullscreen'], ['split', 'Side by side'], ['panel', 'Panels'], ['sliders', 'Settings'],
+          ['more', 'More'], ['menu', 'Menu'], ['close', 'Close'], ['plus', 'New'], ['check', 'Confirm'],
+          ['down', 'Expand row'], ['right', 'Next'], ['left', 'Back'], ['arrow-up', 'Increase'], ['arrow-down', 'Decrease'],
+          ['eye', 'Show'], ['bell', 'Notices'], ['user', 'Account'], ['log-out', 'Sign out'], ['podium', 'Model arena'], ['file', 'Run files'], ['folder', 'Folder'],
+          ['terminal', 'Logs'], ['lock', 'Read-only'], ['star', 'Pin'], ['contrast', 'Theme']
+        ]) },
+        { title: 'Status', note: 'Always paired with a text label', items: mk([
+          ['running', 'Running'], ['queued', 'Queued'], ['ok', 'Completed'], ['fail', 'Failed'], ['ban', 'Cancelled'],
+          ['warn', 'Warning'], ['info', 'Info'], ['dot', 'Online']
+        ]) }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

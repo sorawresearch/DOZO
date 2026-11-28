@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DOZO · Robot Experiment Viewer</title>
+<meta name="description" content="DOZO by CyPhAI Labs shows robot experiments and live observations.">
+<style>
+body{margin:0;background:#101820;color:#eaf0f5;font:16px system-ui,sans-serif}main{max-width:1500px;margin:auto;padding:28px}header{display:flex;gap:20px;justify-content:space-between;align-items:center}h1{font-size:26px;margin:0 0 8px}p{color:#a5b7c6;margin:8px 0}#badge{border-radius:20px;padding:8px 14px;background:#264b40;color:#b9f3d2;white-space:nowrap}#stats{display:flex;gap:12px;flex-wrap:wrap;margin:24px 0}.stat{padding:14px 18px;background:#1d2b37;border-radius:10px;min-width:160px}.stat b{display:block;font-size:23px;margin-bottom:4px}.stat span{font-size:13px;color:#a5b7c6}#views{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px}figure{margin:0;background:#1d2b37;border-radius:12px;overflow:hidden}figcaption{padding:14px 16px;font-weight:600}img{display:block;width:100%;aspect-ratio:1.766;object-fit:contain;background:#080d12}video{width:100%;max-width:800px;border-radius:10px;background:#080d12}.sub{font-size:13px;margin-top:22px}a{color:#8dd4ff}#error{color:#ffd18c}
+[hidden]{display:none!important}#launch{margin:18px 0;padding:12px 16px;border:1px solid #39515d;border-radius:8px;background:#192833}#launch button{margin:4px;padding:7px 10px;border:1px solid #56717e;border-radius:5px;background:#253945;color:inherit;font:inherit}#launch button{background:#24594d;cursor:pointer}#launch button:disabled{opacity:.6;cursor:default}#job{margin:6px 0 0;font-size:14px;overflow-wrap:anywhere}
+#preset{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}#preset fieldset{min-width:0;margin:0;padding:2px 6px 6px;border:1px solid #39515d;border-radius:8px}#preset legend{padding:0 4px;color:#a5b7c6;font-size:13px}#preset button{background:#1d2b37}#preset button[aria-pressed="true"]{color:#e3e7ff;background:#36445e;border-color:#a5b1ff}#preset button:focus-visible{outline:2px solid #a5b1ff;outline-offset:2px}
+.readings{display:flex;align-items:center;flex-wrap:wrap}
+.readings{margin:12px 0 18px;gap:0}.readings div{padding:0 20px 0 0;margin-right:18px;border-right:1px solid #39505a}.readings dt{font-size:12px;color:#afc4cc}.readings dd{margin:2px 0;font-weight:650;font-variant-numeric:tabular-nums}
+.media{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:16px}figure{margin:0}figcaption{margin-bottom:6px;font-weight:600}#grasp img,#grasp video{display:block;width:100%;aspect-ratio:4/3;background:#0b1116;border-radius:6px;object-fit:contain}
+#feed{font-weight:600;color:#83dfc6}
+#grasp details{margin:14px 0}#grasp summary{cursor:pointer}#grasp code{overflow-wrap:anywhere}#grasp header{flex-wrap:wrap}#grasp h2{font-size:20px;margin:0}#grasp figure{padding:8px}#grasp figcaption{padding:6px}
+@media(max-width:600px){main{padding:12px}#preset fieldset{width:100%}header{flex-wrap:wrap}}
+</style>
+<main><header><div><strong>DOZO</strong> <span>by CyPhAI Labs</span><h1 id="title">Robot Experiment Viewer</h1><p id="subtitle">Loading observations...</p></div><div id="badge">Waiting for frames</div></header><section id="launch" hidden><strong id="feed-title">Simulation feed</strong>
+<div id="preset" role="group" aria-labelledby="feed-title"></div>
+<a href="/workbench/#simulation">Manage simulations in DOZO ↗</a>
+
+<p id="gpu"></p><p id="job" role="status"></p><button id="follow" hidden>Show latest run</button></section>
+<section id="isaac" hidden>
+<h2>D455 workcell</h2>
+<p>Isaac reconstructs the visible tabletop from a fresh D455 capture. The cyan ring marks the planned hover point above the selected block. The run result reports its coordinates in the camera frame.</p>
+<button id="select-grasp" type="button">Show live Isaac grasp</button>
+<p id="isaac-stage" role="status"></p><p id="isaac-result"></p>
+<div class="media" id="isaac-images"></div></section>
+<section id="grasp" hidden><header><h2>Yellow block grasp</h2></header>
+<p id="feed" role="status">Connecting to the live feed…</p>
+<dl class="readings"><div><dt>Phase</dt><dd id="stage">—</dd></div><div><dt>Block lift</dt><dd id="height">—</dd></div><div><dt>Finger contacts</dt><dd id="pads">—</dd></div><div><dt>Table contact</dt><dd id="table">—</dd></div><div><dt>Simulation time</dt><dd id="clock">—</dd></div></dl>
+<div class="media"><figure id="camera" hidden><figcaption id="caption">MuJoCo camera</figcaption><img id="frame" alt="RoArm-M3 and tabletop blocks from the simulation overview camera"></figure>
+<figure id="recording" hidden><figcaption>Run replay</figcaption><video id="video" controls playsinline muted loop preload="metadata"></video></figure></div>
+<p id="result"></p>
+<details id="studio-help" hidden><summary>MuJoCo Studio · latest trajectory</summary><p>Studio follows the latest published MuJoCo trajectory. Keep this SSH tunnel open on your computer, then open the viewer.</p><code id="studio-tunnel"></code><p><a id="studio" target="_blank" rel="noopener">Open MuJoCo Studio ↗</a></p></details>
+<p id="scene-note"></p><p class="muted">Open the run in the Simulation workspace to inspect its recorded grasp result, contact measurements and available artifacts.</p>
+</section>
+<section id="observations"><p id="error"></p><div id="stats"></div><section id="views"></section><section id="replay" hidden><h2>Recording Replay</h2><video controls muted loop preload="metadata"></video></section><p class="sub">Updates every 0.5 seconds. Images come from physical or simulated cameras. </p></section></main>
+<script>
+let kind='',lastFrame=-1,lastChange=Date.now(),lastImage='',lastReplay='';
+const $=id=>document.getElementById(id);
+let job=null, grasp=null, initialized=false;
+const isActive=run=>['starting','running'].includes(run?.state);
+const preset=$('preset');
+const feedButtons=new Map();
+let activeFeed='';
+const option=id=>feedButtons.get(id);
+async function loadFeeds(){
+  const response=await fetch('/api/sim/catalog',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+  if(!response.ok)throw Error('Simulation catalog unavailable');
+  const catalog=await response.json();
+  const groups=[];
+  feedButtons.clear();
+  for(const simulator of catalog.simulators){
+    // A feed follows a preset. Multiple tasks and methods can publish to the same stream.
+    const feeds=new Map();
+    for(const task of simulator.tasks)for(const method of task.methods){
+      const feed=feeds.get(method.preset)||{tasks:new Set(),method:method.label};
+      feed.tasks.add(task.label);feeds.set(method.preset,feed);
+    }
+    const group=document.createElement('fieldset'), legend=document.createElement('legend');
+    legend.textContent=simulator.label;group.append(legend);
+    for(const [id,feed] of feeds){
+      const taskLabel=[...feed.tasks][0];
+      const sharedTask=[...feeds.values()].some(other=>other!==feed&&other.tasks.has(taskLabel));
+      const label=feed.tasks.size===1&&!sharedTask?taskLabel:feed.method;
+      const button=document.createElement('button');
+      button.type='button';button.textContent=label;button.onclick=()=>selectFeed(id);
+      group.append(button);feedButtons.set(id,button);
+    }
+    groups.push(group);
+  }
+  preset.replaceChildren(...groups);
+  $('select-grasp').hidden=!option('isaac-grasp');
+}
+async function loadStudio(){
+  await import('/workbench/site.js');
+  const site=window.dozoSite;
+  if(site?.role!=='research'||!site.research?.host||!Number.isInteger(site.studio_port))return;
+  const address='127.0.0.1:'+site.studio_port;
+  $('studio').href='http://'+address+'/';
+  $('studio-tunnel').textContent='ssh -N -L '+address+':'+address+' ubuntu@'+site.research.host;
+  $('studio-help').hidden=activeFeed!=='mujoco';
+}
+function selection(){
+  for(const [id,button] of feedButtons)button.setAttribute('aria-pressed',String(activeFeed===id));
+  const isaacGrasp=activeFeed==='isaac-grasp';
+  const yellow=isaacGrasp||activeFeed==='mujoco';
+  $('studio-help').hidden=activeFeed!=='mujoco'||!$('studio').hasAttribute('href');
+  $('scene-note').textContent=isaacGrasp?'Isaac PhysX · Single RoArm-M3 on a modeled tabletop. The live RTX camera shows the current physics run.':'';
+  if(grasp && grasp.preset!==activeFeed){grasp.close();grasp=null;}
+  $('grasp').hidden=!yellow;
+  const measured=activeFeed==='workcell';
+  $('isaac').hidden=!measured;
+  $('observations').hidden=yellow||measured;
+  if(measured)$('replay').querySelector('video').pause();
+  $('badge').hidden=yellow||measured;
+  $('subtitle').textContent=isaacGrasp?'RTX 3090 · Isaac Sim 5.1 · Live grasp':yellow?'RTX 3090 · MuJoCo':measured?'RTX 3090 · Isaac Sim 5.1':'RTX 3090 · RoboDojo cameras';
+  if(yellow&&!grasp){
+    $('replay').querySelector('video').pause();
+    grasp=mountGrasp(activeFeed);
+  }else if(!yellow&&grasp){grasp.close();grasp=null;}
+  if(grasp)grasp.track(job?.run);
+}
+function selectFeed(id){
+  if(!option(id))return;
+  activeFeed=id;
+  history.replaceState(null,'','#'+activeFeed);
+  selection();if(job)displayJob();
+}
+$('select-grasp').onclick=()=>selectFeed('isaac-grasp');
+$('follow').onclick=()=>selectFeed(job?.run.preset);
+function displayJob(){
+  const run=job.run;
+  $('gpu').textContent=isActive(run)?'Simulation running':job.gpu.message;
+  $('job').textContent=[run.id?'Latest run':null,run.task,run.method||option(run.preset)?.textContent,
+    run.id,run.state,run.outcome,run.error,run.state==='failed'?run.log:run.result].filter(Boolean).join(' · ');
+  $('follow').hidden=!option(run.preset)||run.preset===activeFeed;
+  if(grasp)grasp.track(run);
+}
+async function jobStatus(){
+  try{
+    const response=await fetch('/api/launch',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+    if(response.status===404)return;
+    if(!response.ok)throw Error();
+    const state=await response.json();
+    {
+      job=state;
+      $('launch').hidden=false;
+      if(!initialized){
+        await loadFeeds();
+        loadStudio().catch(()=>{});
+        initialized=true;
+        const deepLink=location.hash.slice(1);
+        activeFeed=[deepLink,isActive(job.run)?job.run.preset:null,feedButtons.keys().next().value].find(option)||'';
+        selection();
+      }
+      document.title='DOZO · Simulation · RTX 3090';
+      $('title').textContent='Simulation';
+      displayJob();
+    }
+  }catch(error){job=null;$('job').textContent=error.message||'Simulation service unavailable';}
+  setTimeout(jobStatus,1500);
+}
+function mountGrasp(engine){
+  let lastVideo = null, frameKey = '', lastSignal = 0;
+  let snapshot=null, expected='';
+  const el=$;
+  const stream = new EventSource('/api/'+engine+'/events');
+
+  function showReplay(run) {
+    el('recording').hidden = !run;
+    if (run === lastVideo) return;
+    lastVideo = run;
+    if (run) el('video').src = '/'+engine+'-replay.mp4?v=' + encodeURIComponent(run);
+    else {
+      el('video').pause();
+      el('video').removeAttribute('src');
+      el('video').load();
+    }
+  }
+
+  function updateFeedLabel() {
+    const s = snapshot;
+    const run = job?.run;
+    const interrupted = run?.preset === engine && ['failed', 'interrupted'].includes(run.state)
+      && (run.id === expected || run.id === s?.run);
+    let label;
+    if (interrupted) label = run.error || 'Run interrupted';
+    else if (stream.readyState !== EventSource.OPEN || Date.now() - lastSignal > 7000)
+      label = lastSignal ? 'Live connection interrupted · Reconnecting…' : 'Connecting to the live feed…';
+    else if (expected && s?.run !== expected) label = 'Starting simulation · Waiting for the first frame';
+    else if (!s) label = 'No grasp run yet';
+    else if (s.state === 'failed') label = 'Run failed';
+    else if (s.state === 'complete') label = 'Run complete · Replay available';
+    else if (s.stage === 'Selecting yellow block') {
+      const age = s.stage_started_at ? ' · ' + Math.max(0, Math.floor(Date.now()/1000 - s.stage_started_at)) + ' s' : '';
+      label = 'Locating the block' + age;
+    } else label = 'Live · ' + s.stage;
+    if (el('feed').textContent !== label) el('feed').textContent = label;
+  }
+
+  function render() {
+    const s = expected && snapshot?.run !== expected ? null : snapshot;
+    el('stage').textContent = s?.stage || (expected ? 'Starting' : '—');
+    el('height').textContent = s?.lift_mm == null ? '—' : s.lift_mm.toFixed(1) + ' mm';
+    el('pads').textContent = s?.pads == null ? '—' : s.pads + ' / 2';
+    el('table').textContent = s?.table == null ? '—' : s.table ? 'Yes' : 'No';
+    el('clock').textContent = s?.sim_time == null ? '—' : s.sim_time.toFixed(2) + ' s';
+    el('camera').hidden = s?.pads == null;
+    const key = s ? s.run + '/' + s.sim_time : '';
+    if (s?.pads != null && key !== frameKey) {
+      el('frame').src = s.jpeg ? 'data:image/jpeg;base64,' + s.jpeg : '/mujoco-live.jpg?v=' + encodeURIComponent(key);
+    }
+    frameKey = key;
+    el('caption').textContent = s?.state === 'running' ? 'Current simulation frame' : 'Last simulation frame';
+    showReplay(s?.state === 'complete' ? s.run : '');
+    const v = s?.result;
+    el('result').textContent = v ? (v.status === 'grasp_passed' ? 'Grasp passed' : 'Grasp failed') +
+      ' · Minimum hold lift ' + v.minimum_hold_lift_mm.toFixed(1) + ' mm · Both fingers touching ' +
+      (100*v.bilateral_hold_fraction).toFixed(1) + '% · Table contact ' + v.table_contact_steps +
+      '/' + v.hold_steps + ' steps' : s?.error || '';
+    updateFeedLabel();
+  }
+
+  stream.onmessage = event => {
+    lastSignal = Date.now();
+    snapshot = JSON.parse(event.data);
+    if (expected === snapshot?.run) expected = '';
+    render();
+  };
+  stream.addEventListener('heartbeat', () => { lastSignal = Date.now(); updateFeedLabel(); });
+  stream.onerror = updateFeedLabel;
+  const timer=setInterval(updateFeedLabel,500);
+  render();
+  return {
+    preset:engine,
+    track(run) {
+      expected = run?.preset === engine && (isActive(run) || ['failed','interrupted'].includes(run.state)) && run.id !== snapshot?.run ? run.id : '';
+      render();
+    },
+    close() {stream.close();clearInterval(timer);el('video').pause();}
+  };
+}
+const isaacLabels={reference:'D455 reference',render:'Isaac RGB-D reconstruction',hover:'Planned hover target · camera frame',real:'Second D455 observation'};
+let imageRun='';
+async function pollWorkcell(){
+  try{
+    if($('isaac').hidden)return;
+    const r=await fetch('/isaac-workcell.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+    if(!r.ok && r.status!==404)throw Error();
+    const s=r.ok?await r.json():null;
+    const latest=job?.run;
+    const current=latest?.preset==='workcell' &&
+      (isActive(latest)||['failed','interrupted'].includes(latest.state)) && latest.id!==s?.run ? null : s;
+    const interrupted=latest?.preset==='workcell'&&['failed','interrupted'].includes(latest.state);
+    $('isaac-stage').textContent=interrupted?(current?.error||latest.error||'Run interrupted'):
+      current?[current.stage,current.run,current.error].filter(Boolean).join(' · '):isActive(latest)&&latest.preset==='workcell'?'Starting Isaac workcell…':'Ready for a D455 workcell run';
+    if(imageRun!==current?.run){$('isaac-images').replaceChildren();imageRun=current?.run;}
+    for(const key of current?.images||[]){
+      if(!Object.hasOwn(isaacLabels,key)||document.getElementById('isaac-image-'+key))continue;
+      const figure=document.createElement('figure'), caption=document.createElement('figcaption'),image=new Image();
+      caption.textContent=isaacLabels[key];image.id='isaac-image-'+key;image.alt=caption.textContent;
+      image.src='/isaac-'+key+'.jpg?v='+encodeURIComponent(current.run);
+      figure.append(caption,image);$('isaac-images').append(figure);
+    }
+    const result=current?.result;
+    $('isaac-result').textContent=result?'Sim / real target difference '+result.pair_delta_mm.toFixed(2)+' mm · Planned hover XYZ (D455 optical frame): '+result.hover_camera_m.map(v=>(1000*v).toFixed(1)).join(', ')+' mm · Motor commands: '+result.motor_commands:'';
+  }catch{$('isaac-stage').textContent='Workcell feed unavailable · Reconnecting…';}
+  finally{setTimeout(pollWorkcell,750);}
+}
+pollWorkcell();
+jobStatus();
+function stat(value,label){const el=document.createElement('div');el.className='stat';const b=document.createElement('b');b.textContent=value;const s=document.createElement('span');s.textContent=label;el.append(b,s);return el}
+async function update(){try{if($('observations').hidden)return;const r=await fetch('/status.json?t='+Date.now(),{signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('The control program has not published a frame status yet');const s=await r.json();if($('observations').hidden)return;const simulation=s.kind==='simulation';const k=simulation?'simulation':'camera';if(k!==kind){kind=k;$('views').replaceChildren();for(const [file,label] of simulation?[['cam_high','Overhead Camera'],['cam_left_wrist','Left Wrist Camera'],['cam_right_wrist','Right Wrist Camera']]:[['rgb','RGB Image'],['depth','Aligned Depth Colormap']]){const f=document.createElement('figure'),c=document.createElement('figcaption'),i=document.createElement('img');c.textContent=label;i.id='img-'+file;i.alt=label;f.append(c,i);$('views').append(f)}}
+const frame=simulation?s.native_step:s.frames;if(frame!==lastFrame){lastChange=Date.now();lastFrame=frame}const stale=Date.now()-lastChange>5000;
+$('title').textContent=simulation?'Simulation':'Jetson · RealSense D455';$('subtitle').textContent=simulation?'RTX 3090 · RoboDojo cameras':'USB 3 · 848 × 480 · RGB and Aligned Depth';$('badge').textContent=s.error?'Failed':s.state==='complete'?'Run Complete':s.state==='starting'?'Initializing Simulation':stale?'Frames Stale':'Live Observations';
+const stats=simulation?[[s.task,'Task'],[frame??0,'Native Control Steps'],[s.elapsed_s?.toFixed(1)??'—','Elapsed Seconds']]:[[s.delivered_fps?.toFixed(1)??'—','Delivered FPS'],[((s.valid_depth_fraction??0)*100).toFixed(1)+'%','Valid Depth Pixels'],[s.center_40x40_median_m>=0?s.center_40x40_median_m.toFixed(3)+' m':'No Valid Value','Center Depth Median'],[s.frames??0,'Delivered Frames']];$('stats').replaceChildren(...stats.map(x=>stat(...x)));$('views').hidden=simulation&&s.state==='starting';const imageKey=[kind,s.task,s.state,frame].join('/');
+if(!$('views').hidden && lastImage!==imageKey){
+  for(const i of $('views').querySelectorAll('img'))i.src='/'+i.id.slice(4)+'.jpg?t='+Date.now();
+}
+lastImage=imageKey;
+$('error').textContent=s.error||'';
+const replayKey=s.replay?String(s.task)+'/'+(r.headers.get('Last-Modified')||frame):'';
+if(replayKey!==lastReplay){
+  const movie=$('replay').querySelector('video');
+  if(replayKey)movie.src='/preview.mp4?v='+encodeURIComponent(replayKey);
+  else {movie.removeAttribute('src');movie.load()}
+  lastReplay=replayKey;
+}
+$('replay').hidden=!s.replay;
+}catch(e){$('error').textContent=e.message;$('badge').textContent='Waiting for frames'}finally{setTimeout(update,500)}}update();
+</script></html>

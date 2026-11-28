@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<!-- DOZO's schematic housing in the color optical frame. Its envelope is for display only. -->
+<robot name="D455 optical housing">
+  <link name="color_optical_frame">
+    <visual name="schematic_housing">
+      <geometry><box size="0.11 0.023 0.024"/></geometry>
+      <material name="housing"><color rgba="0.533 0.647 0.667 1"/></material>
+    </visual>
+  </link>
+</robot>

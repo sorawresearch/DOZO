@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "python": "/opt/dozo/.openvla-venv/bin/python",
+  "execution": {"default_wall_time_s": 3600, "max_wall_time_s": 86400, "inventory_cache_s": 4},
+  "recipes": [
+    {"id":"openvla-lora","label":"OpenVLA 7B · LoRA","description":"Adapt the published policy on aligned LIBERO RGB, instructions and 7D endpoint commands. Reserve separate demonstrations for evaluation.","config":"robot_learning/policies/vla/openvla/finetune.json"},
+    {"id":"openvla-scene-lora","label":"OpenVLA 7B · Scene Studio LoRA","description":"Fit a LoRA adapter to RGB and measured TCP motion from a saved simulation. Hold out complete episodes.","input":"scene_demonstrations","config":"robot_learning/policies/vla/openvla/finetune.json","scene_profile":"robot_learning/policies/vla/openvla/scene-finetune.json"},
+    {"id":"openvla-world-lora","label":"OpenVLA 7B · World transfer LoRA","description":"Train on selected transfer demonstrations and evaluate held-out worlds. Records the sampling and optimization budget.","input":"scene_demonstrations","config":"robot_learning/policies/vla/openvla/finetune.json","scene_profile":"robot_learning/policies/vla/openvla/world-finetune.json"}
+  ],
+  "suites": [
+    "evaluation/libero-spatial-smoke.json",
+    "evaluation/libero-heldout-actions.json",
+    "evaluation/libero-spatial-coverage.json",
+    "evaluation/scene-heldout-actions.json",
+    "evaluation/pi05-libero-heldout-actions.json"
+  ],
+  "metrics": [
+    {"key":"train_loss","featured":true,"label":"Training loss","unit":"nats","group":"Optimization","description":"Teacher-forced action-token cross entropy as reported by the optimizer."},
+    {"key":"token_accuracy","featured":true,"label":"Action token accuracy","unit":"fraction","group":"Action prediction","description":"Fraction of supervised action-token predictions matching their reference bins."},
+    {"key":"action_mae","featured":true,"label":"Action error","unit":"normalized","group":"Action prediction","description":"Mean absolute action error in the normalized command space."},
+    {"key":"valid_token_fraction","label":"Valid action bins","unit":"fraction","group":"Action prediction","description":"Share of supervised predictions inside the action vocabulary. Action error uses this valid subset."},
+    {"key":"grad_norm","label":"Gradient norm","unit":"L2","group":"Optimization","description":"Magnitude of the adapter gradient before clipping."},
+    {"key":"learning_rate","label":"Learning rate","unit":"","group":"Optimization","description":"Step size applied by the optimizer on this update."},
+    {"key":"samples_per_second","label":"Training throughput","unit":"samples/s","group":"Resources","description":"Measured training examples processed per second."},
+    {"key":"peak_vram_gib","label":"Peak GPU memory","unit":"GiB","group":"Resources","description":"Peak CUDA memory allocated by the trainer."},
+    {"key":"elapsed_s","label":"Elapsed time","unit":"s","group":"Resources","description":"Elapsed time recorded by the trainer."}
+  ]
+}

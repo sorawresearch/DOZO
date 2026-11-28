@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "dataset": {
+    "max_sources": 256,
+    "max_name_length": 100,
+    "preview_page_size": 8,
+    "max_preview_page_size": 64,
+    "capture_threads": 4,
+    "validation_fraction": 0.2
+  },
+  "training": {
+    "default_recipe": "state-transition-linear",
+    "default_epochs": 12,
+    "max_epochs": 500,
+    "default_learning_rate": 0.03,
+    "finetune_learning_rate": 0.01,
+    "max_learning_rate": 1,
+    "workers": 2,
+    "heartbeat_seconds": 4,
+    "lease_seconds": 30,
+    "idle_seconds": 0.25,
+    "shutdown_grace_seconds": 4,
+    "jobs_per_page": 100,
+    "max_jobs_per_page": 1000
+  },
+  "loader": {
+    "batch_size": 64,
+    "max_batch_size": 4096,
+    "workers": 0,
+    "max_workers": 32,
+    "prefetch": 2,
+    "max_prefetch": 8,
+    "pin_memory": false
+  },
+  "api": {
+    "max_body_bytes": 131072,
+    "spool_memory_bytes": 1048576,
+    "stream_chunk_bytes": 65536,
+    "sqlite_timeout_seconds": 10
+  },
+  "ui": {
+    "versions_poll_ms": 30000,
+    "sources_poll_ms": 60000,
+    "jobs_poll_ms": 2500,
+    "detail_poll_ms": 60000
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "factory_login_mode": "operator_device",
+  "password_min_chars": 15,
+  "password_max_chars": 128,
+  "pbkdf2_iterations": 600000,
+  "session_lifetime_s": 43200,
+  "remember_lifetime_s": 2592000,
+  "session_idle_s": 3600,
+  "max_sessions_per_account": 8,
+  "login_window_s": 900,
+  "login_account_attempts": 8,
+  "login_client_attempts": 30,
+  "audit_retention_days": 90,
+  "mfa_enrollment_s": 600,
+  "recovery_code_count": 8,
+  "http_max_connections": 96,
+  "http_read_timeout_s": 30
+}

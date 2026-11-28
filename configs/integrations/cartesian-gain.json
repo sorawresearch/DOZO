@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "cartesian-gain",
+  "version": "1.0.0",
+  "name": "Cartesian gain",
+  "kind": "algorithm",
+  "adapter": "dense_numpy_v1",
+  "inputs": {
+    "state": {"dtype": "float32", "shape": [2], "features": ["error_x", "error_y"], "units": ["m", "m"], "frame": "robot_base"}
+  },
+  "outputs": {
+    "action": {"dtype": "float32", "shape": [2], "features": ["delta_x", "delta_y"], "units": ["m", "m"], "frame": "robot_base"}
+  },
+  "parameters": {
+    "layers": [{"weights": [[0.5, 0], [0, 0.5]], "bias": [0, 0], "activation": "identity"}]
+  }
+}

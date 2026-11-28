@@ -1,0 +1,208 @@
+/* Depth camera page. Source: design/prototype/Depth.dc.html. */
+.depth-page {
+  gap: 16px;
+}
+.quality-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.banner-muted {
+  color: var(--muted);
+}
+.depth-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
+  gap: 12px;
+}
+.depth-card {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.depth-card.frozen {
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.depth-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 0 0 6px;
+}
+.depth-card-head > .icon {
+  color: var(--muted);
+}
+.depth-card.frozen .depth-card-head > .icon,
+.frozen-note {
+  color: var(--accent);
+}
+.depth-card-head h2 {
+  flex: 1 1 0;
+}
+.depth-page .camera-screen {
+  flex: none;
+  aspect-ratio: 848 / 480;
+  border-radius: var(--radius-element);
+}
+.depth-page .camera-screen:fullscreen {
+  border-radius: 0;
+}
+
+/* Frozen frame inspection */
+.inspection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.depth-raster {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-element);
+  background: var(--bg);
+}
+.depth-raster canvas {
+  display: block;
+  width: 100%;
+  cursor: crosshair;
+}
+.cross-v,
+.cross-h {
+  position: absolute;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--text) 40%, transparent);
+}
+.cross-v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.cross-h {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+.depth-raster i {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 999px;
+  border: 2px solid var(--primary);
+  background: var(--on-primary);
+  pointer-events: none;
+}
+.distance-pill {
+  position: absolute;
+  margin: -34px 0 0 12px;
+  padding: 2px 10px;
+  border-radius: var(--radius-inner);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.distance-pill[data-flip-x="true"] {
+  transform: translateX(calc(-100% - 24px));
+}
+.distance-pill[data-flip-y="true"] {
+  margin-top: 10px;
+}
+.distance-pill[data-empty="true"] {
+  background: var(--popover);
+  color: var(--muted);
+}
+.depth-legend {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 18px;
+  pointer-events: none;
+}
+.depth-legend > span {
+  display: inline-flex;
+  width: 84px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.depth-legend > span > span {
+  flex: 1;
+}
+.inspection output {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Telemetry, trends and calibration */
+.camera-stats {
+  margin: 0;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+.camera-stats dd {
+  margin: 0;
+}
+.camera-stats dd small {
+  padding-left: 6px;
+  font: 12px/16px var(--sans);
+  color: var(--faint);
+}
+.depth-trends {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 12px;
+}
+.chart-card {
+  border-radius: var(--radius-element);
+  min-width: 0;
+}
+.chart-card > .chart {
+  height: 204px;
+  padding: 14px 16px 12px;
+}
+.calibration-card .card-head {
+  padding: 16px 20px 10px;
+}
+.calibration-card .table-scroll {
+  padding: 0 6px 6px;
+}
+.calibration-card .data-table {
+  min-width: 600px;
+}
+.calibration-card .data-table th[scope="row"] {
+  font-size: 13px;
+  color: var(--text);
+  padding: 0 14px;
+  border-top: 1px solid var(--rule-soft);
+}
+.calibration-card .data-table tr:first-child th[scope="row"] {
+  border-top: 0;
+}
+.calibration-empty {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 4px 20px 20px;
+}
+@media (max-width: 719px) {
+  .quality-field .label {
+    display: none;
+  }
+}

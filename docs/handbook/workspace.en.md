@@ -1,0 +1,23 @@
+# Accounts and settings
+
+## Select a workspace
+
+Sign in with your operator account. Use the workspace picker in the sidebar before searching for datasets or starting a job. Two teams can use the same experiment name. The workspace and the run ID identify the experiment. A missing workspace or a disabled action is a reason to check membership under **Account & access**.
+
+## Manage accounts and access
+
+Platform administrators create accounts and manage workspaces and memberships in [Account & access](/workbench/#access). Grant the role required for the person's work. For example, someone reviewing replays can use read access. Someone submitting jobs needs the appropriate write permission in the experiment's workspace. Verify the intended workspace after changing membership.
+
+## Change a setting
+
+Open **Settings** in the sidebar. Viewer and notification preferences, shared defaults and administrative security settings have different scopes. Read the section label, edit the value, then use its save action. If closing prompts about unsaved edits, return to review the draft or explicitly discard it. Reopen the same section to check the saved value. Provider credentials for the assistant have their own settings under [Research Assistant](../research-assistant.en.md).
+
+## Sign-in troubleshooting
+
+On an authenticator prompt, use the account's configured authenticator or recovery method. A default-account device message refers to the configured operator-device policy. A platform administrator can inspect that policy under Security. Changing a listener or address affects how other devices reach the research host. Verify access from a second browser before ending the current session.
+
+If the browser shows a certificate warning before sign-in, verify the gateway address and certificate fingerprint with your lab administrator. The [HTTPS connection guide](../gateway-https.en.md) explains how to trust the verified public certificate on this computer.
+
+## Read a page while it refreshes
+
+During a background refresh you can continue reading the last successful result for the selected workspace and record. A successful empty result clears its rows. If a refresh fails, the last reading stays visible while the page retries or offers **Retry**. Time-sensitive controls require confirmed availability. Switching workspace or losing access clears the previous workspace's information.

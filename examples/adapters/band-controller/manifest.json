@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "id": "bounded-offset",
+  "version": "1.0.0",
+  "name": "Bounded offset",
+  "kind": "algorithm",
+  "adapter": "band_controller",
+  "inputs": {
+    "state": {
+      "dtype": "float32",
+      "shape": [
+        2
+      ],
+      "features": [
+        "error_x",
+        "error_y"
+      ],
+      "units": [
+        "m",
+        "m"
+      ],
+      "frame": "robot_base"
+    }
+  },
+  "outputs": {
+    "action": {
+      "dtype": "float32",
+      "shape": [
+        2
+      ],
+      "features": [
+        "delta_x",
+        "delta_y"
+      ],
+      "units": [
+        "m",
+        "m"
+      ],
+      "frame": "robot_base"
+    }
+  },
+  "parameters": {
+    "deadband": 0.005,
+    "gain": 0.5,
+    "max_step": 0.01
+  }
+}

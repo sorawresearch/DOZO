@@ -1,0 +1,27 @@
+.settings-tabs, .settings-access { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.settings-tabs { padding-bottom:12px; border-bottom:1px solid var(--rule); }
+.settings-tabs button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); }
+.settings-scroll { padding:2px; }
+.settings-local, .settings-fields { border:0; margin:0; padding:0; min-width:0; }
+.settings-local h3, .settings-fields legend { font-weight:600; font-size:14px; margin:16px 0 6px; }
+.settings-row, .settings-field { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px 16px; padding:10px 0; border-bottom:1px solid var(--rule-soft); }
+.settings-row code, .settings-field input { font-family:var(--mono); }
+.settings-field .input { width: min(100%, 200px); }
+.settings-key { flex:1 1 150px; }
+.participation-state { display:block; margin-top:2px; }
+.settings-scope { display:block; margin:12px 0; }
+.settings-access { justify-content:space-between; margin:10px 0; }
+.settings-switch { width:36px; height:20px; padding:2px; flex:none; justify-content:flex-start; border-radius:99px; background:var(--stroke); }
+.settings-switch span { width:16px; height:16px; border-radius:50%; background:var(--muted); }
+.settings-switch[aria-checked=true] { justify-content:flex-end; background:var(--accent); }
+.settings-switch[aria-checked=true] span { background:var(--on-primary); }
+.settings-scroll details { margin:18px 0 2px; }
+.settings-json { padding:12px; font:12px/1.5 var(--mono); background:var(--bg); overflow:auto; max-height:350px; }
+@media(max-width:520px) {
+  .settings-tabs .btn { padding:5px 8px; }
+  .settings-field .input { width:min(100%, 155px); }
+}
+
+dialog[aria-label="Settings"][open] { display:flex; flex-direction:column; max-height:min(760px, calc(100dvh - 24px)); }
+dialog[aria-label="Settings"] .dialog-head, dialog[aria-label="Settings"] .dialog-foot { flex:none; }
+dialog[aria-label="Settings"] .dialog-body { overflow-y:auto; min-height:0; }

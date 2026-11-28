@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Manage runs</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:#EDE9E0}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.btnp{height:36px;padding:0 14px;border:0;border-radius:12px;background:#EDE9E0;color:#151412;font:600 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.h2{margin:0;font-size:15px;line-height:22px;font-weight:600}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;min-height:64px;border-bottom:1px solid #EDE9E017}
+.tab{display:flex;align-items:center;padding:0 12px;font-weight:500;color:#B3AEA4}
+.tab.on{color:#EDE9E0;border-bottom:2px solid #EDE9E0;margin-bottom:-1px}
+.g4{display:grid;grid-template-columns:1.5fr repeat(4,1fr);gap:12px}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #100F0E; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+  <div style="flex: 1 0 248px; background: #141312; border-right: 1px solid #EDE9E017">
+    <dc-import name="Sidebar" active="jobs" hint-size="248px,900px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 0 32px 56px; display: flex; flex-direction: column; gap: 20px">
+
+    <header class="top">
+      <h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Training</h1>
+      <nav aria-label="Training views" style="display: flex; gap: 4px; align-self: stretch">
+        <a class="tab" href="Training.dc.html">Overview</a>
+        <a class="tab" href="Metrics.dc.html">Metrics</a>
+        <a class="tab on" href="Job.dc.html">Manage runs</a>
+        <a class="tab" href="#about">About</a>
+      </nav>
+      <div style="flex: 1 1 0"></div>
+      <button class="btn"><dc-import name="Icon" n="flow" s="14" hint-size="14px,14px"></dc-import>Recipes</button>
+      <button class="btn"><dc-import name="Icon" n="gauge" s="14" hint-size="14px,14px"></dc-import>Run benchmark</button>
+      <a class="btnp" href="Launch.dc.html"><dc-import name="Icon" n="plus" s="16" w="2" hint-size="16px,16px"></dc-import>Fine-tune OpenVLA</a>
+    </header>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 13px; color: #B3AEA4">
+      <span style="display: inline-flex; align-items: center; gap: 6px; color: #A5B1FF"><dc-import name="Icon" n="running" s="14" w="2" hint-size="14px,14px"></dc-import>2 active</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px"><dc-import name="Icon" n="queued" s="14" hint-size="14px,14px"></dc-import>1 queued</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px"><dc-import name="Icon" n="chip" s="14" hint-size="14px,14px"></dc-import>3 CPU workers online</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px; color: #86C9A4"><dc-import name="Icon" n="ok" s="14" hint-size="14px,14px"></dc-import>GPU runner ready</span>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+      <aside class="card" style="flex: 1 0 300px; max-width: 380px; padding: 12px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; align-items: baseline; gap: 8px; padding: 4px 6px 0"><h2 class="h2">Run library</h2><span class="m lbl">14</span></div>
+        <label style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #EDE9E02E; border-radius: 12px; background: #100F0E; color: #8E8980">
+          <dc-import name="Icon" n="search" s="16" hint-size="16px,16px"></dc-import>
+          <input type="search" placeholder="Find a job" aria-label="Find a job" style="flex: 1 1 0; min-width: 0; border: 0; outline: 0; background: transparent; color: #EDE9E0; font: 400 14px Figtree, sans-serif">
+        </label>
+        <div style="display: flex; gap: 8px">
+          <button class="btn" style="flex: 1 1 0; justify-content: space-between">All run types<dc-import name="Icon" n="down" s="14" hint-size="14px,14px"></dc-import></button>
+          <button class="btn" style="flex: 1 1 0; justify-content: space-between">All states<dc-import name="Icon" n="down" s="14" hint-size="14px,14px"></dc-import></button>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 2px">
+          <sc-for list="{{ jobs }}" as="j" hint-placeholder-count="8">
+            <button style="width: 100%; border: 1px solid {{ j.bc }}; border-radius: 12px; background: {{ j.bg }}; color: #EDE9E0; font: inherit; text-align: left; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; cursor: pointer">
+              <span style="display: flex; align-items: center; gap: 8px"><span class="lbl" style="flex: 1 1 0; display: inline-flex; align-items: center; gap: 6px"><dc-import name="Icon" n="{{ j.icon }}" s="13" hint-size="13px,13px"></dc-import>{{ j.track }}</span><dc-import name="Badge" s="{{ j.state }}" hint-size="84px,22px"></dc-import></span>
+              <span class="m" style="font-size: 13px">{{ j.name }}</span>
+              <span class="lbl">{{ j.meta }}</span>
+            </button>
+          </sc-for>
+        </div>
+      </aside>
+
+      <div style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+        <section class="card" style="padding: 20px; display: flex; flex-direction: column; gap: 16px">
+          <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px">
+            <div style="display: flex; flex-direction: column; gap: 6px; flex: 1 1 320px; min-width: 0">
+              <span class="lbl">Model fine-tuning · OpenVLA 7B · LoRA</span>
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><span class="m" style="font-size: 20px; line-height: 28px; font-weight: 500">openvla-7b-lora · r0412</span><dc-import name="Badge" s="running" hint-size="84px,22px"></dc-import></div>
+              <span class="m lbl">started 2026-11-24 05:31 UTC · id 8f3c21a0 · Parent checkpoint ↗</span>
+            </div>
+            <button class="btn"><dc-import name="Icon" n="file" s="14" hint-size="14px,14px"></dc-import>Run details</button>
+            <button class="btn" style="color: #EC8079; border-color: #EC807966"><dc-import name="Icon" n="stop" s="14" hint-size="14px,14px"></dc-import>Cancel run</button>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <div style="display: flex; justify-content: space-between" class="m lbl"><span>step 8,400 / 12,000</span><span>70% · about 1h 54m left at 3.4 samples/s</span></div>
+            <div role="progressbar" aria-valuenow="70" aria-valuemin="0" aria-valuemax="100" aria-label="Training progress" style="height: 6px; border-radius: 999px; background: #EDE9E017; overflow: hidden"><div style="width: 70%; height: 6px; border-radius: 999px; background: #A5B1FF"></div></div>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; background: #EDE9E017; border: 1px solid #EDE9E017; border-radius: 12px; overflow: hidden">
+            <div style="background: #181716; padding: 12px 16px; display: flex; flex-direction: column; gap: 4px"><span class="lbl">Logged steps</span><span class="m" style="font-size: 20px; line-height: 28px">8,400</span></div>
+            <div style="background: #181716; padding: 12px 16px; display: flex; flex-direction: column; gap: 4px"><span class="lbl">Latest loss</span><span class="m" style="font-size: 20px; line-height: 28px">0.412</span></div>
+            <div style="background: #181716; padding: 12px 16px; display: flex; flex-direction: column; gap: 4px"><span class="lbl">Peak VRAM</span><span class="m" style="font-size: 20px; line-height: 28px">21.8 <span class="lbl">/ 24 GiB</span></span></div>
+            <div style="background: #181716; padding: 12px 16px; display: flex; flex-direction: column; gap: 4px"><span class="lbl">Checkpoint</span><span style="font-size: 15px; line-height: 28px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px"><dc-import name="Icon" n="checkpoint" s="16" hint-size="16px,16px"></dc-import>Saved · step 8,400</span></div>
+          </div>
+        </section>
+
+        <section class="card" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; align-items: center; gap: 12px"><h2 class="h2">Lineage</h2><span class="lbl">Every step keeps the exact inputs it was built from</span></div>
+          <div style="display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px">
+            <sc-for list="{{ lineage }}" as="l" hint-placeholder-count="5">
+              <a href="{{ l.href }}" style="flex: 1 1 150px; border: 1px solid {{ l.bc }}; border-radius: 12px; background: #201F1D; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px">
+                <span class="lbl" style="display: inline-flex; align-items: center; gap: 6px"><dc-import name="Icon" n="{{ l.icon }}" s="13" hint-size="13px,13px"></dc-import>{{ l.kind }}</span>
+                <span style="font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ l.name }}</span>
+                <span class="m lbl" style="font-size: 11px">{{ l.meta }}</span>
+              </a>
+            </sc-for>
+          </div>
+        </section>
+
+        <section style="display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><h2 class="h2">Training metrics</h2><span class="m lbl">84 steps logged</span><div style="flex: 1 1 0"></div><button class="btn">Featured metrics<dc-import name="Icon" n="down" s="14" hint-size="14px,14px"></dc-import></button><button class="btn"><dc-import name="Icon" n="sliders" s="14" hint-size="14px,14px"></dc-import>Customize</button></div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px">
+            <dc-import name="Chart" t="train_loss" g="optimization/" unit="Training loss · nats" shape="down" lo="0.41" hi="2.6" fmt="f3" seed="11" two="false" partial="0.7" h="112" hint-size="100%,206px"></dc-import>
+            <dc-import name="Chart" t="token_accuracy" g="action/" unit="Action token accuracy" shape="up" lo="0.28" hi="0.71" fmt="pct" seed="21" two="false" partial="0.7" h="112" hint-size="100%,206px"></dc-import>
+            <dc-import name="Chart" t="action_mae" g="action/" unit="Action error · normalized" shape="down" lo="0.062" hi="0.21" fmt="f3" seed="22" two="false" partial="0.7" h="112" hint-size="100%,206px"></dc-import>
+          </div>
+        </section>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; align-items: start">
+          <section class="card" style="padding: 16px 20px 8px">
+            <h2 class="h2" style="padding-bottom: 8px">Action evaluation</h2>
+            <div style="overflow-x: auto"><div style="min-width: 440px">
+              <div class="g4 lbl" style="padding: 8px 0; border-bottom: 1px solid #EDE9E017"><span>Checkpoint</span><span style="text-align: right">Valid / samples</span><span style="text-align: right">Token acc.</span><span style="text-align: right">Norm. MAE</span><span style="text-align: right">Inference</span></div>
+              <div class="g4 m" style="padding: 10px 0; border-bottom: 1px solid #EDE9E010; font-size: 13px; color: #B3AEA4"><span style="font-family: Figtree, sans-serif">Base</span><span style="text-align: right">1,184 / 1,240</span><span style="text-align: right">28.4%</span><span style="text-align: right">0.214</span><span style="text-align: right">181 ms</span></div>
+              <div class="g4 m" style="padding: 10px 0; font-size: 13px"><span style="font-family: Figtree, sans-serif; font-weight: 600">Fine-tuned · step 8,400</span><span style="text-align: right">1,238 / 1,240</span><span style="text-align: right">71.3%</span><span style="text-align: right">0.062</span><span style="text-align: right">184 ms</span></div>
+            </div></div>
+          </section>
+          <section class="card" style="padding: 16px 20px 12px">
+            <div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 8px"><h2 class="h2">Action error by dimension</h2><span class="lbl">MAE · lower is better</span></div>
+            <sc-for list="{{ dims }}" as="d" hint-placeholder-count="7">
+              <div style="display: grid; grid-template-columns: 112px 1fr 52px 52px; gap: 12px; align-items: center; padding: 6px 0">
+                <span style="font-size: 13px; color: #B3AEA4">{{ d.name }}</span>
+                <span style="display: flex; flex-direction: column; gap: 3px"><span style="display: block; height: 5px; border-radius: 3px; width: {{ d.wa }}; background: #8E8980"></span><span style="display: block; height: 5px; border-radius: 3px; width: {{ d.wb }}; background: #E39A72"></span></span>
+                <span class="m" style="text-align: right; font-size: 12px; color: #8E8980">{{ d.a }}</span><span class="m" style="text-align: right; font-size: 12px">{{ d.b }}</span>
+              </div>
+            </sc-for>
+          </section>
+        </div>
+
+        <section class="card" style="overflow: hidden">
+          <div style="display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid #EDE9E017"><span style="color: #8E8980; display: inline-flex"><dc-import name="Icon" n="terminal" s="16" hint-size="16px,16px"></dc-import></span><h2 class="h2">Log</h2><span class="m lbl">trainer.log · following</span><div style="flex: 1 1 0"></div><button class="btn"><dc-import name="Icon" n="download" s="14" hint-size="14px,14px"></dc-import>Download</button></div>
+          <pre class="m" style="margin: 0; padding: 14px 20px 16px; font-size: 12px; line-height: 20px; color: #B3AEA4; background: #100F0E; overflow-x: auto; white-space: pre">09:49:12  step 8400  loss 0.412  token_acc 0.713  grad_norm 0.84  lr 6.1e-05  3.4 samples/s
+09:49:14  <span style="color: #86C9A4">checkpoint saved</span>  step-8400  2.1 GiB  sha256 4be1…a09c
+09:49:15  benchmark queued  libero-spatial-10  checkpoint step-8400
+09:21:40  step 8300  loss 0.418  token_acc 0.711  grad_norm 0.79  lr 6.3e-05  3.4 samples/s
+05:31:02  <span style="color: #E0B865">resumed from step-6000</span>  batch_size 8 -> 6  grad_accum 2 -> 4
+05:28:47  <span style="color: #EC8079">CUDA out of memory</span>  tried to allocate 1.2 GiB  peak 23.9 GiB</pre>
+        </section>
+      </div>
+    </div>
+
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1620}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var J = function (track, icon, name, state, meta, on) { return { track: track, icon: icon, name: name, state: state, meta: meta, bg: on ? '#A5B1FF14' : 'transparent', bc: on ? '#A5B1FF66' : 'transparent' }; };
+    var L = function (kind, icon, name, meta, href, on) { return { kind: kind, icon: icon, name: name, meta: meta, href: href, bc: on ? '#A5B1FF' : '#EDE9E017' }; };
+    var D = function (name, a, b) { return { name: name, a: a.toFixed(3), b: b.toFixed(3), wa: Math.round(a / 0.3 * 100) + '%', wb: Math.round(b / 0.3 * 100) + '%' }; };
+    return {
+      jobs: [
+        J('VLA fine-tuning', 'curve', 'openvla-7b-lora · r0412', 'running', 'dataset v7 · step 8,400 / 12,000', true),
+        J('Task benchmark', 'gauge', 'libero-spatial-10 · r0412@8.4k', 'running', 'Bowl on the stove · 11 / 14', false),
+        J('Numerical model', 'bars', 'joint-control-linear · j0091', 'queued', 'Joint control v3 · epoch 0 / 12', false),
+        J('Task benchmark', 'gauge', 'libero-spatial-10 · r0398@12k', 'completed', '2026-11-24 03:40 UTC · 71.5%', false),
+        J('VLA fine-tuning', 'curve', 'openvla-7b-lora · r0398', 'completed', '2026-11-24 03:12 UTC · dataset v6', false),
+        J('VLA fine-tuning', 'curve', 'openvla-7b-lora · r0391', 'failed', '2026-11-22 18:04 UTC · CUDA out of memory', false),
+        J('Numerical model', 'bars', 'state-transition-linear · j0088', 'cancelled', '2026-11-22 09:40 UTC · epoch 4 / 12', false),
+        J('Task benchmark', 'gauge', 'robodojo-10 · agentic_policy_base', 'interrupted', '2026-11-21 21:15 UTC · 6 of 10 tasks', false)
+      ],
+      lineage: [
+        L('Source runs', 'history', '96 simulation runs', 'Isaac Sim · MuJoCo', 'Runs.dc.html'),
+        L('Dataset version', 'data', 'Yellow cube grasp trials · v7', 'fp 9c41…e2d0', 'DatasetInspector.dc.html'),
+        L('Parent checkpoint', 'checkpoint', 'openvla-7b · base', 'bfloat16 · 7B', 'Models.dc.html'),
+        L('This run', 'curve', 'r0412 · step 8,400', 'settings rev 14', 'Job.dc.html', true),
+        L('Benchmark', 'gauge', 'LIBERO Spatial · 10', '87.1% · 7 of 10 tasks', 'Benchmarks.dc.html')
+      ],
+      dims: [D('Translation X', 0.182, 0.051), D('Translation Y', 0.197, 0.058), D('Translation Z', 0.221, 0.064), D('Rotation X', 0.243, 0.071), D('Rotation Y', 0.236, 0.069), D('Rotation Z', 0.262, 0.083), D('Gripper', 0.157, 0.038)]
+    };
+  }
+}
+</script>
+</body>
+</html>

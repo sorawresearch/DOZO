@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Arena header</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.an-tab{height:46px;display:inline-flex;align-items:center;gap:9px;font:500 15px/1 Figtree,sans-serif;border-bottom:2px solid transparent;white-space:nowrap;text-decoration:none}
+.an-btn{height:32px;padding:0 12px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;text-decoration:none}
+.an-pri{height:36px;padding:0 14px;border:0;border-radius:12px;background:#EDE9E0;color:#151412;font:600 14px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.an-badge{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font:600 11px/1 Figtree,sans-serif}
+</style>
+</helmet>
+<header style="box-sizing: border-box; width: 100%; color: #EDE9E0; font-family: Figtree, 'PingFang SC', system-ui, sans-serif; border-bottom: 1px solid #EDE9E017; display: flex; flex-direction: column; gap: 4px; padding-top: 16px">
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px">
+    <span style="display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 11px; background: linear-gradient(135deg, #2A2E4E, #1E2038); box-shadow: inset 0 0 0 1px #A5B1FF33"><dc-import name="Icon" n="podium" s="22" c="#A5B1FF" hint-size="22px,22px"></dc-import></span>
+    <div style="display: flex; flex-direction: column; min-width: 0; flex: 1 1 360px">
+      <h1 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600">Model arena</h1>
+      <span style="font-size: 13px; line-height: 18px; color: #8E8980">{{ desc }}</span>
+    </div>
+    <a class="an-btn" href="ArenaSources.dc.html"><dc-import name="Icon" n="retry" s="16" hint-size="16px,16px"></dc-import>Refresh results</a>
+    <span class="an-pri"><dc-import name="Icon" n="play" s="16" w="2" c="#151412" hint-size="16px,16px"></dc-import>Run in the lab</span>
+  </div>
+  <nav aria-label="Model arena" style="display: flex; gap: 26px; margin-top: 6px">
+    <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="4">
+      <a class="an-tab" href="{{ t.href }}" aria-current="{{ t.cur }}" style="color: {{ t.fg }}; border-bottom-color: {{ t.line }}"><dc-import name="Icon" n="{{ t.icon }}" s="18" c="{{ t.ic }}" hint-size="18px,18px"></dc-import>{{ t.label }}<sc-if value="{{ t.badge }}" hint-placeholder-val="{{ false }}"><span class="an-badge" style="background: {{ t.bb }}; color: {{ t.bf }}">{{ t.badge }}</span></sc-if></a>
+    </sc-for>
+  </nav>
+</header>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"a":{"editor":"enum","default":"overview","options":["overview","leaderboards","compare","sources","none"]},"d":{"editor":"text","default":"Every model against every benchmark."},"cmp":{"editor":"int","default":0,"min":0,"max":4},"rev":{"editor":"int","default":49,"min":0,"max":999},"$preview":{"width":1128,"height":120}}'>
+class Component extends DCLogic {
+  // The one header of every arena page: four views at the same level. Detail pages (one model)
+  // keep it with no view selected and add a breadcrumb below it.
+  renderVals() {
+    var a = this.props.a || 'overview', cmp = Number(this.props.cmp) || 0, rev = Number(this.props.rev) || 0;
+    var T = function (id, label, icon, href, badge, warn) {
+      var on = id === a;
+      return { label: label, icon: icon, href: href, cur: on ? 'page' : 'false', fg: on ? '#EDE9E0' : '#8E8980', ic: on ? '#A5B1FF' : '#8E8980', line: on ? '#A5B1FF' : 'transparent',
+        badge: badge ? String(badge) : '', bb: warn ? '#E0B86524' : '#A5B1FF24', bf: warn ? '#E0B865' : '#A5B1FF' };
+    };
+    return {
+      desc: this.props.d || '',
+      tabs: [
+        T('overview', 'Overview', 'table', 'ArenaMatrix.dc.html'),
+        T('leaderboards', 'Leaderboards', 'podium', 'Arena.dc.html'),
+        T('compare', 'Compare', 'compare', 'ArenaCompare.dc.html', cmp),
+        T('sources', 'Sources', 'link', 'ArenaSources.dc.html', rev, true)
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
