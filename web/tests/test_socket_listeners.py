@@ -11,6 +11,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from workbench_http import WorkbenchHTTPServer
 
 
+def ipv6_available():
+    """socket.has_ipv6 reflects the build. A host can still disable IPv6 in its kernel."""
+    if not socket.has_ipv6:
+        return False
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+            probe.bind(("::1", 0))
+    except OSError:
+        return False
+    return True
+
+
 class SocketListenerTest(unittest.TestCase):
     def listener(self, host):
         server = WorkbenchHTTPServer((host, 0), BaseHTTPRequestHandler)
@@ -43,7 +55,7 @@ class SocketListenerTest(unittest.TestCase):
         self.assertEqual(server.server_address[0], "127.0.0.1")
         self.assert_peer(server, "127.0.0.1")
 
-    @unittest.skipUnless(socket.has_ipv6, "requires IPv6")
+    @unittest.skipUnless(ipv6_available(), "requires IPv6 on this host")
     def test_explicit_ipv6_listeners_are_ipv6_only(self):
         for host in ("::", "::1"):
             with self.subTest(host=host):

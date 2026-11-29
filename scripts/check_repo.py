@@ -64,6 +64,7 @@ def check_language(path, text):
         if path.suffix == ".md" and not fence:
             # The language switch is printed in the reader's language.
             line = re.sub(r"\[[^\]]+\]\([\w./-]+\.zh-CN\.md\)", "", line)
+            line = re.sub(r"<a\s+href=\"[\w./-]+\.zh-CN\.md\">[^<]+</a>", "", line)
         if contains_han(line):
             raise ValueError(f"{path.relative_to(ROOT)}:{number}: write project code and examples in English.")
 
@@ -109,12 +110,18 @@ def main():
     python_count=shell_count=json_count=0
     for path in files:
         if path.suffix == '.webp' and (path.is_relative_to(ROOT / 'verification') or
+                                       path.is_relative_to(ROOT / 'docs/images') or
                                        path.is_relative_to(ROOT / 'design/prototype') or
                                        path.is_relative_to(frontend / 'public/errors') or
                                        path.is_relative_to(frontend / 'public/assets/publishers')):
             data = path.read_bytes()
             assert data.startswith(b'RIFF') and data[8:12] == b'WEBP', path
             assert int.from_bytes(data[4:8], 'little') + 8 == len(data), path
+            continue
+        if path == ROOT / 'docs/images/hero.jpg':
+            # The README hero, also used as the social preview card.
+            data = path.read_bytes()
+            assert data.startswith(b'\xff\xd8\xff') and data.endswith(b'\xff\xd9'), path
             continue
         if path == frontend / 'handbook/examples/world-transfer/charuco-demo.avi':
             header = path.read_bytes()[:12]
