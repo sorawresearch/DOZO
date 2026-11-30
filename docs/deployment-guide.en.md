@@ -1591,6 +1591,31 @@ Each newly published dataset or submitted job records the configuration revision
 
 [Data and training operations](#chapter-data-training) · [Chinese configuration reference](https://github.com/ray-ruisun/DOZO/blob/main/docs/research-config.zh-CN.md)
 
+## Registered studies
+
+`configs/robot_learning/studies.json` lists the studies the **Studies** page can run and the limits that apply to every run. It is a release-owned file. Edit it in the source tree and deploy it with the code that contains the study module. The service reads the file again when it changes and gives it a new revision, the SHA-256 of its canonical JSON. Browsers and API clients send that revision in `X-Dozo-Study-Config` with every start or cancel. A malformed file makes the study routes return an error until it is corrected. The [study guide](https://github.com/ray-ruisun/DOZO/blob/main/docs/studies.en.md) describes the page, the recipe process and the report.
+
+A run keeps the registry revision, the digest of its study entry and the limits it was admitted under. Changing or removing an entry leaves existing runs readable and their pinned files downloadable. A parent run from an earlier revision can still be chosen while its study ID and phase ID exist.
+
+| Field | Unit and range | Shipped value | Effect |
+| --- | --- | --- | --- |
+| `schema_version` | `1` | `1` | Registry format understood by the installed service. |
+| `limits.max_active_runs_per_study` | Runs, at least 1 | `1` | Queued or running runs of one study allowed in one workspace. A further start returns a conflict. |
+| `limits.run_timeout_s` | Seconds, at least 1 | `86400` | Wall-time limit from admission. The supervisor stops the recipe and records `timeout`. For example, `7200` stops a run after two hours. |
+| `limits.max_request_bytes` | Bytes, at least 1 | `65536` | Largest accepted start request body. |
+| `limits.max_report_bytes` | Bytes, at least 1 | `4194304` | Largest `report.json` that is validated and shown. A larger report fails the run with `invalid_report`. |
+| `limits.max_artifact_files` | Files, at least 1 | `512` | Most files one run may leave in its folder. More files fail the run. |
+| `limits.max_string_chars` | Characters, at least 1 | `256` | Longest accepted value of a `string` parameter. |
+| `limits.log_tail_bytes` | Bytes, at least 1 | `16384` | Size of the log excerpt returned with a run. The full log stays downloadable. |
+| `studies[].id` | Lowercase slug, 1 to 48 characters | — | Stable identifier stored in every run. Keep it when editing an entry. |
+| `studies[].title`, `description` | Text, up to 120 and 1200 characters | — | Shown on the page. |
+| `studies[].module` | Dotted Python module path | — | Module with a `__main__` entry, importable by the study interpreter. |
+| `studies[].needs_gpu` | `true` or `false` | — | `true` reserves the research GPU for the run and exposes one card. `false` hides every card from the recipe. |
+| `studies[].phases[]` | `id`, `title`, `description`, `requires` | — | Run order. `requires` lists earlier phase IDs whose completed run must be chosen as a parent. |
+| `studies[].parameters[]` | `name`, `type`, `default`, `doc`, optional `unit` and `phases` | — | One form field. `type` is `int`, `float`, `string` or `choice`. Numbers need `min` and `max`. A choice needs `choices`. `phases` restricts the field to the listed phases. Omit it to offer the field in every phase. |
+
+For example, `{"name": "histories", "type": "int", "default": 32, "min": 1, "max": 512, "unit": "histories", "doc": "Independent supervisor histories.", "phases": ["sealed"]}` offers a whole number from 1 to 512 on the sealed phase only and prefills 32. The shipped registry has an empty `studies` list.
+
 
 ---
 

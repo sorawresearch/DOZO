@@ -9,6 +9,7 @@
     "world-transfer": "从工作台到仿真与真机验证",
     "physical-station": "现场控制站调试与配置",
     "records": "实验记录与回放",
+    "studies": "运行已注册的研究",
     "datasets": "数据集、标注与增强",
     "data-versions": "数据版本与采样",
     "training": "训练与监控策略",

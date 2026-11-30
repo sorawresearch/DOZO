@@ -11,6 +11,7 @@ const catalogs: Record<string, string> = {
   "/api/sim/catalog": "Simulator catalog", "/api/integrations/adapters": "Algorithms",
   "/api/hub/imports": "Hub imports", "/api/arena": "Model Arena",
   "/api/research/config":"Workspace defaults", "/api/ra/sessions":"Conversations",
+  "/api/studies/catalog": "Studies", "/api/studies/runs": "Study runs",
 };
 export function catalogLabel(url: string) {
   const address = new URL(url, location.href);
@@ -22,6 +23,7 @@ export function catalogLabel(url: string) {
   if (/^\/api\/data\/versions\/[^/]+(?:\/(?:manifest|preview|episodes|annotations|augmentation|samples))?$/.test(path)) return "Dataset details";
   if (/^\/api\/scenes\/(?:files|runs|worlds)\/[^/]+$/.test(path)) return "Scene details";
   if (/^\/api\/(?:hub\/imports|integrations\/adapters)\/[^/]+$/.test(path)) return "Library details";
+  if (/^\/api\/studies\/runs\/[^/]+$/.test(path)) return "Study run";
 }
 export function includesLiveReadiness(url: string) {
   const address = new URL(url, location.href);
@@ -41,6 +43,7 @@ const affects: Record<string, string[]> = {
   integrations:["integrations", "training", "scenes", "hub"], arena:["arena"],
   runs:["runs", "data", "sim", "training", "arena"], sim:["runs", "data", "sim", "training", "arena"],
   launch:["runs", "data", "sim", "training", "arena"], research:["research", "training", "data"],
+  studies:["studies"],
 };
 export function relatedWrite(read: string, path?: string) {
   if (!path) return true;

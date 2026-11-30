@@ -1,0 +1,173 @@
+import { readJson } from "../../access/api";
+
+export const studiesPath = "/api/studies";
+export const catalogPath = studiesPath + "/catalog";
+export const runsPath = studiesPath + "/runs";
+
+export type Parameter = {
+  name: string;
+  type: "int" | "float" | "string" | "choice";
+  default: number | string;
+  doc: string;
+  min?: number;
+  max?: number;
+  choices?: string[];
+  unit?: string;
+  /** Phases the parameter applies to. Absent or empty means every phase. */
+  phases?: string[];
+};
+export type Phase = { id: string; title: string; description: string; requires: string[] };
+export type Study = {
+  id: string;
+  title: string;
+  description: string;
+  module: string;
+  needs_gpu: boolean;
+  phases: Phase[];
+  parameters: Parameter[];
+};
+export type Catalog = {
+  revision: string;
+  studies: Study[];
+  can_edit: boolean;
+  workspace: string;
+  interpreter: { path: string; available: boolean };
+};
+export type RunState = "queued" | "running" | "completed" | "failed" | "cancelled";
+export type Run = {
+  id: string;
+  study_id: string;
+  title: string;
+  phase: string;
+  params: Record<string, number | string>;
+  parents: Record<string, { run_id: string; artifact_sha256: Record<string, string> }>;
+  actor: string;
+  state: RunState;
+  reason: string | null;
+  message: string | null;
+  exit_code: number | null;
+  created_at: number;
+  started_at: number | null;
+  finished_at: number | null;
+  registry_revision: string;
+  entry_digest: string;
+  module: string;
+  python: string;
+  code_revision: { source: string; revision: string; dirty: boolean } | null;
+};
+export type SummaryMetric = {
+  label: string;
+  value: number | null;
+  unit?: string | null;
+  ci_low?: number | null;
+  ci_high?: number | null;
+  n?: number | null;
+  note?: string | null;
+};
+export type Cell = string | number | boolean | null;
+export type ReportTable = { title: string; columns: string[]; rows: Cell[][] };
+export type ReportLine = { name: string; points: (number | null)[][] };
+export type ReportChart = { title: string; x_label: string; y_label: string; lines: ReportLine[] };
+export type Report = {
+  schema_version: number;
+  study: string;
+  phase: string;
+  headline: string;
+  summary: SummaryMetric[];
+  tables: ReportTable[];
+  series: ReportChart[];
+  pins: Record<string, unknown>;
+  limitations: string[];
+};
+export type RunDetail = Run & {
+  progress: { stage: string; done: number; total: number } | null;
+  report: Report | null;
+  report_error: string | null;
+  log_tail: string;
+  files: { name: string; sha256: string; bytes: number | null }[];
+};
+
+export const active = (run: Pick<Run, "state">) => run.state === "queued" || run.state === "running";
+export const runPath = (id: string) => runsPath + "/" + encodeURIComponent(id);
+export const filePath = (id: string, name: string) =>
+  runPath(id) + "/files/" + name.split("/").map(encodeURIComponent).join("/");
+
+function write<T>(path: string, revision: string, body?: object) {
+  return readJson<T>(path, {
+    method: "POST",
+    headers: {
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      "X-Workcell-Action": "study",
+      "X-Dozo-Study-Config": revision,
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+export function launchRun(
+  revision: string,
+  body: { study_id: string; phase: string; params: Record<string, number | string>; parents: Record<string, string> },
+) {
+  return write<Run>(runsPath, revision, body);
+}
+export function cancelRun(revision: string, id: string) {
+  return write<Run>(runPath(id) + "/cancel", revision);
+}
+
+/** Parameters an operator can set for one phase. */
+export function phaseParameters(study: Study, phase: string) {
+  return study.parameters.filter((p) => !p.phases?.length || p.phases.includes(phase));
+}
+
+/** Convert one form field to the registered type, or explain why it cannot be sent. */
+export function parseParameter(spec: Parameter, text: string): { value?: number | string; problem?: string } {
+  if (spec.type === "string") return { value: text };
+  if (spec.type === "choice")
+    return spec.choices?.includes(text) ? { value: text } : { problem: "Choose one of the listed options." };
+  const value = Number(text);
+  if (text.trim() === "" || !Number.isFinite(value)) return { problem: "Enter a number." };
+  if (spec.type === "int" && !Number.isInteger(value)) return { problem: "Enter a whole number." };
+  if (value < spec.min! || value > spec.max!)
+    return { problem: "Enter a value from " + spec.min + " to " + spec.max + (spec.unit ? " " + spec.unit : "") + "." };
+  return { value };
+}
+
+export function formatNumber(value: number | null | undefined) {
+  if (value == null) return "—";
+  if (Number.isInteger(value)) return String(value);
+  const magnitude = Math.abs(value);
+  return magnitude >= 1000 || (magnitude > 0 && magnitude < 0.001)
+    ? value.toExponential(3)
+    : String(Number(value.toPrecision(4)));
+}
+
+export function duration(run: Pick<Run, "started_at" | "finished_at">, now = Date.now() / 1000) {
+  if (run.started_at == null) return "—";
+  const seconds = Math.max(0, Math.round((run.finished_at ?? now) - run.started_at));
+  if (seconds < 60) return seconds + " s";
+  if (seconds < 3600) return Math.floor(seconds / 60) + " min " + (seconds % 60) + " s";
+  return Math.floor(seconds / 3600) + " h " + Math.floor((seconds % 3600) / 60) + " min";
+}
+
+export const reasons: Record<string, string> = {
+  completed: "The recipe finished and its report passed validation.",
+  cancelled: "Cancelled by an operator.",
+  exit_code: "The recipe exited with an error.",
+  invalid_report: "The recipe finished without a valid report.",
+  timeout: "The run reached the configured wall-time limit.",
+  supervisor_lost: "The supervising process stopped before the recipe finished.",
+  supervisor_error: "The supervisor could not close the run normally.",
+  launch_failed: "The supervisor could not be started.",
+};
+
+export function readParam(name: string) {
+  return new URLSearchParams(location.search).get(name) || "";
+}
+/** Keep the selected study and run in the address so a saved link reopens the record. */
+export function writeParams(params: Record<string, string>) {
+  const url = new URL(location.href);
+  for (const [key, value] of Object.entries(params)) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  if (url.href !== location.href) history.replaceState(history.state, "", url);
+}

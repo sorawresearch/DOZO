@@ -47,3 +47,28 @@
 新发布的数据版本和作业保留配置摘要，使用 `GET /api/research/config/<revision>` 可读取当时的完整参数。配置快照位于 `/opt/dozo/current/var/dozo/config/research/`，读取时校验 SHA-256。备份时将 `var/dozo/config`、`var/dozo/datasets`、`var/dozo/training` 一并纳入同一时点。旧记录的配置版本显示为未记录，原有的数据划分、训练参数和权重可以继续查看。
 
 [数据与训练操作手册](data-training.zh-CN.md) · [English configuration reference](research-config.en.md)
+
+## 已注册的研究
+
+`configs/robot_learning/studies.json` 列出 **Studies** 页面可以运行的研究，以及适用于每次运行的限制。它是随版本发布的文件。请在源码树中编辑，并与包含研究模块的代码一起部署。文件变化后，服务会重新读取并给出新的版本号，即其规范化 JSON 的 SHA-256。浏览器和 API 客户端在每次启动或取消时，都通过 `X-Dozo-Study-Config` 发送该版本号。文件格式错误时，研究相关路由会返回错误，直到文件被修正。[研究指南](studies.zh-CN.md)说明了页面、方案进程和报告。
+
+每次运行都会保存注册表版本、所属研究条目的摘要以及准入时生效的限制。修改或删除条目后，已有的运行仍可读取，已固定的文件仍可下载。只要研究 ID 和阶段 ID 仍然存在，就可以继续选择旧版本下的父运行。
+
+| 字段 | 单位与范围 | 出厂值 | 作用 |
+| --- | --- | --- | --- |
+| `schema_version` | `1` | `1` | 已安装服务能够识别的注册表格式。 |
+| `limits.max_active_runs_per_study` | 次，至少为 1 | `1` | 同一工作区内同一项研究允许的排队或运行中的运行数。超出时启动请求返回冲突。 |
+| `limits.run_timeout_s` | 秒，至少为 1 | `86400` | 从准入开始计算的墙钟时间上限。监督进程会停止方案并记录 `timeout`。例如 `7200` 会在两小时后停止运行。 |
+| `limits.max_request_bytes` | 字节，至少为 1 | `65536` | 启动请求体的最大长度。 |
+| `limits.max_report_bytes` | 字节，至少为 1 | `4194304` | 会被校验和显示的 `report.json` 的最大长度。超出时运行以 `invalid_report` 失败。 |
+| `limits.max_artifact_files` | 个，至少为 1 | `512` | 一次运行可以在其目录中留下的文件数上限。超出时运行失败。 |
+| `limits.max_string_chars` | 字符，至少为 1 | `256` | `string` 参数值的最大长度。 |
+| `limits.log_tail_bytes` | 字节，至少为 1 | `16384` | 随运行返回的日志片段大小。完整日志仍可下载。 |
+| `studies[].id` | 小写短标识，1 到 48 个字符 | — | 保存在每次运行中的稳定标识。编辑条目时请保持不变。 |
+| `studies[].title`、`description` | 文本，分别最多 120 和 1200 个字符 | — | 显示在页面上。 |
+| `studies[].module` | 以点分隔的 Python 模块路径 | — | 带有 `__main__` 入口、能被研究解释器导入的模块。 |
+| `studies[].needs_gpu` | `true` 或 `false` | — | `true` 为运行保留研究 GPU 并暴露一张显卡。`false` 对方案隐藏所有显卡。 |
+| `studies[].phases[]` | `id`、`title`、`description`、`requires` | — | 运行顺序。`requires` 列出前置阶段 ID，启动时必须为每个前置阶段选择一次已完成的运行作为父运行。 |
+| `studies[].parameters[]` | `name`、`type`、`default`、`doc`，可选 `unit` 和 `phases` | — | 一个表单字段。`type` 为 `int`、`float`、`string` 或 `choice`。数值需要 `min` 和 `max`。选项需要 `choices`。`phases` 把字段限制在列出的阶段内。省略时每个阶段都提供该字段。 |
+
+例如，`{"name": "histories", "type": "int", "default": 32, "min": 1, "max": 512, "unit": "histories", "doc": "Independent supervisor histories.", "phases": ["sealed"]}` 只在 sealed 阶段提供一个 1 到 512 的整数字段，并预填 32。出厂注册表的 `studies` 列表为空。

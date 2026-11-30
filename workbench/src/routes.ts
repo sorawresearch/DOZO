@@ -9,6 +9,7 @@ export type RouteId =
   | "simulation"
   | "integrations"
   | "runs"
+  | "studies"
   | "data"
   | "annotation"
   | "augmentation"
@@ -42,6 +43,7 @@ export const routes: Route[] = [
   { id: "simulation", label: "Simulation", icon: "sim", group: "Experiments", hash: "simulation" },
   { id: "integrations", label: "Integrations", icon: "branch", group: "Experiments", hash: "integrations" },
   { id: "runs", label: "Run history", icon: "history", group: "Experiments", hash: "runs" },
+  { id: "studies", label: "Studies", icon: "flow", group: "Experiments", hash: "studies" },
   { id: "data", label: "Datasets", icon: "data", group: "Data", hash: "data" },
   { id: "annotation", label: "Annotation", icon: "edit", group: "Data", hash: "annotation" },
   { id: "augmentation", label: "Augmentation", icon: "wand", group: "Data", hash: "augmentation" },

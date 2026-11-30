@@ -30,7 +30,7 @@ LEGACY_PREVIEW_PATHS = frozenset((
 # Route families are public knowledge. Their records and operations are resolved after authorization.
 RESEARCH_API_FAMILIES = frozenset((
     "access", "admin", "arena", "auth", "calibrations", "data", "hardware", "hub", "integrations",
-    "isaac-grasp", "launch", "mujoco", "ra", "research", "runs", "scenes", "sim", "tasks", "training",
+    "isaac-grasp", "launch", "mujoco", "ra", "research", "runs", "scenes", "sim", "studies", "tasks", "training",
     "v1", "workcell", "workcell-controls",
 ))
 

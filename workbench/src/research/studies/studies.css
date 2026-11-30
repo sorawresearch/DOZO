@@ -1,0 +1,119 @@
+.study-page h2,
+.study-page h3 {
+  margin: 0;
+}
+.study-page h3 {
+  font-size: 14px;
+  line-height: 20px;
+}
+.study-page p {
+  margin: 0;
+}
+.study-intro,
+.study-launch,
+.study-run-body,
+.study-run-body > section,
+.study-chart {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.study-launch {
+  max-width: 640px;
+}
+.study-pipeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.study-pipeline > li {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-width: 0;
+}
+.study-phase-head,
+.study-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.study-phase-head {
+  justify-content: space-between;
+}
+.study-headline {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 500;
+}
+.study-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px 20px;
+}
+.study-facts dt {
+  font-size: 12px;
+  color: var(--faint);
+}
+.study-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.study-files,
+.study-limitations {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.study-files {
+  list-style: none;
+}
+.study-files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.study-limitations {
+  padding-left: 18px;
+}
+.study-log pre {
+  max-height: 320px;
+  overflow: auto;
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-element);
+  font: 12px/18px var(--mono, monospace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.study-run tr[aria-selected="true"] td {
+  background: var(--accent-dim);
+}
+.study-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.study-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.study-legend .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}

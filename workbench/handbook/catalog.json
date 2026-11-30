@@ -112,6 +112,16 @@
     "publicSections": "all"
   },
   {
+    "slug": "studies",
+    "guide": "studies",
+    "group": "experiments",
+    "title": "Run a registered study",
+    "routes": [
+      "studies"
+    ],
+    "publicSections": "all"
+  },
+  {
     "slug": "datasets",
     "guide": "handbook/datasets",
     "group": "models",
