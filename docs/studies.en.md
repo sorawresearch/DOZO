@@ -76,3 +76,18 @@ All routes need a signed-in session and the active workspace. Writes also need e
 | `/api/studies/runs/<run id>` | GET | The run record, latest progress, validated report or the validation error, pinned files and the end of the log. |
 | `/api/studies/runs/<run id>/files/<name>` | GET | One pinned file, verified against its digest before the first byte is sent, or `log.txt`. |
 | `/api/studies/runs/<run id>/cancel` | POST | Request cancellation. The request has no body. |
+
+## Shell interface
+
+On the research host, `python -m dozo.robot_learning.evaluation.study_cli --root <installation root>` runs the same admission, supervision and sealing without a browser. A run started from the shell appears on the **Studies** page, and a run started on the page can be read from the shell. The gateway's account and capability checks do not apply here: whoever can write the installation root can start a run. `--workspace` (default `local`) selects the workspace and `--actor` (default: the login name) is recorded on the run.
+
+| Command | Result |
+| --- | --- |
+| `catalog` | Registered studies with their phases, parameters and the registry revision. |
+| `launch <study> <phase> [--param name=value ...] [--parent <phase>=<run id> ...]` | Start a phase. Values are converted to the type the registry declares, so `--param flips=40` is sent as an integer. Prints the queued run. |
+| `list [--study <id>]` | Runs of the workspace, newest first, one JSON line each with the latest progress. |
+| `show <run id> [--log]` | State, progress, report headline and summary, and pinned file names. `--log` prints the end of the log instead. |
+| `wait <run id> [--interval <seconds>]` | Block until the run ends. Exit status 0 for `completed`, 1 otherwise. Default interval 10 s. |
+| `cancel <run id>` | Request cancellation. |
+
+Example: `python -m dozo.robot_learning.evaluation.study_cli --root /srv/dozo launch my-study pilot --param seed=7`.
