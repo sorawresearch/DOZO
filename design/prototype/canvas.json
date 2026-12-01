@@ -57,6 +57,18 @@
   {
    "id": "errors",
    "name": "12 Errors"
+  },
+  {
+   "id": "compute",
+   "name": "13 Compute"
+  },
+  {
+   "id": "studies",
+   "name": "14 Studies"
+  },
+  {
+   "id": "studio",
+   "name": "15 Scene Studio"
   }
  ],
  "boards": {
@@ -104,7 +116,7 @@
    "x": 3040,
    "y": 0,
    "w": 248,
-   "h": 1138,
+   "h": 1316,
    "title": "Component · Sidebar navigation",
    "page": "components"
   },
@@ -539,6 +551,78 @@
    "h": 4960,
    "page": "errors",
    "title": "Error system · six pages, three.js motion, rules and smaller failures"
+  },
+  "ComputeMachines.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1540,
+   "page": "compute",
+   "title": "Machines · who holds each GPU now, machine cards, a machine that stopped answering",
+   "expand": "fill"
+  },
+  "ComputeQueue.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1510,
+   "page": "compute",
+   "title": "Queue · GPU timeline, what each job requested and holds, placement rules",
+   "expand": "fill"
+  },
+  "ComputeMachine.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1320,
+   "page": "compute",
+   "title": "Machine detail · 24-hour charts, GPU processes, health, rules, connection",
+   "expand": "fill"
+  },
+  "ComputeAdd.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1320,
+   "page": "compute",
+   "title": "Add a machine · GPU server, cloud pod or Jetson · connect, check, rules",
+   "expand": "fill"
+  },
+  "Studies.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1970,
+   "page": "studies",
+   "title": "Studies · phases, the active run, the start form, runs",
+   "expand": "fill"
+  },
+  "StudyRun.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1530,
+   "page": "studies",
+   "title": "Run report · headline, metrics with intervals, charts, pinned inputs, files, lineage",
+   "expand": "fill"
+  },
+  "WorldTransfer.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 2300,
+   "page": "studio",
+   "title": "World transfer · capture, worlds, training, evaluation and handover as one stepped dialog",
+   "expand": "fill"
+  },
+  "SceneSim.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1320,
+   "page": "studio",
+   "title": "Scene simulation · task and target, sealed trial, grasp score, open-jaw control",
+   "expand": "fill"
   }
  },
  "order": [
@@ -597,7 +681,15 @@
   "HWSources.dc.html",
   "HWNav.dc.html",
   "ErrorPage.dc.html",
-  "Errors.dc.html"
+  "Errors.dc.html",
+  "ComputeMachines.dc.html",
+  "ComputeQueue.dc.html",
+  "ComputeMachine.dc.html",
+  "ComputeAdd.dc.html",
+  "Studies.dc.html",
+  "StudyRun.dc.html",
+  "WorldTransfer.dc.html",
+  "SceneSim.dc.html"
  ],
  "notes": {
   "t-language": {
@@ -687,6 +779,30 @@
    "maxW": 2960,
    "page": "errors",
    "text": "12 Errors · 404, 500, 403, offline, session ended, updating, with three.js arm scenes"
+  },
+  "t-compute": {
+   "x": 0,
+   "y": -300,
+   "kind": "title1",
+   "maxW": 6000,
+   "page": "compute",
+   "text": "13 Compute · machines, queue and resources, machine detail, adding GPU servers, cloud pods and Jetsons"
+  },
+  "t-studies": {
+   "x": 0,
+   "y": -300,
+   "kind": "title1",
+   "maxW": 2960,
+   "page": "studies",
+   "text": "14 Studies · phased platform studies · phases, runs, reports"
+  },
+  "t-studio": {
+   "x": 0,
+   "y": -300,
+   "kind": "title1",
+   "maxW": 2960,
+   "page": "studio",
+   "text": "15 Scene Studio · World transfer steps and the Scene simulation panel"
   }
  },
  "designSystems": []

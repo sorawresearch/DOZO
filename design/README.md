@@ -32,3 +32,6 @@ The `.dc.html` files run inside the Design canvas runtime, so open them through 
 
 Numbers, run IDs and task results in the prototypes are examples. The code always shows live values from the lab hosts and shows an empty or unavailable state when a value does not exist.
 | `ErrorPage` (404 in the workbench), `Errors` (six full-page errors, motion key frames, rules, smaller failures); key frames in `err/`, scene source in `err/scenes/errorScenes.js` | Implemented in `workbench/src/errors/` (`ErrorPage`, `ErrorScene`, `errorScenes.ts`, `pages.tsx`). The workcell-offline and updating pages have no live trigger yet and are reachable with `?error-preview=` |
+| `ComputeMachines`, `ComputeQueue`, `ComputeMachine`, `ComputeAdd` | Implemented in `workbench/src/compute/`, `web/compute_api.py` and `dozo/compute/` |
+| `Studies`, `StudyRun` | Implemented in `workbench/src/research/studies/` |
+| `WorldTransfer`, `SceneSim` (Scene Studio handover scope) | Design for `workbench/src/studio/WorldTransferDialog.tsx` and the Scene simulation panel |
