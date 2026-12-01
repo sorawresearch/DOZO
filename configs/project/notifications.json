@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "max_events_per_workspace": 500,
+  "max_age_days": 30,
+  "page_size": 100,
+  "watch_s": 10,
+  "defaults": {
+    "kinds": {
+      "finished": {"app": true, "browser": false},
+      "failed": {"app": true, "browser": true},
+      "machine": {"app": true, "browser": true},
+      "review": {"app": true, "browser": false}
+    },
+    "quiet_hours": {"enabled": false, "start": "22:00", "end": "07:00"}
+  }
+}
