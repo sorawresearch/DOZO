@@ -3,7 +3,9 @@
 Session routes (signed-in members; changes need a platform administrator):
   GET  /api/compute/state                 machines with their latest sample, and the jobs of every queue
   GET  /api/compute/machines/<id>/history per-minute history of the last day
+  GET  /api/compute/usage?days=7|14|30    GPU-hours by day, workspace and machine; add format=csv for a file
   POST /api/compute/machines              create_join · update · pause · remove · hold
+  POST /api/compute/settings              save the night window and scheduled kinds against their revision
 Machine routes (no browser session; the machine key or a join code):
   GET  /api/compute/agent.py              the agent script
   GET  /api/compute/agent/ca.pem          the gateway's public release CA, when it uses one
@@ -15,6 +17,8 @@ Machine routes (no browser session; the machine key or a join code):
   GET  /api/compute/agent/code/<sha256>.tar.gz               the code bundle a run names
 """
 from collections import Counter
+import csv
+from datetime import date, timedelta
 import gzip
 import hashlib
 from importlib.machinery import PathFinder
@@ -28,11 +32,12 @@ import sys
 import tarfile
 import threading
 import time
+from urllib.parse import parse_qs, urlsplit
 
 from auth_routes import session_token
 from json_request import request_body
 from dozo.compute import agent
-from dozo.compute.registry import LOCAL, Conflict, Registry
+from dozo.compute.registry import EDITABLE, LOCAL, PLACED, Conflict, Registry, save_settings
 from dozo.core.paths import CONFIG_DIR, PACKAGE_ROOT
 from dozo.core.research_config import ConfigChanged, research_config
 from dozo.data.integrity import IntegrityError, verified_copy
@@ -65,7 +70,7 @@ def registry(server):
 
             def loop():
                 # A listener rebind closes the socket for a moment; a gateway closed for three readings has stopped.
-                missed = 0
+                missed, accounted = 0, 0.0
                 while missed < 3:
                     missed = 0 if listening() else missed + 1
                     if not missed:
@@ -73,6 +78,12 @@ def registry(server):
                             reg.record(LOCAL, sampler.sample())
                         except Exception:  # A failed reading must not stop later ones.
                             pass
+                        if time.time() - accounted >= 60:
+                            accounted = time.time()
+                            try:
+                                reg.account(jobs(server.launch_root, reg.config))
+                            except Exception:  # The next minute accounts what this one missed.
+                                pass
                     time.sleep(reg.config["heartbeat_s"])
 
             if listening():
@@ -165,7 +176,9 @@ def jobs(root, config):
         from workbench_runs import current_job
         job, active, unidentified = current_job(root)
         if active or unidentified:
-            out.append({"id": job.get("id") or "simulation", "source": "simulation", "kind": "Simulation", "title": job.get("label") or "Simulation run",
+            # A simulation started outside the Workbench holds the lease without a run record of its own.
+            job = job if active and not unidentified else {}
+            out.append({"id": job.get("id"), "source": "simulation", "kind": "Simulation", "title": job.get("label") or "Simulation run",
                         "workspace": job.get("workspace"), "owner": job.get("user"), "state": "running", "created_at": job.get("started_at") or job.get("created"),
                         "started_at": job.get("started_at"), "finished_at": None, "progress": None,
                         "requests": {"gpus": 1, "note": "exclusive GPU lease"}, "machine": LOCAL, "gpu_index": None, "href": "#runs"})
@@ -219,6 +232,7 @@ def candidates(server, workspace, needs_gpu, job_rows=None, gpu_memory_gb=None, 
         best = max(free, default=0)
         need = (gpu_memory_gb or 0) * 2**30
         reason = ("New jobs are held on every machine." if hold else
+                  "Studies are not scheduled on registered machines." if "studies" not in config["scheduled"] else
                   "Not answering." if status == "offline" else
                   "Not taking new jobs." if status == "paused" else
                   "Not set up for studies." if "studies" not in rules["accepts"] else
@@ -333,6 +347,59 @@ def attach_processes(machine_rows, job_rows):
             p["job"] = next((i for i in ids if i in cmd), None)
 
 
+USAGE_DAYS = (7, 14, 30)
+
+
+def usage_report(reg, days, workspace=None, now=None):
+    """GPU-hours of the last `days` local days, by day, workspace and machine.
+
+    With a workspace only its runs count. A run held over midnight is split between the days; its
+    sampled, busy and idle time count in proportion to the part inside the window.
+    """
+    now = time.time() if now is None else now
+    today = date.fromtimestamp(now)
+    dates = [today - timedelta(days=days - 1 - i) for i in range(days)]
+    bounds = [time.mktime(d.timetuple()) for d in dates] + [now]
+    names = {LOCAL: "Simulation Computer", **{m["id"]: m["name"] for m in reg.machines()}}
+    cells, sampled, busy, idle = {}, 0.0, 0.0, 0.0
+    for r in reg.usage(bounds[0], workspace):
+        for i in range(days):
+            overlap = min(r["end"], bounds[i + 1]) - max(r["start"], bounds[i])
+            if overlap > 0:
+                key = (i, r["workspace"] or "", r["machine"])
+                cells[key] = cells.get(key, 0) + overlap * r["gpus"] / 3600
+        span = r["end"] - r["start"]
+        share = max(0, min(r["end"], now) - max(r["start"], bounds[0])) / span if span > 0 else 0
+        sampled, busy, idle = sampled + r["sampled_s"] * share, busy + r["busy_s"] * share, idle + r["idle_s"] * share
+    total, by_machine = Counter(), Counter()
+    for (_, ws, m), h in cells.items():
+        total[ws, m] += h
+        by_machine[m] += h
+    workspaces = sorted({ws for _, ws, _ in cells})
+    return {"window_days": days, "from": bounds[0], "until": now, "retention_days": reg.config["usage_retention_days"],
+            "all_workspaces": workspace is None, "workspaces": workspaces,
+            "machines": [{"id": m, "name": names.get(m, m), "hours": round(h, 2)} for m, h in by_machine.most_common()],
+            "days": [{"date": d.isoformat(), "weekend": d.weekday() >= 5,
+                      "hours": {ws: round(sum(h for (i, w, _), h in cells.items() if i == n and w == ws), 2) for ws in workspaces}}
+                     for n, d in enumerate(dates)],
+            "cells": [{"workspace": ws, "machine": m, "hours": round(h, 2)} for (ws, m), h in sorted(total.items())],
+            "total_hours": round(sum(by_machine.values()), 2), "sampled_hours": round(sampled / 3600, 2),
+            "busy_percent": round(100 * busy / sampled, 1) if sampled else None, "idle_hours": round(idle / 3600, 2),
+            "daily": [{"date": dates[i].isoformat(), "workspace": ws, "machine": m, "machine_name": names.get(m, m), "hours": round(h, 3)}
+                      for (i, ws, m), h in sorted(cells.items())]}
+
+
+def _csv(report):
+    """One row per day, workspace and machine. A cell that a spreadsheet would read as a formula is quoted as text."""
+    text = lambda v: "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@") else v
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["date", "workspace", "machine", "machine_name", "gpu_hours"])
+    for row in report["daily"]:
+        writer.writerow([row["date"], text(row["workspace"]), row["machine"], text(row["machine_name"]), f'{row["hours"]:.3f}'])
+    return out.getvalue().encode()
+
+
 def _principal(h):
     with h.server.accounts.transaction(write=False) as db:
         actor = h.server.accounts._principal(db, session_token(h), touch=False)
@@ -349,14 +416,49 @@ def serve(h, path, actor):
             raise PermissionError("Sign in again.")
         admin = bool(current.get("admin"))
         if path == "/api/compute/state" and h.command in ("GET", "HEAD"):
-            rows = machines(reg, admin)
-            job_rows = jobs(h.server.launch_root, reg.config)
+            rows, config = machines(reg, admin), reg.config
+            job_rows = jobs(h.server.launch_root, config)
             attach_processes(rows, job_rows)
-            authority = gateway_ca(h.server.launch_root)
+            authority, moment = gateway_ca(h.server.launch_root), time.localtime()
             return h.json_reply(200, {"machines": rows, "jobs": redact(job_rows, current), "can_manage": admin, "now": time.time(), "hold": reg.hold(),
+                                      "clock": {"weekday": moment.tm_wday, "hour": moment.tm_hour, "minute": moment.tm_min},
                                       "ca_fingerprint": authority["fingerprint"] if authority else None,
-                                      "config": {k: reg.config[k] for k in ("heartbeat_s", "offline_after_s", "join_code_ttl_s", "kinds", "accepts",
-                                                                            "scheduled", "night_window")}})
+                                      "config": {**{k: config[k] for k in ("heartbeat_s", "offline_after_s", "join_code_ttl_s", "kinds", "accepts",
+                                                                               "scheduled", "night_window", "revision", "history_minutes", "job_silence_s",
+                                                                               "max_upload_bytes", "max_machines", "usage_retention_days")},
+                                                 "placed": list(PLACED)}})
+        if path == "/api/compute/usage" and h.command in ("GET", "HEAD"):
+            query = parse_qs(urlsplit(h.path).query)
+            days = query.get("days", ["14"])[0]
+            if days not in [str(d) for d in USAGE_DAYS]:
+                raise ValueError("Show 7, 14 or 30 days of usage.")
+            reg.account(jobs(h.server.launch_root, reg.config))
+            report = usage_report(reg, int(days), None if admin else current["workspace"])
+            if query.get("format") == ["csv"]:
+                data = _csv(report)
+                h.send_response(200)
+                h.send_header("Content-Type", "text/csv; charset=utf-8")
+                h.send_header("Content-Length", str(len(data)))
+                h.send_header("Cache-Control", "no-store")
+                h.send_header("Content-Disposition", f'attachment; filename="dozo-gpu-hours-{days}d-{date.today().isoformat()}.csv"')
+                h.end_headers()
+                if h.command != "HEAD":
+                    h.wfile.write(data)
+                return None
+            del report["daily"]
+            return h.json_reply(200, report)
+        if path == "/api/compute/settings" and h.command == "POST":
+            if h.headers.get("X-Workcell-Action") != ACTION:
+                return h.json_reply(403, {"error": "Use the Compute page to change placement rules."})
+            if not admin:
+                raise PermissionError("Platform administrator access is required to change placement rules.")
+            body = request_body(h, reg.config["max_request_bytes"])
+            if not isinstance(body, dict) or "revision" not in body or set(body) - {"revision", *EDITABLE}:
+                raise ValueError("Send the revision you edited and the night window or scheduled kinds.")
+            saved = save_settings(h.server.launch_root, body["revision"], {k: body[k] for k in EDITABLE if k in body})
+            with h.server.accounts.transaction() as db:
+                h.server.accounts._audit(db, current["user"], "compute_settings", saved["revision"][:12])
+            return h.json_reply(200, {"config": {k: saved[k] for k in ("night_window", "scheduled", "revision")}})
         match = HISTORY.fullmatch(path)
         if match and h.command in ("GET", "HEAD"):
             return h.json_reply(200, {"machine": match.group(1), "points": reg.series(match.group(1))})

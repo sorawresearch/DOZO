@@ -10,6 +10,7 @@
   "recent_jobs_h": 24,
   "job_silence_s": 120,
   "max_upload_bytes": 4294967296,
+  "usage_retention_days": 400,
   "local_disks": [
     "/"
   ],

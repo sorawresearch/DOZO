@@ -1,0 +1,179 @@
+"""Compute usage and placement rules: the GPU-hour ledger, who may read it, and saving rules against a revision."""
+
+from datetime import datetime, timedelta
+import json
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_workcell_entry as fixtures
+import compute_api
+from dozo.compute.registry import LOCAL, Registry, override_path
+
+ACTION = {"X-Workcell-Action": "compute"}
+T0 = 1_800_000_000  # Aligned to a minute.
+
+
+def run(identity, state="running", workspace="lab", machine=LOCAL, started=T0, finished=None, gpus=1, gpu_index=0):
+    return {"id": identity, "source": "vla", "kind": "Training", "state": state, "workspace": workspace, "machine": machine,
+            "started_at": started, "finished_at": finished, "requests": {"gpus": gpus, "note": None}, "gpu_index": gpu_index}
+
+
+class LedgerTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.reg = Registry(self.root)
+
+    def test_lifecycle_and_telemetry_are_accounted_once_and_survive_a_restart(self):
+        # Ten closed minutes on GPU 0: six at 80 % and four at 2 %, which counts as held but idle.
+        for minute in range(11):
+            self.reg.record(LOCAL, {"time": T0 + 60 * minute + 1, "cpu_percent": 5, "memory_used": 1,
+                                    "gpus": [{"index": 0, "util": 80 if minute < 6 else 2, "memory_used": 1, "temperature": 50, "power": 100},
+                                             {"index": 1, "util": 100, "memory_used": 1, "temperature": 50, "power": 100}]})
+        rows = [run("vla-a"), run("vla-queued", state="queued", started=None), run("vla-cpu", gpus=0)]
+        now = T0 + 630
+        self.reg.account(rows, now)
+        self.reg.account(rows, now)  # A second pass in the same minute adds nothing.
+        [row] = self.reg.usage(0)
+        self.assertEqual((row["job"], row["workspace"], row["machine"], row["start"], row["end"]), ("vla:vla-a", "lab", LOCAL, T0, now))
+        self.assertEqual(row["sampled_s"], 600)
+        self.assertAlmostEqual(row["busy_s"], 6 * 48 + 4 * 1.2)
+        self.assertEqual(row["idle_s"], 240)
+        # The run finishes; its finish time ends the interval and later minutes are not its own.
+        self.reg.account([run("vla-a", state="succeeded", finished=T0 + 480)], T0 + 700)
+        restarted = Registry(self.root)
+        [row] = restarted.usage(0)
+        self.assertEqual((row["end"], row["sampled_s"]), (T0 + 480, 600))
+        # A run without a reported start counts from the first pass that saw it running.
+        restarted.account([run("queue-b", started=None, gpu_index=None)], T0 + 900)
+        restarted.account([run("queue-b", state="succeeded", started=None, finished=T0 + 1500, gpu_index=None)], T0 + 1600)
+        started = {r["job"]: (r["start"], r["end"]) for r in restarted.usage(0)}
+        self.assertEqual(started["vla:queue-b"], (T0 + 900, T0 + 1500))
+        # Retention removes a run that ended before it.
+        restarted.account([], T0 + 401 * 86400)
+        self.assertEqual(restarted.usage(0), [])
+
+    def test_report_splits_runs_at_midnight_and_filters_by_workspace(self):
+        midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        start, end = (midnight - timedelta(hours=1)).timestamp(), (midnight + timedelta(hours=2)).timestamp()
+        self.reg.account([run("night", state="succeeded", started=start, finished=end, gpus=2),
+                          run("vision", state="succeeded", workspace="vision", started=start, finished=end)], end + 60)
+        report = compute_api.usage_report(self.reg, 7, "lab", now=end + 60)
+        self.assertEqual(report["workspaces"], ["lab"])
+        self.assertEqual(report["total_hours"], 6)
+        self.assertEqual([d["hours"].get("lab") for d in report["days"][-2:]], [2, 4])
+        self.assertEqual(len(report["days"]), 7)
+        everyone = compute_api.usage_report(self.reg, 7, None, now=end + 60)
+        self.assertEqual(everyone["workspaces"], ["lab", "vision"])
+        self.assertEqual(everyone["total_hours"], 9)
+        self.assertEqual(everyone["machines"], [{"id": LOCAL, "name": "Simulation Computer", "hours": 9}])
+        self.assertIn("lab,simulation,Simulation Computer,2.000", compute_api._csv(report).decode())
+
+
+class UsageAccessTest(unittest.TestCase):
+    setUp = fixtures.WorkcellEntryTest.setUp
+    call = fixtures.WorkcellEntryTest.call
+
+    def viewer(self, user, workspace):
+        a = self.research.accounts
+        a.manage("admin", {"action": "create_account", "user": user, "password": "portable member secret"})
+        a.manage("admin", {"action": "create_workspace", "id": workspace, "name": workspace})
+        a.manage("admin", {"action": "grant_workspace", "id": workspace, "subject_type": "user", "subject": user, "role": "viewer"})
+        token = a.sign_in(user, "portable member secret")["token"]
+        a.select_workspace(token, workspace)
+        return token
+
+    def usage(self, token, query="days=14"):
+        status, headers, body = self.call(self.research, "/api/compute/usage?" + query, token=token)
+        return status, headers, body
+
+    def test_viewers_see_their_workspace_and_administrators_see_all(self):
+        lab, other = self.viewer("member", "lab"), self.viewer("outsider", "other")
+        now = time.time()
+        reg = compute_api.registry(self.research)
+        reg.account([run("lab-run", state="succeeded", started=now - 7200, finished=now - 3600),
+                     run("vision-run", state="succeeded", workspace="vision", started=now - 7200, finished=now - 3600, gpus=2),
+                     run("queue-run", state="succeeded", workspace=None, started=now - 7200, finished=now - 3600)], now)
+        # A finished GPU study run reaches the ledger through the queue rows the page already reads.
+        folder = self.root / "var/dozo/studies/runs" / ("study-run-" + "c" * 32)
+        folder.mkdir(parents=True)
+        (folder / "job.json").write_text(json.dumps({"id": folder.name, "study_id": "vision", "title": "Grasp reuse study", "phase": "confirm",
+                                                     "workspace": "lab", "actor": "alice", "state": "succeeded", "created_at": now - 1900,
+                                                     "started_at": now - 1800, "finished_at": now - 900, "needs_gpu": True}))
+        status, _, body = self.usage(self.admin)
+        self.assertEqual(status, 200, body)
+        report = json.loads(body)
+        self.assertTrue(report["all_workspaces"])
+        self.assertEqual(report["workspaces"], ["", "lab", "vision"])
+        self.assertAlmostEqual(report["total_hours"], 4.25, places=1)
+        status, _, body = self.usage(lab)
+        mine = json.loads(body)
+        self.assertEqual((status, mine["workspaces"], mine["all_workspaces"]), (200, ["lab"], False))
+        self.assertAlmostEqual(mine["total_hours"], 1.25, places=1)
+        self.assertEqual({c["workspace"] for c in mine["cells"]}, {"lab"})
+        status, _, body = self.usage(other)
+        self.assertEqual((status, json.loads(body)["total_hours"], json.loads(body)["cells"]), (200, 0, []))
+        status, headers, body = self.usage(lab, "days=7&format=csv")
+        self.assertEqual((status, headers["Content-Type"]), (200, "text/csv; charset=utf-8"))
+        self.assertIn("attachment", headers["Content-Disposition"])
+        self.assertTrue(body.startswith(b"date,workspace,machine,machine_name,gpu_hours"))
+        self.assertNotIn(b"vision", body)
+        self.assertEqual(self.usage(self.admin, "days=9")[0], 400)
+        self.assertEqual(self.usage(None)[0], 401)
+
+
+class PlacementRulesTest(unittest.TestCase):
+    setUp = fixtures.WorkcellEntryTest.setUp
+    call = fixtures.WorkcellEntryTest.call
+    viewer = UsageAccessTest.viewer
+
+    def config(self, token=None):
+        status, _, body = self.call(self.research, "/api/compute/state", token=token or self.admin)
+        self.assertEqual(status, 200)
+        return json.loads(body)["config"]
+
+    def save(self, body, token=None, headers=ACTION):
+        status, _, data = self.call(self.research, "/api/compute/settings", "POST", token=token or self.admin, data=body, headers=headers)
+        return status, json.loads(data)
+
+    def test_rules_save_against_a_revision_and_conflict_when_stale(self):
+        member = self.viewer("member", "lab")
+        before = self.config()
+        self.assertEqual((before["night_window"]["start_hour"], before["scheduled"], before["placed"]), (20, ["studies"], ["studies"]))
+        night = {"start_hour": 19, "end_hour": 7, "weekends": False}
+        self.assertEqual(self.save({"revision": before["revision"], "night_window": night}, member)[0], 403)
+        self.assertEqual(self.save({"revision": before["revision"], "night_window": night}, headers={})[0], 403)
+        bad = {"start_hour": 8, "end_hour": 8, "weekends": True}
+        self.assertEqual(self.save({"revision": before["revision"], "night_window": bad})[0], 400)
+        self.assertEqual(self.save({"revision": before["revision"], "scheduled": ["training"]})[0], 400)
+        self.assertEqual(self.save({"revision": before["revision"], "heartbeat_s": 1})[0], 400)
+        status, saved = self.save({"revision": before["revision"], "night_window": night})
+        self.assertEqual(status, 200, saved)
+        self.assertNotEqual(saved["config"]["revision"], before["revision"])
+        override = override_path(self.root)
+        self.assertEqual(json.loads(override.read_text()), {"night_window": night})
+        # Another administrator's edit of the old revision is refused and the saved rule stays.
+        status, error = self.save({"revision": before["revision"], "scheduled": []})
+        self.assertEqual(status, 409, error)
+        after = self.config(member)
+        self.assertEqual((after["night_window"], after["scheduled"], after["revision"]), (night, ["studies"], saved["config"]["revision"]))
+        # Unscheduling studies keeps them off every registered machine.
+        status, saved = self.save({"revision": after["revision"], "scheduled": []})
+        self.assertEqual(status, 200, saved)
+        reg = compute_api.registry(self.research)
+        reg.join(reg.create_join("admin", "Bench", "server", {"accepts": ["studies"]})["code"], {})
+        self.assertTrue(all(m["reason"] == "Studies are not scheduled on registered machines." for m in compute_api.candidates(self.research, "lab", False)))
+        # Restoring the profile's values removes the override file.
+        status, saved = self.save({"revision": saved["config"]["revision"], "night_window": before["night_window"], "scheduled": ["studies"]})
+        self.assertEqual((status, override.exists(), saved["config"]["revision"]), (200, False, before["revision"]))
+        actions = [r["action"] for r in self.research.accounts.directory("admin")["audit"]]
+        self.assertIn("compute_settings", actions)
+
+
+if __name__ == "__main__":
+    unittest.main()

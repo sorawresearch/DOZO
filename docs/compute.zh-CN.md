@@ -1,6 +1,6 @@
 # 监控算力与添加机器
 
-**Compute** 页面显示运行 DOZO 工作的所有机器：承载本网关的 Simulation Computer、GPU 服务器和工作站、云 GPU 实例以及 Jetson 设备。每块 GPU 显示占用它的任务或进程、显存、利用率、温度和功耗。**Queue** 列出正在运行或等待的训练、VLA 运行、研究运行和仿真，以及各自使用的机器。下文使用 DOZO 的英文导航名称。
+**Compute** 页面显示运行 DOZO 工作的所有机器：承载本网关的 Simulation Computer、GPU 服务器和工作站、云 GPU 实例以及 Jetson 设备。每块 GPU 显示占用它的任务或进程、显存、利用率、温度和功耗。**Queue** 列出正在运行或等待的训练、VLA 运行、研究运行和仿真，以及各自使用的机器。**Usage** 统计每个工作区在每台机器上占用的 GPU 小时。**Placement rules** 集中显示夜间时段和每台机器的规则。下文使用 DOZO 的英文导航名称。
 
 ## 查看机器
 
@@ -47,11 +47,33 @@ agent 只依赖 Python 标准库。GPU 机器读取 `nvidia-smi`，Jetson 读取
 
 在机器页面点击 **Stop taking new jobs** 将其标记为暂停，正在运行的工作不会停止。点击 **Remove** 再点击 **Confirm removal** 会删除机器及其密钥；agent 下次上报时收到 HTTP 401 并退出。Simulation Computer 由部署管理，不能在这里移除。
 
-**What this machine is for** 列出工作类型、工作区、同时运行的任务数、每块 GPU 预留的显存和可用时间。管理员可在机器页面修改。研究运行的分配会应用全部规则。**每块 GPU 预留的显存**会先从每块 GPU 的可用显存中扣除，再判断 GPU 研究能否放上去。**Nights and weekends** 只在夜间时段（默认网关时间 20:00–08:00）和周末接收新运行。**Only when chosen by name** 的机器不参与 **Any free machine**。标有 **placed** 的工作类型由 DOZO 分配，其余只记录机器用途。
+**What this machine is for** 列出工作类型、工作区、同时运行的任务数、每块 GPU 预留的显存和可用时间。管理员可在机器页面修改；每台机器的 **Keep free per GPU** 和 **Availability** 也可在 **Placement rules** 中统一修改。研究运行的分配会应用全部规则。**每块 GPU 预留的显存**会先从每块 GPU 的可用显存中扣除，再判断 GPU 研究能否放上去。**Nights and weekends** 只在夜间时段（默认网关时间 20:00–08:00）和周末接收新运行。**Only when chosen by name** 的机器不参与 **Any free machine**。标有 **placed** 的工作类型由 DOZO 分配，其余只记录机器用途。
 
 Compute 页顶部的 **Hold new jobs** 会让所有已注册机器停止接收新的研究运行，直到点击 **Release new jobs**。已分配的运行继续进行，研究仍可在 Simulation Computer 上运行。
 
 机器页面的 **Health** 检查机器是否在上报、agent 能否运行研究（0.2.0 及以上版本）、使用的 Python 版本，以及第一块磁盘是否至少有 10% 可用空间。显示 **Not answering** 的机器会给出重新启动 agent 的命令；agent 保留了密钥，无需新的加入码。
+
+## 查看 GPU 用量
+
+**Usage** 统计 GPU 小时：DOZO 运行占用 GPU 的时长乘以它申请的 GPU 数。可选 **7 days**、**14 days** 或 **30 days**；窗口从网关时间的午夜开始，到当前为止。
+
+1. **GPU-hours per day by workspace** 按工作区堆叠每天的小时数，周末带底色。跨越午夜的运行分别计入两天。
+2. **Utilization while held** 是被占用 GPU 在采样分钟内的平均利用率，来自机器的分钟级历史。运行未报告 GPU 编号时，取所在机器上最忙的 GPU。**Held but idle** 统计利用率低于 5% 的占用时长。网关停止期间没有采样，只计入占用时长。
+3. **By workspace and machine** 按工作区和机器拆分小时数。**No workspace** 是没有工作区的工作，例如实验室训练队列。
+4. **Export CSV** 下载每天、每个工作区、每台机器一行的数据：`date`、`workspace`、`machine`、`machine_name`、`gpu_hours`。
+
+成员只能看到当前工作区的用量，平台管理员可以看到所有工作区。网关每分钟以及读取 **Usage** 时，按每个运行的开始和结束时间记账。没有报告开始时间的运行（例如实验室队列中的训练任务）从网关第一次看到它运行的那一分钟开始计算。在 DOZO 之外启动的 GPU 工作和仅用 CPU 的运行不计入。账本保存在 `var/dozo/compute/registry.sqlite3`，保留 `usage_retention_days` 天，网关重启后仍在。
+
+## 修改分配规则
+
+**Placement rules** 集中显示夜间时段、DOZO 调度的工作类型、上报参数以及所有机器的规则表。成员只能查看。
+
+1. 平台管理员可以选择夜间时段的 **Starts** 和 **Ends**，以及 **Weekends** 是 **All day** 开放还是只在夜间开放。周网格显示开放的小时，旁边的标签显示网关当前时间以及是否在时段内。
+2. **Scheduled by DOZO** 开启或关闭在已注册机器上分配研究。关闭后，所有已注册机器都显示 **Studies are not scheduled on registered machines.**，研究在 Simulation Computer 上运行。其他类型由人工启动。
+3. 在 **What each machine is for** 中修改已注册机器的 **Keep free per GPU** 和 **Availability**。**Largest run now** 按机器最新上报、扣除预留显存后，显示它现在能接收的最大 GPU 运行；表格下方的一行给出所编辑机器的计算过程。
+4. 点击 **Save rules**。夜间时段和调度类型按打开时的版本保存；如果其他管理员已先保存，请求会以 HTTP 409 被拒绝，请重新加载后再修改。机器规则同样按每台机器的版本保存。**Discard** 放弃草稿；有未保存的规则时离开该页会先询问。
+
+夜间时段和调度类型写入 `configs/project/compute.local.json`。该文件只记录与 `compute.json` 的差异，发布新版本时保留。改回配置文件中的值会删除该文件。修改对下一次分配生效，无需重启。
 
 ## 在已注册的机器上运行研究
 
@@ -65,4 +87,4 @@ agent 只运行 DOZO 研究注册表中的阶段。它下载网关指定的代�
 
 ## 设置
 
-`configs/project/compute.json` 保存上报间隔、机器多久未上报即显示 **Not answering**、加入码有效期、历史长度、机器数量、请求大小和进程数的上限、已分配的运行可以多久不上报，以及 agent 可上传的最大文件。[配置参考](configuration.zh-CN.md#compute-settings)
+`configs/project/compute.json` 保存上报间隔、机器多久未上报即显示 **Not answering**、加入码有效期、历史长度、机器数量、请求大小和进程数的上限、已分配的运行可以多久不上报、agent 可上传的最大文件，以及用量保留多久。夜间时段和调度类型可在 **Placement rules** 中修改。[配置参考](configuration.zh-CN.md#compute-settings)
