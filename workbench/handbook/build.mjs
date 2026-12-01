@@ -97,7 +97,7 @@ async function compile() {
             });
             visit(tree, 'code', (node, index, parent) => {
               if (node.lang !== 'mermaid') return;
-              const svg = renderMermaidSVG(node.value, {bg:'#181c20', fg:'#e2e9ef', accent:'#91c3dc'});
+              const svg = renderMermaidSVG(node.value, {bg:'#181716', fg:'#ede9e0', accent:'#a5b1ff'});
               parent.children[index] = {type:'paragraph',children:[{type:'image',alt:title + ' · ' + (toc.at(-1)?.content ?? title),
                 url:'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64')}]};
             });

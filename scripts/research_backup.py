@@ -20,7 +20,7 @@ except ImportError:
 STATE = (
     "var/dozo", "var/telemetry", "logs", "var/runs", "configs/project/site.local.json",
     "datasets", "cache/scene-studio", "verification",
-    "configs/project/listener.local.json", "configs/research/workbench.overrides.json",
+    "configs/project/listener.local.json", "configs/project/compute.local.json", "configs/research/workbench.overrides.json",
     RETIRED_POLICY_PROFILE, POLICY_PROFILE, "configs/robot_learning/extensions",
 )
 

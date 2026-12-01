@@ -1,10 +1,13 @@
-"""Registered compute machines, one-time join codes, live samples and a per-minute history.
+"""Registered compute machines, one-time join codes, live samples, a per-minute history and the GPU-hour ledger.
 
 The registry is a small SQLite file. Live samples and history are kept in memory on the gateway:
-they describe the present and the last day, and a restart starts a new history.
+they describe the present and the last day, and a restart starts a new history. The ledger of
+GPU time held by each run is in the file and kept for the configured retention.
 """
 from collections import deque
 from contextlib import closing
+import fcntl
+from functools import lru_cache
 import hashlib
 import json
 import math
@@ -16,6 +19,7 @@ import threading
 import time
 
 from dozo.core.paths import CONFIG_DIR
+from dozo.core.records import write_json
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS machines(
@@ -26,28 +30,88 @@ CREATE TABLE IF NOT EXISTS join_codes(
  code_hash TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, rules TEXT NOT NULL,
  created_by TEXT NOT NULL, expires REAL NOT NULL, used_at REAL);
 CREATE TABLE IF NOT EXISTS flags(name TEXT PRIMARY KEY, value TEXT NOT NULL, changed_by TEXT, changed_at REAL);
+CREATE TABLE IF NOT EXISTS usage(
+ job TEXT PRIMARY KEY, kind TEXT NOT NULL, workspace TEXT, machine TEXT NOT NULL, gpu_index INTEGER, gpus INTEGER NOT NULL,
+ start REAL NOT NULL, end REAL NOT NULL, sampled_s REAL NOT NULL DEFAULT 0, busy_s REAL NOT NULL DEFAULT 0,
+ idle_s REAL NOT NULL DEFAULT 0, sampled_until REAL NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS usage_end ON usage(end);
 """
 LOCAL = "simulation"
 NAME = re.compile(r"[^\x00-\x1f]{1,48}\Z")
+PROFILE = CONFIG_DIR / "project/compute.json"
+EDITABLE = ("night_window", "scheduled")  # Placement rules an administrator may change from the Compute page.
+PLACED = ("studies",)  # Kinds of work DOZO places on registered machines itself.
+IDLE_UTIL = 5  # A held GPU below this utilization, in percent, counts as held but idle.
 
 
 class Conflict(ValueError):
     pass
 
 
-def settings():
-    data = json.loads((CONFIG_DIR / "project/compute.json").read_text())
-    for key in ("heartbeat_s", "offline_after_s", "join_code_ttl_s", "history_minutes", "max_machines", "max_request_bytes", "max_processes", "recent_jobs_h", "job_silence_s", "max_upload_bytes"):
+def validate(data):
+    for key in ("heartbeat_s", "offline_after_s", "join_code_ttl_s", "history_minutes", "max_machines", "max_request_bytes", "max_processes",
+                "recent_jobs_h", "job_silence_s", "max_upload_bytes", "usage_retention_days"):
         if type(data.get(key)) is not int or data[key] < 1:
             raise ValueError(f"Invalid compute setting: {key}.")
     night = data.get("night_window")
     if (not isinstance(night, dict) or set(night) != {"start_hour", "end_hour", "weekends"}
             or any(type(night[k]) is not int or not 0 <= night[k] <= 23 for k in ("start_hour", "end_hour"))
             or night["start_hour"] == night["end_hour"] or type(night["weekends"]) is not bool):
-        raise ValueError("Invalid compute setting: night_window.")
-    if not isinstance(data.get("scheduled"), list) or not set(data["scheduled"]) <= set(data["accepts"]):
-        raise ValueError("Invalid compute setting: scheduled.")
+        raise ValueError("The night window needs a start and an end hour from 0 to 23 that differ, and weekends true or false.")
+    scheduled = data.get("scheduled")
+    if (not isinstance(scheduled, list) or any(not isinstance(k, str) for k in scheduled) or len(set(scheduled)) != len(scheduled)
+            or not set(scheduled) <= set(data["accepts"]) & set(PLACED)):
+        raise ValueError(f"DOZO places only {', '.join(PLACED)} on registered machines; other kinds are started by hand.")
     return data
+
+
+def override_path(root):
+    """The operator's placement-rule changes, kept beside the profile of the installation and preserved by releases."""
+    return Path(root) / "configs/project/compute.local.json"
+
+
+@lru_cache(maxsize=8)
+def _effective(base, override):
+    data = json.loads(base)
+    if override is not None:
+        changes = json.loads(override)
+        if not isinstance(changes, dict) or set(changes) - set(EDITABLE):
+            raise ValueError("compute.local.json may set only night_window and scheduled.")
+        data.update(changes)
+    validate(data)
+    data["revision"] = hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return data
+
+
+def settings(root=None):
+    """The compute profile with the installation's placement-rule changes, and the revision of the result."""
+    try:
+        override = override_path(root).read_bytes() if root else None
+    except FileNotFoundError:
+        override = None
+    return _effective(PROFILE.read_bytes(), override)
+
+
+def save_settings(root, expected, changes):
+    """Compare the revision and replace the override under one lock; only differences from the profile are kept."""
+    if not isinstance(changes, dict) or not changes or set(changes) - set(EDITABLE):
+        raise ValueError("Change the night window or the scheduled kinds.")
+    path = override_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with (path.parent / ".compute.local.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        current = settings(root)
+        if expected != current["revision"]:
+            raise Conflict("Another administrator changed the placement rules. Reload them before saving.")
+        base = json.loads(PROFILE.read_bytes())
+        candidate = {**{k: current[k] for k in EDITABLE}, **changes}
+        validate({**base, **candidate})
+        diff = {k: v for k, v in candidate.items() if v != base[k]}
+        if diff:
+            write_json(path, diff)
+        else:
+            path.unlink(missing_ok=True)
+    return settings(root)
 
 
 def digest(secret):
@@ -145,13 +209,19 @@ class History:
 
 class Registry:
     def __init__(self, root):
-        self.path = Path(root) / "var/dozo/compute/registry.sqlite3"
+        self.root = Path(root)
+        self.path = self.root / "var/dozo/compute/registry.sqlite3"
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.config = settings()
+        settings(root)
         self.lock = threading.Lock()
         self.live, self.history, self.persisted = {}, {}, {}
         with closing(self._db()) as db:
             db.executescript(SCHEMA)
+
+    @property
+    def config(self):
+        """Read on every use, so a saved placement rule applies at once in every gateway process."""
+        return settings(self.root)
 
     def _db(self):
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
@@ -285,3 +355,54 @@ class Registry:
         with self.lock:
             self.live.pop(machine, None)
             self.history.pop(machine, None)
+
+    def account(self, jobs, now=None):
+        """Record the GPU time each run holds, from its lifecycle and the telemetry of its machine.
+
+        `jobs` are the queue rows of compute_api.jobs. A run without a reported start counts from the first
+        time it was seen running. Each closed minute of machine history adds to the run's sampled, busy
+        and idle seconds once; a run whose GPU index is not reported uses the busiest GPU of its machine.
+        """
+        now = time.time() if now is None else now
+        series = {}
+        with closing(self._db()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM usage WHERE end < ?", (now - self.config["usage_retention_days"] * 86400,))
+            for j in jobs:
+                running = j["state"] in ("running", "starting")
+                gpus = int((j.get("requests") or {}).get("gpus") or 0)
+                if not j.get("id") or gpus < 1 or not running and not j.get("finished_at"):
+                    continue
+                key = f'{j["source"]}:{j["id"]}'
+                row = db.execute("SELECT start,sampled_until FROM usage WHERE job=?", (key,)).fetchone()
+                start = j.get("started_at") or (row["start"] if row else now if running else None)
+                if start is None:
+                    continue
+                end = max(start, now if running else j["finished_at"])
+                index = j.get("gpu_index")
+                points = series.setdefault(j["machine"], self.series(j["machine"]))
+                sampled = busy = idle = 0.0
+                until = row["sampled_until"] if row else 0
+                for p in points:
+                    if not (until < p["t"] and start - 60 < p["t"] <= end and p["t"] + 60 <= now):
+                        continue
+                    utils = [g["util"] for k, g in p["gpus"].items() if g["util"] is not None and (index is None or k == str(index))]
+                    if utils:
+                        util = max(utils)
+                        sampled, busy, idle = sampled + 60 * gpus, busy + util / 100 * 60 * gpus, idle + (60 * gpus if util < IDLE_UTIL else 0)
+                    until = p["t"]
+                db.execute("INSERT INTO usage(job,kind,workspace,machine,gpu_index,gpus,start,end,sampled_s,busy_s,idle_s,sampled_until) "
+                           "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(job) DO UPDATE SET kind=excluded.kind, workspace=excluded.workspace, "
+                           "machine=excluded.machine, gpu_index=excluded.gpu_index, gpus=excluded.gpus, start=excluded.start, end=excluded.end, "
+                           "sampled_s=sampled_s+excluded.sampled_s, busy_s=busy_s+excluded.busy_s, idle_s=idle_s+excluded.idle_s, "
+                           "sampled_until=excluded.sampled_until",
+                           (key, j["kind"], j.get("workspace"), j["machine"], index, gpus, start, end, sampled, busy, idle, until))
+            db.execute("COMMIT")
+
+    def usage(self, since, workspace=None):
+        """Ledger rows that overlap `since`..now; with a workspace, only that workspace's rows."""
+        query, args = "SELECT * FROM usage WHERE end > ?", [since]
+        if workspace is not None:
+            query, args = query + " AND workspace = ?", [since, workspace]
+        with closing(self._db()) as db:
+            return [dict(r) for r in db.execute(query + " ORDER BY start", args)]
