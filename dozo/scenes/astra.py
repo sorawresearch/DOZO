@@ -68,23 +68,26 @@ def setup_lock(home):
         yield
 
 
+def uv_command():
+    """uv manages the tools' interpreter and environment. A service PATH often lacks ~/.local/bin."""
+    for candidate in (os.environ.get("DOZO_UV"), shutil.which("uv"), str(Path.home() / ".local/bin/uv")):
+        if candidate and os.access(candidate, os.X_OK):
+            return candidate
+    raise ValueError("Install uv (https://docs.astral.sh/uv/) or set DOZO_UV.")
+
+
 def installation_python(config):
-    candidates = [config["python"], shutil.which("python3.11"), shutil.which("python3.12")]
-    uv = shutil.which("uv")
-    if uv:
-        for version in ("3.11", "3.12"):
-            found = subprocess.run([uv, "python", "find", version], capture_output=True, text=True)
-            if found.returncode == 0:
-                candidates.append(found.stdout.strip())
-    for candidate in dict.fromkeys(filter(None, candidates)):
-        try:
-            probe = subprocess.run([candidate, "-c", "import ensurepip, venv, sys; "
-                "print(f'{sys.version_info.major}.{sys.version_info.minor}')"], capture_output=True, text=True)
-        except FileNotFoundError:
-            continue
-        if probe.returncode == 0 and probe.stdout.strip() in {"3.11", "3.12"}:
-            return candidate, probe.stdout.strip()
-    raise ValueError("Install Python 3.11 or 3.12 with venv and ensurepip, or supply --python.")
+    """The profile names a uv Python request such as 3.12; uv installs it when it is missing."""
+    uv, request = uv_command(), str(config["python"])
+    env = dict(os.environ, UV_NO_CONFIG="1")
+    subprocess.run([uv, "python", "install", "--quiet", request], check=True, env=env)
+    executable = subprocess.run([uv, "python", "find", "--managed-python", request], check=True, env=env,
+                                capture_output=True, text=True).stdout.strip()
+    version = subprocess.run([executable, "-c", "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"],
+                             check=True, capture_output=True, text=True).stdout.strip()
+    if version not in {"3.11", "3.12"}:
+        raise ValueError(f"The world tools need Python 3.11 or 3.12; uv resolved {request} to {version}.")
+    return executable, version
 
 
 def check_interfaces(venv, source, config):
@@ -122,9 +125,10 @@ def run(config, home, action, arguments, source_url=None):
                     pass
             executable, version = installation_python(config)
             venv = release / ("venv-" + version)
-            subprocess.run([executable, "-m", "venv", str(venv)], check=True)
-            subprocess.run([str(venv / "bin/python"), "-m", "pip", "install", "--disable-pip-version-check",
-                            *(str(source / p) for p in config["packages"])], check=True)
+            uv, env = uv_command(), dict(os.environ, UV_NO_CONFIG="1")
+            subprocess.run([uv, "venv", "--quiet", "--python", executable, str(venv)], check=True, env=env)
+            subprocess.run([uv, "pip", "install", "--quiet", "--python", str(venv / "bin/python"),
+                            *(str(source / p) for p in config["packages"])], check=True, env=env)
             check_interfaces(venv, source, config)
             marker = release / "runtime.tmp"
             marker.write_text(venv.name)
@@ -141,7 +145,7 @@ def run(config, home, action, arguments, source_url=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, help="Directory for immutable upstream revisions.")
-    parser.add_argument("--python", help="Python 3.11 or 3.12 with venv and ensurepip.")
+    parser.add_argument("--python", help="uv Python request for the tools, 3.11 or 3.12 (default from the profile).")
     parser.add_argument("--source", help="Optional trusted Git mirror of the pinned upstream commit.")
     parser.add_argument("action", choices=("install", "astra-e2e", "astra-station", "real2sim-harness",
                                           "calibrated-scene-reconstruction"))

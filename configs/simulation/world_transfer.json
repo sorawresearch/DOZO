@@ -2,7 +2,7 @@
   "repository": "https://github.com/real2worlds2real/real2worlds2real.git",
   "revision": "b329d852320776aadfd41ad806c0f7075c2d2f7f",
   "tool_directory": "tools/world_transfer",
-  "python": "/usr/bin/python3.12",
+  "python": "3.12",
   "packages": [
     "real2sim",
     "policy_development",
