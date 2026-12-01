@@ -46,8 +46,9 @@ try {
 
   const card = page.getByRole("link", {name:/RunPod pod/});
   await card.waitFor();
-  assert.match(await card.textContent(), /2 × RTX 4090/);
-  assert.match(await card.textContent(), /batch\.worker/);
+  // The card can render before its first sample; wait for the reported values.
+  await card.getByText(/2 × RTX 4090/).waitFor();
+  await card.getByText("batch.worker").first().waitFor();
   assert.ok(await page.getByRole("region", {name:"Every GPU, now"}).getByText("batch.worker").first().isVisible());
 
   // Holding new jobs is global and reversible; running work continues.
