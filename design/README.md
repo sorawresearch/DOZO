@@ -36,5 +36,6 @@ Numbers, run IDs and task results in the prototypes are examples. The code alway
 | `Studies`, `StudyRun` | Implemented in `workbench/src/research/studies/` |
 | `WorldTransfer`, `SceneSim` (Scene Studio handover scope) | Implemented in `workbench/src/studio/WorldTransferDialog.tsx` and `SceneRuns.tsx`, `SceneGraspScore.tsx` |
 | `ComputeJoin`, `ComputeMachineOps`, `ComputeUsage` (audit follow-ups) | Design only. The CA-trusted join command, machine rules and GPU memory placement are implemented; the guided steps, systemd unit, key rotation, removal of a busy machine and usage history are not yet |
-| `StudySweep`, `StudyCompare`, `StudyRegister`, `StudyRemote` (audit follow-ups) | Design only. Placement by GPU memory and machine rules is implemented; sweeps, the queue, comparison, workspace registration, dependency checks and upload progress are not yet |
+| `StudySweep`, `StudyCompare`, `StudyRegister` | Implemented in `workbench/src/research/studies/` (`SweepPanel`, `CompareRuns`, `StudyRegistry`), `web/study_api.py` and `dozo/robot_learning/evaluation/` |
+| `StudyRemote` | Placement by GPU memory and machine rules is implemented; dependency checks per machine and upload progress are design only |
 | `SimGpuBusy`, `Notifications` | Design only |

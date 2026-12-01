@@ -41,7 +41,8 @@ STUDY = {
 def registry(limits=None):
     """A registry document holding only this study."""
     base = {"max_active_runs_per_study": 1, "run_timeout_s": 60, "max_request_bytes": 65536,
-            "max_report_bytes": 1048576, "max_artifact_files": 16, "max_string_chars": 64, "log_tail_bytes": 4096}
+            "max_report_bytes": 1048576, "max_artifact_files": 16, "max_string_chars": 64, "log_tail_bytes": 4096,
+            "max_sweep_runs": 16, "max_workspace_studies": 4}
     return {"schema_version": 1, "limits": {**base, **(limits or {})}, "studies": [copy.deepcopy(STUDY)]}
 
 
