@@ -270,7 +270,7 @@ class Runner(threading.Thread):
             print(f"{self.id}: {error}", file=sys.stderr)
             try:
                 self._call("report", {"log": f"\n[dozo-agent] {error}\n"})
-                self.result = self._call("finish", {"exit_code": None})
+                self.result = self._call("finish", {"exit_code": None, "problem": f"The agent could not run the phase: {error}"[:300]})
             except (OSError, ValueError):
                 pass
         finally:
@@ -372,6 +372,10 @@ def main(argv=None):
     parser.add_argument("--python", default=sys.executable, help="Interpreter for study recipes (needs their packages, e.g. NumPy)")
     parser.add_argument("--work", type=Path, default=WORK_DIR, help="Folder for code bundles and running phases")
     args = parser.parse_args(argv)
+    # Recipes run with the code bundle as their working directory, so every path they receive is absolute.
+    args.work = args.work.expanduser().resolve()
+    args.python = shutil.which(args.python) or args.python
+    args.python = str(Path(args.python).expanduser().absolute())
     if args.join:
         reply = _post(args.server, "/api/compute/agent/join", {"code": args.join, "hardware": hardware()}, ca=args.ca)
         args.key_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

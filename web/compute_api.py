@@ -449,9 +449,11 @@ def _serve_job(h, reg, path):
             if set(body) - {"progress", "log"}:
                 raise ValueError("Send progress and log output.")
             return h.json_reply(200, study_runs.remote_report(root, machine, run, body.get("progress"), body.get("log")))
-        if set(body) - {"exit_code", "stopped"} or body.get("stopped") not in (None, "cancelled", "timeout"):
-            raise ValueError("Send the exit code, and stopped when the gateway asked the run to stop.")
-        job = study_runs.remote_finish(root, machine, run, body.get("exit_code"), body.get("stopped"))
+        problem = body.get("problem")
+        if set(body) - {"exit_code", "stopped", "problem"} or body.get("stopped") not in (None, "cancelled", "timeout") \
+                or problem is not None and (not isinstance(problem, str) or len(problem) > 300):
+            raise ValueError("Send the exit code, stopped when the gateway asked the run to stop, and a short problem when the agent failed.")
+        job = study_runs.remote_finish(root, machine, run, body.get("exit_code"), body.get("stopped"), problem or None)
         return h.json_reply(200, {"state": job["state"], "reason": job["reason"], "message": job.get("message")})
     except (KeyError, FileNotFoundError):
         return h.json_reply(404, {"error": "Unknown run or file for this machine."})
