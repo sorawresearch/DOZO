@@ -1,5 +1,4 @@
 """Run the fixture study through admission, supervision, cancellation and parent verification."""
-import copy
 import fcntl
 import json
 import os
