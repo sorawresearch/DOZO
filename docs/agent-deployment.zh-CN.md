@@ -9,7 +9,7 @@
 | 项目 | 安装前需要知道什么 |
 | --- | --- |
 | 源码与构建机 | 有权限的仓库和确切提交，Git、Bash、make、uv、Node 22 LTS（22.19 或更高）及 npm。Python 3.12 由 uv 安装。 |
-| 研究主机 | Ubuntu 24.04 x86-64、系统 Python、可通过 SSH 登录的普通服务账户、安装系统包和服务的 sudo 权限。需要能访问 Ubuntu 软件源、PyPI、固定版本的上游 Git 仓库；本机没有兼容 Node 时还需访问 Node 分发站。 |
+| 研究主机 | Ubuntu 24.04 x86-64、服务账户可用的 [uv](https://docs.astral.sh/uv/)（位于 `PATH`、`~/.local/bin` 或由 `DOZO_UV` 指定）、可通过 SSH 登录的普通服务账户、安装系统包和服务的 sudo 权限。所有 Python 解释器与环境都由 uv 管理：部署器把 Python 3.12 安装在版本目录旁边的 `dozo-python/`，受沙箱限制的 Studio 服务也能读取。需要能访问 Ubuntu 软件源、PyPI、uv 的 Python 下载源、固定版本的上游 Git 仓库；本机没有兼容 Node 时还需访问 Node 分发站。 |
 | 网络 | 对浏览器公布的 IPv4 地址、监听地址、HTTPS 端口、额外转发入口的完整来源地址。SSH 密钥、跳板机和管理端口可以由独立的 OpenSSH 别名指定。 |
 | 存储 | 使用物理绝对路径，例如 `/srv/research/current`。专用父目录应归服务账户管理、允许创建同级目录，所在文件系统需支持原子目录交换。受限的 Studio 服务需要能穿过父目录，避免安装在私有用户主目录。为运行环境、待发布版本、备份、恢复验证副本和数据集分别预留空间。 |
 | 实验功能 | 容器 GPU 作业需要驱动和容器运行时，学习策略需要所选模型环境和权重，真机实验需要先登记设备站。可先单独验收研究服务。 |
@@ -74,13 +74,13 @@ openssl x509 -in var/dozo/private/pki/authority/root.crt -noout -fingerprint -sh
 
 | 内容 | 默认相对位置 |
 | --- | --- |
-| 网关、网页、研究环境 | 安装目录内的 `deploy/`、`workbench/`、`runtime/.venv/` |
+| 网关、网页、研究环境 | 安装目录内的 `deploy/`、`workbench/`、`runtime/.venv/`；uv 的 Python 3.12 位于版本目录**上一级**的 `dozo-python/` |
 | MuJoCo、USD 和助手进程 | `.mujoco-venv/`、`tools/scene-usd/`、`bin/node`、`runtime/dozo/assistant/runtime/dist/ra-worker.mjs` |
 | World transfer 工具 | 安装目录的**父目录**下的 `tools/world_transfer/<revision>/` |
 | 账户、实验和版本凭据 | `configs/project/site.local.json`、`var/dozo/`、`var/runs/`、`var/dozo/releases/simulation.json` |
 | 维护日志 | 部署输出的私有日志目录，默认在安装目录旁的 `dozo-backups/release-*/` |
 
-交接记录写清提交、角色、目录、实际版本（`runtime/.venv/bin/python -m pip list` 和 `bin/node --version`）、版本凭据、日志路径、HTTPS 入口、三项服务的状态，以及实测的功能。训练和仿真效果按对应模型手册单独验收。
+交接记录写清提交、角色、目录、实际版本（`uv pip list --python runtime/.venv/bin/python` 和 `bin/node --version`）、版本凭据、日志路径、HTTPS 入口、三项服务的状态，以及实测的功能。训练和仿真效果按对应模型手册单独验收。
 
 ## 5. 错误处理与重试
 

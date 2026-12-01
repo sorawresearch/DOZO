@@ -108,9 +108,13 @@ try {
   await page.getByRole("button", { name: "Package details" }).click();
   await page.getByLabel("USD file inside package").waitFor();
   await page.keyboard.press("Escape");
-  await choose(page.getByLabel("Physics engine"), "mujoco");
-  await choose(page
-    .getByLabel("Experiment", { exact: true }), "demonstrate");
+  const simulation = page.getByRole("region", { name: "Scene simulation" });
+  const mujoco = simulation.getByRole("group", { name: "Physics engine" }).getByRole("button", { name: "MuJoCo", exact: true });
+  await mujoco.click();
+  assert.equal(await mujoco.getAttribute("aria-pressed"), "true");
+  const demonstrations = simulation.getByRole("group", { name: "Run type" }).getByRole("button", { name: "Demonstrations", exact: true });
+  await demonstrations.click();
+  assert.equal(await demonstrations.getAttribute("aria-pressed"), "true");
   assert.equal(
     await selectedValue(page.getByLabel("Demonstration robot")),
     "roarm-m3-1",

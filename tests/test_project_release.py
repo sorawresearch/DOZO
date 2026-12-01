@@ -482,9 +482,12 @@ assert not any(find_spec(name) for name in ("dozo.robot_learning.policies", "doz
             calls = host / "commands"
             fail = host / "unavailable"
             receipt = host / "var/dozo/releases/simulation.json"
-            install = f"-m pip install --disable-pip-version-check --no-input -r {host}/deploy/access-requirements.txt"
+            uv = host.parent / "recording-uv"
+            uv.write_text('#!/bin/sh\nprintf "uv %s\\n" "$*" >> "$DOZO_TEST_RUNTIME/commands"\n')
+            uv.chmod(0o755)
+            install = f"uv pip install --quiet --python {host}/runtime/.venv/bin/python -r {host}/deploy/access-requirements.txt"
             provision = f"{host}/deploy/accounts.py --root {host} provision-admin admin"
-            with patch.dict(os.environ, {"DOZO_TEST_RUNTIME": str(host)}):
+            with patch.dict(os.environ, {"DOZO_TEST_RUNTIME": str(host), "DOZO_UV": str(uv)}):
                 fail.touch()
                 with self.assertRaises(subprocess.CalledProcessError):
                     activate("simulation", host, source)
@@ -538,6 +541,10 @@ assert not any(find_spec(name) for name in ("dozo.robot_learning.policies", "doz
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_text(data)
             (root / "runtime/.venv/bin/python").chmod(0o755)
+            uv = root.parent / "fake-uv"  # Dependency installation is outside this visibility test.
+            uv.write_text("#!/bin/sh\nexit 0\n")
+            uv.chmod(0o755)
+            self.enterContext(patch.dict(os.environ, {"DOZO_UV": str(uv)}))
 
             def stage(version):
                 source = root.parent / version

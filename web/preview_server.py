@@ -69,6 +69,9 @@ class Handler(SimpleHTTPRequestHandler):
             if url.startswith(("/api/research/", "/api/data/", "/api/training/")):
                 from research_api import serve_research
                 return serve_research(self, url)
+            if url.startswith("/api/studies/"):
+                from study_api import serve_studies
+                return serve_studies(self, url)
             if url == "/api/arena":
                 return self.arena_overview()
             if url.startswith("/api/ra/"):
@@ -200,7 +203,7 @@ class Handler(SimpleHTTPRequestHandler):
         cacheable = path.startswith(("/api/arena", "/api/data/", "/api/scenes", "/api/training/",
                                      "/api/runs", "/api/sim/catalog", "/api/research/", "/api/admin/directory",
                                      "/api/access/resources", "/api/access/audit", "/api/hub/imports",
-                                     "/api/integrations/adapters")) or path in ("/api/ra/sessions", "/api/hardware/library")
+                                     "/api/integrations/adapters", "/api/studies/")) or path in ("/api/ra/sessions", "/api/hardware/library")
         if tag is None and status == 200 and self.command in ("GET", "HEAD") and cacheable:
             import hashlib
             payload = json.dumps(data).encode()
@@ -301,6 +304,9 @@ class Handler(SimpleHTTPRequestHandler):
             return serve_scenes(self, self.path, writing=True)
         if self.path in ("/api/arena/pull", "/api/arena/stop", "/api/arena/review"):
             return self.arena_write()
+        if self.path.startswith("/api/studies/"):
+            from study_api import serve_studies
+            return serve_studies(self, self.path, writing=True)
         if self.path.startswith("/api/ra/"):
             from ra_api import manage as manage_assistant
             return manage_assistant(self, self.path)

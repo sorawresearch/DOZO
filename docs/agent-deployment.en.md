@@ -9,7 +9,7 @@ Use this runbook from the repository root. A Mac or Linux build machine can rehe
 | Input | What the agent needs |
 | --- | --- |
 | Source and build machine | Authorized repository checkout and revision, Git, Bash, make, uv, Node 22.19+ in the 22 LTS line and npm. uv installs Python 3.12. Check them with the commands below. |
-| Research OS | Ubuntu 24.04 x86-64, system Python, SSH access as the intended **non-root** service account, and sudo for installing packages and units. The host needs network access to Ubuntu mirrors, PyPI, the pinned upstream Git repository and the Node distribution if a compatible Node is absent. |
+| Research OS | Ubuntu 24.04 x86-64, [uv](https://docs.astral.sh/uv/) for the service account (on its `PATH`, in `~/.local/bin` or named by `DOZO_UV`), SSH access as the intended **non-root** service account, and sudo for installing packages and units. uv manages every Python interpreter and environment: the deployer installs Python 3.12 in `dozo-python/` beside the release, where the sandboxed Studio service can read it. The host needs network access to Ubuntu mirrors, PyPI, the uv Python downloads, the pinned upstream Git repository and the Node distribution if a compatible Node is absent. |
 | Network | Reachable advertised IPv4 address, bind address, HTTPS port and exact additional browser origins if forwarding. An OpenSSH alias can supply a different management address, key, port or jump host. |
 | Storage | A physical absolute release path such as `/srv/research/current`. Choose a dedicated writable parent on one filesystem with directory exchange support. Studio's restricted service needs a traversable installation outside private home directories. Allow room for runtimes, a candidate, backups, their verification copy and separately sized datasets. |
 | Optional features | GPU driver and container runtime for containerized GPU jobs, installed weights and per-method environments for learned policies, and an enrolled device station for physical experiments. A fresh research gateway can start with all three absent. |
@@ -74,13 +74,13 @@ For the default release CA, verify its public fingerprint over a trusted channel
 
 | Installed item | Location relative to the release unless specified |
 | --- | --- |
-| Gateway and browser | `deploy/`, `workbench/`, `runtime/.venv/` |
+| Gateway and browser | `deploy/`, `workbench/`, `runtime/.venv/`; uv's Python 3.12 in `dozo-python/` under the **parent** of the release |
 | MuJoCo, USD tools, agent worker | `.mujoco-venv/`, `tools/scene-usd/`, `bin/node` and `runtime/dozo/assistant/runtime/dist/ra-worker.mjs` |
 | World transfer tools | `tools/world_transfer/<revision>/` under the **parent** of the release |
 | Site identities, experiments and releases | `configs/project/site.local.json`, `var/dozo/`, `var/runs/`, `var/dozo/releases/simulation.json` |
 | Maintenance records | The private journal path printed by deploy, by default `dozo-backups/release-*/` beside the release |
 
-For the private handoff record the Git revision, role, path, actual versions (`runtime/.venv/bin/python -m pip list`, `bin/node --version`), release receipt, journal path, HTTPS origin, three unit states and features actually exercised. Use the model-specific guides for training or simulator acceptance.
+For the private handoff record the Git revision, role, path, actual versions (`uv pip list --python runtime/.venv/bin/python`, `bin/node --version`), release receipt, journal path, HTTPS origin, three unit states and features actually exercised. Use the model-specific guides for training or simulator acceptance.
 
 ## 5. Diagnose and retry
 

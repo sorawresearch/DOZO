@@ -202,10 +202,14 @@ export function SceneCheckpoint({
 export function PolicyResult({ run }: { run: SceneRun }) {
   const m = run.metrics;
   const outcome = policyOutcome(run);
+  // A grasp run's lift and contact are shown with their thresholds in the Grasp score card.
+  const grasp = run.task_id === graspTask;
   const cells: [string, number | undefined, string, number][] = [
-    ["Minimum held lift", m?.minimum_hold_lift_mm, " mm", 1],
-    ["Bilateral contact fraction", m?.bilateral_hold_fraction, "", 3],
-    ["Held table contacts", m?.table_contact_steps, " steps", 0],
+    ...(grasp ? [] : [
+      ["Minimum held lift", m?.minimum_hold_lift_mm, " mm", 1],
+      ["Bilateral contact fraction", m?.bilateral_hold_fraction, "", 3],
+      ["Held table contacts", m?.table_contact_steps, " steps", 0],
+    ] as [string, number | undefined, string, number][]),
     ["Hold duration", m?.hold_seconds, " s", 2],
     ["Policy steps", m?.policy_steps, "", 0],
     ["Mean inference", m?.mean_inference_ms, " ms", 0],
@@ -213,7 +217,7 @@ export function PolicyResult({ run }: { run: SceneRun }) {
     ["Mean tracking error", m?.mean_tracking_error_m, " m", 3],
     ["Maximum excursion", m?.max_excursion_m, " m", 3],
   ];
-  if (run.task_id !== graspTask) {
+  if (!grasp) {
     cells.push(
       ["Left excursion", m?.left_excursion_m, " m", 3],
       ["Return error", m?.return_error_m, " m", 3],
@@ -226,9 +230,6 @@ export function PolicyResult({ run }: { run: SceneRun }) {
         {outcome && <StatusBadge status={m?.task_success == null ? "unfinalized" : (run.mode === "control" ? !m.task_success : m.task_success) ? "completed" : "failed"} label={outcome} />}
       </header>
       {run.instruction && <p>{run.instruction}</p>}
-      {run.task_id === graspTask && (run.state === "running" || run.state === "starting") && (
-        <p className="label">Lift and contact measurements appear after the final hold.</p>
-      )}
       <dl className="studio-facts">
         {cells
           .filter(([, v]) => typeof v === "number" && Number.isFinite(v))

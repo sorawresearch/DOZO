@@ -11,6 +11,8 @@ import sys
 import tempfile
 import tomllib
 
+from deploy_project import uv_command  # Installed beside this script in deploy/.
+
 
 def reviewed_entry(dist, group, runtime_id, target, source):
     """Check the entry point and executable bytes before allowing a metadata-only reinstall."""
@@ -73,13 +75,13 @@ def install(source, profile, *, verify_only):
                 inputs.extend(["setup.cfg", "LICENSE"])
             for path in inputs:
                 shutil.copyfile(source / path, build / path)
-            args = [sys.executable, "-m", "pip", "--disable-pip-version-check", "--no-input"]
-            subprocess.run([*args, "wheel", "--no-cache-dir", "--no-index", "--no-deps", "--no-build-isolation",
-                            "--wheel-dir", work, str(build)], check=True,
-                           env={**os.environ, "SOURCE_DATE_EPOCH": "315532800"})
+            uv, env = uv_command(), {**os.environ, "UV_NO_CONFIG": "1", "SOURCE_DATE_EPOCH": "315532800"}
+            subprocess.run([uv, "build", "--quiet", "--wheel", "--no-build-isolation", "--no-index", "--python", sys.executable,
+                            "--out-dir", work, str(build)], check=True, env=env)
             [wheel] = Path(work).glob("*.whl")
-            reinstall = ["--force-reinstall"] if repair_license else []
-            subprocess.run([*args, "install", "--no-index", "--no-deps", *reinstall, str(wheel)], check=True)
+            reinstall = ["--reinstall"] if repair_license else []
+            subprocess.run([uv, "pip", "install", "--quiet", "--python", sys.executable, "--no-index", "--no-deps",
+                            *reinstall, str(wheel)], check=True, env=env)
         invalidate_caches()
         dist = metadata.distribution(name)
         if dist.version != version:

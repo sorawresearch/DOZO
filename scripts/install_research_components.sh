@@ -6,10 +6,18 @@ physical=$2
 mode=${3:-install}
 [[ "$mode" == install || "$mode" == check ]] || exit 2
 cd "$candidate"
-export PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_INPUT=1
+export PYTHONDONTWRITEBYTECODE=1 UV_NO_CONFIG=1 UV_NO_PROGRESS=1
 python=$candidate/runtime/.venv/bin/python
-system_python=/usr/bin/python3
-host_python=${DOZO_PYTHON:-$system_python}
+system_python=/usr/bin/python3  # Runs the release's stdlib-only maintenance scripts; never hosts an environment.
+# uv owns every interpreter and environment. Its Pythons live beside the release, outside /home,
+# so the sandboxed Studio service can read the interpreter behind .mujoco-venv.
+uv=${DOZO_UV:-$(command -v uv || echo "$HOME/.local/bin/uv")}
+[[ -x "$uv" ]] || { echo "Install uv for this account (https://docs.astral.sh/uv/) or set DOZO_UV." >&2; exit 1; }
+export DOZO_UV=$uv  # The world-transfer installer below uses the same uv.
+export UV_PYTHON_INSTALL_DIR=${UV_PYTHON_INSTALL_DIR:-$(dirname "$physical")/dozo-python}
+python_request=${DOZO_PYTHON:-3.12}
+if [[ "$mode" == install ]]; then "$uv" python install --quiet "$python_request" >&2; fi
+host_python=$("$uv" python find --managed-python "$python_request") || { echo "uv has no Python $python_request in $UV_PYTHON_INSTALL_DIR." >&2; exit 1; }
 for parent in "$candidate/runtime" "$candidate/runtime/.venv" "$candidate/bin" "$candidate/tools"; do
   if [[ -L "$parent" ]] || { [[ -e "$parent" ]] && [[ "$(realpath "$parent")" != "$parent" ]]; }; then
     echo "An environment parent resolves outside the research candidate: $parent" >&2; exit 1
@@ -17,7 +25,7 @@ for parent in "$candidate/runtime" "$candidate/runtime/.venv" "$candidate/bin" "
 done
 if [[ ! -x "$python" ]]; then
   [[ "$mode" == install ]] || exit 1
-  "$host_python" -m venv "$candidate/runtime/.venv"
+  "$uv" venv --quiet --python "$host_python" "$candidate/runtime/.venv"
 fi
 "$python" -I - "$candidate/runtime/.venv" <<'PYTHON'
 from pathlib import Path
@@ -28,7 +36,7 @@ if Path(sys.prefix).resolve() != expected or not Path(sysconfig.get_path("pureli
 PYTHON
 # Development and deployed research workers use the same direct dependency pins.
 if [[ "$mode" == install ]]; then
-  "$python" -I -m pip install -r "$candidate/deploy/research-requirements.txt"
+  "$uv" pip install --quiet --python "$python" -r "$candidate/deploy/research-requirements.txt"
 else
   "$python" -B - "$candidate/deploy/access-requirements.txt" "$candidate/deploy/research-requirements.txt" <<'PYTHON'
 from importlib.metadata import version
@@ -61,12 +69,11 @@ PY
   local fresh
   mkdir -p "$(dirname "$envdir")"
   fresh=$(mktemp -d "$(dirname "$envdir")/.dozo-env.XXXXXXXX")
-  # A minimal Ubuntu interpreter can create an isolated venv without ensurepip.
-  # The release-owned pip resolves wheels for the target interpreter and installs only into it.
-  "$interpreter" -m venv --without-pip "$fresh"
-  "$python" -m pip --python "$fresh/bin/python" install -r "$lock"
+  # uv resolves wheels for the target interpreter and installs only into the fresh environment.
+  "$uv" venv --quiet --python "$interpreter" "$fresh"
+  "$uv" pip install --quiet --python "$fresh/bin/python" -r "$lock"
   "$fresh/bin/python" -B -c "$probe"
-  # pip and venv generate console scripts containing the absolute build directory.
+  # Console scripts and activation files contain the absolute build directory.
   "$system_python" "$candidate/deploy/deploy_project.py" _rebase-venv "$fresh" "$fresh" "$physical/$rel"
   if [[ -e "$envdir" || -L "$envdir" ]]; then mv -T -- "$envdir" "$fresh.previous"; fi
   if [[ "$rel" == .mujoco-venv ]]; then chmod 755 "$fresh"; fi  # DynamicUser runs Studio.
@@ -74,7 +81,7 @@ PY
   if [[ -e "$fresh.previous" || -L "$fresh.previous" ]]; then rm -rf -- "$fresh.previous"; fi
 }
 install_locked_env .mujoco-venv "$host_python" "$candidate/mujoco/requirements.lock.txt" 'import sys; sys.path.insert(0, "mujoco"); import studio; assert studio.mj.MjModel.from_xml_string("<mujoco/>").nq == 0'
-install_locked_env tools/scene-usd "$system_python" "$candidate/runtime/dozo/scenes/requirements.lock.txt" 'from pxr import Usd; import PIL, numpy, cv2; assert hasattr(cv2.aruco, "CharucoDetector")'
+install_locked_env tools/scene-usd "$host_python" "$candidate/runtime/dozo/scenes/requirements.lock.txt" 'from pxr import Usd; import PIL, numpy, cv2; assert hasattr(cv2.aruco, "CharucoDetector")'
 
 node_supported() {
   local version

@@ -114,6 +114,27 @@ The research gateway reads `configs/project/hardware-library.json` when it first
 
 Packages are stored in `var/dozo/hardware/packages/<sha256>` and source file listings, cached per commit, in `var/dozo/hardware/sources`. Library entries live in the accounts database next to the hardware registry. [Using the library](handbook/workcell.en.md#keep-a-hardware-library)
 
+<a id="compute-settings"></a>
+
+## Compute settings
+
+The research gateway reads `configs/project/compute.json` when Compute is first opened. Restart the gateway to apply a change. Registered machines, their keys and rules are kept in `var/dozo/compute/registry.sqlite3`; changing a setting keeps them. [Monitor compute and add machines](compute.en.md)
+
+| Parameters | Defaults and example |
+| --- | --- |
+| `heartbeat_s` | Seconds between agent reports and Simulation Computer readings. Default 2. Agents read the value from each reply, so a change reaches them without reinstalling. |
+| `offline_after_s` | Seconds without a report before a machine shows **Not answering**. Default 60. |
+| `join_code_ttl_s` | Lifetime of a join code in seconds. Default 900 (15 minutes). A code works once. |
+| `history_minutes` | Per-minute history kept in memory for each machine. Default 1440 (one day). |
+| `max_machines`, `max_request_bytes`, `max_processes` | At most 32 registered machines, 65 536 bytes per agent request and 64 GPU processes per report. |
+| `recent_jobs_h` | Hours a finished job stays in **Queue**. Default 24. |
+| `job_silence_s` | Seconds a study run placed on a registered machine may go without a report before it ends as `supervisor_lost`. Default 120. Applies to runs placed after the change. |
+| `max_upload_bytes` | Largest single file an agent may upload from a placed study run. Default 4 294 967 296 (4 GiB). |
+| `scheduled` | Kinds of work DOZO places on registered machines. Default `["studies"]`. Other kinds in `accepts` are recorded for planning. |
+| `night_window` | When **Nights and weekends** machines take new runs, in the gateway's local time. Default `{"start_hour": 20, "end_hour": 8, "weekends": true}`, which spans midnight. Hours are 0 to 23 and differ. Runs already placed continue outside the window. |
+| `local_disks` | Paths whose disk use the Simulation Computer reports, for example `["/", "/lab"]`. |
+| `kinds`, `accepts` | The machine kinds and kinds of work offered in **Add a machine**. |
+
 <a id="arena-import-settings"></a>
 
 ## Arena import settings

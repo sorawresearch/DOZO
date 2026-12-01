@@ -204,6 +204,8 @@ if __name__ == "__main__":
             suites = ("hardware-library.mjs",)
         elif "--errors-only" in sys.argv:
             suites = ("error-pages.mjs",)
+        elif "--compute-only" in sys.argv:
+            suites = ("compute.mjs",)
         elif "--listener-only" in sys.argv:
             suites = ("listener.mjs",)
         elif "--accounts-only" in sys.argv:
@@ -211,7 +213,7 @@ if __name__ == "__main__":
         else:
             # The listener workflow rebinds the fixture endpoint and must run last.
             suites = ("world-transfer.mjs", "handbook.mjs", "direct-entry.mjs", "host-history.mjs", "chart-stream.mjs", "workcell-updates.mjs", "settings.mjs", "notifications.mjs", "arm-layers.mjs", "calibration-controls.mjs",
-                      *account_suites, "retained-operations.mjs", "hardware-inventory.mjs", "hardware-library.mjs", "error-pages.mjs", "integrations.mjs", "device-admission.mjs", "hardware-instances.mjs", "hardware-library-resilience.mjs", "spatial-device-monitoring.mjs", "listener.mjs")
+                      *account_suites, "retained-operations.mjs", "hardware-inventory.mjs", "hardware-library.mjs", "error-pages.mjs", "integrations.mjs", "device-admission.mjs", "hardware-instances.mjs", "hardware-library-resilience.mjs", "spatial-device-monitoring.mjs", "compute.mjs", "listener.mjs")
         # The hardware library suite uploads the shipped RoArm-M3 description as a model archive.
         archive = root / "roarm-m3.zip"
         with zipfile.ZipFile(archive, "w") as bundle:

@@ -1,0 +1,526 @@
+"""Compute: every machine that runs DOZO work, what each job holds, and registration of new machines.
+
+Session routes (signed-in members; changes need a platform administrator):
+  GET  /api/compute/state                 machines with their latest sample, and the jobs of every queue
+  GET  /api/compute/machines/<id>/history per-minute history of the last day
+  POST /api/compute/machines              create_join · update · pause · remove · hold
+Machine routes (no browser session; the machine key or a join code):
+  GET  /api/compute/agent.py              the agent script
+  GET  /api/compute/agent/ca.pem          the gateway's public release CA, when it uses one
+  POST /api/compute/agent/join            exchange a one-time code for a machine key
+  POST /api/compute/agent/heartbeat       report a sample; the reply lists study runs placed on the machine
+  POST /api/compute/agent/jobs/<run>/start|report|finish     run a placed study phase
+  PUT  /api/compute/agent/jobs/<run>/files/<name>            upload one file the recipe wrote (X-Content-SHA256)
+  GET  /api/compute/agent/jobs/<run>/parents/<phase>/<name>  a pinned file of a parent run, verified
+  GET  /api/compute/agent/code/<sha256>.tar.gz               the code bundle a run names
+"""
+from collections import Counter
+import gzip
+import hashlib
+from importlib.machinery import PathFinder
+import io
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import ssl
+import sys
+import tarfile
+import threading
+import time
+
+from access_capabilities import effective_access
+from auth_routes import session_token
+from json_request import request_body
+from dozo.compute import agent
+from dozo.compute.registry import LOCAL, Conflict, Registry
+from dozo.core.paths import CONFIG_DIR, PACKAGE_ROOT
+from dozo.core.research_config import ConfigChanged, research_config
+from dozo.data.integrity import IntegrityError, verified_copy
+from workbench_http import send_file
+
+ACTION = "compute"
+HISTORY = re.compile(r"/api/compute/machines/([a-z0-9][a-z0-9-]{0,47})/history\Z")
+JOB = re.compile(r"/api/compute/agent/jobs/(study-run-[0-9a-f]{32})/(?:(start|report|finish)|files/(.+)|parents/([a-z0-9][a-z0-9_-]{0,47})/(.+))\Z")
+CODE = re.compile(r"/api/compute/agent/code/([0-9a-f]{64})\.tar\.gz\Z")
+JOBS_AGENT = (0, 2)  # Agents from this version run placed study phases.
+SECRET = re.compile(r"secret|credential|token|password|private|\.local\.", re.I)
+_bundles = {}
+_lock = threading.Lock()
+
+
+def registry(server):
+    """One registry per gateway, with a background sampler for the Simulation Computer itself."""
+    with _lock:
+        reg = getattr(server, "compute_registry", None)
+        if reg is None:
+            reg = server.compute_registry = Registry(server.launch_root)
+            reg.local_hardware = agent.hardware()
+            sampler = agent.Sampler(tuple(reg.config["local_disks"]))
+
+            def listening():
+                try:
+                    return server.socket.fileno() != -1
+                except (AttributeError, OSError):
+                    return False
+
+            def loop():
+                # A listener rebind closes the socket for a moment; a gateway closed for three readings has stopped.
+                missed = 0
+                while missed < 3:
+                    missed = 0 if listening() else missed + 1
+                    if not missed:
+                        try:
+                            reg.record(LOCAL, sampler.sample())
+                        except Exception:  # A failed reading must not stop later ones.
+                            pass
+                    time.sleep(reg.config["heartbeat_s"])
+
+            if listening():
+                threading.Thread(target=loop, daemon=True, name="compute-local-sampler").start()
+        return reg
+
+
+def _status(sample, config, paused=False):
+    if sample is None or time.time() - sample["time"] > config["offline_after_s"]:
+        return "offline"
+    return "paused" if paused else "online"
+
+
+def machines(reg, admin):
+    local = reg.latest(LOCAL)
+    rows = [{"id": LOCAL, "name": "Simulation Computer", "kind": "server", "builtin": True, "status": _status(local, reg.config),
+             "hardware": reg.local_hardware, "sample": local, "rules": {"accepts": ["training", "studies", "simulation"], "workspaces": "all",
+             "max_jobs": 1, "keep_free_gb": 0, "availability": "always", "note": "Runs this gateway."}, "paused": False, "revision": None,
+             "created_by": None, "created_at": None, "last_seen": local["time"] if local else None}]
+    for m in reg.machines():
+        sample = reg.latest(m["id"])
+        rows.append({**m, "builtin": False, "status": _status(sample, reg.config, m["paused"]), "sample": sample,
+                     "last_seen": sample["time"] if sample else m["last_seen"], "created_by": m["created_by"] if admin else None})
+    return rows
+
+
+def _recent(ts, hours):
+    return ts is not None and time.time() - ts < hours * 3600
+
+
+def jobs(root, config):
+    """Every queue's active and recent jobs, each with where it runs and what it asked for."""
+    root, out, hours = Path(root), [], config["recent_jobs_h"]
+    try:
+        from dozo.robot_learning.evaluation import study_registry, study_runs
+        studies = study_registry.registry()[0]
+        folder = study_runs.directory(root)
+        for path in folder.glob("study-run-*/job.json") if folder.is_dir() else []:
+            if not study_runs.RUN_ID.fullmatch(path.parent.name) or path.parent.is_symlink():
+                continue
+            try:
+                row = study_runs.status(path.parent)
+            except (OSError, ValueError, KeyError):
+                continue
+            if row["state"] not in study_runs.ACTIVE and not _recent(row.get("finished_at"), hours):
+                continue
+            entry = studies.get(row["study_id"], {})
+            phase = next((p["title"] for p in entry.get("phases", []) if p["id"] == row["phase"]), row["phase"])
+            progress = study_runs.read_progress(path.parent) if row["state"] == "running" else None
+            out.append({"id": row["id"], "source": "study", "kind": "Study", "title": f'{row.get("title") or row["study_id"]} · {phase}',
+                        "workspace": row["workspace"], "owner": row.get("actor"), "state": row["state"], "created_at": row["created_at"],
+                        "started_at": row.get("started_at"), "finished_at": row.get("finished_at"), "progress": progress,
+                        "requests": {"gpus": 1 if row.get("needs_gpu") else 0, "note": "GPU" if row.get("needs_gpu") else "CPU only, GPU hidden"},
+                        "machine": (row.get("remote") or {}).get("machine") or LOCAL, "gpu_index": None, "href": f"?run={row['id']}#studies"})
+    except ImportError:
+        pass  # Studies are not installed in this release.
+    vla = root / "var/dozo/vla/runs"
+    if vla.is_dir():
+        from dozo.training import vla_runs
+        for folder in vla.iterdir():
+            try:
+                item = vla_runs.record(folder)
+            except Exception:  # An unreadable run must not hide the others.
+                continue
+            if item["state"] not in vla_runs.ACTIVE and not _recent(item.get("updated_at"), hours):
+                continue
+            indices = item.get("gpu_indices") or ([item["gpu_index"]] if item.get("gpu_index") is not None else [])
+            out.append({"id": item["id"], "source": "vla", "kind": "Benchmark" if item.get("kind") == "benchmark" else "Training",
+                        "title": item.get("label") or item["id"], "workspace": item.get("workspace"), "owner": item.get("owner"),
+                        "state": "running" if item["state"] in vla_runs.ACTIVE else item["state"], "created_at": item.get("created_at"),
+                        "started_at": item.get("started_at"), "finished_at": item.get("updated_at") if item["state"] not in vla_runs.ACTIVE else None,
+                        "progress": None, "requests": {"gpus": max(1, len(indices)), "note": None}, "machine": LOCAL,
+                        "gpu_index": indices[0] if indices else None, "href": f"?view=runs&job={item['id']}#training"})
+    try:
+        from dozo.training.queue import TrainingQueue
+        for row in TrainingQueue(root).jobs(limit=50):
+            if row["state"] not in ("queued", "running") and not _recent(row.get("updated_at"), hours):
+                continue
+            out.append({"id": row["id"], "source": "training", "kind": "Training", "title": f'Train {row.get("recipe") or "model"} · {row["epochs"]} epochs',
+                        "workspace": None, "owner": None, "state": row["state"], "created_at": row["created_at"], "started_at": None,
+                        "finished_at": row.get("updated_at") if row["state"] not in ("queued", "running") else None,
+                        "progress": {"stage": "Epoch", "done": row.get("epoch") or 0, "total": row["epochs"]} if row["state"] == "running" else None,
+                        "requests": {"gpus": 0 if row.get("compute_device") == "CPU" else 1, "note": row.get("compute_device")}, "machine": LOCAL,
+                        "gpu_index": row.get("gpu_index"), "href": f"?view=runs&job={row['id']}#training"})
+    except Exception:  # The training queue is optional on a fresh installation.
+        pass
+    try:
+        from workbench_runs import current_job
+        job, active, unidentified = current_job(root)
+        if active or unidentified:
+            out.append({"id": job.get("id") or "simulation", "source": "simulation", "kind": "Simulation", "title": job.get("label") or "Simulation run",
+                        "workspace": job.get("workspace"), "owner": job.get("user"), "state": "running", "created_at": job.get("started_at") or job.get("created"),
+                        "started_at": job.get("started_at"), "finished_at": None, "progress": None,
+                        "requests": {"gpus": 1, "note": "exclusive GPU lease"}, "machine": LOCAL, "gpu_index": None, "href": "#runs"})
+    except (OSError, ValueError, KeyError, ImportError):
+        pass
+    order = {"running": 0, "starting": 0, "queued": 1}
+    out.sort(key=lambda j: (order.get(j["state"], 2), -(j.get("created_at") or 0)))
+    position = 0
+    for j in out:
+        if j["state"] == "queued":
+            position += 1
+            j["position"] = position
+    return out
+
+
+def _version(text):
+    try:
+        return tuple(int(x) for x in str(text).split(".")[:2])
+    except ValueError:
+        return (0, 0)
+
+
+def in_night_window(config, now=None):
+    """Whether a machine marked for nights and weekends may take new work now, in the gateway's local time."""
+    window, moment = config["night_window"], time.localtime(now)
+    if window["weekends"] and moment.tm_wday >= 5:
+        return True
+    start, end, hour = window["start_hour"], window["end_hour"], moment.tm_hour
+    return start <= hour < end if start < end else hour >= start or hour < end
+
+
+def candidates(server, workspace, needs_gpu, job_rows=None, gpu_memory_gb=None, now=None):
+    """Every registered machine, with whether a study run of this workspace can be placed on it now and why not.
+
+    `available` allows choosing the machine by name; `auto` also allows "any free machine". A machine kept
+    for manual use takes runs only when chosen by name. GPU memory is what the fullest-free GPU has left after
+    the machine's per-GPU reserve.
+    """
+    reg = registry(server)
+    hold, config = reg.hold()["on"], reg.config
+    rows = job_rows if job_rows is not None else jobs(server.launch_root, config)
+    active = Counter(j["machine"] for j in rows if j["state"] in ("queued", "running", "starting"))
+    window = config["night_window"]
+    out = []
+    for m in reg.machines():
+        sample, rules = reg.latest(m["id"]), m["rules"]
+        gpus = (sample or {}).get("gpus") or []
+        status = _status(sample, config, m["paused"])
+        reserve = rules["keep_free_gb"] * 2**30
+        free = [max(0, (g.get("memory_total") or 0) - (g.get("memory_used") or 0) - reserve) for g in gpus]
+        best = max(free, default=0)
+        need = (gpu_memory_gb or 0) * 2**30
+        reason = ("New jobs are held on every machine." if hold else
+                  "Not answering." if status == "offline" else
+                  "Not taking new jobs." if status == "paused" else
+                  "Not set up for studies." if "studies" not in rules["accepts"] else
+                  "Not open to this workspace." if rules["workspaces"] != "all" and workspace not in rules["workspaces"] else
+                  "Has no GPU." if needs_gpu and not gpus else
+                  "Update the agent to run studies." if _version((m["hardware"] or {}).get("agent")) < JOBS_AGENT else
+                  f"Already running {active[m['id']]} of {rules['max_jobs']} jobs." if active[m["id"]] >= rules["max_jobs"] else
+                  (f"Available nights{' and weekends' if window['weekends'] else ''} "
+                   f"({window['start_hour']:02d}:00–{window['end_hour']:02d}:00).")
+                  if rules["availability"] == "nights" and not in_night_window(config, now) else
+                  f"Needs {gpu_memory_gb:g} GB free on one GPU; {best / 2**30:.1f} GB is free after the {rules['keep_free_gb']:g} GB reserve."
+                  if needs_gpu and need and best < need else
+                  f"No GPU memory is free after the {rules['keep_free_gb']:g} GB reserve." if needs_gpu and best <= 0 else None)
+        load = sum(g.get("util") or 0 for g in gpus) / len(gpus) if gpus else 0
+        out.append({"id": m["id"], "name": m["name"], "kind": m["kind"], "gpus": len(gpus), "active": active[m["id"]],
+                    "max_jobs": rules["max_jobs"], "load": round(load, 1), "availability": rules["availability"],
+                    "gpu_free_gb": round(best / 2**30, 1),
+                    "gpu_memory": [{"index": g.get("index"), "used_gb": round((g.get("memory_used") or 0) / 2**30, 1),
+                                    "total_gb": round((g.get("memory_total") or 0) / 2**30, 1)} for g in gpus],
+                    "available": reason is None, "auto": reason is None and rules["availability"] != "manual", "reason": reason})
+    return out
+
+
+def place(server, workspace, entry, choice):
+    """Choose the machine for a study run: a named one, or with "auto" the least busy one that can take it."""
+    rows = candidates(server, workspace, entry["needs_gpu"], gpu_memory_gb=entry.get("gpu_memory_gb"))
+    if choice == "auto":
+        ready = sorted((r for r in rows if r["auto"]), key=lambda r: (r["active"] / r["max_jobs"], r["load"], -r["gpu_free_gb"]))
+        if not ready:
+            raise ValueError("No registered machine can take this run now. Run it on the Simulation Computer or try later.")
+        chosen = ready[0]
+    else:
+        chosen = next((r for r in rows if r["id"] == choice), None)
+        if chosen is None:
+            raise ValueError("That machine is not registered.")
+        if not chosen["available"]:
+            raise ValueError(f"{chosen['name']} cannot take this run: {chosen['reason']}")
+    return {"machine": chosen["id"], "silence_s": registry(server).config["job_silence_s"]}
+
+
+def bundle(root, module):
+    """A deterministic archive of the code a study recipe runs: the dozo package, the recipe's package and configs.
+
+    Only Python sources and JSON travel; names that look like credentials or local overrides are left out.
+    Returns the SHA-256 and size of the archive, cached under var/dozo/compute/code.
+    """
+    from dozo.robot_learning.evaluation import study_runs
+    top = module.split(".")[0]
+    revision = study_runs.code_revision()
+    key = (top, revision["revision"]) if revision and not revision["dirty"] else None
+    cache = Path(root) / "var/dozo/compute/code"
+    if key in _bundles and (cache / f"{_bundles[key]['sha256']}.tar.gz").is_file():
+        return _bundles[key]
+    sources = [("dozo", PACKAGE_ROOT / "dozo"), ("configs", CONFIG_DIR)]
+    if top != "dozo":
+        search = [str(PACKAGE_ROOT), *filter(None, os.environ.get("PYTHONPATH", "").split(os.pathsep)), *sys.path]
+        spec = PathFinder.find_spec(top, search)
+        if spec is None or not spec.origin or spec.origin in ("built-in", "frozen"):
+            raise ValueError(f"The recipe module {module} is not installed on the gateway.")
+        origin = Path(spec.origin)
+        sources.append((top, origin.parent) if spec.submodule_search_locations else (origin.name, origin))
+    files = []
+    for name, path in sources:
+        if path.is_file():
+            files.append((name, path))
+            continue
+        for f in sorted(path.rglob("*")):
+            parts = f.relative_to(path).parts
+            if (f.suffix in (".py", ".json") and f.is_file() and not f.is_symlink() and not SECRET.search(f.name)
+                    and not any(x.startswith(".") or x in ("__pycache__", "node_modules") for x in parts)):
+                files.append((f"{name}/{f.relative_to(path).as_posix()}", f))
+    buffer = io.BytesIO()
+    with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as packed, tarfile.open(fileobj=packed, mode="w", format=tarfile.GNU_FORMAT) as tar:
+        for name, path in files:
+            data = path.read_bytes()
+            info = tarfile.TarInfo(name)
+            info.size, info.mode, info.mtime = len(data), 0o644, 0
+            tar.addfile(info, io.BytesIO(data))
+    data = buffer.getvalue()
+    result = {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+    cache.mkdir(parents=True, exist_ok=True)
+    target = cache / f"{result['sha256']}.tar.gz"
+    if not target.is_file():
+        partial = cache / f".{result['sha256']}.{os.getpid()}-{threading.get_ident()}"
+        partial.write_bytes(data)
+        os.replace(partial, target)
+    if key:
+        _bundles[key] = result
+    return result
+
+
+def redact(rows, actor):
+    """Another workspace's job shows its kind, state and the resources it holds, not its name or owner."""
+    if actor.get("admin"):
+        return rows
+    mine = actor.get("workspace")
+    return [j if j.get("workspace") in (None, mine) else {**j, "title": "Job in another workspace", "owner": None, "id": None, "href": None, "workspace": "other"}
+            for j in rows]
+
+
+def attach_processes(machine_rows, job_rows):
+    """Name the local GPU processes that belong to a known job, by the run ID in their command line."""
+    ids = [j["id"] for j in job_rows if j["state"] in ("running", "starting") and j.get("id")]
+    for m in machine_rows:
+        if m["id"] != LOCAL or not m["sample"]:
+            continue
+        for p in m["sample"]["processes"]:
+            try:
+                cmd = Path(f"/proc/{p['pid']}/cmdline").read_bytes().decode(errors="replace")
+            except OSError:
+                continue
+            p["job"] = next((i for i in ids if i in cmd), None)
+
+
+def _principal(h):
+    with h.server.accounts.transaction(write=False) as db:
+        actor = h.server.accounts._principal(db, session_token(h), touch=False)
+    if not actor or not actor.get("workspace") and not actor.get("admin"):
+        raise PermissionError("Sign in with a workspace to see compute.")
+    return actor
+
+
+def serve(h, path, actor):
+    reg = registry(h.server)
+    try:
+        current = _principal(h)
+        if current["user"] != actor["user"]:
+            raise PermissionError("Sign in again.")
+        admin = bool(current.get("admin"))
+        if path == "/api/compute/state" and h.command in ("GET", "HEAD"):
+            rows = machines(reg, admin)
+            job_rows = jobs(h.server.launch_root, reg.config)
+            attach_processes(rows, job_rows)
+            authority = gateway_ca(h.server.launch_root)
+            return h.json_reply(200, {"machines": rows, "jobs": redact(job_rows, current), "can_manage": admin, "now": time.time(), "hold": reg.hold(),
+                                      "ca_fingerprint": authority["fingerprint"] if authority else None,
+                                      "config": {k: reg.config[k] for k in ("heartbeat_s", "offline_after_s", "join_code_ttl_s", "kinds", "accepts",
+                                                                            "scheduled", "night_window")}})
+        match = HISTORY.fullmatch(path)
+        if match and h.command in ("GET", "HEAD"):
+            return h.json_reply(200, {"machine": match.group(1), "points": reg.series(match.group(1))})
+        if path == "/api/compute/machines" and h.command == "POST":
+            if h.headers.get("X-Workcell-Action") != ACTION:
+                return h.json_reply(403, {"error": "Use the Compute page to change machines."})
+            if not admin:
+                raise PermissionError("Platform administrator access is required to change machines.")
+            body = request_body(h, reg.config["max_request_bytes"])
+            action = body.get("action")
+            if action == "create_join":
+                if set(body) - {"action", "name", "kind", "rules"}:
+                    raise ValueError("Unexpected fields.")
+                result = reg.create_join(current["user"], body.get("name"), body.get("kind"), body.get("rules", {}))
+            elif action in ("update", "pause"):
+                if body.get("id") == LOCAL:
+                    raise ValueError("The Simulation Computer is managed by its deployment.")
+                if action == "update" and set(body) - {"action", "id", "revision", "name", "rules"}:
+                    raise ValueError("Unexpected fields.")
+                if action == "pause" and (set(body) != {"action", "id", "revision", "paused"} or type(body["paused"]) is not bool):
+                    raise ValueError("Send the machine, its revision and paused true or false.")
+                reg.change(body.get("id"), body.get("revision"), name=body.get("name"), rules=body.get("rules"), paused=body.get("paused"))
+                result = {}
+            elif action == "hold":
+                if set(body) != {"action", "hold"}:
+                    raise ValueError("Send hold true or false.")
+                reg.set_hold(current["user"], body["hold"])
+                result = {"hold": reg.hold()}
+            elif action == "remove":
+                if set(body) != {"action", "id", "confirmation"}:
+                    raise ValueError("Send the machine and its ID as confirmation.")
+                reg.remove(body["id"], body["confirmation"])
+                result = {}
+            else:
+                raise ValueError("Unknown compute action.")
+            with h.server.accounts.transaction() as db:
+                h.server.accounts._audit(db, current["user"], "compute_" + action, str(body.get("id") or body.get("name") or body.get("hold")))
+            return h.json_reply(200, {**result, "machines": machines(reg, True)})
+        return h.json_reply(404 if h.command in ("GET", "HEAD") else 405, {"error": "Unknown compute route."})
+    except KeyError:
+        return h.json_reply(404, {"error": "This machine is not registered."})
+    except PermissionError as error:
+        return h.json_reply(403, {"error": str(error)})
+    except Conflict as error:
+        return h.json_reply(409, {"error": str(error)})
+    except (ValueError, TypeError) as error:
+        return h.json_reply(400, {"error": str(error)})
+    except (OSError, sqlite3.Error):
+        return h.json_reply(503, {"error": "Compute records are unavailable."})
+
+
+def serve_agent(h, path):
+    """Requests from machines: never with a browser cookie or origin."""
+    if h.headers.get("Origin") or h.headers.get("Cookie"):
+        return h.json_reply(403, {"error": "Machine routes do not accept browser requests."})
+    if getattr(h.server, "gateway_role", None) != "research":
+        return h.json_reply(404, {"error": "Unknown research route."})
+    if not isinstance(h.connection, ssl.SSLSocket) and h.server.server_address[0] not in ("127.0.0.1", "::1"):
+        # Keys travel in headers: accept them over TLS, or on loopback through an SSH tunnel.
+        return h.json_reply(403, {"error": "Use the HTTPS research endpoint or an SSH tunnel to it."})
+    if path == "/api/compute/agent.py" and h.command in ("GET", "HEAD"):
+        return send_file(h, Path(agent.__file__), mime="text/x-python; charset=utf-8")
+    if path == "/api/compute/agent/ca.pem" and h.command in ("GET", "HEAD"):
+        authority = gateway_ca(h.server.launch_root)
+        if authority is None:
+            return h.json_reply(404, {"error": "This gateway uses a publicly trusted certificate."})
+        return send_file(h, authority["path"], mime="application/x-pem-file")
+    reg = registry(h.server)
+    try:
+        if JOB.fullmatch(path) or CODE.fullmatch(path):
+            return _serve_job(h, reg, path)
+        if h.command != "POST":
+            return h.json_reply(405, {"error": "Use POST."})
+        body = request_body(h, reg.config["max_request_bytes"])
+        if path == "/api/compute/agent/join":
+            if set(body) - {"code", "hardware"}:
+                raise ValueError("Send the join code and the hardware.")
+            result = reg.join(body.get("code"), body.get("hardware"))
+            with h.server.accounts.transaction() as db:
+                h.server.accounts._audit(db, "machine", "compute_join", result["machine"])
+            return h.json_reply(200, result)
+        if path == "/api/compute/agent/heartbeat":
+            reply = reg.heartbeat(_key(h), body)
+            from dozo.robot_learning.evaluation import study_runs
+            reply["jobs"] = study_runs.remote_assignments(h.server.launch_root, reply["machine"])
+            return h.json_reply(200, reply)
+        return h.json_reply(404, {"error": "Unknown machine route."})
+    except PermissionError as error:
+        return h.json_reply(401, {"error": str(error)})
+    except Conflict as error:
+        return h.json_reply(409, {"error": str(error)})
+    except (ValueError, TypeError) as error:
+        return h.json_reply(400, {"error": str(error)})
+    except (OSError, sqlite3.Error):
+        return h.json_reply(503, {"error": "Compute records are unavailable."})
+
+
+def gateway_ca(root):
+    """The release CA a new machine must trust, with its SHA-256 fingerprint, or None for a provided certificate."""
+    try:
+        from lab_tls import ingress
+        if ingress(root)[0]["mode"] != "release_ca":
+            return None
+    except (OSError, ValueError, KeyError):
+        return None
+    path = Path(root) / "var/dozo/private/pki/authority/root.crt"
+    if not path.is_file():
+        return None
+    der = ssl.PEM_cert_to_DER_cert(path.read_text())
+    digest = hashlib.sha256(der).hexdigest().upper()
+    return {"path": path, "fingerprint": ":".join(digest[i:i + 2] for i in range(0, 64, 2))}
+
+
+def _key(h):
+    auth = h.headers.get("Authorization", "")
+    return auth[7:] if auth.startswith("Bearer ") else None
+
+
+def _serve_job(h, reg, path):
+    """A placed study run, driven by the agent of the machine it was placed on."""
+    from dozo.robot_learning.evaluation import study_runs
+    machine, root = reg.authenticate(_key(h)), h.server.launch_root
+    try:
+        code = CODE.fullmatch(path)
+        if code:
+            target = Path(root) / "var/dozo/compute/code" / f"{code[1]}.tar.gz"
+            if h.command not in ("GET", "HEAD") or not target.is_file():
+                raise KeyError(code[1])
+            return send_file(h, target, mime="application/gzip")
+        run, action, name, phase, parent = JOB.fullmatch(path).groups()
+        if parent:
+            if h.command not in ("GET", "HEAD"):
+                return h.json_reply(405, {"error": "Use GET."})
+            source, expected = study_runs.remote_parent_file(root, machine, run, phase, parent)
+            with verified_copy(source, expected, research_config().api) as stream:
+                return send_file(h, source, verified_stream=stream)
+        if name:
+            if h.command != "PUT":
+                return h.json_reply(405, {"error": "Use PUT."})
+            length = int(h.headers.get("Content-Length", "-1"))
+            study_runs.remote_file(root, machine, run, name, h.rfile, length, h.headers.get("X-Content-SHA256"), reg.config["max_upload_bytes"])
+            return h.json_reply(201, {"name": name})
+        if h.command != "POST":
+            return h.json_reply(405, {"error": "Use POST."})
+        body = request_body(h, 2 << 20)
+        if action == "start":
+            spec = study_runs.remote_start(root, machine, run)
+            try:
+                spec["code"] = bundle(root, spec["module"])
+            except Exception as exc:  # Without code the run cannot start; say why on the run.
+                study_runs.remote_finish(root, machine, run, None, problem=f"The code bundle could not be built: {exc}")
+                raise ValueError(f"The code bundle could not be built: {exc}") from exc
+            return h.json_reply(200, spec)
+        if action == "report":
+            if set(body) - {"progress", "log"}:
+                raise ValueError("Send progress and log output.")
+            return h.json_reply(200, study_runs.remote_report(root, machine, run, body.get("progress"), body.get("log")))
+        problem = body.get("problem")
+        if set(body) - {"exit_code", "stopped", "problem"} or body.get("stopped") not in (None, "cancelled", "timeout") \
+                or problem is not None and (not isinstance(problem, str) or len(problem) > 300):
+            raise ValueError("Send the exit code, stopped when the gateway asked the run to stop, and a short problem when the agent failed.")
+        job = study_runs.remote_finish(root, machine, run, body.get("exit_code"), body.get("stopped"), problem or None)
+        return h.json_reply(200, {"state": job["state"], "reason": job["reason"], "message": job.get("message")})
+    except (KeyError, FileNotFoundError):
+        return h.json_reply(404, {"error": "Unknown run or file for this machine."})
+    except (ConfigChanged, IntegrityError) as error:
+        return h.json_reply(409, {"error": str(error)})

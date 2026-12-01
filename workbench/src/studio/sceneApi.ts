@@ -99,6 +99,10 @@ export type SceneRun = {
   instruction?: string | null;
   task_id?: string;
   world_binding?: {family_id:string; world_id:string};
+  /** Present on a prospectively sealed policy trial. */
+  evaluation_protocol?: string;
+  /** The admitted run plan, which pins the task protocol such as grasp thresholds. */
+  plan?: string | null;
   trace?: string | null;
   policy_data?: string | null;
   policy_log?: string | null;
