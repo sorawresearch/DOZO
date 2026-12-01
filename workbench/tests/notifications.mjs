@@ -12,13 +12,20 @@ try {
   let camera = true, reads = 0, jobsAvailable = true, missedReads = 0, monitorAvailable = true;
   let state = "running", denyMonitor = false, freezeStamp = null;
   let stalled;
-  await page.route(hosts.research + "/api/training/jobs?view=registry", route => {
+  // Finished runs reach the browser as account notifications read after the newest one already seen.
+  await page.route(hosts.research + "/api/notifications?after=*", async route => {
     if (!jobsAvailable) {
       missedReads++;
-      return route.fulfill({status:503, json:{error:"Fixture registry unavailable"}});
+      return route.fulfill({status:503, json:{error:"Fixture notifications unavailable"}});
     }
-    return route.fulfill({json:{recipes:[{ id:"tiny", label:"Tiny fixture" }],
-      jobs:[{id:"test-job-000001",recipe:"tiny",state,has_checkpoint:false}]}});
+    const response = await route.fetch();
+    const data = await response.json();
+    const after = Number(new URL(route.request().url()).searchParams.get("after"));
+    const items = state === "completed" ? [{id:after+1, kind:"finished", filter:"runs", tone:"success", title:"Run completed · Tiny fixture",
+      detail:"test-job-000001", workspace:null, workspace_name:null, href:"?view=runs&job=test-job-000001#training",
+      resource:{type:"training", id:"test-job-000001"}, at:Date.now()/1000, read:false}] : [];
+    if (items.length) state = "announced";
+    return route.fulfill({response, json:{...data, items, latest:after+items.length}});
   });
   await page.route(hosts.research + "/api/monitor", async route => {
     reads++;
@@ -73,10 +80,10 @@ try {
   const pollMs = await page.evaluate(()=>window.dozoSite.ui.library_poll_ms);
   const missedDeadline = Date.now()+pollMs+5000;
   while (!missedReads && Date.now()<missedDeadline) await wait(60);
-  assert.ok(missedReads, "Temporary loss reached the CPU registry poll");
+  assert.ok(missedReads, "Temporary loss reached the notification poll");
   state = "completed";
   jobsAvailable = true;
-  const completed = page.getByRole("status").filter({hasText:"Run completed"}).filter({hasText:"Tiny fixture"});
+  const completed = page.getByRole("status").filter({hasText:"Run completed · Tiny fixture"});
   await completed.waitFor({timeout:pollMs+5000});
   const loss = page.getByRole("status").filter({hasText:"Workcell monitor lost signal"});
   const clickRoute = async (label, hash) => {

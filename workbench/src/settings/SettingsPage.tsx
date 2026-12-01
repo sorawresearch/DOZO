@@ -21,8 +21,7 @@ const tabs: [string, string, IconName][] = [
   ["security", "Security", "lock"],
 ];
 const notices: [keyof Notices, string][] = [
-  ["runs", "Run finished or failed"], ["checkpoints", "Checkpoint saved"],
-  ["devices", "Device lost signal"], ["tasks", "Benchmark task scored"],
+  ["checkpoints", "Checkpoint saved"], ["devices", "Device lost signal"], ["tasks", "Benchmark task scored"],
 ];
 const equal = (a: Preferences, b: Preferences) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -166,6 +165,10 @@ export default function SettingsPage({ close, keepEditing, initialSection }: { i
           <Row title="Workcell clock"><Segmented<Preferences["clock"]> label="Workcell clock" value={prefs.clock}
             onChange={(clock) => setPrefs({ ...prefs, clock })} options={[["utc", "UTC"], ["local", "Local"]]} /></Row>
           <h3>Notifications</h3>
+          {auth.status === "signed-in" && <Row title="Runs, machines and reviews">
+            <span className="label">Per account, for every workspace you can read</span>
+            <a className="btn sm" href={routeHref("notifications")}>Notification preferences</a>
+          </Row>}
           {notices.map(([key, title]) => <Row key={key} title={title}>
             <button role="switch" className="settings-switch" aria-label={title} aria-checked={prefs.notices[key]}
               onClick={() => setPrefs({ ...prefs, notices: { ...prefs.notices, [key]: !prefs.notices[key] } })}><span /></button>

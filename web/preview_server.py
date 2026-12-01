@@ -569,6 +569,8 @@ if __name__ == '__main__':
         from hardware_instances import InstanceCollector
         server.instance_collector = InstanceCollector(server)
         server.instance_collector.thread.start()
+        from notification_api import ensure_watcher
+        ensure_watcher(server)
     serve = server.serve_forever
     if args.site_service == "research" and args.launch_root:
         from listener_settings import ListenerControl

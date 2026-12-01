@@ -1,0 +1,212 @@
+"""Notifications of the signed-in account, and the watcher for transitions that have no single writer.
+
+GET  /api/notifications[?filter=all|runs|compute|reviews&after=<id>&limit=<n>]
+                                       events this account may read, newest first, with counts, unread counts,
+                                       the latest event ID and the account's preferences
+POST /api/notifications/read           {"ids": [...]} or {"filter": "all" | "runs" | "compute" | "reviews"}
+GET  /api/notifications/preferences    {"preferences", "revision"}
+POST /api/notifications/preferences    {"preferences", "revision"}; 409 when another window saved first
+Every POST needs a same-origin request and X-Workcell-Action: notifications.
+
+An account reads the events of every workspace it holds a grant for. Platform events, about registered
+machines, reach platform administrators, who manage the machines. Study runs, sweeps and review requests are
+announced by their writers. This watcher announces training runs, whose writers are separate workers and whose
+workspace is held by the resource catalog, and machines, whose silence is the absence of a report.
+"""
+from pathlib import Path
+import re
+import sqlite3
+import threading
+import time
+from urllib.parse import parse_qs, urlsplit
+
+from json_request import request_body
+from dozo.core import notifications
+
+ACTION = "notifications"
+RECENT_S = 86400  # The watcher announces transitions of the last day; older ones are history.
+_lock = threading.Lock()
+
+
+def _scope(actor):
+    return actor["user"], [w["id"] for w in actor.get("workspaces") or []], bool(actor.get("admin"))
+
+
+def _store(server):
+    """One store per gateway: opening it creates the schema, which a read should not repeat."""
+    with _lock:
+        if getattr(server, "notification_store", None) is None:
+            server.notification_store = notifications.Notifications(server.launch_root)
+        return server.notification_store
+
+
+def serve(h, path, actor):
+    ensure_watcher(h.server)
+    try:
+        store = _store(h.server)
+        user, workspaces, admin = _scope(actor)
+        if h.command in ("GET", "HEAD"):
+            if path == "/api/notifications":
+                query = parse_qs(urlsplit(h.path).query)
+                number = lambda name: int(text) if re.fullmatch(r"[0-9]{1,12}", text := query.get(name, ["0"])[0]) else None
+                after, limit = number("after"), number("limit")
+                if after is None or limit is None:
+                    raise ValueError("after and limit are whole numbers.")
+                data = store.listing(user, workspaces, admin, query.get("filter", ["all"])[0], after, limit or None)
+                names = {w["id"]: w["name"] for w in actor.get("workspaces") or []}
+                for item in data["items"]:
+                    item["workspace_name"] = names.get(item["workspace"]) if item["workspace"] else "Platform"
+                return h.json_reply(200, {**data, **store.preferences(user)})
+            if path == "/api/notifications/preferences":
+                return h.json_reply(200, store.preferences(user))
+            return h.json_reply(404, {"error": "Unknown notification route."})
+        if h.command != "POST":
+            return h.json_reply(405, {"error": "Use GET or POST."})
+        if h.headers.get("X-Workcell-Action") != ACTION:
+            return h.json_reply(403, {"error": "Use the Notifications page to change notifications."})
+        body = request_body(h, 65536)
+        if path == "/api/notifications/read":
+            if set(body) not in ({"ids"}, {"filter"}):
+                raise ValueError("Send the notification IDs or a filter.")
+            marked = store.mark_read(user, workspaces, admin, ids=body.get("ids"), filter_=body.get("filter"))
+            return h.json_reply(200, {"marked": marked, **{k: v for k, v in store.listing(user, workspaces, admin, limit=1).items()
+                                                            if k in ("unread", "counts", "latest")}})
+        if path == "/api/notifications/preferences":
+            if set(body) != {"preferences", "revision"}:
+                raise ValueError("Send the preferences and the revision you edited.")
+            return h.json_reply(200, store.save_preferences(user, body["preferences"], body["revision"]))
+        return h.json_reply(404, {"error": "Unknown notification route."})
+    except notifications.Conflict as error:
+        return h.json_reply(409, {"error": str(error)})
+    except (ValueError, TypeError) as error:
+        return h.json_reply(400, {"error": str(error)})
+    except (OSError, sqlite3.Error):
+        return h.json_reply(503, {"error": "Notifications are unavailable."})
+
+
+# The watcher ---------------------------------------------------------------------------------------------
+
+def _workspace(catalog, kind, identity):
+    """The workspace a training resource belongs to, "legacy" for one created before grants, None when archived."""
+    entry = catalog.entry(kind, identity)
+    if entry is None:
+        return "legacy"
+    return None if entry["archived"] else entry["workspace"]
+
+
+def _training(root, store, since, now):
+    from resource_catalog import ResourceCatalog
+    catalog = ResourceCatalog(root)
+    ended = []
+    try:
+        from dozo.training.queue import TrainingQueue
+        for job in TrainingQueue(root).jobs():
+            if job["state"] in ("completed", "failed"):
+                ended.append(("training", job["id"], job["state"], job.get("updated_at"), job.get("recipe") or "model",
+                              f"{job['epochs']} epochs · checkpoint saved" if job["state"] == "completed" else job.get("error") or "The job failed.",
+                              "Training"))
+    except Exception:  # The training queue is optional on a fresh installation.
+        pass
+    folder = root / "var/dozo/vla/runs"
+    if folder.is_dir():
+        from dozo.training import vla_runs
+        for run in folder.iterdir():
+            try:
+                if now - (run / "job.json").stat().st_mtime > RECENT_S:
+                    continue
+                item = vla_runs.read(run / "job.json")
+                if item["state"] in vla_runs.ACTIVE:
+                    item = vla_runs.record(run)  # A worker that died is read as interrupted.
+            except Exception:  # An unreadable run must not hide the others.
+                continue
+            if item["state"] in ("completed", "failed", "interrupted"):
+                benchmark = item.get("kind") == "benchmark"
+                detail = (("Results saved" if benchmark else "Checkpoint saved") if item["state"] == "completed"
+                          else item.get("error") or "The run did not finish.")
+                ended.append(("vla", item["id"], item["state"], item.get("updated_at"), item.get("label") or item["id"],
+                              detail, "Benchmark" if benchmark else "Training"))
+    for kind, identity, state, at, label, detail, noun in ended:
+        if not isinstance(at, (int, float)) or at < since or now - at > RECENT_S:
+            continue
+        workspace = _workspace(catalog, kind, identity)
+        if workspace is None:
+            continue
+        done = state == "completed"
+        store.add(f"{kind}:{identity}:{state}", "finished" if done else "failed", "success" if done else "danger",
+                  f"{noun} {'finished' if done else state} · {label}", str(detail)[:300], workspace,
+                  f"?view=runs&job={identity}#training", {"type": kind, "id": identity}, at)
+
+
+def _machines(server, store, state, now):
+    import compute_api
+    # The registry opens when a machine first reports or Compute is opened; before that no machine answers.
+    reg = getattr(server, "compute_registry", None)
+    if reg is None:
+        return
+    config = reg.config
+    if now - state["started"] < config["offline_after_s"]:
+        return  # Registered machines report again within this time after the gateway starts.
+    seen = state["machines"]
+    rows = None
+    for machine in reg.machines():
+        sample = reg.latest(machine["id"])
+        silent = compute_api._status(sample, config) == "offline"
+        before = seen.get(machine["id"])
+        seen[machine["id"]] = silent
+        if before is None or before == silent:
+            continue
+        last = int(sample["time"] if sample else machine["last_seen"] or now)
+        if silent:
+            rows = compute_api.jobs(server.launch_root, config) if rows is None else rows
+            held = [j for j in rows if j["machine"] == machine["id"] and j["state"] in ("running", "starting")]
+            detail = (f"{len(held)} run{'s' if len(held) != 1 else ''} affected: {', '.join(j['title'] for j in held[:2])}. "
+                      f"A run is marked lost after {config['job_silence_s']} s without a report." if held
+                      else f"No report for {config['offline_after_s']} s. No run was placed on it.")
+            store.add(f"machine:{machine['id']}:silent:{last}", "machine", "danger", f"{machine['name']} stopped answering", detail,
+                      None, f"?machine={machine['id']}#compute", {"type": "machine", "id": machine["id"]})
+        else:
+            store.add(f"machine:{machine['id']}:back:{last}", "machine", "success", f"{machine['name']} is answering again",
+                      "Reports resumed. It takes new work under its rules.", None, f"?machine={machine['id']}#compute",
+                      {"type": "machine", "id": machine["id"]})
+
+
+def watch(server, state, now=None):
+    """One pass: announce ended training runs and machines that went silent or came back."""
+    now = time.time() if now is None else now
+    root = Path(server.launch_root)
+    store = _store(server)
+    for check in (lambda: _training(root, store, store.since, now), lambda: _machines(server, store, state, now)):
+        try:
+            check()
+        except Exception:  # One unreadable source must not stop the others.
+            pass
+
+
+def ensure_watcher(server):
+    """One watcher thread per listening research gateway."""
+    with _lock:
+        if getattr(server, "notification_watcher", None) is not None or getattr(server, "launch_root", None) is None:
+            return
+
+        def listening():
+            try:
+                return server.socket.fileno() != -1
+            except (AttributeError, OSError):
+                return False
+
+        if not listening():
+            server.notification_watcher = False
+            return
+        state = {"started": time.time(), "machines": {}}
+        interval = notifications.settings()["watch_s"]
+
+        def loop():
+            missed = 0  # A listener rebind closes the socket for a moment; a closed gateway stays closed.
+            while missed < 3:
+                missed = 0 if listening() else missed + 1
+                if not missed:
+                    watch(server, state)
+                time.sleep(interval)
+
+        server.notification_watcher = threading.Thread(target=loop, daemon=True, name="notification-watcher")
+        server.notification_watcher.start()

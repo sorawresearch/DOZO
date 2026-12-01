@@ -1,8 +1,9 @@
 import { useDeviceParticipation, type WorkcellDevice } from "../hardware/DeviceParticipation";
 import { useAuth, useWorkcellAccess } from "../auth";
 import { navigateInApp } from "../appNavigation";
-// Toasts for run and device changes the viewer turned on in Settings → Notices. Read-only:
-// it polls the run registries and the workcell monitor and never writes.
+// Toasts for the account's notifications (finished runs, silent machines, review requests), and for
+// checkpoint, benchmark and device changes the viewer turned on in Settings. Read-only: it polls the
+// notification list, the run registries and the workcell monitor and never writes.
 import { useEffect, useRef } from "react";
 import { site, siteLabels } from "../site";
 import { currentMonitor } from "../spatial/monitorPresence";
@@ -13,13 +14,14 @@ import type { Monitor } from "../data";
 import { readSnapshot, watchMonitorReads } from "../responseCache";
 import { useToast, type ToastMessage } from "./index";
 import { usePreferences } from "./preferences";
+import { unavailableRead } from "../access/api";
+import { clearSummary, listNotifications, publish, quiet, refreshEvent, resourceHref, urgent, type Notification, type Preferences } from "../notifications/api";
 
 type RunState = { label: string; state: string; checkpoint: boolean; kind: string };
 type Index = { runs: { id: string; kind: string; label: string; state: string; has_checkpoint: boolean; suite: string | null }[] };
 type Jobs = { recipes: { id: string; label: string }[]; jobs: { id: string; recipe: string; state: string; has_checkpoint: boolean }[] };
 type Detail = { benchmark: { tasks: { id: string; label: string; episodes: number; planned_episodes: number; successes?: number }[] } | null };
 
-const finished: Record<string, ToastMessage["tone"]> = { completed: "success", failed: "danger", interrupted: "warn", cancelled: "neutral" };
 const devices: [WorkcellDevice, string, (m: Monitor) => boolean][] = [
   ["camera", siteLabels.camera, (m) => m.camera.online],
   ["arm_A", siteLabels.arm_A, (m) => m.arms.arm_A.online],
@@ -34,50 +36,77 @@ export function RunNotices() {
   const push = useRef(toast);
   push.current = toast;
   const mayObserve = useWorkcellAccess();
-  const {workspace,status} = useAuth();
-  const { runs, checkpoints, tasks } = notices;
+  const {workspace,status,user} = useAuth();
+  const { checkpoints, tasks } = notices;
   const watchDevices = mayObserve && notices.devices;
+  // The account's notifications are read whenever someone is signed in; run details only for the local notices.
+  const feed = status === "signed-in";
 
   useEffect(() => {
-    if ((!workspace && status==="signed-in") || !(runs || checkpoints || tasks)) return;
+    clearSummary();
+    const runReads = (checkpoints || tasks) && (!!workspace || status !== "signed-in");
+    if (!feed && !runReads) return;
     let live = true;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     let reading = false;
     let delay = site.ui.catalog_poll_ms;
     let seen: Map<string, RunState> | null = null;
+    let latest: number | null = null, reachable = feed;
+    let preferences: Preferences | null = null;
     const scored = new Map<string, number>();
     const open = (id: string) => ({ label: "Open", onClick: () => navigateInApp(runHref(id)) });
+    // Browser notifications reach a hidden tab, so the account feed keeps reading while one is wanted.
+    const background = () => reachable && !!preferences && typeof Notification !== "undefined" && Notification.permission === "granted"
+      && Object.values(preferences.kinds).some((k) => k.browser);
+    function announce(items: Notification[]) {
+      if (!preferences) return;
+      const hush = quiet(preferences);
+      for (const n of [...items].reverse()) {
+        const wanted = preferences.kinds[n.kind];
+        if (hush && !urgent(n)) continue;
+        const body = n.detail + (n.workspace_name ? " · " + n.workspace_name : "");
+        if (wanted.app && !document.hidden)
+          push.current({ tone: n.tone, title: n.title, body, action: { label: "Open", onClick: () => navigateInApp(resourceHref(n)) } });
+        if (wanted.browser && document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted")
+          new Notification(n.title, { body, tag: "dozo-" + n.id });
+      }
+    }
     async function poll() {
-      if (document.hidden || reading || !live) return;
+      if (reading || !live || (document.hidden && !background())) return;
       clearTimeout(timer);
       reading = true;
+      const hidden = document.hidden;
       try {
-        const [index, jobs] = await Promise.all([
-          readSnapshot<Index>("/api/training/vla?view=notices", controller.signal).catch(() => null),
-          runs || checkpoints ? readSnapshot<Jobs>("/api/training/jobs?view=registry", controller.signal).catch(() => null) : null,
+        const [index, jobs, listing] = await Promise.all([
+          runReads && !hidden ? readSnapshot<Index>("/api/training/vla?view=notices", controller.signal).catch(() => null) : null,
+          runReads && checkpoints && !hidden ? readSnapshot<Jobs>("/api/training/jobs?view=registry", controller.signal).catch(() => null) : null,
+          reachable ? listNotifications(latest === null ? { limit: 1 } : { after: latest }, controller.signal).catch((e) => {
+            if (unavailableRead(e)) reachable = false;
+            return null;
+          }) : null,
         ]);
-        if (!live || (!index && !jobs)) return;
+        if (!live) return;
+        if (listing) {
+          preferences = listing.preferences;
+          if (latest !== null) announce(listing.items.filter((n) => n.id > latest! && !n.read));
+          latest = Math.max(latest ?? 0, listing.latest);
+          publish({ unread: listing.unread, counts: listing.counts, latest, preferences, revision: listing.revision });
+        }
+        if (!index && !jobs) return;
         const now = new Map<string, RunState>();
         // Each service has its own availability. Keep its last observation across a
-        // failed poll so a completion during the outage is compared on recovery.
+        // failed poll so a checkpoint saved during the outage is compared on recovery.
         for (const [id, previous] of seen ?? [])
           if (previous.kind === "job" ? !jobs : !index) now.set(id, previous);
         for (const r of index?.runs ?? []) now.set(r.id, { label: r.label, state: r.state, checkpoint: r.has_checkpoint, kind: r.kind });
         for (const j of jobs?.jobs ?? [])
           now.set(j.id, { label: jobs!.recipes.find((x) => x.id === j.recipe)?.label ?? j.recipe, state: j.state, checkpoint: j.has_checkpoint, kind: "job" });
-        // The first reading is the baseline; only later changes are news.
-        if (seen) {
+        // The first reading is the baseline; only later changes are news. Finished runs are account notifications.
+        if (seen && checkpoints) {
           for (const [id, r] of now) {
             const before = seen.get(id);
-            if (runs && before && before.state !== r.state && finished[r.state])
-              push.current({
-                tone: finished[r.state],
-                title: (r.kind === "benchmark" ? "Benchmark " : "Run ") + r.state,
-                body: r.label + " · " + id.slice(-6),
-                action: open(id),
-              });
-            if (checkpoints && r.checkpoint && before && !before.checkpoint)
+            if (r.checkpoint && before && !before.checkpoint)
               push.current({ tone: "success", title: "Checkpoint saved", body: r.label + " · " + id.slice(-6), action: open(id) });
           }
         }
@@ -107,7 +136,8 @@ export function RunNotices() {
           ? site.ui.tasks_poll_ms : site.ui.catalog_poll_ms;
       } finally {
         reading = false;
-        if (live && !document.hidden) timer = setTimeout(poll, delay);
+        if (reachable) delay = Math.min(delay, site.ui.library_poll_ms);
+        if (live && (!document.hidden || background())) timer = setTimeout(poll, delay);
       }
     }
     function onWrite(event: Event) {
@@ -116,14 +146,16 @@ export function RunNotices() {
     void poll();
     document.addEventListener("visibilitychange", poll);
     window.addEventListener("dozo:catalog-write", onWrite);
+    window.addEventListener(refreshEvent, poll);
     return () => {
       document.removeEventListener("visibilitychange", poll);
       window.removeEventListener("dozo:catalog-write", onWrite);
+      window.removeEventListener(refreshEvent, poll);
       live = false;
       controller.abort();
       clearTimeout(timer);
     };
-  }, [runs, checkpoints, tasks, workspace, status]);
+  }, [checkpoints, tasks, workspace, status, feed, user]);
 
   return watchDevices ? <DeviceNotices /> : null;
 }

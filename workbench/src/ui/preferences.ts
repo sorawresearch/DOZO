@@ -6,11 +6,12 @@ export type Preferences = {
   theme: "ink" | "paper" | "system";
   density: "compact" | "comfortable";
   clock: "utc" | "local";
-  /** Which run and device changes raise a toast. See RunNotices.tsx. */
+  /** Which checkpoint, benchmark and device changes raise a toast in this browser. See RunNotices.tsx.
+   *  Finished runs, machines and reviews are account notifications with their own preferences. */
   notices: Notices;
 };
-export type Notices = { runs: boolean; checkpoints: boolean; devices: boolean; tasks: boolean };
-const noticeDefaults: Notices = { runs: true, checkpoints: false, devices: true, tasks: false };
+export type Notices = { checkpoints: boolean; devices: boolean; tasks: boolean };
+const noticeDefaults: Notices = { checkpoints: false, devices: true, tasks: false };
 const key = "dozo.preferences";
 const fallback: Preferences = { theme: "ink", density: "compact", clock: "utc", notices: noticeDefaults };
 const event = "dozo-preferences";

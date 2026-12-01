@@ -36,7 +36,7 @@
 | left_excursion_min_m | 0.015 | 以机械臂初始朝向定义左侧，最大左移至少 15 毫米。 |
 | return_error_max_m | 0.008 | 最终末端位置距起点至多 8 毫米。 |
 
-`configs/project/site.json` 的 `ui.notice_duration_ms` 默认为 6000，右上角通知可见 6 秒，允许 1000–3600000 毫秒。`ui.notice_stack_limit` 默认为 3，最多同时保留最近三条，可设 1–10。鼠标悬停或键盘聚焦会暂停倒计时。订阅哪些设备和作业通知，可在 **Settings → Notices** 中修改。`ui.monitor_stale_s` 默认为 4 秒，用于判断遥测是否过期。[项目运维手册](project-operations.zh-CN.md)
+`configs/project/site.json` 的 `ui.notice_duration_ms` 默认为 6000，右上角通知可见 6 秒，允许 1000–3600000 毫秒。`ui.notice_stack_limit` 默认为 3，最多同时保留最近三条，可设 1–10。鼠标悬停或键盘聚焦会暂停倒计时。本浏览器的检查点、基准和设备提示在 **Settings → Preferences** 中选择；运行结束、机器和评审请求按每个账号的[通知偏好](#notification-settings)提醒。`ui.monitor_stale_s` 默认为 4 秒，用于判断遥测是否过期。[项目运维手册](project-operations.zh-CN.md)
 
 顶层 `container_cleanup` 管理执行器异常时的 Isaac 容器清理。`command_timeout_s: 20` 表示每次清理命令最长等待 20 秒，`retry_delay_s: 2` 表示 Docker 暂时不可用时，间隔 2 秒重试。管理进程保留 GPU 租约，直到确认该次运行的容器已经停止。
 
@@ -135,6 +135,20 @@ Spatial 页面读取 Jetson 的归档。Simulation Computer 面板读取 研究�
 | `usage_retention_days` | **Usage** 保留 GPU 小时记录的天数，默认 400。每次记账会删除在保留期之前结束的运行；调小后，下一分钟删除更早的记录。**Usage** 最多显示 30 天。 |
 | `local_disks` | Simulation Computer 上报磁盘用量的路径，例如 `["/", "/lab"]`。 |
 | `kinds`、`accepts` | **Add a machine** 中可选的机器类型和工作类型。 |
+
+<a id="notification-settings"></a>
+
+## 通知参数
+
+研究网关在启动和记录通知时读取 `configs/project/notifications.json`。修改 `watch_s` 后需重启网关生效。通知、已读状态和每个账号的偏好保存在 `var/dozo/notifications/notifications.sqlite3`，修改参数不会影响它们，账号已保存的偏好也不会被新的默认值替换。[查看通知](handbook/workspace.zh-CN.md#查看通知)
+
+| 参数 | 默认值与示例 |
+| --- | --- |
+| `max_events_per_workspace` | 每个工作区（以及关于机器的平台事件）保留的最新通知条数，默认 500。新通知到达时删除更早的通知。短 sweep 很多的实验室可设为 2000，约保留数周。 |
+| `max_age_days` | 通知保留天数，默认 30，至少为 2。在此期限内同一次状态变化不会被重复通知。 |
+| `page_size` | 一次列表读取最多返回的通知条数，默认 100。 |
+| `watch_s` | 网关检查已结束的训练运行、以及停止响应或恢复响应的机器的间隔秒数，默认 10。机器在 [算力参数](#compute-settings) 的 `offline_after_s` 之后视为停止响应。 |
+| `defaults` | 尚未保存偏好的账号使用的默认值。`kinds` 为 `finished`、`failed`、`machine` 和 `review` 分别设置 `app`（工作台打开时显示提示）和 `browser`（标签页在后台时显示系统通知）。`quiet_hours` 用 UTC 的 `HH:MM` 设置 `enabled`、`start` 和 `end`，例如 `{"enabled": true, "start": "22:00", "end": "07:00"}`。免打扰时段内只有失败和停止响应的机器会提醒。 |
 
 <a id="arena-import-settings"></a>
 

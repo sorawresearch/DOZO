@@ -105,6 +105,32 @@ def seed_usage(server):
     compute_api.registry(server).account(rows, now)
 
 
+def seed_notifications(gateway, password):
+    """Two workspaces, a viewer of one of them, and events of both and of a registered machine."""
+    from dozo.core.notifications import Notifications
+    accounts = gateway.accounts
+    for workspace, name in (("lab", "Manipulation lab"), ("other", "Policy evaluation")):
+        accounts.manage("admin", {"action": "create_workspace", "id": workspace, "name": name})
+    accounts.manage("admin", {"action": "create_account", "user": "reader", "password": password})
+    accounts.manage("admin", {"action": "grant_workspace", "id": "lab", "subject_type": "user", "subject": "reader", "role": "viewer"})
+    store, now = Notifications(gateway.launch_root), time.time()
+    run, sweep = "study-run-" + "a" * 32, "study-sweep-" + "b" * 32
+    for key, kind, tone, title, detail, workspace, href, resource, at in (
+        ("fixture:failed", "failed", "danger", "Run failed · Qualify", "Scene asset missing: pad_left.obj · Grasp robustness", "lab",
+         f"?run={run}#studies", {"type": "study-run", "id": run}, now - 4 * 86400),
+        ("fixture:training", "finished", "success", "Training finished · OpenVLA 7B LoRA", "Checkpoint saved", "lab",
+         "?view=runs&job=vla-" + "c" * 32 + "#training", {"type": "vla", "id": "vla-" + "c" * 32}, now - 86400),
+        ("fixture:run", "finished", "success", "Run completed · Confirmation", "Grasp robustness · 4 files pinned · the Simulation Computer", "lab",
+         f"?run={run}#studies", {"type": "study-run", "id": run}, now - 120),
+        ("fixture:other", "failed", "danger", "Run failed · Pilot", "Another team's run", "other",
+         f"?run={run}#studies", {"type": "study-run", "id": run}, now - 90),
+        ("fixture:machine", "machine", "danger", "Bench workstation stopped answering", "No report for 60 s. No run was placed on it.", None,
+         "?machine=bench#compute", {"type": "machine", "id": "bench"}, now - 60),
+        ("fixture:sweep", "finished", "success", "Sweep finished · Pilot × 12", "12 completed, 0 failed · Grasp robustness", "lab",
+         "?study=coin-flip#studies", {"type": "study-sweep", "id": sweep}, now - 30)):
+        store.add(key, kind, tone, title, detail, workspace, href, resource, at)
+
+
 def hub_fixture(url, timeout):
     """Keep browser tests offline while exercising the real queue, verifier and registry."""
     manifest = json.loads((ROOT / "configs/integrations/cartesian-gain.json").read_bytes())
@@ -217,6 +243,10 @@ if __name__ == "__main__":
             suites = ("error-pages.mjs",)
         elif "--compute-only" in sys.argv:
             suites = ("compute.mjs",)
+        elif "--notifications-only" in sys.argv:
+            suites = ("notifications-centre.mjs",)
+        elif "--settings-only" in sys.argv:
+            suites = ("settings.mjs",)
         elif "--listener-only" in sys.argv:
             suites = ("listener.mjs",)
         elif "--accounts-only" in sys.argv:
@@ -224,7 +254,7 @@ if __name__ == "__main__":
         else:
             # The listener workflow rebinds the fixture endpoint and must run last.
             suites = ("world-transfer.mjs", "handbook.mjs", "direct-entry.mjs", "host-history.mjs", "chart-stream.mjs", "workcell-updates.mjs", "settings.mjs", "notifications.mjs", "arm-layers.mjs", "calibration-controls.mjs",
-                      *account_suites, "retained-operations.mjs", "hardware-inventory.mjs", "hardware-library.mjs", "error-pages.mjs", "integrations.mjs", "device-admission.mjs", "hardware-instances.mjs", "hardware-library-resilience.mjs", "spatial-device-monitoring.mjs", "compute.mjs", "listener.mjs")
+                      *account_suites, "retained-operations.mjs", "hardware-inventory.mjs", "hardware-library.mjs", "error-pages.mjs", "integrations.mjs", "device-admission.mjs", "hardware-instances.mjs", "hardware-library-resilience.mjs", "spatial-device-monitoring.mjs", "compute.mjs", "notifications-centre.mjs", "listener.mjs")
         # The hardware library suite uploads the shipped RoArm-M3 description as a model archive.
         archive = root / "roarm-m3.zip"
         with zipfile.ZipFile(archive, "w") as bundle:
@@ -252,5 +282,7 @@ if __name__ == "__main__":
                 seed_usage(servers["research"])
             if suite == "hardware-instances.mjs":
                 replay_sources["archive"] = servers["workcell"].telemetry
+            if suite == "notifications-centre.mjs":
+                seed_notifications(gateway, password)
             subprocess.run(["node", str(Path(__file__).with_name(suite)), json.dumps(hosts)], check=True,
                            env={**os.environ, "DOZO_TEST_ACCOUNT_PASSWORD":password, "DOZO_HARDWARE_ARCHIVE":str(archive), "DOZO_SENSOR_ARCHIVE":str(sensor_archive)})
