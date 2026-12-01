@@ -1,5 +1,7 @@
 // Primary navigation: a sidebar on desktop, a bottom bar with a full menu on phones.
-// Source: design/prototype/Sidebar.dc.html and Mobile.dc.html.
+// On a short screen the sidebar is compact: the guide, account, sign-out and settings links become icon
+// buttons in its footer beside the device status, and keep their labels as accessible names and tooltips.
+// Source: design/prototype/Sidebar.dc.html, Mobile.dc.html and the walkthrough's compact sidebar.
 import { useEffect, useState, type ReactNode } from "react";
 import { phoneTabs, routeById, routeHref, routes, type RouteId } from "../routes";
 import { loadSetting, saveSetting } from "../data";
@@ -10,6 +12,7 @@ import { openSettings } from "../settings/SettingsHost";
 import { selectWorkspace, signOut, useAuth } from "../auth";
 import { Select } from "./Select";
 import { useToast } from "./Toasts";
+import { useNotificationSummary } from "../notifications/api";
 import "./shell.css";
 
 const groups = [...new Set(routes.filter((r) => r.group).map((r) => r.group))];
@@ -27,6 +30,18 @@ function NavLink({ id, active, badge }: { id: RouteId; active: boolean; badge?: 
           {badge}
         </span>
       )}
+    </a>
+  );
+}
+
+/** The account's notifications, with the unread count. */
+function Bell({ active }: { active: boolean }) {
+  const n = useNotificationSummary().unread.all;
+  const label = n ? `Notifications, ${n} unread` : "Notifications";
+  return (
+    <a className="icon-btn nav-bell" href={routeHref("notifications")} title={label} aria-label={label} aria-current={active ? "page" : undefined}>
+      <Icon name="bell" size={18} />
+      {n > 0 && <i aria-hidden="true">{n > 99 ? "99+" : n}</i>}
     </a>
   );
 }
@@ -106,10 +121,13 @@ export function AppNav({
               <small>by CyPhAI Labs</small>
             </span>
           </a>
-          <button type="button" className="icon-btn" title={toggleLabel} aria-label={toggleLabel}
-            aria-expanded={!collapsed} aria-controls="workspace-navigation" onClick={toggleSidebar}>
-            <Icon name={collapsed ? "sidebar-open" : "sidebar-close"} size={18} />
-          </button>
+          <span className="sidebar-actions">
+            {status === "signed-in" && <Bell active={active === "notifications"} />}
+            <button type="button" className="icon-btn" title={toggleLabel} aria-label={toggleLabel}
+              aria-expanded={!collapsed} aria-controls="workspace-navigation" onClick={toggleSidebar}>
+              <Icon name={collapsed ? "sidebar-open" : "sidebar-close"} size={18} />
+            </button>
+          </span>
         </div>
         {workspaceMenu}
         <nav id="workspace-navigation" className="nav-scroll" aria-label="Workspace">
@@ -127,6 +145,7 @@ export function AppNav({
           <Mark size={26} />
           <b>{active ? routeById[active].label : "Page not found"}</b>
         </a>
+        {status === "signed-in" && <Bell active={active === "notifications"} />}
         <button className="icon-btn" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(true)}>
           <Icon name="menu" size={20} />
         </button>

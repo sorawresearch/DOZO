@@ -58,19 +58,22 @@ export function ConnectedNav({active}: {active: RouteId | null}) {
     return () => window.removeEventListener("keydown", close);
   }, [open, history]);
   if (!allowed) return <AppNav active={active}/>;
+  const lines: [string, string, "ok" | "bad" | "warn" | "unknown"][] = [
+    ...computers.map(([id, label]): [string, string, "ok" | "bad" | "unknown"] => {
+      const state = stateOf(id);
+      return [label, state, state === "Online" ? "ok" : state === "No signal" ? "bad" : "unknown"];
+    }),
+    ["Camera & arms", tally, !states.length ? "unknown" : online === states.length ? "ok" : noSignal === states.length ? "bad" : hasFeedback ? "warn" : "unknown"],
+  ];
+  // The compact sidebar shows one line: the least healthy of the three.
+  const worst = (["bad", "warn", "unknown", "ok"] as const).find((tone) => lines.some((line) => line[2] === tone)) ?? "unknown";
   return <>
     <AppNav active={active} footer={<button className="device-card" title="Device connections"
       aria-expanded={open} aria-controls="devices" onClick={() => setOpen(!open)}>
       <span className="visually-hidden">Device connections</span>
       <Icon name="chip" size={18} className="device-shortcut" />
-      {computers.map(([id, label]) => {
-        const state = stateOf(id);
-        return <DeviceLine key={id} label={label} value={state}
-          tone={state === "Online" ? "ok" : state === "No signal" ? "bad" : "unknown"} />;
-      })}
-      <DeviceLine label="Camera & arms" value={tally} tone={
-        !states.length ? "unknown" : online === states.length ? "ok" : noSignal === states.length ? "bad" : hasFeedback ? "warn" : "unknown"
-      } />
+      {lines.map(([label, value, tone]) => <DeviceLine key={label} label={label} value={value} tone={tone} />)}
+      <span className="device-summary" aria-hidden="true"><i className={worst} />Devices</span>
     </button>} />
     {open && <>
       <div className="menu-scrim device-scrim" onClick={() => setOpen(false)} />

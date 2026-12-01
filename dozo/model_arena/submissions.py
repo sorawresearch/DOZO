@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from . import imports
 from dozo.data.integrity import digest_json
+from dozo.core import notifications
 from dozo.core.paths import CONFIG_DIR
 
 SHA = re.compile("[0-9a-f]{64}")
@@ -457,9 +458,21 @@ def submit(root, identity, request_key, body, catalog):
                 time.time(),
             ),
         )
-        return _receipt(
+        created = _receipt(
             db.execute("SELECT * FROM agent_submissions WHERE id=?", (key,)).fetchone()
         )
+    notifications.emit(
+        root,
+        "arena-review:" + key,
+        "review",
+        "accent",
+        "Review requested · " + result["label"],
+        f"{identity['owner']} submitted {result['model']} for review.",
+        w,
+        "?view=imports#arena",
+        {"type": "arena-submission", "id": key},
+    )
+    return created
 
 
 def receipt(root, workspace, key, token_id=None):

@@ -36,7 +36,7 @@ Edit `configs/simulation/scene-runtime.json` under `policy`. Every submitted run
 | left_excursion_min_m | 0.015 | Require at least 15 mm of positive lateral travel relative to the initial arm heading. |
 | return_error_max_m | 0.008 | Require the final tool position to be within 8 mm of its initial world position. |
 
-Under `ui` in `configs/project/site.json`, `notice_duration_ms: 6000` gives each upper-right notification six seconds of visible time. The range is 1000–3600000 ms. `notice_stack_limit: 3` retains the three newest notifications (allowed 1–10). Hover or keyboard focus pauses the countdown. Set device and job subscriptions in **Settings → Notices**. `monitor_stale_s: 4` is the telemetry freshness threshold. [Project operations](project-operations.en.md)
+Under `ui` in `configs/project/site.json`, `notice_duration_ms: 6000` gives each upper-right notification six seconds of visible time. The range is 1000–3600000 ms. `notice_stack_limit: 3` retains the three newest notifications (allowed 1–10). Hover or keyboard focus pauses the countdown. Choose checkpoint, benchmark and device notices for this browser in **Settings → Preferences**; finished runs, machines and review requests follow each account's [notification preferences](#notification-settings). `monitor_stale_s: 4` is the telemetry freshness threshold. [Project operations](project-operations.en.md)
 
 The top-level `container_cleanup` settings govern Isaac teardown after a worker failure. `command_timeout_s: 20` allows 20 seconds per removal attempt and `retry_delay_s: 2` waits two seconds before retrying if Docker is unavailable. The guardian retains the GPU lease until that run’s container is gone.
 
@@ -135,6 +135,20 @@ The research gateway reads `configs/project/compute.json` and the operator overr
 | `usage_retention_days` | Days of GPU-hour records kept for **Usage**. Default 400. Each accounting pass removes runs that ended before the retention; lowering it removes older records on the next minute. **Usage** shows at most 30 days. |
 | `local_disks` | Paths whose disk use the Simulation Computer reports, for example `["/", "/lab"]`. |
 | `kinds`, `accepts` | The machine kinds and kinds of work offered in **Add a machine**. |
+
+<a id="notification-settings"></a>
+
+## Notification settings
+
+The research gateway reads `configs/project/notifications.json` when it starts and when a notification is recorded. Restart the gateway to apply a change to `watch_s`. Notifications, read state and each account's preferences are kept in `var/dozo/notifications/notifications.sqlite3`; changing a setting keeps them, and a saved account preference is never replaced by a new default. [Follow notifications](handbook/workspace.en.md#follow-notifications)
+
+| Parameters | Defaults and example |
+| --- | --- |
+| `max_events_per_workspace` | The newest notifications kept for each workspace, and for platform events about machines. Default 500. Older ones are removed when a new one arrives. For a lab with many short sweeps, 2000 keeps a few weeks. |
+| `max_age_days` | Days a notification is kept. Default 30, at least 2. A transition is never announced twice while its record is younger than this. |
+| `page_size` | Most notifications one list read returns. Default 100. |
+| `watch_s` | Seconds between the gateway's checks for ended training runs and machines that stopped answering or came back. Default 10. A machine counts as silent after `offline_after_s` in [Compute settings](#compute-settings). |
+| `defaults` | Preferences of an account that has not saved its own. `kinds` sets `app` (a notice while the workbench is open) and `browser` (a system notification while its tab is in the background) for `finished`, `failed`, `machine` and `review`. `quiet_hours` sets `enabled`, `start` and `end` as `HH:MM` in UTC, for example `{"enabled": true, "start": "22:00", "end": "07:00"}`. During quiet hours only failures and silent machines notify. |
 
 <a id="arena-import-settings"></a>
 

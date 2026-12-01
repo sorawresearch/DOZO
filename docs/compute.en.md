@@ -6,7 +6,7 @@
 
 1. Open [Compute](/workbench/#compute). The five figures at the top count busy GPUs, GPU memory in use, running and waiting jobs, and machines that answer.
 2. **Every GPU, now** lists each GPU of every answering machine. The chip names the DOZO job holding it, for example a study run, or the process name when the work was started outside DOZO. The bar shows dedicated memory in use; a Jetson shares its memory with the CPU and says so.
-3. Each machine card shows its GPUs, CPU, memory, the first reported disk and the time of its last report. A machine that has not reported for 60 seconds shows **Not answering**. Its last values stay visible.
+3. Each machine card shows its GPUs, CPU, memory, the first reported disk and the time of its last report. A machine that has not reported for 60 seconds shows **Not answering**. Its last values stay visible. Platform administrators get a [notification](handbook/workspace.en.md#follow-notifications) when a registered machine stops answering and when it answers again.
 4. Select a machine for its last day of GPU utilization, GPU memory, temperature and CPU, one point per minute, and the processes on its GPUs. Process reports carry a module or script name, never a full command line.
 
 History is kept in the gateway's memory. After a gateway restart the charts start again.
