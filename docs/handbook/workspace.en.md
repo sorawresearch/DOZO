@@ -12,6 +12,14 @@ Platform administrators create accounts and manage workspaces and memberships in
 
 Open **Settings** in the sidebar. Viewer and notification preferences, shared defaults and administrative security settings have different scopes. Read the section label, edit the value, then use its save action. If closing prompts about unsaved edits, return to review the draft or explicitly discard it. Reopen the same section to check the saved value. Provider credentials for the assistant have their own settings under [Research Assistant](../research-assistant.en.md).
 
+## Follow notifications
+
+The bell at the top of the sidebar counts unread notifications. Open it to see what changed in every workspace you can read: a study run that completed, failed or was cancelled, a sweep that finished or stopped, a training or benchmark run that ended, and a submission that waits for review. Platform administrators also see registered machines that stopped answering or came back. Notifications are grouped by day; filter them by **Runs**, **Compute** or **Reviews**, open the run, machine or review from each one, and use **Mark all read** when you have caught up. Opening a notification marks it read.
+
+**Preferences** beside the list belong to your account. **In app** shows a notice while the workbench is open; **Browser** shows a system notification while its tab is in the background, after the browser allows it. **Quiet hours** (UTC) hold everything except failures and silent machines in the list. Choose **Save preferences**; if another window saved first, choose **Use saved preferences** and edit again. **Settings → Preferences** keeps the notices that belong to this browser: saved checkpoints, scored benchmark tasks and devices that lose signal. [Notification settings](../configuration.en.md#notification-settings)
+
+On a short screen the sidebar is compact: **User guide**, **Account & access**, **Sign out** and **Settings** become icon buttons in its footer beside the device status. Hover one to see its name.
+
 ## Sign-in troubleshooting
 
 On an authenticator prompt, use the account's configured authenticator or recovery method. A default-account device message refers to the configured operator-device policy. A platform administrator can inspect that policy under Security. Changing a listener or address affects how other devices reach the research host. Verify access from a second browser before ending the current session.

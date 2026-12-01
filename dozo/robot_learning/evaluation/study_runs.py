@@ -23,6 +23,7 @@ import threading
 import time
 import uuid
 
+from dozo.core import notifications
 from dozo.core.paths import PACKAGE_ROOT
 from dozo.core.records import write_json
 from dozo.core.research_config import ConfigChanged
@@ -32,6 +33,7 @@ from dozo.robot_learning.evaluation import study_registry
 
 RUN_ID = re.compile(r"study-run-[0-9a-f]{32}")
 ACTIVE = {"queued", "running"}
+ENDED = {"completed", "failed", "cancelled"}
 # Files the platform writes itself. The log can receive output until the process group is gone.
 PRIVATE = {"job.json", "log.txt", "supervisor.log", "worker.lock", "remote.lock", "cancel", "notes.json"}
 WAITING = "waiting"  # Admitted, with its parameters and parents pinned, but not started: it waits for room.
@@ -87,6 +89,49 @@ def _read(folder):
         return json.load(stream)
 
 
+def _phase_title(job):
+    phases = (job.get("study_entry") or {}).get("phases") or []
+    return next((p.get("title") for p in phases if p.get("id") == job.get("phase")), None) or job.get("phase") or "study"
+
+
+def _save(folder, job):
+    """Write a run's record. A run that ends outside a sweep is announced once; its sweep announces the others."""
+    write_json(folder / "job.json", job)
+    if job["state"] not in ENDED or job.get("sweep"):
+        return
+    # An older record can lack the study's title or entry; the run ID always names it.
+    state, title = job["state"], job.get("title") or job.get("study_id") or job["id"]
+    where = (job.get("remote") or {}).get("machine") or "the Simulation Computer"
+    detail = (f"{title} · {len(job.get('artifact_sha256') or {})} files pinned · {where}" if state == "completed"
+              else f"{job.get('message') or job.get('reason') or state} · {title}")
+    notifications.emit(folder.parents[4], "study-run:" + job["id"], "finished" if state == "completed" else "failed",
+                       {"completed": "success", "failed": "danger"}.get(state, "neutral"),
+                       f"Run {state} · {_phase_title(job)}", detail, job.get("workspace"), f"?run={job['id']}#studies",
+                       {"type": "study-run", "id": job["id"]}, job.get("finished_at"))
+
+
+def _save_sweep(root, path, sweep):
+    """Write a sweep. A sweep that just ended is announced once with how its runs ended."""
+    write_json(path, sweep)
+    if sweep["state"] not in ("completed", "stopped", "cancelled"):
+        return
+    jobs = []
+    for run_id in sweep["runs"]:
+        try:
+            jobs.append(status(run_folder(Path(root), run_id)))
+        except (OSError, ValueError, KeyError):
+            continue
+    states = [job["state"] for job in jobs]
+    done, failed = states.count("completed"), states.count("failed")
+    phase = _phase_title(jobs[0]) if jobs else sweep["phase"]
+    title = {"completed": "Sweep finished", "stopped": "Sweep stopped", "cancelled": "Sweep cancelled"}[sweep["state"]]
+    tone = ("success" if not failed else "warn") if sweep["state"] == "completed" else "danger" if sweep["state"] == "stopped" else "neutral"
+    detail = f"{done} completed, {failed} failed · {sweep['title']}" + (f" · {sweep['message']}" if sweep.get("message") else "")
+    notifications.emit(root, "study-sweep:" + sweep["id"], "finished" if sweep["state"] == "completed" else "failed", tone,
+                       f"{title} · {phase} × {len(sweep['runs'])}", detail, sweep["workspace"],
+                       f"?study={sweep['study_id']}#studies", {"type": "study-sweep", "id": sweep["id"]}, sweep.get("ended_at"))
+
+
 def status(folder):
     """Read a run. A run whose supervisor died is closed with that reason."""
     job = _read(folder)
@@ -102,7 +147,7 @@ def status(folder):
             if job["state"] in ACTIVE:
                 job.update(state="failed", reason="supervisor_lost", finished_at=time.time(),
                            message="The study supervisor stopped before the recipe finished. Its files are retained.")
-                write_json(folder / "job.json", job)
+                _save(folder, job)
     return job
 
 
@@ -337,7 +382,7 @@ def _start(root, folder, job, place):
     if remote is not None:
         job.update(state="queued", message=None, started_at=None, deadline=now + job["run_timeout_s"], python=None,
                    remote={"machine": remote["machine"], "silence_s": remote["silence_s"], "assigned_at": now, "reported_at": None})
-        write_json(folder / "job.json", job)
+        _save(folder, job)
         return job
     python = interpreter(root)
     if not os.access(python, os.X_OK):
@@ -362,7 +407,7 @@ def _start(root, folder, job, place):
         job.update(state="queued", message=None, deadline=now + job["run_timeout_s"], python=str(python))
         with (folder / "worker.lock").open("a") as lock, (folder / "supervisor.log").open("wb") as log:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            write_json(folder / "job.json", job)
+            _save(folder, job)
             fds = (lock.fileno(),) + ((lease.fileno(),) if lease else ())
             try:
                 child = subprocess.Popen(
@@ -373,7 +418,7 @@ def _start(root, folder, job, place):
             except OSError:
                 job.update(state="failed", reason="launch_failed", finished_at=time.time(),
                            message="Could not start the study supervisor.")
-                write_json(folder / "job.json", job)
+                _save(folder, job)
                 raise
     return job
 
@@ -409,14 +454,14 @@ def launch(root, workspace, actor, body, place=None):
         folder, job = _create(root, workspace, actor, entry, limits, revision, phase, params, parents, parent_folders, placement)
         if busy:
             job["message"] = "Waiting for the active run of this study to end."
-            write_json(folder / "job.json", job)
+            _save(folder, job)
             return job
         try:
             return _start(root, folder, job, place)
         except (ConfigChanged, ValueError) as error:
             if queue:
                 job["message"] = f"Waiting: {error}"
-                write_json(folder / "job.json", job)
+                _save(folder, job)
                 return job
             shutil.rmtree(folder, ignore_errors=True)  # Never started: nothing of it is kept.
             raise
@@ -557,7 +602,7 @@ def control_sweep(root, workspace, identity, action):
             sweep["state"] = "paused" if action == "pause" else "running"
         else:
             _end_sweep(root, sweep, "cancelled", "Cancelled by an operator.", stop_running=action == "stop")
-        write_json(_sweep_path(root, identity), sweep)
+        _save_sweep(root, _sweep_path(root, identity), sweep)
     return sweep_detail(root, workspace, identity)
 
 
@@ -570,12 +615,12 @@ def _end_sweep(root, sweep, state, message, stop_running=False):
             continue
         if job["state"] == WAITING:
             job.update(state="cancelled", reason="cancelled", finished_at=time.time(), message=message)
-            write_json(folder / "job.json", job)
+            _save(folder, job)
         elif stop_running and job["state"] in ACTIVE:
             (folder / "cancel").touch()
             if job["state"] == "queued" and job.get("remote"):
                 job.update(state="cancelled", reason="cancelled", finished_at=time.time(), message=message)
-                write_json(folder / "job.json", job)
+                _save(folder, job)
     sweep.update(state=state, message=message, ended_at=time.time())
 
 
@@ -608,7 +653,7 @@ def dispatch(root, placer=None):
             except (ConfigChanged, ValueError) as error:
                 if job.get("message") != f"Waiting: {error}":
                     job["message"] = f"Waiting: {error}"
-                    write_json(folder / "job.json", job)
+                    _save(folder, job)
         _settle_sweeps(root)
     return started
 
@@ -628,7 +673,7 @@ def _settle_sweeps(root, stop_only=False):
             sweep.update(state="completed", ended_at=time.time())
         else:
             continue
-        write_json(path, sweep)
+        _save_sweep(root, path, sweep)
 
 
 def _state(root, run_id):
@@ -649,7 +694,7 @@ def cancel(root, workspace, identity):
             job = _read(folder)
             if job["state"] in ("queued", WAITING):
                 job.update(state="cancelled", reason="cancelled", finished_at=time.time(), message="Cancelled before the recipe started.")
-                write_json(folder / "job.json", job)
+                _save(folder, job)
     return job
 
 
@@ -698,7 +743,7 @@ def _remote_liveness(folder):
                        message=f"Machine {remote.get('machine')} stopped reporting. Files received so far are retained.")
         else:
             return job
-        write_json(folder / "job.json", job)
+        _save(folder, job)
         return job
 
 
@@ -738,12 +783,12 @@ def remote_start(root, machine, identity):
             raise ConfigChanged("This run is no longer waiting for a machine.")
         if (folder / "cancel").exists():
             job.update(state="cancelled", reason="cancelled", finished_at=time.time(), message="Cancelled before the recipe started.")
-            write_json(folder / "job.json", job)
+            _save(folder, job)
             raise ConfigChanged("This run was cancelled before it started.")
         now = time.time()
         job.update(state="running", started_at=now)
         job["remote"]["reported_at"] = now
-        write_json(folder / "job.json", job)
+        _save(folder, job)
     return {"id": identity, "module": job["module"], "phase": job["phase"], "params": job["params"], "needs_gpu": job["needs_gpu"],
             "deadline": job["deadline"], "seed_note": SEED_NOTE, "study_id": job["study_id"],
             "parents": {phase: {"run_id": p["run_id"], "files": p["artifact_sha256"]} for phase, p in job["parents"].items()}}
@@ -768,7 +813,7 @@ def remote_report(root, machine, identity, progress=None, log=None):
         if job["state"] != "running":
             return {"stop": True, "reason": job.get("reason") or job["state"]}
         job["remote"]["reported_at"] = time.time()
-        write_json(folder / "job.json", job)
+        _save(folder, job)
         if isinstance(progress, dict):
             write_json(folder / "progress.json", progress)
         if isinstance(log, str) and log:
@@ -841,7 +886,7 @@ def remote_finish(root, machine, identity, exit_code, stopped=None, problem=None
         except Exception as exc:  # The job record must always state why a run ended.
             job.update(state="failed", reason="supervisor_error", message=str(exc) or type(exc).__name__)
         job["finished_at"] = time.time()
-        write_json(folder / "job.json", job)
+        _save(folder, job)
         return job
 
 
@@ -855,7 +900,7 @@ def supervise(root, identity, lockfd, leasefd=None):
             job.update(state="cancelled", reason="cancelled", message="Cancelled before the recipe started.")
             return
         job.update(state="running", started_at=time.time())
-        write_json(folder / "job.json", job)
+        _save(folder, job)
         with (folder / "log.txt").open("ab") as log:
             child = subprocess.Popen(
                 [job["python"], "-m", job["module"], "--phase", job["phase"], "--out", str(folder),
@@ -880,7 +925,7 @@ def supervise(root, identity, lockfd, leasefd=None):
         job.update(state="failed", reason="supervisor_error", message=str(exc) or type(exc).__name__)
     finally:
         job["finished_at"] = time.time()
-        write_json(folder / "job.json", job)
+        _save(folder, job)
         if leasefd is not None:
             os.close(leasefd)
         os.close(lockfd)

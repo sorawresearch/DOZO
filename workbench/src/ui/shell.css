@@ -491,3 +491,47 @@
 .nav-workspace .label { font-size:11px; }
 .nav-workspace .dozo-select { max-width:100%; width:100%; }
 @media(min-width:701px) and (max-height:850px) { .app-sidebar { gap:10px; } .nav-foot {gap:4px;} }
+
+/* The account's notifications, with the unread count. */
+.sidebar-actions { display: flex; align-items: center; gap: 2px; }
+.is-collapsed .sidebar-actions { flex-direction: column; }
+.nav-bell { position: relative; display: inline-grid; place-items: center; }
+.nav-bell[aria-current="page"] { color: var(--accent); background: var(--surface-raised); }
+.nav-bell i {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-primary);
+  font: 600 10px/16px var(--mono);
+  font-style: normal;
+  text-align: center;
+}
+.device-summary { display: none; }
+
+/* Compact sidebar for short screens: denser rows, and the footer becomes one row of the device status
+   and icon buttons. Labels stay in the document as accessible names; titles give the tooltips. */
+@media (min-width: 720px) and (max-height: 860px) {
+  .app-sidebar { padding: 10px 10px 8px; gap: 8px; }
+  .app-sidebar .nav-workspace > .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .app-sidebar .nav-scroll { gap: 6px; }
+  .app-sidebar .nav-section { gap: 0; }
+  .app-sidebar .nav-heading { padding: 0 10px 2px; }
+  .app-sidebar .nav-scroll .nav-link { height: 25px; font-size: 13px; border-radius: 8px; }
+  .app-sidebar .nav-foot { flex-direction: row; align-items: center; gap: 2px; padding-top: 8px; border-top: 1px solid var(--rule); }
+  .app-sidebar .nav-foot > .nav-link { width: 30px; height: 30px; flex: none; justify-content: center; padding: 0; border-radius: 8px; color: var(--faint); }
+  .app-sidebar .nav-foot > .nav-link[aria-current="page"] { color: var(--accent); }
+  .app-sidebar .nav-foot > .nav-link :is(.nav-text, .nav-user) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .app-sidebar:not(.is-collapsed) .nav-foot > .device-card { flex: 1 1 0; min-width: 0; border: 0; background: none; padding: 0 4px; }
+  .app-sidebar:not(.is-collapsed) .device-card .device-line { display: none; }
+  .app-sidebar:not(.is-collapsed) .device-summary { display: flex; align-items: center; gap: 8px; height: 30px; font: 12px var(--mono); color: var(--muted); }
+  .device-summary i { width: 7px; height: 7px; border-radius: 999px; flex: none; background: var(--danger); }
+  .device-summary i.ok { background: var(--success); }
+  .device-summary i.warn { background: var(--warn); }
+  .device-summary i.unknown { background: var(--faint); }
+  .app-sidebar.is-collapsed .nav-foot { flex-direction: column; border-top: 0; }
+}
