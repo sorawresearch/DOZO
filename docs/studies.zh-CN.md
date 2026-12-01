@@ -8,7 +8,7 @@
 2. 每张阶段卡片显示该阶段最近一次运行的状态。**Run phase** 打开表单。依赖前置阶段的阶段会保持锁定，直到前置阶段在同一工作区内有一次已完成的运行。
 3. 检查参数。每个字段都显示说明、范围、单位和默认值。随机种子是普通参数，平台自身不引入任何随机性。阶段有前置阶段时，选择要基于的运行。默认选中最近一次已完成的运行。
 4. 选择 **Start run**。页面会打开新运行，并把运行 ID 保留在地址中，因此刷新或重新登录后，该链接仍能打开同一条记录。默认情况下，每个工作区内同一项研究同时只有一次活动运行。其他工作区有各自的额度。
-5. 方案运行期间，运行卡片显示方案报告的阶段名称、已完成数和总数，以及运行所在的机器，并链接到 [Compute](/workbench/?view=queue#compute)。**Cancel run** 会停止方案及其子进程。
+5. 方案运行期间，运行卡片显示方案报告的阶段名称、已完成数和总数，以及运行所在的机器，并链接到 [Compute](/workbench/?view=queue#compute)。有已注册机器接收研究时，表单中的 **Run on** 可选择 Simulation Computer、任意空闲机器或指定机器，见[在已注册的机器上运行研究](compute.zh-CN.md#在已注册的机器上运行研究)。**Cancel run** 会停止方案及其子进程。
 6. 已完成的运行显示方案的结论句、带区间和样本数的汇总指标、图表、表格、固定输入和方案声明的局限。**Files** 列出每个已固定文件的大小和摘要。**Log** 显示所捕获输出的末尾，并提供完整日志的链接。**Provenance** 显示模块、解释器、代码版本和注册表版本。
 
 启动和取消运行需要工作区的编辑权限。查看者可以读取运行、报告和文件。其他工作区的运行不会被列出，也无法打开、下载或用作父运行。
@@ -72,7 +72,7 @@
 | --- | --- | --- |
 | `/api/studies/catalog` | GET | 已注册的研究、限制、注册表 `revision`、解释器，以及调用者能否启动运行。 |
 | `/api/studies/runs` | GET | 当前工作区的运行，最新的在前。`?study=<id>` 按研究过滤。 |
-| `/api/studies/runs` | POST | 启动一个阶段。请求体：`{"study_id", "phase", "params", "parents": {"<phase id>": "<run id>"}}`。返回 HTTP 202 和排队中的运行。 |
+| `/api/studies/runs` | POST | 启动一个阶段。请求体：`{"study_id", "phase", "params", "parents": {"<phase id>": "<run id>"}, "placement"}`。`placement` 为 `local`（默认）、`auto` 或目录中 `machines` 的机器 ID。返回 HTTP 202 和排队中的运行。 |
 | `/api/studies/runs/<run id>` | GET | 运行记录、最新进度、通过校验的报告或校验错误、已固定的文件以及日志末尾。 |
 | `/api/studies/runs/<run id>/files/<name>` | GET | 一个已固定的文件（发送第一个字节之前先按摘要校验），或 `log.txt`。 |
 | `/api/studies/runs/<run id>/cancel` | POST | 请求取消。该请求没有请求体。 |

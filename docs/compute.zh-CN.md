@@ -17,7 +17,7 @@
 
 各个队列保留各自的规则。Isaac Sim 预览和封存试验会独占 Simulation Computer 的 GPU。每个研究在每个工作区同时只有一个运行；仅用 CPU 的研究在隐藏 GPU 的情况下与 GPU 任务并行。其他工作区的任务只显示类型、状态和机器，不显示名称和负责人。
 
-DOZO 目前还不会把自己的任务自动分配到已注册的机器上。你在云 GPU 或工作站上自行启动的任务（例如批量任务）会以进程名显示。
+研究运行可以放到已注册的机器上，见[在已注册的机器上运行研究](#在已注册的机器上运行研究)。训练和仿真仍在 Simulation Computer 上运行。你在云 GPU 或工作站上自行启动的任务（例如批量任务）会以进程名显示。
 
 ## 添加机器
 
@@ -41,14 +41,28 @@ User=dozo
 WantedBy=multi-user.target
 ```
 
-agent 只依赖 Python 标准库。GPU 机器读取 `nvidia-smi`，Jetson 读取 `tegrastats`。它只发起对外请求，从不执行收到的命令。网关只接受通过 HTTPS 或本机回环地址发来的机器上报。无法直接访问网关的云 GPU 实例可以从 Simulation Computer 建立 SSH 隧道，例如 `ssh -R 9101:127.0.0.1:8080 pod`，然后用 `--server http://127.0.0.1:9101` 运行 agent。网关使用实验室证书时加 `--ca <file>`；需要上报的每块磁盘各加一个 `--disk <path>`。
+agent 只依赖 Python 标准库。GPU 机器读取 `nvidia-smi`，Jetson 读取 `tegrastats`。它只发起对外请求，不执行收到的任何命令：它唯一会启动的工作是放到本机的已注册研究阶段，见下文。加 `--no-jobs` 启动则只上报监控数据。网关只接受通过 HTTPS 或本机回环地址发来的机器上报。无法直接访问网关的云 GPU 实例可以从 Simulation Computer 建立 SSH 隧道，例如 `ssh -R 9101:127.0.0.1:8080 pod`，然后用 `--server http://127.0.0.1:9101` 运行 agent。网关使用实验室证书时加 `--ca <file>`；需要上报的每块磁盘各加一个 `--disk <path>`。
 
 ## 暂停或移除机器
 
 在机器页面点击 **Stop taking new jobs** 将其标记为暂停，正在运行的工作不会停止。点击 **Remove** 再点击 **Confirm removal** 会删除机器及其密钥；agent 下次上报时收到 HTTP 401 并退出。Simulation Computer 由部署管理，不能在这里移除。
 
-**What this machine is for** 列出工作类型、工作区、同时运行的任务数、每块 GPU 预留的显存和可用时间。管理员可在机器页面修改。它们记录机器的用途，自动分配目前尚未使用这些规则。
+**What this machine is for** 列出工作类型、工作区、同时运行的任务数、每块 GPU 预留的显存和可用时间。管理员可在机器页面修改。研究运行的分配使用工作类型、工作区和同时运行的任务数，其余规则记录机器的用途。
+
+Compute 页顶部的 **Hold new jobs** 会让所有已注册机器停止接收新的研究运行，直到点击 **Release new jobs**。已分配的运行继续进行，研究仍可在 Simulation Computer 上运行。
+
+机器页面的 **Health** 检查机器是否在上报、agent 能否运行研究（0.2.0 及以上版本）、使用的 Python 版本，以及第一块磁盘是否至少有 10% 可用空间。显示 **Not answering** 的机器会给出重新启动 agent 的命令；agent 保留了密钥，无需新的加入码。
+
+## 在已注册的机器上运行研究
+
+1. 在 **What this machine is for** 中为机器勾选 **Studies**，并设置可以使用它的工作区。
+2. 用装有方案所需依赖的解释器运行 agent，例如 `python3 dozo-agent.py --server https://lab.example --python /opt/venv/bin/python`。默认使用运行 agent 的解释器。
+3. 在 [Studies](/workbench/#studies) 中，**Run on** 提供 Simulation Computer、**Any free machine**（能接收该运行且最空闲的机器）以及每台已注册机器。不能接收该运行的机器会被禁用并注明原因：未上报、暂停接收新任务、未设置用于研究、不对该工作区开放、GPU 研究但机器没有 GPU、agent 版本过旧，或同时运行的任务数已满。
+
+agent 只运行 DOZO 研究注册表中的阶段。它下载网关指定的代码包（`dozo` 包、方案所在的包和 `configs/`，仅含 Python 与 JSON 文件）并校验 SHA-256，下载每个父运行的已固定文件并按摘要校验，然后以 `python -m <module> --phase … --out … --request …` 启动方案。`CUDA_VISIBLE_DEVICES` 设为可用显存最多的 GPU，CPU 研究则设为空。agent 每两秒发送一次日志和 `progress.json`。方案退出后，它上传写出的每个文件及其 SHA-256，网关再按本地运行的方式校验报告并固定文件。工作目录位于 `~/.cache/dozo-agent`，每次运行结束后删除。
+
+**Cancel run** 在 agent 下一次上报时送达，agent 随即停止方案的进程组。机器超过 `job_silence_s` 秒未上报时，运行以 `supervisor_lost` 结束；仍在等待机器的运行在达到研究的总时长上限时结束。移除机器后，它上面的运行会在下一次上报时停止。
 
 ## 设置
 
-`configs/project/compute.json` 保存上报间隔、机器多久未上报即显示 **Not answering**、加入码有效期、历史长度，以及机器数量、请求大小和进程数的上限。[配置参考](configuration.zh-CN.md#compute-settings)
+`configs/project/compute.json` 保存上报间隔、机器多久未上报即显示 **Not answering**、加入码有效期、历史长度、机器数量、请求大小和进程数的上限、已分配的运行可以多久不上报，以及 agent 可上传的最大文件。[配置参考](configuration.zh-CN.md#compute-settings)

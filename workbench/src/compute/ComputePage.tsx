@@ -41,9 +41,11 @@ export default function ComputePage() {
         <div className="page-title"><h1>{machine ? machine.name : "Compute"}</h1>
           <span className="label">{machine ? `${kindLabel[machine.kind]}${machine.hardware.hostname ? " · " + machine.hardware.hostname : ""}` : "Every machine that runs DOZO work, what each job is using now, and what waits for a GPU."}</span></div>
         <span className="spacer" />
+        {data.can_manage && !machine && <HoldButton on={data.hold.on} onChanged={() => setRevision(r => r + 1)} />}
         {data.can_manage && !machine && <button type="button" className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Add a machine</button>}
       </header>
       {read.error && <Banner tone="warn">Showing the last reading. {read.error}</Banner>}
+      {data.hold.on && <Banner tone="warn">New jobs are held on every registered machine{data.hold.by ? ` (held by ${data.hold.by} ${data.hold.at ? ago(data.now - data.hold.at) + " ago" : ""})` : ""}. Running jobs continue; studies can still run on the Simulation Computer.</Banner>}
       {!machine && <nav className="line-tabs" aria-label="Compute">
         <a href={href({})} role="tab" aria-selected={view === "machines"} aria-current={view === "machines" ? "page" : undefined}>Machines <span className="mono label">{data.machines.length}</span></a>
         <a href={href({ view: "queue" })} role="tab" aria-selected={view === "queue"} aria-current={view === "queue" ? "page" : undefined}>Queue <span className="mono label">{running.length} running · {waiting.length} waiting</span></a>
@@ -256,6 +258,32 @@ function Chart({ title, unit, points, pick, max = 100 }: { title: string; unit: 
   );
 }
 
+function HoldButton({ on, onChanged }: { on: boolean; onChanged: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const flip = async () => {
+    setBusy(true);
+    try { await manage({ action: "hold", hold: !on }); toast({ tone: "success", title: on ? "Registered machines take new jobs again." : "New jobs are held on every registered machine." }); onChanged(); }
+    catch (e) { toast({ tone: "danger", title: e instanceof Error ? e.message : "The change was not saved." }); }
+    finally { setBusy(false); }
+  };
+  return <button type="button" className="btn" disabled={busy} onClick={() => void flip()}><Icon name={on ? "play" : "pause"} size={15} />{on ? "Release new jobs" : "Hold new jobs"}</button>;
+}
+
+/** Checks an operator can act on: agent version, Python, disk headroom and reporting. */
+function health(m: Machine, data: ComputeState): [string, boolean, string][] {
+  const disk = m.sample?.disks[0];
+  const free = disk?.total ? (disk.total - (disk.used ?? 0)) / disk.total : null;
+  const version = (m.hardware.agent ?? "0.0").split(".").map(Number);
+  const runsStudies = version[0] > 0 || version[1] >= 2;
+  return [
+    ["Reporting", m.status !== "offline", m.status === "offline" ? `No report for ${m.last_seen ? ago(data.now - m.last_seen) : "ever"}.` : `Every ${data.config.heartbeat_s} s.`],
+    ["Agent", m.builtin || runsStudies, m.builtin ? "Built into the gateway." : runsStudies ? `Version ${m.hardware.agent}; runs placed study phases.` : `Version ${m.hardware.agent ?? "unknown"} only reports. Download the agent again to run studies.`],
+    ["Python", !!m.hardware.python || m.builtin, m.hardware.python ? `Python ${m.hardware.python}. Recipes also need their packages, such as NumPy.` : m.builtin ? "The gateway's interpreter." : "Not reported by this agent version."],
+    ["Disk", free == null || free >= 0.1, free == null ? "Not reported." : `${Math.round(free * 100)}% of ${gb(disk!.total, 0)} GB free on ${disk!.path}${free < 0.1 ? ". Studies copy their files here; free some space." : "."}`],
+  ];
+}
+
 function MachineDetail({ machine: m, data, onChanged }: { machine: Machine; data: ComputeState; onChanged: () => void }) {
   const points = useHistory(m.id) ?? [];
   const toast = useToast();
@@ -301,6 +329,14 @@ function MachineDetail({ machine: m, data, onChanged }: { machine: Machine; data
               ["Memory", m.hardware.memory_total && gb(m.hardware.memory_total, 0) + " GB"], ["GPUs", m.hardware.gpus?.map(g => g.name).join(", ") || (m.hardware.jetson ? "Jetson integrated GPU" : null)],
               ["Driver · CUDA", [m.hardware.driver, m.hardware.cuda].filter(Boolean).join(" · ")], ["Agent", m.builtin ? "built into the gateway" : m.hardware.agent]] as [string, string | null | undefined][])
               .map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || "—"}</dd></div>)}</dl></section>
+          <section className="card cp-side"><b>Health</b>
+            <ul className="cp-health">{health(m, data).map(([k, ok, note]) => (
+              <li key={k}><Icon name={ok ? "check" : "warn"} size={14} className={ok ? "ok" : "warn"} /><span><b>{k}</b><span className="label">{note}</span></span></li>))}</ul>
+            {m.status === "offline" && !m.builtin && <>
+              <span className="label">The agent keeps its key, so starting it again reconnects the machine:</span>
+              <code className="cp-code mono">python3 dozo-agent.py --server {location.origin}</code>
+              <div className="cp-row"><button type="button" className="btn sm" onClick={() => void navigator.clipboard?.writeText(`python3 dozo-agent.py --server ${location.origin}`)}><Icon name="copy" size={14} />Copy</button></div></>}
+          </section>
           <RulesCard m={m} data={data} onChanged={onChanged} />
           {!m.builtin && <section className="card cp-side"><b>Registration</b><dl className="cp-dl">
             <div><dt>Machine ID</dt><dd className="mono">{m.id}</dd></div>
@@ -335,6 +371,7 @@ function RulesCard({ m, data, onChanged }: { m: Machine; data: ComputeState; onC
         <div><dt>Keep free per GPU</dt><dd>{r.keep_free_gb} GB</dd></div>
         <div><dt>Available</dt><dd>{{ always: "Always", nights: "Nights and weekends", manual: "Only when started by hand" }[r.availability]}</dd></div></dl>
       {r.note && <span className="label">{r.note}</span>}
+      <span className="label">{r.accepts.includes("studies") ? "Study runs placed on this machine respect the workspaces and jobs at once." : "Add Studies to place study runs here."} Other work is listed by process name.</span>
       {draft && <div className="cp-row"><span className="spacer" /><button type="button" className="btn sm" onClick={() => setDraft(null)}>Discard</button><button type="button" className="btn sm primary" onClick={() => void save()}>Save rules</button></div>}
     </section>
   );

@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS machines(
 CREATE TABLE IF NOT EXISTS join_codes(
  code_hash TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, rules TEXT NOT NULL,
  created_by TEXT NOT NULL, expires REAL NOT NULL, used_at REAL);
+CREATE TABLE IF NOT EXISTS flags(name TEXT PRIMARY KEY, value TEXT NOT NULL, changed_by TEXT, changed_at REAL);
 """
 LOCAL = "simulation"
 NAME = re.compile(r"[^\x00-\x1f]{1,48}\Z")
@@ -36,7 +37,7 @@ class Conflict(ValueError):
 
 def settings():
     data = json.loads((CONFIG_DIR / "project/compute.json").read_text())
-    for key in ("heartbeat_s", "offline_after_s", "join_code_ttl_s", "history_minutes", "max_machines", "max_request_bytes", "max_processes", "recent_jobs_h"):
+    for key in ("heartbeat_s", "offline_after_s", "join_code_ttl_s", "history_minutes", "max_machines", "max_request_bytes", "max_processes", "recent_jobs_h", "job_silence_s", "max_upload_bytes"):
         if type(data.get(key)) is not int or data[key] < 1:
             raise ValueError(f"Invalid compute setting: {key}.")
     return data
@@ -194,6 +195,29 @@ class Registry:
             db.execute("COMMIT")
         return {"machine": machine, "key": key}
 
+    def authenticate(self, key):
+        """The machine a key belongs to."""
+        if not isinstance(key, str) or not key.startswith("dz_machine_"):
+            raise PermissionError("Send the machine key.")
+        with closing(self._db()) as db:
+            row = db.execute("SELECT id FROM machines WHERE key_hash=?", (digest(key),)).fetchone()
+        if not row:
+            raise PermissionError("This machine is not registered.")
+        return row["id"]
+
+    def hold(self):
+        """Whether new jobs are held on every registered machine, and who held them."""
+        with closing(self._db()) as db:
+            row = db.execute("SELECT value,changed_by,changed_at FROM flags WHERE name='hold'").fetchone()
+        return {"on": bool(row and row["value"] == "1"), "by": row["changed_by"] if row else None, "at": row["changed_at"] if row else None}
+
+    def set_hold(self, actor, on):
+        if type(on) is not bool:
+            raise ValueError("Send hold true or false.")
+        with closing(self._db()) as db, db:
+            db.execute("INSERT INTO flags(name,value,changed_by,changed_at) VALUES('hold',?,?,?) ON CONFLICT(name) DO UPDATE SET "
+                       "value=excluded.value, changed_by=excluded.changed_by, changed_at=excluded.changed_at", ("1" if on else "0", actor, time.time()))
+
     def heartbeat(self, key, body):
         if not isinstance(key, str) or not key.startswith("dz_machine_"):
             raise PermissionError("Send the machine key.")
@@ -211,7 +235,7 @@ class Registry:
                 db.execute("UPDATE machines SET last_seen=? WHERE id=?", (now, row["id"]))
                 self.persisted[row["id"]] = now
         self.record(row["id"], sample)
-        return {"interval_s": self.config["heartbeat_s"], "paused": bool(row["paused"])}
+        return {"machine": row["id"], "interval_s": self.config["heartbeat_s"], "paused": bool(row["paused"])}
 
     def record(self, machine, sample):
         with self.lock:

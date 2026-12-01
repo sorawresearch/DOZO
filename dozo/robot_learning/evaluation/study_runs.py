@@ -32,7 +32,9 @@ from dozo.robot_learning.evaluation import study_registry
 RUN_ID = re.compile(r"study-run-[0-9a-f]{32}")
 ACTIVE = {"queued", "running"}
 # Files the platform writes itself. The log can receive output until the process group is gone.
-PRIVATE = {"job.json", "log.txt", "supervisor.log", "worker.lock", "cancel"}
+PRIVATE = {"job.json", "log.txt", "supervisor.log", "worker.lock", "remote.lock", "cancel"}
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*")
+MAX_REMOTE_LOG = 64 << 20
 INTERPRETER_ENV = "DOZO_STUDY_PYTHON"
 SEED_NOTE = "Seeds are study parameters. The platform adds no randomness of its own."
 
@@ -84,6 +86,8 @@ def _read(folder):
 def status(folder):
     """Read a run. A run whose supervisor died is closed with that reason."""
     job = _read(folder)
+    if job["state"] in ACTIVE and job.get("remote"):
+        return _remote_liveness(folder)
     if job["state"] in ACTIVE:
         with (folder / "worker.lock").open("rb") as lock:
             try:
@@ -158,7 +162,7 @@ def seal(folder, limit):
             raise IntegrityError(f"The recipe left a symbolic link: {name}.")
         if path.is_dir() or name in PRIVATE:
             continue
-        if not regular(path) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*", name):
+        if not regular(path) or not NAME.fullmatch(name):
             raise IntegrityError(f"The recipe left an unsupported file name: {name}.")
         if len(pinned) >= limit:
             raise IntegrityError(f"The recipe left more than {limit} files.")
@@ -223,11 +227,16 @@ def detail(root, workspace, identity):
             "log_tail": log_tail(folder, job["limits"]["log_tail_bytes"]), "files": files}
 
 
-def launch(root, workspace, actor, body):
-    """Admit one phase. Returns the queued job; the supervisor runs detached."""
+def launch(root, workspace, actor, body, place=None):
+    """Admit one phase. Returns the queued job; the supervisor runs detached.
+
+    `body["placement"]` chooses where the recipe runs: "local" (default) on this host, or a
+    registered machine chosen by `place(entry, choice)`, which returns {"machine", "silence_s"}.
+    A remote run is admitted the same way and then waits for that machine's agent.
+    """
     root = Path(root)
     studies, limits, revision = study_registry.registry()
-    if not isinstance(body, dict) or not {"study_id", "phase"} <= set(body) <= {"study_id", "phase", "params", "parents"}:
+    if not isinstance(body, dict) or not {"study_id", "phase"} <= set(body) <= {"study_id", "phase", "params", "parents", "placement"}:
         raise ValueError("Send a study, a phase, and optionally parameters and parent runs.")
     entry = studies.get(body["study_id"]) if isinstance(body["study_id"], str) else None
     if entry is None:
@@ -238,8 +247,16 @@ def launch(root, workspace, actor, body):
     chosen = body.get("parents", {})
     if not isinstance(chosen, dict) or set(chosen) != set(needs):
         raise ValueError("Choose one completed run for each required phase: " + (", ".join(needs) or "none") + ".")
+    choice = body.get("placement", "local")
+    if not isinstance(choice, str) or len(choice) > 64:
+        raise ValueError("Choose where the run goes.")
+    remote = None
+    if choice != "local":
+        if place is None:
+            raise ValueError("Registered machines are unavailable on this host.")
+        remote = place(entry, choice)
     python = interpreter(root)
-    if not os.access(python, os.X_OK):
+    if remote is None and not os.access(python, os.X_OK):
         raise ValueError("The study interpreter is not installed on this host.")
     base = directory(root)
     base.mkdir(parents=True, exist_ok=True)
@@ -262,7 +279,9 @@ def launch(root, workspace, actor, body):
         env = dict(os.environ, PYTHONPATH=os.pathsep.join(
             filter(None, (str(PACKAGE_ROOT), os.environ.get("PYTHONPATH")))), PYTHONUNBUFFERED="1")
         lease = None
-        if entry["needs_gpu"]:
+        if remote is not None:
+            pass  # The machine's agent chooses its GPU; this host's lease is not involved.
+        elif entry["needs_gpu"]:
             from dozo.training import gpu_devices
             (root / "logs").mkdir(exist_ok=True)
             lease = stack.enter_context((root / "logs/simulation-gpu.lock").open("a"))
@@ -290,6 +309,11 @@ def launch(root, workspace, actor, body):
                "artifact_sha256": None}
         write_json(target / "request.json", {"study_id": entry["id"], "phase": phase, "params": params,
                                              "parents": parent_folders, "seed_note": SEED_NOTE})
+        if remote is not None:
+            job["remote"] = {"machine": remote["machine"], "silence_s": remote["silence_s"], "assigned_at": now, "reported_at": None}
+            job["python"] = None
+            write_json(target / "job.json", job)
+            return job
         with (target / "worker.lock").open("a") as lock, (target / "supervisor.log").open("wb") as log:
             fcntl.flock(lock, fcntl.LOCK_EX)
             write_json(target / "job.json", job)
@@ -312,6 +336,14 @@ def cancel(root, workspace, identity):
     folder, job = get(root, workspace, identity)
     if job["state"] in ACTIVE:
         (folder / "cancel").touch()
+    if job["state"] == "queued" and job.get("remote"):
+        # No supervisor watches a run still waiting for its machine: close it here.
+        with (folder / "remote.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            job = _read(folder)
+            if job["state"] == "queued":
+                job.update(state="cancelled", reason="cancelled", finished_at=time.time(), message="Cancelled before the recipe started.")
+                write_json(folder / "job.json", job)
     return job
 
 
@@ -326,6 +358,185 @@ def _stop(child):
     except (ProcessLookupError, subprocess.TimeoutExpired):
         pass
     child.wait()
+
+
+def _close(folder, job, returncode):
+    """Record how a finished recipe ended: its exit status, then its report, then its pinned files."""
+    job["exit_code"] = returncode
+    if returncode:
+        job.update(state="failed", reason="exit_code", message=f"The recipe exited with status {returncode}.")
+        return
+    report, problem = read_report(folder, job)
+    if report is None:
+        job.update(state="failed", reason="invalid_report", message=problem or "The recipe exited without writing report.json.")
+        return
+    job.update(state="completed", reason="completed", artifact_sha256=seal(folder, job["limits"]["max_artifact_files"]))
+
+
+# Remote runs ---------------------------------------------------------------------------------------------
+# A run placed on a registered machine has no local supervisor. Its machine's agent starts it, reports
+# progress and log, uploads every file it produced with its digest and states the exit status. The
+# gateway then closes it with the same report validation and file pinning as a local run.
+
+def _remote_liveness(folder):
+    with (folder / "remote.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        job = _read(folder)
+        remote, now = job.get("remote") or {}, time.time()
+        if job["state"] not in ACTIVE:
+            return job
+        if now >= job["deadline"]:
+            job.update(state="failed", reason="timeout", finished_at=now, message="The run reached the configured wall-time limit.")
+        elif job["state"] == "running" and now - (remote.get("reported_at") or job["started_at"] or now) > remote.get("silence_s", 120):
+            job.update(state="failed", reason="supervisor_lost", finished_at=now,
+                       message=f"Machine {remote.get('machine')} stopped reporting. Files received so far are retained.")
+        else:
+            return job
+        write_json(folder / "job.json", job)
+        return job
+
+
+def _owned(root, machine, identity):
+    folder = run_folder(Path(root), identity)
+    if not regular(folder / "job.json"):
+        raise KeyError("Unknown study run")
+    job = _read(folder)
+    if (job.get("remote") or {}).get("machine") != machine:
+        raise KeyError("Unknown study run")
+    return folder, job
+
+
+def remote_assignments(root, machine):
+    """Queued runs placed on this machine that its agent has not started."""
+    folder = directory(root)
+    out = []
+    for path in sorted(folder.glob("study-run-*/job.json")) if plain_directory(folder) else []:
+        if not RUN_ID.fullmatch(path.parent.name) or path.parent.is_symlink():
+            continue
+        try:
+            job = status(path.parent)
+        except (OSError, ValueError, KeyError):
+            continue
+        if job["state"] == "queued" and (job.get("remote") or {}).get("machine") == machine and not (path.parent / "cancel").exists():
+            out.append(job["id"])
+    return out
+
+
+def remote_start(root, machine, identity):
+    """The agent takes a queued run. Returns what it needs to run the registered recipe."""
+    folder, _ = _owned(root, machine, identity)
+    with (folder / "remote.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        job = _read(folder)
+        if job["state"] != "queued":
+            raise ConfigChanged("This run is no longer waiting for a machine.")
+        if (folder / "cancel").exists():
+            job.update(state="cancelled", reason="cancelled", finished_at=time.time(), message="Cancelled before the recipe started.")
+            write_json(folder / "job.json", job)
+            raise ConfigChanged("This run was cancelled before it started.")
+        now = time.time()
+        job.update(state="running", started_at=now)
+        job["remote"]["reported_at"] = now
+        write_json(folder / "job.json", job)
+    return {"id": identity, "module": job["module"], "phase": job["phase"], "params": job["params"], "needs_gpu": job["needs_gpu"],
+            "deadline": job["deadline"], "seed_note": SEED_NOTE, "study_id": job["study_id"],
+            "parents": {phase: {"run_id": p["run_id"], "files": p["artifact_sha256"]} for phase, p in job["parents"].items()}}
+
+
+def remote_parent_file(root, machine, identity, phase, name):
+    """A pinned file of one of the run's parents, rehashed before it is sent."""
+    folder, job = _owned(root, machine, identity)
+    parent = job["parents"].get(phase)
+    if not parent or name not in parent["artifact_sha256"]:
+        raise KeyError(name)
+    parent_folder = run_folder(Path(root), parent["run_id"])
+    return parent_folder / name, parent["artifact_sha256"][name]
+
+
+def remote_report(root, machine, identity, progress=None, log=None):
+    """Progress and new log output from the agent. Answers whether the agent should stop."""
+    folder, _ = _owned(root, machine, identity)
+    with (folder / "remote.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        job = _read(folder)
+        if job["state"] != "running":
+            return {"stop": True, "reason": job.get("reason") or job["state"]}
+        job["remote"]["reported_at"] = time.time()
+        write_json(folder / "job.json", job)
+        if isinstance(progress, dict):
+            write_json(folder / "progress.json", progress)
+        if isinstance(log, str) and log:
+            path = folder / "log.txt"
+            if not path.exists() or path.stat().st_size < MAX_REMOTE_LOG:
+                with path.open("ab") as stream:
+                    stream.write(log.encode("utf-8", "replace")[: 1 << 20])
+        if (folder / "cancel").exists():
+            return {"stop": True, "reason": "cancelled"}
+        if time.time() >= job["deadline"]:
+            return {"stop": True, "reason": "timeout"}
+        return {"stop": False}
+
+
+def remote_file(root, machine, identity, name, stream, length, expected, max_bytes):
+    """Store one file the recipe produced. Each name is written once and checked against its digest."""
+    folder, job = _owned(root, machine, identity)
+    if job["state"] != "running":
+        raise ConfigChanged("This run is not running.")
+    if not isinstance(name, str) or not NAME.fullmatch(name) or name in PRIVATE or name == "request.json" or ".." in name.split("/"):
+        raise ValueError("Use a plain relative file name.")
+    if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected) or not 0 <= length <= max_bytes:
+        raise ValueError("Send the file's SHA-256 and a size within the limit.")
+    if sum(1 for p in folder.rglob("*") if p.is_file() and p.name not in PRIVATE) >= job["limits"]["max_artifact_files"] + 1:
+        raise IntegrityError(f"The recipe left more than {job['limits']['max_artifact_files']} files.")
+    target = folder / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.parent.resolve() != folder.resolve() and folder.resolve() not in target.parent.resolve().parents:
+        raise ValueError("Use a plain relative file name.")
+    if target.exists() or target.is_symlink():
+        raise ConfigChanged(f"{name} was already received.")
+    digest, remaining = hashlib.sha256(), length
+    partial = target.with_name(f".{target.name}.{os.getpid()}-{threading.get_ident()}.part")
+    try:
+        with partial.open("xb") as out:
+            while remaining:
+                block = stream.read(min(remaining, 1 << 20))
+                if not block:
+                    break
+                digest.update(block)
+                out.write(block)
+                remaining -= len(block)
+        if remaining or digest.hexdigest() != expected:
+            raise IntegrityError(f"{name} did not arrive intact.")
+        try:
+            os.link(partial, target)  # Fails if the name exists: a file is never replaced.
+        except FileExistsError:
+            raise ConfigChanged(f"{name} was already received.") from None
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def remote_finish(root, machine, identity, exit_code, stopped=None, problem=None):
+    """Close a remote run once its files are uploaded, exactly as the local supervisor would."""
+    folder, _ = _owned(root, machine, identity)
+    with (folder / "remote.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        job = _read(folder)
+        if job["state"] != "running":
+            return job
+        try:
+            if stopped == "cancelled" or (folder / "cancel").exists():
+                job.update(state="cancelled", reason="cancelled", message="Cancelled by an operator.")
+            elif stopped == "timeout":
+                job.update(state="failed", reason="timeout", message="The run reached the configured wall-time limit.")
+            elif problem or type(exit_code) is not int:
+                job.update(state="failed", reason="supervisor_error", message=problem or "The machine did not report an exit status.")
+            else:
+                _close(folder, job, exit_code)
+        except Exception as exc:  # The job record must always state why a run ended.
+            job.update(state="failed", reason="supervisor_error", message=str(exc) or type(exc).__name__)
+        job["finished_at"] = time.time()
+        write_json(folder / "job.json", job)
+        return job
 
 
 def supervise(root, identity, lockfd, leasefd=None):
@@ -356,17 +567,7 @@ def supervise(root, identity, lockfd, leasefd=None):
                                message="The run reached the configured wall-time limit.")
                     return
                 time.sleep(0.2)
-        job["exit_code"] = child.returncode
-        if child.returncode:
-            job.update(state="failed", reason="exit_code",
-                       message=f"The recipe exited with status {child.returncode}.")
-            return
-        report, problem = read_report(folder, job)
-        if report is None:
-            job.update(state="failed", reason="invalid_report",
-                       message=problem or "The recipe exited without writing report.json.")
-            return
-        job.update(state="completed", reason="completed", artifact_sha256=seal(folder, job["limits"]["max_artifact_files"]))
+        _close(folder, job, child.returncode)
     except Exception as exc:  # The job record must always state why a run ended.
         if child is not None and child.poll() is None:
             _stop(child)

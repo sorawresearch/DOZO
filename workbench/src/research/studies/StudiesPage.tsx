@@ -27,6 +27,7 @@ import {
   type Run,
   type RunDetail,
   type Study,
+  type StudyMachine,
 } from "./api";
 import "./studies.css";
 
@@ -44,7 +45,9 @@ function LaunchForm({
   setDirty,
   close,
   launched,
+  machines,
 }: {
+  machines: StudyMachine[];
   study: Study;
   phase: Phase;
   runs: Run[];
@@ -60,6 +63,9 @@ function LaunchForm({
   const candidates = (needed: string) => runs.filter((r) => r.phase === needed && r.state === "completed");
   const [values, setValues] = useState<Record<string, string>>(defaults);
   const [parents, setParents] = useState<Record<string, string>>({});
+  const [placement, setPlacement] = useState("local");
+  const fit = (m: StudyMachine) => (study.needs_gpu ? m.gpu : m.cpu);
+  const anyFree = machines.some((m) => fit(m).available);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const parsed = parameters.map((p) => ({ spec: p, ...parseParameter(p, values[p.name] ?? "") }));
@@ -72,7 +78,7 @@ function LaunchForm({
     }),
   );
   const missing = phase.requires.filter((needed) => !chosen[needed]);
-  const dirty = parameters.some((p) => values[p.name] !== defaults[p.name]) || Object.keys(parents).length > 0;
+  const dirty = parameters.some((p) => values[p.name] !== defaults[p.name]) || Object.keys(parents).length > 0 || placement !== "local";
   useEffect(() => {
     setDirty(dirty && !busy);
     return () => setDirty(false);
@@ -91,6 +97,7 @@ function LaunchForm({
         phase: phase.id,
         params: Object.fromEntries(parsed.map((p) => [p.spec.name, p.value!])),
         parents: chosen,
+        placement,
       });
       launched(run);
     } catch (e) {
@@ -126,6 +133,23 @@ function LaunchForm({
           </fieldset>
         );
       })}
+      {machines.length > 0 && (
+        <fieldset className="study-parents">
+          <legend className="study-sec">Run on</legend>
+          <div role="radiogroup" aria-label="Run on">
+            {[{ id: "local", title: "Simulation Computer", note: study.needs_gpu ? "This host's GPU, one study at a time" : "This host, with the GPU hidden", ok: true },
+              { id: "auto", title: "Any free machine", note: anyFree ? "The least busy registered machine that accepts studies" : "No registered machine can take it now", ok: anyFree },
+              ...machines.map((m) => ({ id: m.id, title: m.name, ok: fit(m).available,
+                note: fit(m).reason ?? `${m.gpus} GPU${m.gpus === 1 ? "" : "s"} · ${m.active} of ${m.max_jobs} jobs · ${Math.round(m.load)}% busy` }))].map((o) => (
+              <label key={o.id} className="study-parent" data-on={placement === o.id || undefined} aria-disabled={!o.ok || undefined}>
+                <input type="radio" name="placement" value={o.id} checked={placement === o.id} disabled={!o.ok}
+                  onChange={() => setPlacement(o.id)} />
+                <span><span>{o.title}</span><span className="label">{o.note}</span></span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
       {parameters.length === 0 && <p className="label">This phase takes no parameters.</p>}
       <div className="study-params">
         {parsed.map(({ spec, problem: issue }) => (
@@ -306,7 +330,7 @@ export default function StudiesPage() {
             <div className="study-work-main">
               {selected ? (
                 <StudyRun key={selected} id={selected} revision={catalog.data.revision} writable={writable} phaseTitle={phaseTitle}
-                  needsGpu={study.needs_gpu} open={setRunParam} changed={() => bump((n) => n + 1)} />
+                  needsGpu={study.needs_gpu} machineName={(id) => catalog.data?.machines?.find((m) => m.id === id)?.name ?? id} open={setRunParam} changed={() => bump((n) => n + 1)} />
               ) : !formPhase && (
                 <div className="card study-rules">
                   {([["lock", "Required phases first", "A phase stays locked until each phase it requires has a completed run in this workspace."],
@@ -319,7 +343,7 @@ export default function StudiesPage() {
             </div>
             {formPhase && (
               <LaunchForm key={study.id + ":" + formPhase.id} study={study} phase={formPhase} runs={mine} revision={catalog.data.revision}
-                writable={ready} busyStudy={!!activeRun} setDirty={setDirty} close={() => setForm("")}
+                writable={ready} busyStudy={!!activeRun} machines={catalog.data.machines ?? []} setDirty={setDirty} close={() => setForm("")}
                 launched={(run) => { setForm(""); setRunParam(run.id); bump((n) => n + 1); }} />
             )}
           </div>

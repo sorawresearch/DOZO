@@ -155,6 +155,7 @@ export function StudyRun({
   writable,
   phaseTitle,
   needsGpu,
+  machineName,
   open,
   changed,
 }: {
@@ -163,6 +164,7 @@ export function StudyRun({
   writable: boolean;
   phaseTitle: (phase: string) => string;
   needsGpu: boolean;
+  machineName: (id: string) => string;
   open: (run: string) => void;
   changed: () => void;
 }) {
@@ -213,10 +215,14 @@ export function StudyRun({
             {run.progress ? (
               <LoadingState label={run.progress.stage} completed={run.progress.total > 0 ? run.progress.done : undefined} total={run.progress.total > 0 ? run.progress.total : undefined} />
             ) : (
-              <LoadingState label={run.state === "queued" ? "Waiting for the supervisor…" : "The recipe has not reported progress yet."} />
+              <LoadingState label={run.state === "queued" ? (run.remote ? `Waiting for ${machineName(run.remote.machine)} to start it…` : "Waiting for the supervisor…") : "The recipe has not reported progress yet."} />
             )}
             <a className="study-placement" href="?view=queue#compute"><Icon name="chip" size={16} />
-              <span>Runs on <b>Simulation Computer · {needsGpu ? "GPU" : "CPU"}</b>{needsGpu ? "" : ", with the GPU hidden so it can run beside GPU work"}.</span>
+              {run.remote ? (
+                <span>Runs on <b>{machineName(run.remote.machine)} · {needsGpu ? "GPU" : "CPU"}</b>, from a verified code bundle. Files return with their digests.</span>
+              ) : (
+                <span>Runs on <b>Simulation Computer · {needsGpu ? "GPU" : "CPU"}</b>{needsGpu ? "" : ", with the GPU hidden so it can run beside GPU work"}.</span>
+              )}
               <span className="spacer" /><span className="mono">Compute ›</span></a>
             {run.log_tail && <pre className="study-tail">{run.log_tail.split("\n").filter(Boolean).slice(-5).join("\n")}</pre>}
           </div>
@@ -283,7 +289,8 @@ export function StudyRun({
             </section>
             <details className="card study-block">
               <summary>Provenance</summary>
-              <Facts empty="" entries={[["Run ID", run.id], ["Module", run.module], ["Interpreter", run.python],
+              <Facts empty="" entries={[["Run ID", run.id], ["Module", run.module],
+                run.remote ? ["Machine", machineName(run.remote.machine)] : ["Interpreter", run.python],
                 ["Code revision", run.code_revision ? run.code_revision.source + " " + short(run.code_revision.revision) + (run.code_revision.dirty ? " with local changes" : "") : "Not recorded"],
                 ["Registry revision", short(run.registry_revision)], ["Study entry digest", short(run.entry_digest)]]} />
             </details>

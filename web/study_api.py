@@ -25,6 +25,20 @@ def _session(handler):
     return None
 
 
+def _machines(handler, workspace):
+    """Registered machines a run of this workspace could go to, for a GPU study and for a CPU study."""
+    try:
+        import compute_api
+        jobs = compute_api.jobs(handler.server.launch_root, compute_api.registry(handler.server).config)
+        gpu = compute_api.candidates(handler.server, workspace, True, jobs)
+        cpu = {m["id"]: m for m in compute_api.candidates(handler.server, workspace, False, jobs)}
+    except Exception:  # Compute is optional: without it every run stays on this host.
+        return []
+    return [{**{k: m[k] for k in ("id", "name", "kind", "gpus", "active", "max_jobs", "load")},
+             "gpu": {"available": m["available"], "reason": m["reason"]},
+             "cpu": {"available": cpu[m["id"]]["available"], "reason": cpu[m["id"]]["reason"]}} for m in gpu]
+
+
 def serve_studies(handler, path, writing=False):
     session = _session(handler)
     if session is None:
@@ -41,7 +55,9 @@ def serve_studies(handler, path, writing=False):
             if sent != revision:
                 return handler.json_reply(409 if sent else 428, {"error": "Reload the study catalog and review the current settings."})
             if path == BASE + "/runs":
-                return handler.json_reply(202, study_runs.launch(root, workspace, user, read_body(handler, limits["max_request_bytes"])))
+                import compute_api
+                place = lambda entry, choice: compute_api.place(handler.server, workspace, entry, choice)
+                return handler.json_reply(202, study_runs.launch(root, workspace, user, read_body(handler, limits["max_request_bytes"]), place))
             if run and run[2]:
                 if handler.headers.get("Content-Length", "0") != "0":
                     raise ValueError("This action takes no request body.")
@@ -51,7 +67,8 @@ def serve_studies(handler, path, writing=False):
             python = study_runs.interpreter(root)
             return handler.json_reply(200, {"revision": revision, "studies": list(studies.values()), "limits": limits,
                                             "can_edit": editor, "workspace": workspace,
-                                            "interpreter": {"path": str(python), "available": python.is_file()}})
+                                            "interpreter": {"path": str(python), "available": python.is_file()},
+                                            "machines": _machines(handler, workspace)})
         if path == BASE + "/runs":
             query = parse_qs(urlsplit(handler.path).query, max_num_fields=4)
             study = query.get("study", [None])[0]

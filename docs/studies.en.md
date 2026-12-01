@@ -8,7 +8,7 @@ A study is a Python recipe that the research host runs in ordered phases, for ex
 2. Each phase card shows the state of its latest run. **Run phase** opens the form. A phase that requires an earlier phase stays locked until that phase has a completed run in the same workspace.
 3. Review the parameters. Every field shows its description, range, unit and default. Seeds are ordinary parameters, and the platform adds no randomness of its own. For a phase with a required phase, choose the run to build on. The latest completed run is preselected.
 4. Select **Start run**. The page opens the new run and keeps its ID in the address, so the link reopens the same record after a reload or a new sign-in. By default one run of a study is active per workspace. Other workspaces have their own allowance.
-5. While the recipe runs, the run card shows the stage and the completed and total counts the recipe reports, and the machine it runs on with a link to [Compute](/workbench/?view=queue#compute). **Cancel run** stops the recipe and its child processes.
+5. While the recipe runs, the run card shows the stage and the completed and total counts the recipe reports, and the machine it runs on with a link to [Compute](/workbench/?view=queue#compute). When registered machines accept studies, **Run on** in the form chooses the Simulation Computer, any free machine or a named one; see [Run studies on a registered machine](compute.en.md#run-studies-on-a-registered-machine). **Cancel run** stops the recipe and its child processes.
 6. A completed run shows the recipe's headline, summary metrics with their intervals and sample counts, charts, tables, pinned inputs and stated limitations. **Files** lists every pinned file with its size and digest. **Log** shows the end of the captured output and links to the full log. **Provenance** shows the module, interpreter, code revision and registry revision.
 
 Starting and cancelling a run need editor access to the workspace. A viewer can read runs, reports and files. Runs of another workspace are not listed and cannot be opened, downloaded or used as a parent.
@@ -72,7 +72,7 @@ All routes need a signed-in session and the active workspace. Writes also need e
 | --- | --- | --- |
 | `/api/studies/catalog` | GET | Registered studies, limits, the registry `revision`, the interpreter and whether the caller may start runs. |
 | `/api/studies/runs` | GET | Runs of the active workspace, newest first. `?study=<id>` filters by study. |
-| `/api/studies/runs` | POST | Start a phase. Body: `{"study_id", "phase", "params", "parents": {"<phase id>": "<run id>"}}`. Returns HTTP 202 with the queued run. |
+| `/api/studies/runs` | POST | Start a phase. Body: `{"study_id", "phase", "params", "parents": {"<phase id>": "<run id>"}, "placement"}`. `placement` is `local` (default), `auto` or a machine ID from the catalog's `machines`. Returns HTTP 202 with the queued run. |
 | `/api/studies/runs/<run id>` | GET | The run record, latest progress, validated report or the validation error, pinned files and the end of the log. |
 | `/api/studies/runs/<run id>/files/<name>` | GET | One pinned file, verified against its digest before the first byte is sent, or `log.txt`. |
 | `/api/studies/runs/<run id>/cancel` | POST | Request cancellation. The request has no body. |

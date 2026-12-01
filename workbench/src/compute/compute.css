@@ -116,3 +116,7 @@
   .cp-tr { grid-template-columns: minmax(0, 1fr) 110px; } .cp-tr > :nth-child(2), .cp-tr > :nth-child(3), .cp-tr > :nth-child(5) { display: none; }
   .cp-lane, .cp-ticks { grid-template-columns: 110px 1fr; }
 }
+.cp-health { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cp-health li { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+.cp-health li > span { display: flex; flex-direction: column; gap: 2px; }
+.cp-health .ok { color: var(--success); flex: none; margin-top: 3px; } .cp-health .warn { color: var(--warning); flex: none; margin-top: 3px; }

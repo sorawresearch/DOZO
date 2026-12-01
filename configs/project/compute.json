@@ -8,7 +8,21 @@
   "max_request_bytes": 65536,
   "max_processes": 64,
   "recent_jobs_h": 24,
-  "local_disks": ["/"],
-  "kinds": ["server", "cloud", "edge"],
-  "accepts": ["training", "studies", "simulation", "batch", "edge"]
+  "job_silence_s": 120,
+  "max_upload_bytes": 4294967296,
+  "local_disks": [
+    "/"
+  ],
+  "kinds": [
+    "server",
+    "cloud",
+    "edge"
+  ],
+  "accepts": [
+    "training",
+    "studies",
+    "simulation",
+    "batch",
+    "edge"
+  ]
 }

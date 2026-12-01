@@ -50,12 +50,21 @@ try {
   assert.match(await card.textContent(), /batch\.worker/);
   assert.ok(await page.getByRole("region", {name:"Every GPU, now"}).getByText("batch.worker").first().isVisible());
 
+  // Holding new jobs is global and reversible; running work continues.
+  await page.getByRole("button", {name:"Hold new jobs"}).click();
+  await page.getByRole("alert").or(page.locator(".banner")).getByText(/New jobs are held on every registered machine/).first().waitFor();
+  await page.getByLabel("Notifications").getByRole("button", {name:"Dismiss", exact:true}).click();
+  await page.getByRole("button", {name:"Release new jobs"}).click();
+  await page.getByRole("button", {name:"Hold new jobs"}).waitFor();
+
   await page.getByRole("tab", {name:/Queue/}).click();
   await page.getByText("Last 12 hours").waitFor();
 
   await page.goto(origin + `/workbench/?machine=${machine}#compute`);
   await page.getByRole("heading", {name:"RunPod pod", exact:true}).waitFor();
   await page.getByText("41822").waitFor();
+  // The synthetic heartbeat names no agent version, so the health card asks for the current agent.
+  await page.getByText(/only reports\. Download the agent again/).waitFor();
   await page.getByRole("button", {name:"Stop taking new jobs"}).click();
   await page.getByText("Not taking new jobs").first().waitFor();
   await page.getByRole("button", {name:"Remove", exact:true}).click();
@@ -64,7 +73,7 @@ try {
   const after = await fetch(origin + "/api/compute/agent/heartbeat", {method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer " + key}, body:JSON.stringify({sample:{}})});
   assert.equal(after.status, 401);
   assert.deepEqual(errors, []);
-  console.log("Compute passed: own machine, agent join, GPU report, queue, detail, pause and removal.");
+  console.log("Compute passed: own machine, agent join, GPU report, queue, hold, detail, health, pause and removal.");
 } finally {
   await browser.close();
 }

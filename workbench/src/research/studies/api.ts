@@ -32,6 +32,20 @@ export type Catalog = {
   can_edit: boolean;
   workspace: string;
   interpreter: { path: string; available: boolean };
+  /** Registered machines this workspace may place runs on, with availability for a GPU and for a CPU study. */
+  machines?: StudyMachine[];
+};
+export type Availability = { available: boolean; reason: string | null };
+export type StudyMachine = {
+  id: string;
+  name: string;
+  kind: string;
+  gpus: number;
+  active: number;
+  max_jobs: number;
+  load: number;
+  gpu: Availability;
+  cpu: Availability;
 };
 export type RunState = "queued" | "running" | "completed" | "failed" | "cancelled";
 export type Run = {
@@ -54,6 +68,8 @@ export type Run = {
   module: string;
   python: string;
   code_revision: { source: string; revision: string; dirty: boolean } | null;
+  /** Set when the run was placed on a registered machine instead of this host. */
+  remote?: { machine: string; silence_s: number; assigned_at: number; reported_at: number | null } | null;
 };
 export type SummaryMetric = {
   label: string;
@@ -105,7 +121,7 @@ function write<T>(path: string, revision: string, body?: object) {
 }
 export function launchRun(
   revision: string,
-  body: { study_id: string; phase: string; params: Record<string, number | string>; parents: Record<string, string> },
+  body: { study_id: string; phase: string; params: Record<string, number | string>; parents: Record<string, string>; placement: string },
 ) {
   return write<Run>(runsPath, revision, body);
 }

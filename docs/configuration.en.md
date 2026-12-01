@@ -128,6 +128,8 @@ The research gateway reads `configs/project/compute.json` when Compute is first 
 | `history_minutes` | Per-minute history kept in memory for each machine. Default 1440 (one day). |
 | `max_machines`, `max_request_bytes`, `max_processes` | At most 32 registered machines, 65 536 bytes per agent request and 64 GPU processes per report. |
 | `recent_jobs_h` | Hours a finished job stays in **Queue**. Default 24. |
+| `job_silence_s` | Seconds a study run placed on a registered machine may go without a report before it ends as `supervisor_lost`. Default 120. Applies to runs placed after the change. |
+| `max_upload_bytes` | Largest single file an agent may upload from a placed study run. Default 4 294 967 296 (4 GiB). |
 | `local_disks` | Paths whose disk use the Simulation Computer reports, for example `["/", "/lab"]`. |
 | `kinds`, `accepts` | The machine kinds and kinds of work offered in **Add a machine**. |
 

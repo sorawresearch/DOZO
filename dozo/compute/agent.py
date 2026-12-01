@@ -6,7 +6,10 @@ Standard library only, so it runs on a fresh GPU server, a cloud pod or a Jetson
     python3 dozo-agent.py --server https://lab.example --join <code>   # first run, prints nothing secret
     python3 dozo-agent.py --server https://lab.example                 # later runs reuse the saved key
 
-The agent only opens outgoing requests. It never listens on the network and never runs commands it receives.
+The agent only opens outgoing requests and never listens on the network. It runs no command it receives:
+a study phase placed on this machine runs as `python -m <registered recipe module>` from a code bundle whose
+SHA-256 the gateway names, with parent files checked against their pinned digests. Every file the recipe writes
+is uploaded with its digest. Start with --no-jobs to report measurements only.
 Process reports carry a short label (a module or script name), never full command lines or environments.
 The gateway imports `sample` and `hardware` to measure its own host.
 """
@@ -16,18 +19,27 @@ import json
 import os
 import platform
 import re
+import hashlib
 import shutil
+import signal
 import socket
 import ssl
 import subprocess
 import sys
+import tarfile
+import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 KEY_FILE = Path.home() / ".config/dozo-agent/key.json"
+WORK_DIR = Path.home() / ".cache/dozo-agent"
+MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
+FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*")
+RUN_ID = re.compile(r"study-run-[0-9a-f]{32}")
+CODE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*(?:/[A-Za-z0-9_][A-Za-z0-9._-]*)*")
 
 
 def _run(args, timeout=3):
@@ -126,7 +138,7 @@ def hardware():
         except OSError:
             pass
     return {
-        "agent": VERSION, "hostname": socket.gethostname()[:64], "os": f"{platform.system()} {platform.release()}"[:80],
+        "agent": VERSION, "python": platform.python_version(), "hostname": socket.gethostname()[:64], "os": f"{platform.system()} {platform.release()}"[:80],
         "cpu_model": (model or platform.processor() or "")[:120], "cpu_count": os.cpu_count(), "memory_total": _meminfo()[1],
         "driver": cards[0][4] if cards else None, "cuda": cuda, "jetson": jetson,
         "gpus": [{"index": _num(c[0], int), "uuid": c[1][:64], "name": c[2][:64], "memory_total": (_num(c[3], int) or 0) * 2**20} for c in cards],
@@ -178,13 +190,174 @@ class Sampler:
                 "disks": disks, "gpus": gpus, "processes": processes[:64]}
 
 
-def _post(server, path, body, key=None, ca=None):
-    request = urllib.request.Request(server.rstrip("/") + path, data=json.dumps(body).encode(), method="POST",
-                                     headers={"Content-Type": "application/json", "User-Agent": f"dozo-agent/{VERSION}",
+def _open(server, path, key=None, ca=None, method="GET", data=None, headers=None, timeout=10):
+    request = urllib.request.Request(server.rstrip("/") + path, data=data, method=method,
+                                     headers={"User-Agent": f"dozo-agent/{VERSION}", **(headers or {}),
                                               **({"Authorization": "Bearer " + key} if key else {})})
     context = ssl.create_default_context(cafile=ca) if ca else None
-    with urllib.request.urlopen(request, timeout=10, context=context) as response:
+    return urllib.request.urlopen(request, timeout=timeout, context=context)
+
+
+def _post(server, path, body, key=None, ca=None):
+    with _open(server, path, key, ca, "POST", json.dumps(body).encode(), {"Content-Type": "application/json"}) as response:
         return json.loads(response.read() or b"{}")
+
+
+def _download(server, path, key, ca, target, expected):
+    """Stream a file to `target`, accepting it only if its SHA-256 is the expected one."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial, digest = target.with_name(target.name + ".part"), hashlib.sha256()
+    with _open(server, path, key, ca, timeout=60) as response, partial.open("wb") as out:
+        for block in iter(lambda: response.read(1 << 20), b""):
+            digest.update(block)
+            out.write(block)
+    if digest.hexdigest() != expected:
+        partial.unlink()
+        raise ValueError(f"{target.name} did not match its pinned digest.")
+    os.replace(partial, target)
+
+
+def _code(server, key, ca, work, code):
+    """Unpack the named code bundle once; later runs of the same code reuse it."""
+    sha = code["sha256"]
+    if not re.fullmatch(r"[0-9a-f]{64}", sha):
+        raise ValueError("The gateway named an invalid code bundle.")
+    folder = work / "code" / sha
+    if (folder / ".complete").is_file():
+        return folder
+    archive = work / "code" / f"{sha}.tar.gz"
+    _download(server, f"/api/compute/agent/code/{sha}.tar.gz", key, ca, archive, sha)
+    shutil.rmtree(folder, ignore_errors=True)
+    with tarfile.open(archive, "r:gz") as tar:
+        for member in tar:
+            if not member.isfile() or not CODE_NAME.fullmatch(member.name) or ".." in member.name.split("/"):
+                raise ValueError(f"The code bundle holds an unexpected entry: {member.name}")
+            target = folder / member.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with tar.extractfile(member) as source, target.open("wb") as out:
+                shutil.copyfileobj(source, out)
+    (folder / ".complete").touch()
+    archive.unlink()
+    return folder
+
+
+def _free_gpu():
+    """The GPU with the most free memory, as CUDA_VISIBLE_DEVICES expects it."""
+    rows = _smi("--query-gpu=index,memory.used,memory.total")
+    if rows:
+        return str(max(rows, key=lambda r: (_num(r[2], int) or 0) - (_num(r[1], int) or 0))[0])
+    return "0" if Path("/etc/nv_tegra_release").exists() else None
+
+
+class Runner(threading.Thread):
+    """Runs one study phase placed on this machine and reports it until the gateway has closed it."""
+
+    def __init__(self, server, key, ca, run_id, work, python, interval=2.0):
+        super().__init__(daemon=True, name=run_id)
+        self.server, self.key, self.ca, self.id, self.work, self.python, self.interval = server, key, ca, run_id, work, python, interval
+        self.base = work / "runs" / run_id
+        self.result = None
+
+    def _call(self, action, body):
+        return _post(self.server, f"/api/compute/agent/jobs/{self.id}/{action}", body, self.key, self.ca)
+
+    def run(self):
+        try:
+            self.result = self._run()
+        except urllib.error.HTTPError as error:
+            print(f"{self.id}: gateway answered HTTP {error.code}.", file=sys.stderr)
+        except Exception as error:  # Close the run with a reason rather than leave it running.
+            print(f"{self.id}: {error}", file=sys.stderr)
+            try:
+                self._call("report", {"log": f"\n[dozo-agent] {error}\n"})
+                self.result = self._call("finish", {"exit_code": None})
+            except (OSError, ValueError):
+                pass
+        finally:
+            shutil.rmtree(self.base, ignore_errors=True)
+
+    def _run(self):
+        spec = self._call("start", {})
+        if not MODULE.fullmatch(spec.get("module") or ""):
+            raise ValueError("The gateway named an invalid recipe module.")
+        code = _code(self.server, self.key, self.ca, self.work, spec["code"])
+        out, parents = self.base / "out", {}
+        out.mkdir(parents=True, exist_ok=True)
+        for phase, parent in spec["parents"].items():
+            folder = self.base / "parents" / phase
+            for name, sha in parent["files"].items():
+                if not FILE_NAME.fullmatch(name):
+                    raise ValueError(f"Unexpected parent file name {name}.")
+                _download(self.server, f"/api/compute/agent/jobs/{self.id}/parents/{phase}/{name}", self.key, self.ca, folder / name, sha)
+            folder.mkdir(parents=True, exist_ok=True)
+            parents[phase] = str(folder)
+        (out / "request.json").write_text(json.dumps({"study_id": spec["study_id"], "phase": spec["phase"], "params": spec["params"],
+                                                      "parents": parents, "seed_note": spec["seed_note"]}))
+        gpu = _free_gpu() if spec["needs_gpu"] else ""
+        if gpu is None:
+            raise ValueError("This study needs a GPU and none is visible.")
+        env = {**os.environ, "PYTHONPATH": str(code), "PYTHONUNBUFFERED": "1", "CUDA_VISIBLE_DEVICES": gpu}
+        log, sent, stopped = self.base / "log.txt", 0, None
+        with log.open("wb") as stream:
+            child = subprocess.Popen([self.python, "-m", spec["module"], "--phase", spec["phase"], "--out", str(out),
+                                      "--request", str(out / "request.json")], cwd=code, env=env, stdin=subprocess.DEVNULL,
+                                     stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+            while True:
+                exited = child.poll() is not None
+                with log.open("rb") as reader:
+                    reader.seek(sent)
+                    chunk = reader.read(1 << 20)
+                sent += len(chunk)
+                body = {"log": chunk.decode("utf-8", "replace")}
+                try:
+                    body["progress"] = json.loads((out / "progress.json").read_text())
+                except (OSError, ValueError):
+                    pass
+                try:
+                    reply = self._call("report", body)
+                except urllib.error.HTTPError as error:
+                    if error.code in (401, 403, 404):  # The machine or the run is gone: stop without closing it.
+                        self._stop(child)
+                        return None
+                    reply = {}
+                except (OSError, ValueError):
+                    reply = {}  # The gateway is unreachable; keep running and report later.
+                if reply.get("stop") and stopped is None:
+                    stopped = reply.get("reason") if reply.get("reason") in ("cancelled", "timeout") else "cancelled"
+                    self._stop(child)
+                    continue
+                if exited and len(chunk) < 1 << 20:
+                    break
+                if not exited:
+                    time.sleep(self.interval)
+        if stopped is None:
+            for path in sorted(out.rglob("*")):
+                name = path.relative_to(out).as_posix()
+                if path.is_dir() or name in ("request.json", "progress.json"):
+                    continue
+                if path.is_symlink() or not path.is_file():
+                    raise ValueError(f"The recipe left a symbolic link or special file: {name}.")
+                sha = hashlib.sha256()
+                with path.open("rb") as stream:
+                    for block in iter(lambda: stream.read(1 << 20), b""):
+                        sha.update(block)
+                with path.open("rb") as stream:
+                    _open(self.server, f"/api/compute/agent/jobs/{self.id}/files/{name}", self.key, self.ca, "PUT", stream,
+                          {"Content-Length": str(path.stat().st_size), "X-Content-SHA256": sha.hexdigest(),
+                           "Content-Type": "application/octet-stream"}, timeout=120).close()
+        return self._call("finish", {"exit_code": child.returncode, "stopped": stopped})
+
+    @staticmethod
+    def _stop(child):
+        for sig, wait in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
+            try:
+                os.killpg(child.pid, sig)
+                child.wait(timeout=wait)
+                return
+            except ProcessLookupError:
+                return
+            except subprocess.TimeoutExpired:
+                continue
 
 
 def main(argv=None):
@@ -195,6 +368,9 @@ def main(argv=None):
     parser.add_argument("--ca", help="CA certificate for a gateway with a lab certificate")
     parser.add_argument("--disk", action="append", default=None, help="A path whose disk use is reported; repeatable. Default /")
     parser.add_argument("--once", action="store_true", help="Send one report and exit")
+    parser.add_argument("--no-jobs", action="store_true", help="Report measurements only; never run placed study phases")
+    parser.add_argument("--python", default=sys.executable, help="Interpreter for study recipes (needs their packages, e.g. NumPy)")
+    parser.add_argument("--work", type=Path, default=WORK_DIR, help="Folder for code bundles and running phases")
     args = parser.parse_args(argv)
     if args.join:
         reply = _post(args.server, "/api/compute/agent/join", {"code": args.join, "hardware": hardware()}, ca=args.ca)
@@ -207,7 +383,7 @@ def main(argv=None):
         saved = json.loads(args.key_file.read_text())
     except (OSError, ValueError):
         sys.exit("No saved key. Run once with --join <code> from Compute → Add a machine.")
-    sampler, interval, sent_hardware = Sampler(tuple(args.disk or ["/"])), 2.0, False
+    sampler, interval, sent_hardware, runners = Sampler(tuple(args.disk or ["/"])), 2.0, False, {}
     while True:
         body = {"sample": sampler.sample()}
         if not sent_hardware:
@@ -215,6 +391,10 @@ def main(argv=None):
         try:
             reply = _post(args.server, "/api/compute/agent/heartbeat", body, saved["key"], args.ca)
             interval, sent_hardware = float(reply.get("interval_s", interval)), True
+            for run_id in [] if args.no_jobs or args.once else reply.get("jobs", []):
+                if RUN_ID.fullmatch(run_id) and not (run_id in runners and runners[run_id].is_alive()):
+                    runners[run_id] = Runner(args.server, saved["key"], args.ca, run_id, args.work, args.python)
+                    runners[run_id].start()
         except urllib.error.HTTPError as error:
             if error.code in (401, 403):
                 sys.exit("The gateway no longer accepts this machine's key. It was removed from Compute; join again.")

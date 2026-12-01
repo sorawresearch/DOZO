@@ -11,7 +11,7 @@ export type Gpu = { index: number | null; util: number | null; memory_used: numb
 export type Process = { pid: number; gpu_index: number | null; memory_used: number | null; name: string | null; label: string | null; job?: string | null };
 export type Sample = { time: number; cpu_percent: number | null; memory_used: number | null; memory_total: number | null; load1: number | null;
   disks: { path: string | null; used: number | null; total: number | null }[]; gpus: Gpu[]; processes: Process[] };
-export type Hardware = { agent?: string | null; hostname?: string | null; os?: string | null; cpu_model?: string | null; cpu_count?: number | null;
+export type Hardware = { agent?: string | null; python?: string | null; hostname?: string | null; os?: string | null; cpu_model?: string | null; cpu_count?: number | null;
   memory_total?: number | null; driver?: string | null; cuda?: string | null; jetson?: boolean;
   gpus?: { index: number | null; name: string | null; memory_total: number | null }[] };
 export type Rules = { accepts: string[]; workspaces: "all" | string[]; max_jobs: number; keep_free_gb: number; availability: "always" | "nights" | "manual"; note: string };
@@ -23,6 +23,7 @@ export type Job = { id: string | null; source: "study" | "vla" | "training" | "s
   progress: { stage?: string; done?: number; total?: number } | null; requests: { gpus: number; note: string | null };
   machine: string; gpu_index: number | null; href: string | null; position?: number };
 export type ComputeState = { machines: Machine[]; jobs: Job[]; can_manage: boolean; now: number;
+  hold: { on: boolean; by: string | null; at: number | null };
   config: { heartbeat_s: number; offline_after_s: number; join_code_ttl_s: number; kinds: string[]; accepts: string[] } };
 export type Point = { t: number; cpu: number | null; mem: number | null; gpus: Record<string, { util: number | null; mem: number | null; temp: number | null; power: number | null }> };
 
