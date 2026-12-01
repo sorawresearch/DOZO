@@ -114,6 +114,23 @@ Spatial 页面读取 Jetson 的归档。Simulation Computer 面板读取 研究�
 
 模型包保存在 `var/dozo/hardware/packages/<sha256>`，按提交缓存的来源文件列表保存在 `var/dozo/hardware/sources`，库条目与硬件登记表一起保存在账户数据库中。[硬件库使用说明](handbook/workcell.zh-CN.md#维护硬件库)
 
+<a id="compute-settings"></a>
+
+## 算力参数
+
+研究网关在首次打开 Compute 时读取 `configs/project/compute.json`，修改后重启网关生效。已注册的机器、密钥和规则保存在 `var/dozo/compute/registry.sqlite3`，修改参数不会影响它们。[监控算力与添加机器](compute.zh-CN.md)
+
+| 参数 | 默认值与示例 |
+| --- | --- |
+| `heartbeat_s` | agent 上报和 Simulation Computer 采样的间隔秒数，默认 2。agent 从每次回复中读取该值，修改后无需重装。 |
+| `offline_after_s` | 多少秒未上报后显示 **Not answering**，默认 60。 |
+| `join_code_ttl_s` | 加入码有效期（秒），默认 900（15 分钟）。每个加入码只能使用一次。 |
+| `history_minutes` | 每台机器在内存中保留的分钟级历史，默认 1440（一天）。 |
+| `max_machines`、`max_request_bytes`、`max_processes` | 最多 32 台注册机器，每次 agent 请求最多 65 536 字节，每次上报最多 64 个 GPU 进程。 |
+| `recent_jobs_h` | 已结束的任务在 **Queue** 中保留的小时数，默认 24。 |
+| `local_disks` | Simulation Computer 上报磁盘用量的路径，例如 `["/", "/lab"]`。 |
+| `kinds`、`accepts` | **Add a machine** 中可选的机器类型和工作类型。 |
+
 <a id="arena-import-settings"></a>
 
 ## Arena 榜单导入参数

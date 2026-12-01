@@ -1,0 +1,54 @@
+# Monitor compute and add machines
+
+**Compute** shows every machine that runs DOZO work: the Simulation Computer that hosts this gateway, GPU servers and workstations, cloud GPU pods and Jetson devices. For each GPU it shows the job or process holding it, its memory, utilization, temperature and power. **Queue** lists the training runs, VLA runs, study runs and simulations that run or wait, with the machine each one uses. The instructions below use DOZO's English navigation labels.
+
+## Read the machines
+
+1. Open [Compute](/workbench/#compute). The five figures at the top count busy GPUs, GPU memory in use, running and waiting jobs, and machines that answer.
+2. **Every GPU, now** lists each GPU of every answering machine. The chip names the DOZO job holding it, for example a study run, or the process name when the work was started outside DOZO. The bar shows dedicated memory in use; a Jetson shares its memory with the CPU and says so.
+3. Each machine card shows its GPUs, CPU, memory, the first reported disk and the time of its last report. A machine that has not reported for 60 seconds shows **Not answering**. Its last values stay visible.
+4. Select a machine for its last day of GPU utilization, GPU memory, temperature and CPU, one point per minute, and the processes on its GPUs. Process reports carry a module or script name, never a full command line.
+
+History is kept in the gateway's memory. After a gateway restart the charts start again.
+
+## Read the queue
+
+**Queue** draws the last 12 hours of each machine: blocks are DOZO jobs, the shaded line is average GPU utilization. The jobs list shows what each job needs (GPUs, or CPU only), the machine and GPU it runs on, its state and position in line, and its time. Select a job for its progress and the GPU memory its processes hold. Cancel or retry a job from its own page, where its rules apply: **Open study run** or **Open training run**.
+
+Each queue keeps its own rules. An Isaac Sim preview or a sealed trial holds the Simulation Computer's GPU alone. A study has one active run per workspace, and a CPU study runs with the GPU hidden beside GPU work. A job of another workspace shows its kind, state and machine without its name or owner.
+
+DOZO does not yet place its own jobs on registered machines. A job you start on a cloud pod or workstation, for example a batch job, appears under its process name.
+
+## Add a machine
+
+Platform administrators add machines.
+
+1. Select **Add a machine**. Name it, choose **GPU server or workstation**, **Cloud GPU pod** or **Jetson or edge device**, and choose the kinds of work it is for. An edge device is shown for monitoring and edge inference and never receives training work.
+2. Select **Create join command** and run the command on the new machine. It downloads the agent from the gateway and joins with a one-time code that expires after 15 minutes. The agent saves its machine key in `~/.config/dozo-agent/key.json` with permissions 600.
+3. The dialog shows **joined** when the first report arrives. Keep the agent running, for example as a systemd service:
+
+```ini
+[Unit]
+Description=DOZO compute agent
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/dozo/dozo-agent.py --server https://lab.example
+Restart=always
+User=dozo
+
+[Install]
+WantedBy=multi-user.target
+```
+
+The agent uses only the Python standard library. It reads `nvidia-smi` on GPU machines and `tegrastats` on a Jetson, opens only outgoing requests, and never runs commands it receives. The gateway accepts machine reports over HTTPS or on its loopback address. A cloud pod that cannot reach the gateway can use an SSH tunnel from the Simulation Computer, for example `ssh -R 9101:127.0.0.1:8080 pod`, and run the agent with `--server http://127.0.0.1:9101`. Add `--ca <file>` when the gateway uses a lab certificate and `--disk <path>` for each disk to report.
+
+## Pause or remove a machine
+
+On a machine's page, **Stop taking new jobs** marks it paused; running work is not stopped. **Remove** then **Confirm removal** deletes the machine and its key. Its agent receives HTTP 401 at the next report and exits. The Simulation Computer is managed by its deployment and cannot be removed here.
+
+**What this machine is for** lists the kinds of work, workspaces, jobs at once, memory to keep free per GPU and availability. Administrators change them on the machine's page. They document the machine's purpose; automatic placement does not use them yet.
+
+## Settings
+
+`configs/project/compute.json` holds the report interval, the silence after which a machine is **Not answering**, the join-code lifetime, the history length and the limits on machines, request size and processes. [Configuration reference](configuration.en.md#compute-settings)

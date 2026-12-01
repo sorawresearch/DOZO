@@ -122,6 +122,16 @@
     "publicSections": "all"
   },
   {
+    "slug": "compute",
+    "guide": "compute",
+    "group": "tools",
+    "title": "Monitor compute and add machines",
+    "routes": [
+      "compute"
+    ],
+    "publicSections": "all"
+  },
+  {
     "slug": "datasets",
     "guide": "handbook/datasets",
     "group": "models",

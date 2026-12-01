@@ -29,7 +29,7 @@ LEGACY_PREVIEW_PATHS = frozenset((
 ))
 # Route families are public knowledge. Their records and operations are resolved after authorization.
 RESEARCH_API_FAMILIES = frozenset((
-    "access", "admin", "arena", "auth", "calibrations", "data", "hardware", "hub", "integrations",
+    "access", "admin", "arena", "auth", "calibrations", "compute", "data", "hardware", "hub", "integrations",
     "isaac-grasp", "launch", "mujoco", "ra", "research", "runs", "scenes", "sim", "studies", "tasks", "training",
     "v1", "workcell", "workcell-controls",
 ))
@@ -493,6 +493,11 @@ def allow(h):
         from arena_exchange import machine
         machine(h,path)
         return False
+    if path == "/api/compute/agent.py" or path.startswith("/api/compute/agent/"):
+        # Registered machines report with their own key, before any browser session check.
+        from compute_api import serve_agent
+        serve_agent(h, path)
+        return False
     if h.command in MUTATIONS and (role or secured):
         lengths = h.headers.get_all("Content-Length") or ["0"]
         if (
@@ -572,6 +577,12 @@ def allow(h):
             return reply(h, 404, "Unknown research route.")
         from adapter_api import serve
         serve(h, path, actor)
+        return False
+    if path.startswith("/api/compute/"):
+        if role != "research":
+            return reply(h, 404, "Unknown research route.")
+        from compute_api import serve as serve_compute
+        serve_compute(h, path, actor)
         return False
     if path == "/api/hub/imports" or path.startswith("/api/hub/imports/"):
         if role != "research":
