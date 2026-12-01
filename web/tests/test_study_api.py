@@ -1,4 +1,5 @@
 """Exercise the HTTP ownership boundary of registered study runs as a viewer, an editor and another workspace."""
+import copy
 import hashlib
 import json
 import os
@@ -7,6 +8,8 @@ import sys
 import tempfile
 import time
 import unittest
+import zipfile
+import io
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -41,7 +44,7 @@ class StudyApiTests(unittest.TestCase):
     def request(self, principal, url, body=None, *, revision=True, trusted=True):
         request = Request(self.root, url, "GET" if body is None else "POST", b"" if body == {} and url.endswith("/cancel") else (b"" if body is None else body))
         if revision:
-            request.headers[REVISION_HEADER] = study_registry.registry()[2] if revision is True else revision
+            request.headers[REVISION_HEADER] = (study_registry.catalog(self.root, principal["workspace"])[2] if principal["workspace"] else study_registry.registry()[2]) if revision is True else revision
         request.operator_request = lambda action: trusted and action == "study"
         path = urlsplit(url).path
         if authorize(request, path, principal, principal["workspace"]):
@@ -132,6 +135,123 @@ class StudyApiTests(unittest.TestCase):
         again = self.launch(flips=3)
         self.assertEqual(again.status, 202)
         self.assertEqual(self.finished(again.body["id"])["state"], "completed")
+
+    # Workspace registry, queue, sweeps, notes and archives ----------------------------------------------
+
+    def study(self, sid="coin-lab", **change):
+        row = copy.deepcopy(coin.STUDY)
+        row.update(id=sid, title="Lab coin flip", **change)
+        return row
+
+    def save(self, row, base=None, principal=None):
+        return self.request(principal or self.alice, BASE + "/registry", {"action": "save", "study": row, "base_revision": base})
+
+    def test_workspace_registry_revisions_conflicts_and_pinning(self):
+        release_revision = self.request(self.alice, BASE + "/catalog").body["revision"]
+        self.assertEqual(self.save(self.study(), principal=self.viewer).status, 403)
+        self.assertEqual(self.save(self.study("coin-flip")).status, 400)  # The release owns that ID.
+        first = self.save(self.study())
+        self.assertEqual((first.status, first.body["revision"]), (200, 1), first.body)
+        catalog = self.request(self.alice, BASE + "/catalog").body
+        self.assertNotEqual(catalog["revision"], release_revision)
+        lab = next(s for s in catalog["studies"] if s["id"] == "coin-lab")
+        self.assertEqual((lab["source"], lab["revision"], lab["author"]), ("workspace", 1, "alice"))
+        self.assertEqual([s["id"] for s in self.request(self.bob, BASE + "/catalog").body["studies"]], ["coin-flip"])
+        self.assertEqual(self.save(self.study(), base=None).status, 409)  # Someone else saved first.
+        run = self.request(self.alice, BASE + "/runs", {"study_id": "coin-lab", "phase": "pilot", "params": {"behavior": "slow"}})
+        self.assertEqual(run.status, 202, run.body)
+        self.assertEqual((run.body["study_source"], run.body["study_revision"]), ("workspace", 1))
+        second = self.save(self.study(description="Second wording."), base=1)
+        self.assertEqual(second.body["revision"], 2)
+        pinned = self.request(self.alice, BASE + "/runs/" + run.body["id"]).body
+        self.assertEqual(pinned["study_entry"]["description"], coin.STUDY["description"])  # The run keeps revision 1.
+        history = self.request(self.viewer, BASE + "/registry").body["workspace"][0]
+        self.assertEqual([v["n"] for v in history["revisions"]], [1, 2])
+        archived = self.request(self.alice, BASE + "/registry", {"action": "archive", "id": "coin-lab", "archived": True, "base_revision": 2})
+        self.assertEqual(archived.status, 200, archived.body)
+        self.assertNotIn("coin-lab", [s["id"] for s in self.request(self.alice, BASE + "/catalog").body["studies"]])
+        self.assertEqual(self.request(self.alice, BASE + "/runs", {"study_id": "coin-lab", "phase": "pilot"}).status, 404)
+        self.request(self.alice, BASE + "/runs/" + run.body["id"] + "/cancel", {})
+
+    def test_module_check_imports_and_reads_the_entry_point(self):
+        good = self.request(self.alice, BASE + "/registry", {"action": "check", "module": "fixture_study_coin_flip"}).body
+        self.assertTrue(good["ok"], good)
+        bad = self.request(self.alice, BASE + "/registry", {"action": "check", "module": "fixture_missing_module"}).body
+        self.assertFalse(bad["ok"])
+        self.assertEqual(self.request(self.alice, BASE + "/registry", {"action": "check", "module": "os; rm"}).status, 400)
+
+    def test_a_queued_run_starts_when_the_active_run_ends(self):
+        slow = self.launch(behavior="slow").body
+        self.assertEqual(self.launch().status, 409)
+        queued = self.request(self.alice, BASE + "/runs", {"study_id": "coin-flip", "phase": "pilot", "params": {"flips": 4}, "queue": True})
+        self.assertEqual((queued.status, queued.body["state"]), (202, "waiting"))
+        self.assertEqual(study_runs.dispatch(self.root), [])
+        self.request(self.alice, BASE + "/runs/" + slow["id"] + "/cancel", {})
+        self.finished(slow["id"])
+        self.assertEqual(study_runs.dispatch(self.root), [queued.body["id"]])
+        self.assertEqual(self.finished(queued.body["id"])["state"], "completed")
+
+    def sweep(self, principal=None, **body):
+        payload = {"study_id": "coin-flip", "phase": "pilot", "params": {"flips": 6}, "vary": {"seed": [1, 2, 3]},
+                   "max_parallel": 2, "stop_after_failures": 0, **body}
+        return self.request(principal or self.alice, BASE + "/sweeps", payload)
+
+    def settle(self, sweep_id, principal=None):
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            study_runs.dispatch(self.root)
+            detail = self.request(principal or self.alice, BASE + "/sweeps/" + sweep_id).body
+            if detail["state"] in ("completed", "stopped", "cancelled"):
+                return detail
+            time.sleep(0.1)
+        self.fail("The sweep did not settle.")
+
+    def test_sweeps_respect_parallel_limits_pause_and_stop_rules(self):
+        self.assertEqual(self.sweep(self.viewer).status, 403)
+        self.assertEqual(self.sweep(vary={"seed": list(range(17))}).status, 400)  # Over max_sweep_runs (16).
+        self.assertEqual(self.sweep(vary={"nope": [1]}).status, 400)
+        self.assertEqual(self.sweep(params={"seed": 4}).status, 400)  # Fixed and varied at once.
+        made = self.sweep()
+        self.assertEqual(made.status, 202, made.body)
+        self.assertLessEqual(made.body["counts"].get("queued", 0) + made.body["counts"].get("running", 0), 2)
+        self.assertEqual([r["params"]["seed"] for r in made.body["run_rows"]], [1, 2, 3])
+        done = self.settle(made.body["id"])
+        self.assertEqual((done["state"], done["counts"]), ("completed", {"completed": 3}), done)
+        self.assertEqual(self.request(self.bob, BASE + "/sweeps/" + made.body["id"]).status, 404)
+        self.assertEqual(self.request(self.bob, BASE + "/sweeps").body["sweeps"], [])
+        failing = self.sweep(params={"behavior": "exit_nonzero"}, max_parallel=1, stop_after_failures=1).body
+        stopped = self.settle(failing["id"])
+        self.assertEqual((stopped["state"], stopped["counts"]), ("stopped", {"failed": 1, "cancelled": 2}), stopped)
+        paused = self.sweep(max_parallel=1, params={"behavior": "slow"}).body
+        control = BASE + "/sweeps/" + paused["id"]
+        self.assertEqual(self.request(self.alice, control + "/pause", {}).body["state"], "paused")
+        self.assertEqual(self.request(self.alice, control + "/stop", {}).body["state"], "cancelled")
+        ended = self.request(self.alice, control).body
+        for row in ended["run_rows"]:
+            if row["state"] not in ("cancelled", "failed"):
+                self.finished(row["id"])
+        self.assertEqual(self.request(self.alice, control + "/resume", {}).status, 409)
+
+    def test_notes_and_the_verified_archive(self):
+        key = self.launch(flips=5).body["id"]
+        done = self.finished(key)
+        base = BASE + "/runs/" + key
+        self.assertEqual(self.request(self.viewer, base + "/notes", {"note": "x", "tags": []}).status, 403)
+        self.assertEqual(self.request(self.alice, base + "/notes", {"note": "x", "tags": ["Bad Tag"]}).status, 400)
+        saved = self.request(self.alice, base + "/notes", {"note": "First pilot.", "tags": ["baseline"]})
+        self.assertEqual((saved.status, saved.body["tags"]), (200, ["baseline"]))
+        self.assertEqual(self.request(self.viewer, base).body["notes"]["note"], "First pilot.")
+        self.assertEqual(self.request(self.viewer, BASE + "/runs").body["runs"][0]["tags"], ["baseline"])
+        self.assertNotIn("notes.json", done["artifact_sha256"])
+        archive = self.request(self.viewer, base + "/archive.zip")
+        self.assertEqual(archive.status, 200)
+        with zipfile.ZipFile(io.BytesIO(archive.wfile.getvalue())) as bundle:
+            names = sorted(n.split("/", 1)[1] for n in bundle.namelist())
+            self.assertEqual(names, sorted(done["artifact_sha256"]))
+            self.assertEqual(hashlib.sha256(bundle.read(f"{key}/flips.json")).hexdigest(), done["artifact_sha256"]["flips.json"])
+        self.assertEqual(self.request(self.bob, base + "/archive.zip").status, 404)
+        (study_runs.run_folder(self.root, key) / "flips.json").write_text("changed")
+        self.assertEqual(self.request(self.viewer, base + "/archive.zip").status, 409)
 
 
 if __name__ == "__main__":
