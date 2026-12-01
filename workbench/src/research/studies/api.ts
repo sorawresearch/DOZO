@@ -25,6 +25,11 @@ export type Study = {
   needs_gpu: boolean;
   /** Free memory a GPU study needs on one GPU, in GB, when the study declares it. */
   gpu_memory_gb?: number;
+  /** "release" studies ship with DOZO; "workspace" studies are registered here and carry their revision. */
+  source?: "release" | "workspace";
+  revision?: number;
+  author?: string;
+  saved_at?: number;
   phases: Phase[];
   parameters: Parameter[];
 };
@@ -51,7 +56,7 @@ export type StudyMachine = {
   /** Whether each registered study can be placed here now, by name (available) or as any free machine (auto). */
   studies: Record<string, Availability>;
 };
-export type RunState = "queued" | "running" | "completed" | "failed" | "cancelled";
+export type RunState = "waiting" | "queued" | "running" | "completed" | "failed" | "cancelled";
 export type Run = {
   id: string;
   study_id: string;
@@ -74,7 +79,40 @@ export type Run = {
   code_revision: { source: string; revision: string; dirty: boolean } | null;
   /** Set when the run was placed on a registered machine instead of this host. */
   remote?: { machine: string; silence_s: number; assigned_at: number; reported_at: number | null } | null;
+  placement?: string;
+  sweep?: string | null;
+  position?: number | null;
+  study_source?: "release" | "workspace";
+  study_revision?: number | null;
+  tags?: string[];
 };
+export type Notes = { note?: string; tags?: string[]; updated_by?: string; updated_at?: number };
+export type SweepState = "running" | "paused" | "completed" | "stopped" | "cancelled";
+export type Sweep = {
+  id: string;
+  study_id: string;
+  title: string;
+  phase: string;
+  actor: string;
+  fixed: Record<string, number | string>;
+  vary: Record<string, (number | string)[]>;
+  placement: string;
+  max_parallel: number;
+  stop_after_failures: number;
+  state: SweepState;
+  message: string | null;
+  created_at: number;
+  counts: Partial<Record<RunState, number>>;
+  run_rows: (Pick<Run, "id" | "params" | "state" | "reason" | "message" | "remote" | "started_at" | "finished_at"> & { position: number })[];
+};
+export type RegistryRecord = {
+  id: string;
+  archived: boolean;
+  revision: number;
+  entry: Study;
+  revisions: { n: number; author: string; at: number }[];
+};
+export type ModuleCheck = { module: string; interpreter: string; ok: boolean; checks: { label: string; ok: boolean; detail: string | null }[] };
 export type SummaryMetric = {
   label: string;
   value: number | null;
@@ -105,9 +143,16 @@ export type RunDetail = Run & {
   report_error: string | null;
   log_tail: string;
   files: { name: string; sha256: string; bytes: number | null }[];
+  notes: Notes;
+  study_entry?: Study;
 };
 
 export const active = (run: Pick<Run, "state">) => run.state === "queued" || run.state === "running";
+/** Admitted and not ended: started runs and those still waiting for room. */
+export const pending = (run: Pick<Run, "state">) => active(run) || run.state === "waiting";
+export const sweepsPath = studiesPath + "/sweeps";
+export const registryPath = studiesPath + "/registry";
+export const archivePath = (id: string) => runPath(id) + "/archive.zip";
 export const runPath = (id: string) => runsPath + "/" + encodeURIComponent(id);
 export const filePath = (id: string, name: string) =>
   runPath(id) + "/files/" + name.split("/").map(encodeURIComponent).join("/");
@@ -125,9 +170,32 @@ function write<T>(path: string, revision: string, body?: object) {
 }
 export function launchRun(
   revision: string,
-  body: { study_id: string; phase: string; params: Record<string, number | string>; parents: Record<string, string>; placement: string },
+  body: { study_id: string; phase: string; params: Record<string, number | string>; parents: Record<string, string>; placement: string; queue?: boolean },
 ) {
   return write<Run>(runsPath, revision, body);
+}
+export function createSweep(
+  revision: string,
+  body: { study_id: string; phase: string; params: Record<string, number | string>; parents: Record<string, string>; placement: string;
+    vary: Record<string, (number | string)[]>; max_parallel: number; stop_after_failures: number },
+) {
+  return write<Sweep>(sweepsPath, revision, body);
+}
+export function controlSweep(revision: string, id: string, action: "pause" | "resume" | "cancel" | "stop") {
+  return write<Sweep>(sweepsPath + "/" + encodeURIComponent(id) + "/" + action, revision);
+}
+export function saveNotes(revision: string, id: string, notes: { note: string; tags: string[] }) {
+  return write<Notes>(runPath(id) + "/notes", revision, notes);
+}
+export type RegistryReply = { revision: number; registry: { workspace: RegistryRecord[]; release: string[] }; catalog_revision: string };
+export function saveStudy(revision: string, study: Study, base: number | null) {
+  return write<RegistryReply>(registryPath, revision, { action: "save", study, base_revision: base });
+}
+export function archiveStudy(revision: string, id: string, archived: boolean, base: number) {
+  return write<RegistryReply>(registryPath, revision, { action: "archive", id, archived, base_revision: base });
+}
+export function checkModule(revision: string, module: string) {
+  return write<ModuleCheck>(registryPath, revision, { action: "check", module });
 }
 export function cancelRun(revision: string, id: string) {
   return write<Run>(runPath(id) + "/cancel", revision);

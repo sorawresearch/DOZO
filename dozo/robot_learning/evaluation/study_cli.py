@@ -85,9 +85,9 @@ def main(argv=None):
     root = args.root.resolve()
     try:
         if args.command == "catalog":
-            studies, _, revision = study_registry.registry()
+            studies, _, revision = study_registry.catalog(root, args.workspace)
             print(json.dumps({"revision": revision, "studies": [
-                {"id": entry["id"], "title": entry["title"], "needs_gpu": entry["needs_gpu"],
+                {"id": entry["id"], "title": entry["title"], "needs_gpu": entry["needs_gpu"], "source": entry["source"],
                  "phases": [{"id": phase["id"], "requires": phase["requires"]} for phase in entry["phases"]],
                  "parameters": [{key: row.get(key) for key in ("name", "type", "default", "phases")}
                                 for row in entry["parameters"]]} for entry in studies.values()]}, indent=2))
@@ -95,7 +95,7 @@ def main(argv=None):
             for job in study_runs.runs(root, args.workspace, args.study):
                 print(json.dumps(_brief(job, study_runs.read_progress(study_runs.run_folder(root, job["id"])))))
         elif args.command == "launch":
-            studies, _, _ = study_registry.registry()
+            studies, _, _ = study_registry.catalog(root, args.workspace)
             entry = studies.get(args.study)
             if entry is None:
                 raise SystemExit(f"Unknown study {args.study!r}. Run catalog to list the registered studies.")

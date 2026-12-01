@@ -61,8 +61,10 @@ class RemoteStudyTest(unittest.TestCase):
         job = self.launch(self.id, flips=30)
         self.assertEqual((job["state"], job["remote"]["machine"]), ("queued", self.id))
         self.assertEqual(self.beat(self.key)["jobs"], [job["id"]])
-        with self.assertRaisesRegex(ValueError, "Already running 1 of 1"):
-            self.launch(self.id, phase="pilot")
+        with self.assertRaisesRegex(study_runs.ConfigChanged, "already has an active run"):
+            self.launch(self.id, phase="pilot")  # The study's own limit is checked before placement.
+        row = next(r for r in compute_api.candidates(self.research, "lab", False) if r["id"] == self.id)
+        self.assertEqual(row["reason"], "Already running 1 of 1 jobs.")
         self.runner(job["id"]).run()
         done = self.state(job["id"])
         self.assertEqual(done["state"], "completed", done)
