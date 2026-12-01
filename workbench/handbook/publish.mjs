@@ -1,4 +1,5 @@
 // Build a portable, read-only edition. Only editorial content is accepted here.
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { build } from 'vite';
@@ -82,5 +83,10 @@ export async function finishPublicSite(outDir, here) {
   await build({configFile:false,publicDir:false,logLevel:'error',base:'./',define:{'process.env.NODE_ENV':'"production"'},build:{outDir:assets,emptyOutDir:true,
     lib:{entry:path.join(here,'search.mjs'),formats:['es'],fileName:()=> 'search.js'}}});
   await writeFile(path.join(assets,'reader.css'),await readFile(path.join(here,'reader.css')));
+  // The reader uses the workbench's own typefaces, shipped beside its stylesheet.
+  await mkdir(path.join(assets,'fonts'),{recursive:true});
+  for (const [name,file] of [['figtree.woff2','@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2'],['jetbrains-mono.woff2','@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2']]) {
+    await copyFile(createRequire(import.meta.url).resolve(file),path.join(assets,'fonts',name));
+  }
   await writeFile(path.join(outDir,'index.html'),'<!doctype html><html lang="en"><head><meta charset="utf-8">'+iconLink+'<title>DOZO user guide</title><meta http-equiv="refresh" content="0;url=en/start.html"></head><body><a href="en/start.html">English</a> · <a href="zh-CN/start.html" lang="zh-CN">Simplified Chinese</a></body></html>');
 }

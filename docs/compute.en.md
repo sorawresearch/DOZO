@@ -1,6 +1,6 @@
 # Monitor compute and add machines
 
-**Compute** shows every machine that runs DOZO work: the Simulation Computer that hosts this gateway, GPU servers and workstations, cloud GPU pods and Jetson devices. For each GPU it shows the job or process holding it, its memory, utilization, temperature and power. **Queue** lists the training runs, VLA runs, study runs and simulations that run or wait, with the machine each one uses. The instructions below use DOZO's English navigation labels.
+**Compute** shows every machine that runs DOZO work: the Simulation Computer that hosts this gateway, GPU servers and workstations, cloud GPU pods and Jetson devices. For each GPU it shows the job or process holding it, its memory, utilization, temperature and power. **Queue** lists the training runs, VLA runs, study runs and simulations that run or wait, with the machine each one uses. **Usage** counts the GPU-hours each workspace held on each machine. **Placement rules** shows the night window and every machine's rules together. The instructions below use DOZO's English navigation labels.
 
 ## Read the machines
 
@@ -47,11 +47,33 @@ The agent uses only the Python standard library. It reads `nvidia-smi` on GPU ma
 
 On a machine's page, **Stop taking new jobs** marks it paused; running work is not stopped. **Remove** then **Confirm removal** deletes the machine and its key. Its agent receives HTTP 401 at the next report and exits. The Simulation Computer is managed by its deployment and cannot be removed here.
 
-**What this machine is for** lists the kinds of work, workspaces, jobs at once, memory to keep free per GPU and availability. Administrators change them on the machine's page. Study placement applies all of them. **Memory to keep free per GPU** is subtracted from each GPU's free memory before a GPU study is placed. **Nights and weekends** takes new runs only inside the night window (default 20:00–08:00 gateway time) and at weekends. **Only when chosen by name** is skipped by **Any free machine**. Kinds marked **placed** are scheduled by DOZO; the others record what the machine is for.
+**What this machine is for** lists the kinds of work, workspaces, jobs at once, memory to keep free per GPU and availability. Administrators change them on the machine's page; **Keep free per GPU** and **Availability** can also be changed for every machine on **Placement rules**. Study placement applies all of them. **Memory to keep free per GPU** is subtracted from each GPU's free memory before a GPU study is placed. **Nights and weekends** takes new runs only inside the night window (default 20:00–08:00 gateway time) and at weekends. **Only when chosen by name** is skipped by **Any free machine**. Kinds marked **placed** are scheduled by DOZO; the others record what the machine is for.
 
 **Hold new jobs**, at the top of Compute, stops every registered machine from receiving new study runs until **Release new jobs**. Runs already placed continue, and studies can still run on the Simulation Computer.
 
 On a machine's page, **Health** checks that the machine reports, that its agent can run studies (version 0.2.0 or later), which Python it runs, and that its first disk has at least 10% free. A machine that is **Not answering** shows the command that starts its agent again; the agent keeps its key, so no new join code is needed.
+
+## Read GPU usage
+
+**Usage** counts GPU-hours: the time a DOZO run held a GPU, times the GPUs it asked for. Choose **7 days**, **14 days** or **30 days**; the window starts at midnight, gateway time, and runs to now.
+
+1. **GPU-hours per day by workspace** stacks each day's hours by workspace. Weekends are shaded. A run held over midnight counts on both days.
+2. **Utilization while held** is the mean GPU utilization of the held GPU, from the machine's per-minute history, over the minutes it was sampled. When a run does not report its GPU index, the busiest GPU of its machine is used. **Held but idle** counts held GPU time below 5% utilization. Minutes while the gateway was stopped have no samples and count only as held time.
+3. **By workspace and machine** splits the hours by workspace and machine. **No workspace** is work without a workspace, such as the lab training queue.
+4. **Export CSV** downloads one row per day, workspace and machine: `date`, `workspace`, `machine`, `machine_name`, `gpu_hours`.
+
+A member sees the usage of the active workspace only. A platform administrator sees every workspace. The gateway accounts each run from its start and end once a minute, and when **Usage** is read. A run without a reported start, such as a lab queue training job, counts from the first minute the gateway saw it running. GPU work started outside DOZO and CPU-only runs are not counted. The ledger is kept in `var/dozo/compute/registry.sqlite3` for `usage_retention_days`, so it survives restarts.
+
+## Change placement rules
+
+**Placement rules** shows the night window, the kinds of work DOZO schedules, the reporting settings and a table of every machine. Members see it read-only.
+
+1. Platform administrators choose the night window's **Starts** and **Ends** hours and whether **Weekends** are open **All day** or follow the nights. The week grid shows the open hours; the chip shows the gateway's time now and whether it is inside the window.
+2. **Scheduled by DOZO** turns placement of studies on registered machines on or off. With studies off, every registered machine shows **Studies are not scheduled on registered machines.** and studies run on the Simulation Computer. Other kinds are started by hand.
+3. In **What each machine is for**, change a registered machine's **Keep free per GPU** and **Availability**. **Largest run now** shows the largest GPU run each machine can take after its reserve, from its latest report; the line under the table shows the arithmetic for the machine you edited.
+4. Select **Save rules**. The night window and scheduled kinds are saved against the revision you opened. If another administrator saved first, the save is refused with HTTP 409; reload and apply your change again. Machine rules are saved against each machine's revision in the same way. **Discard** drops the draft, and leaving the tab with unsaved rules asks first.
+
+The night window and scheduled kinds are written to `configs/project/compute.local.json`, which holds only the differences from `compute.json` and survives releases. Restoring the profile's values removes the file. The change applies to the next placement without a restart.
 
 ## Run studies on a registered machine
 
@@ -65,4 +87,4 @@ The agent only runs a phase from DOZO's study registry. It downloads the code bu
 
 ## Settings
 
-`configs/project/compute.json` holds the report interval, the silence after which a machine is **Not answering**, the join-code lifetime, the history length, the limits on machines, request size and processes, how long a placed run may go without a report, and the largest file an agent may upload. [Configuration reference](configuration.en.md#compute-settings)
+`configs/project/compute.json` holds the report interval, the silence after which a machine is **Not answering**, the join-code lifetime, the history length, the limits on machines, request size and processes, how long a placed run may go without a report, the largest file an agent may upload, and how long usage is kept. The night window and scheduled kinds can be changed on **Placement rules**. [Configuration reference](configuration.en.md#compute-settings)
