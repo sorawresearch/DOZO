@@ -43,9 +43,11 @@ try {
   assert.match(first, /^study-run-[0-9a-f]{32}$/);
   assert.equal(new URL(page.url()).searchParams.get("run"), first);
   await run.getByText(/The biased coin landed heads \d+ of 30 times\./).waitFor();
-  const summary = run.getByRole("table", { name: "Summary metrics" });
-  await summary.getByRole("cell", { name: "Head-rate difference" }).waitFor();
-  assert.match(await summary.getByRole("row").nth(1).innerText(), /-?\d.* to -?\d.*\s30\s/);
+  const summary = run.getByRole("group", { name: "Summary metrics" });
+  const difference = summary.getByRole("article", { name: "Head-rate difference" });
+  await difference.waitFor();
+  assert.match(await difference.innerText(), /-?\d[\s\S]* to -?\d[\s\S]*n = 30/);
+  await run.getByText("Headline").waitFor();
   await run.getByRole("img", { name: "Running head rate: Head rate by Flips" }).waitFor();
   await run.getByRole("heading", { name: "Heads by arm" }).waitFor();
   await run.getByText("A fixture. It measures nothing about a robot.").waitFor();
@@ -78,8 +80,9 @@ try {
   // The next phase builds on the latest completed pilot by default and records it as its parent.
   await button("Run phase", phase("confirm")).click();
   const confirm = form("Confirmation");
-  const parent = confirm.getByRole("combobox", { name: "Pilot run to build on" });
+  const parent = confirm.getByRole("radiogroup", { name: "Pilot run to build on" });
   assert.ok((await parent.innerText()).includes(first.slice(-8)));
+  assert.equal(await parent.getByRole("radio", { checked: true }).getAttribute("value"), first);
   assert.equal(await confirm.getByRole("textbox", { name: /^bias/ }).count(), 0);
   await button("Start run", confirm).click();
   await page.locator(`[aria-label="Study run"][data-state="completed"]:not([data-run="${first}"])`).waitFor();

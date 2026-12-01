@@ -3,7 +3,7 @@ import type uPlot from "uplot";
 import { errorText } from "../../access/api";
 import { usePoll } from "../../data";
 import { site } from "../../site";
-import { Banner, StatusBadge } from "../../ui";
+import { Banner, Icon, StatusBadge } from "../../ui";
 import { LoadingState } from "../../ui/LoadingState";
 import { timestamp } from "../api";
 import { TrainingChart } from "../LossPlot";
@@ -107,108 +107,45 @@ function ReportChartView({ chart }: { chart: ReportChart }) {
   );
 }
 
-function ReportView({ report }: { report: Report }) {
+const tone = (state: string) => state === "completed" ? "done" : state === "failed" ? "failed" : "";
+
+function Metrics({ report }: { report: Report }) {
+  if (!report.summary.length) return null;
   return (
-    <>
-      <p className="study-headline">{report.headline}</p>
-      {report.summary.length > 0 && (
-        <div className="table-scroll">
-          <table className="data-table" aria-label="Summary metrics">
-            <thead>
-              <tr>
-                <th>Metric</th>
-                <th className="num">Value</th>
-                <th className="num">Interval</th>
-                <th className="num">n</th>
-                <th>Note</th>
-              </tr>
-            </thead>
-            <tbody>
-              {report.summary.map((row, index) => (
-                <tr key={index}>
-                  <td>{row.label}</td>
-                  <td className="num">
-                    {row.value == null ? "Not measured" : formatNumber(row.value) + (row.unit ? " " + row.unit : "")}
-                  </td>
-                  <td className="num">
-                    {row.ci_low != null && row.ci_high != null
-                      ? formatNumber(row.ci_low) + " to " + formatNumber(row.ci_high)
-                      : "—"}
-                  </td>
-                  <td className="num">{row.n ?? "—"}</td>
-                  <td>{row.note ?? ""}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {report.series.map((chart, index) => (
-        <ReportChartView key={index} chart={chart} />
+    <div className="study-metrics" role="group" aria-label="Summary metrics">
+      {report.summary.map((row, index) => (
+        <article key={index} className="card study-metric" aria-label={row.label}>
+          <span className="label">{row.label}</span>
+          <span className="study-metric-v mono">{row.value == null ? "Not measured" : formatNumber(row.value)}{row.value != null && row.unit ? <span> {row.unit}</span> : null}</span>
+          <span className="mono label">{row.ci_low != null && row.ci_high != null ? formatNumber(row.ci_low) + " to " + formatNumber(row.ci_high) : "no interval"}</span>
+          <span className="label">{row.n != null ? "n = " + row.n : "n not reported"}{row.note ? " · " + row.note : ""}</span>
+        </article>
       ))}
-      {report.tables.map((table, index) => (
-        <section key={index}>
-          <h3>{table.title}</h3>
-          <div className="table-scroll">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  {table.columns.map((column, at) => (
-                    <th key={at} className={table.rows.length > 0 && table.rows.every((row) => typeof row[at] === "number") ? "num" : undefined}>
-                      {column}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {table.rows.length === 0 && (
-                  <tr>
-                    <td colSpan={table.columns.length}>This table has no rows.</td>
-                  </tr>
-                )}
-                {table.rows.map((row, at) => (
-                  <tr key={at}>
-                    {row.map((value, column) => (
-                      <td key={column} className={typeof value === "number" ? "num" : undefined}>
-                        {cell(value)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      ))}
-      <section>
-        <h3>Pinned inputs</h3>
-        {Object.keys(report.pins).length === 0 ? (
-          <p className="label">The recipe reported no pinned inputs.</p>
-        ) : (
-          <dl className="study-facts">
-            {Object.entries(report.pins).map(([key, value]) => (
-              <div key={key}>
-                <dt>{key}</dt>
-                <dd>{pin(value)}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </section>
-      <section>
-        <h3>Limitations</h3>
-        {report.limitations.length === 0 ? (
-          <p className="label">The recipe stated no limitations.</p>
-        ) : (
-          <ul className="study-limitations">
-            {report.limitations.map((line, index) => (
-              <li key={index}>{line}</li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </>
+    </div>
   );
+}
+
+function Tables({ report }: { report: Report }) {
+  return <>{report.tables.map((table, index) => (
+    <section key={index} className="card study-block">
+      <h3>{table.title}</h3>
+      <div className="table-scroll">
+        <table className="data-table">
+          <thead><tr>{table.columns.map((column, at) => (
+            <th key={at} className={table.rows.length > 0 && table.rows.every((row) => typeof row[at] === "number") ? "num" : undefined}>{column}</th>))}</tr></thead>
+          <tbody>
+            {table.rows.length === 0 && <tr><td colSpan={table.columns.length}>This table has no rows.</td></tr>}
+            {table.rows.map((row, at) => (
+              <tr key={at}>{row.map((value, column) => <td key={column} className={typeof value === "number" ? "num" : undefined}>{cell(value)}</td>)}</tr>))}
+          </tbody>
+        </table>
+      </div>
+    </section>))}</>;
+}
+
+function Facts({ entries, empty }: { entries: [string, string][]; empty: string }) {
+  return entries.length === 0 ? <p className="label">{empty}</p> : (
+    <dl className="study-facts">{entries.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>);
 }
 
 /** One saved run: its state, progress, validated report, pinned files and log. */
@@ -217,6 +154,7 @@ export function StudyRun({
   revision,
   writable,
   phaseTitle,
+  needsGpu,
   open,
   changed,
 }: {
@@ -224,19 +162,18 @@ export function StudyRun({
   revision: string;
   writable: boolean;
   phaseTitle: (phase: string) => string;
+  needsGpu: boolean;
   open: (run: string) => void;
   changed: () => void;
 }) {
   const [live, setLive] = useState(true);
-  const { data, error, delayed, unavailable } = usePoll<RunDetail>(
-    runPath(id),
-    live ? site.ui.run_poll_ms : site.ui.library_poll_ms,
-  );
+  const { data, error, delayed, unavailable } = usePoll<RunDetail>(runPath(id), live ? site.ui.run_poll_ms : site.ui.library_poll_ms);
   const run = data?.id === id ? data : null;
   const running = !!run && active(run);
   if (run && running !== live) setLive(running);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const [copied, setCopied] = useState(false);
   async function cancel() {
     if (busy) return;
     setBusy(true);
@@ -251,164 +188,107 @@ export function StudyRun({
     }
   }
   if (unavailable)
-    return (
-      <section className="card card-pad study-run" aria-label="Study run">
-        <Banner tone="warn">This run is unavailable in the selected workspace.</Banner>
-      </section>
-    );
+    return <section className="card card-pad study-run" aria-label="Study run"><Banner tone="warn">This run is unavailable in the selected workspace.</Banner></section>;
   if (!run)
-    return (
-      <section className="card card-pad study-run" aria-label="Study run">
-        {error ? <Banner tone="warn">{error}</Banner> : <LoadingState label="Opening the run…" />}
-      </section>
-    );
+    return <section className="card card-pad study-run" aria-label="Study run">{error ? <Banner tone="warn">{error}</Banner> : <LoadingState label="Opening the run…" />}</section>;
+  const outcome = run.reason ? (reasons[run.reason] ?? run.reason) : running ? "In progress" : "—";
+  const failure = !running && run.state !== "completed";
   return (
-    <section className="card study-run" aria-label="Study run" data-run={run.id} data-state={run.state}>
-      <header className="card-head">
-        <h2>
-          {phaseTitle(run.phase)} · {run.id.slice(-8)}
-        </h2>
-        <StatusBadge status={run.state} />
-        <span className="spacer" />
-        {writable && running && (
-          <button className="btn sm" disabled={busy} onClick={() => void cancel()}>
-            Cancel run
-          </button>
-        )}
+    <section className={"card study-run " + tone(run.state)} aria-label="Study run" data-run={run.id} data-state={run.state}>
+      <header className="study-run-head">
+        <div className="study-row wrap">
+          <h2>{phaseTitle(run.phase)}</h2><span className="mono label">{run.id.slice(-8)}</span><StatusBadge status={run.state} />
+          <span className="spacer" />
+          <button type="button" className="btn sm" onClick={() => { void navigator.clipboard?.writeText(location.href); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
+            <Icon name="link" size={14} />{copied ? "Copied" : "Copy link"}</button>
+          {writable && running && <button className="btn sm danger-outline" disabled={busy} onClick={() => void cancel()}>Cancel run</button>}
+        </div>
+        <span className="label">{run.actor} · submitted {timestamp(run.created_at)} · run time {duration(run)}</span>
       </header>
-      <div className="card-pad study-run-body">
+      <div className="study-run-body">
         {(error || delayed) && <Banner tone="warn">Showing the last verified reading of this run. {error}</Banner>}
         {problem && <Banner tone="danger">{problem}</Banner>}
-        <dl className="study-facts">
-          <div>
-            <dt>Operator</dt>
-            <dd>{run.actor}</dd>
+        {running && (
+          <div className="study-progress">
+            {run.progress ? (
+              <LoadingState label={run.progress.stage} completed={run.progress.total > 0 ? run.progress.done : undefined} total={run.progress.total > 0 ? run.progress.total : undefined} />
+            ) : (
+              <LoadingState label={run.state === "queued" ? "Waiting for the supervisor…" : "The recipe has not reported progress yet."} />
+            )}
+            <a className="study-placement" href="?view=queue#compute"><Icon name="chip" size={16} />
+              <span>Runs on <b>Simulation Computer · {needsGpu ? "GPU" : "CPU"}</b>{needsGpu ? "" : ", with the GPU hidden so it can run beside GPU work"}.</span>
+              <span className="spacer" /><span className="mono">Compute ›</span></a>
+            {run.log_tail && <pre className="study-tail">{run.log_tail.split("\n").filter(Boolean).slice(-5).join("\n")}</pre>}
           </div>
-          <div>
-            <dt>Submitted</dt>
-            <dd>{timestamp(run.created_at)}</dd>
-          </div>
-          <div>
-            <dt>Run time</dt>
-            <dd>{duration(run)}</dd>
-          </div>
-          <div>
-            <dt>Outcome</dt>
-            <dd>
-              {run.reason ? (reasons[run.reason] ?? run.reason) : running ? "In progress" : "—"}
-              {run.message && run.reason !== "completed" ? " " + run.message : ""}
-              {run.exit_code != null && run.exit_code !== 0 ? " Exit status " + run.exit_code + "." : ""}
-            </dd>
-          </div>
-        </dl>
-        {running &&
-          (run.progress ? (
-            <LoadingState
-              label={run.progress.stage}
-              completed={run.progress.total > 0 ? run.progress.done : undefined}
-              total={run.progress.total > 0 ? run.progress.total : undefined}
-            />
-          ) : (
-            <LoadingState label={run.state === "queued" ? "Waiting for the supervisor…" : "The recipe has not reported progress yet."} />
-          ))}
-        {run.report ? (
-          <ReportView report={run.report} />
-        ) : run.report_error ? (
-          <Banner tone="warn">The report failed validation and is not shown. {run.report_error}</Banner>
-        ) : (
-          !running && <p className="label">This run produced no report.</p>
         )}
-        <section>
-          <h3>Parameters</h3>
-          {Object.keys(run.params).length === 0 ? (
-            <p className="label">This phase takes no parameters.</p>
-          ) : (
-            <dl className="study-facts">
-              {Object.entries(run.params).map(([key, value]) => (
-                <div key={key}>
-                  <dt>{key}</dt>
-                  <dd>{String(value)}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </section>
-        {Object.keys(run.parents).length > 0 && (
-          <section>
-            <h3>Parent runs</h3>
-            <ul className="study-files">
-              {Object.entries(run.parents).map(([phase, parent]) => (
-                <li key={phase}>
-                  <button className="btn sm" onClick={() => open(parent.run_id)}>
-                    {phaseTitle(phase)} · {parent.run_id.slice(-8)}
-                  </button>
-                  <span className="label">{Object.keys(parent.artifact_sha256).length} files verified at admission</span>
-                </li>
-              ))}
-            </ul>
-          </section>
+        {failure && (
+          <Banner tone={run.state === "cancelled" ? "info" : "danger"}>
+            {outcome}{run.message && run.reason !== "completed" ? " " + run.message : ""}
+            {run.exit_code != null && run.exit_code !== 0 ? " Exit status " + run.exit_code + "." : ""}
+          </Banner>
         )}
-        <section>
-          <h3>Files</h3>
-          {run.files.length === 0 ? (
-            <p className="label">
-              {run.state === "completed" ? "This run pinned no files." : "Files are pinned when a run completes."}
-            </p>
-          ) : (
-            <ul className="study-files">
-              {run.files.map((file) => (
-                <li key={file.name}>
-                  <a href={filePath(run.id, file.name)} download>
-                    {file.name}
-                  </a>
-                  <span className="label">
-                    {bytes(file.bytes)} · SHA-256 {short(file.sha256)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        <details className="study-log">
-          <summary>Log</summary>
-          {run.log_tail ? <pre>{run.log_tail}</pre> : <p className="label">The recipe has written no output.</p>}
-          <a href={filePath(run.id, "log.txt")} download>
-            Download the full log
-          </a>
-        </details>
-        <details>
-          <summary>Provenance</summary>
-          <dl className="study-facts">
-            <div>
-              <dt>Run ID</dt>
-              <dd>{run.id}</dd>
-            </div>
-            <div>
-              <dt>Module</dt>
-              <dd>{run.module}</dd>
-            </div>
-            <div>
-              <dt>Interpreter</dt>
-              <dd>{run.python}</dd>
-            </div>
-            <div>
-              <dt>Code revision</dt>
-              <dd>
-                {run.code_revision
-                  ? run.code_revision.source + " " + short(run.code_revision.revision) + (run.code_revision.dirty ? " with local changes" : "")
-                  : "Not recorded"}
-              </dd>
-            </div>
-            <div>
-              <dt>Registry revision</dt>
-              <dd>{short(run.registry_revision)}</dd>
-            </div>
-            <div>
-              <dt>Study entry digest</dt>
-              <dd>{short(run.entry_digest)}</dd>
-            </div>
-          </dl>
-        </details>
+        {run.report && (
+          <div className="card study-headline-card">
+            <Icon name="ok" size={20} />
+            <div><span className="study-sec">Headline</span><p className="study-headline">{run.report.headline}</p>
+              <span className="label">{outcome} · {run.files.length} files pinned with their SHA-256 digests</span></div>
+          </div>
+        )}
+        {run.report && <Metrics report={run.report} />}
+        {!run.report && run.report_error && <Banner tone="warn">The report failed validation and is not shown. {run.report_error}</Banner>}
+        {!run.report && !run.report_error && !running && <p className="label">This run produced no report.</p>}
+        <div className="study-run-grid">
+          <div className="study-run-main">
+            {run.report?.series.map((chart, index) => <section key={index} className="card study-block"><ReportChartView chart={chart} /></section>)}
+            {run.report && <Tables report={run.report} />}
+            {run.report && (
+              <section className="card study-block">
+                <h3>Limitations</h3>
+                {run.report.limitations.length === 0 ? <p className="label">The recipe stated no limitations.</p> : (
+                  <ul className="study-limitations">{run.report.limitations.map((line, index) => <li key={index}><Icon name="info" size={14} />{line}</li>)}</ul>)}
+              </section>
+            )}
+            <details className="card study-block study-log">
+              <summary>Log</summary>
+              {run.log_tail ? <pre>{run.log_tail}</pre> : <p className="label">The recipe has written no output.</p>}
+              <a href={filePath(run.id, "log.txt")} download>Download the full log</a>
+            </details>
+          </div>
+          <aside className="study-run-side">
+            {run.report && <section className="card study-block"><h3>Pinned inputs</h3>
+              <Facts entries={Object.entries(run.report.pins).map(([k, v]) => [k, pin(v)])} empty="The recipe reported no pinned inputs." /></section>}
+            <section className="card study-block"><h3>Parameters</h3>
+              <Facts entries={Object.entries(run.params).map(([k, v]) => [k, String(v)])} empty="This phase takes no parameters." /></section>
+            {Object.keys(run.parents).length > 0 && (
+              <section className="card study-block">
+                <h3>Parent runs</h3>
+                <ul className="study-files">
+                  {Object.entries(run.parents).map(([phase, parent]) => (
+                    <li key={phase}>
+                      <button className="btn sm" onClick={() => open(parent.run_id)}>{phaseTitle(phase)} · {parent.run_id.slice(-8)}</button>
+                      <span className="label">{Object.keys(parent.artifact_sha256).length} files verified at admission</span>
+                    </li>))}
+                </ul>
+              </section>
+            )}
+            <section className="card study-block">
+              <div className="study-row"><h3>Files</h3><span className="spacer" /><span className="label">verified before download</span></div>
+              {run.files.length === 0 ? <p className="label">{run.state === "completed" ? "This run pinned no files." : "Files are pinned when a run completes."}</p> : (
+                <ul className="study-files">
+                  {run.files.map((file) => (
+                    <li key={file.name}><a className="mono" href={filePath(run.id, file.name)} download>{file.name}</a>
+                      <span className="mono label">{bytes(file.bytes)} · {short(file.sha256)}</span></li>))}
+                </ul>
+              )}
+            </section>
+            <details className="card study-block">
+              <summary>Provenance</summary>
+              <Facts empty="" entries={[["Run ID", run.id], ["Module", run.module], ["Interpreter", run.python],
+                ["Code revision", run.code_revision ? run.code_revision.source + " " + short(run.code_revision.revision) + (run.code_revision.dirty ? " with local changes" : "") : "Not recorded"],
+                ["Registry revision", short(run.registry_revision)], ["Study entry digest", short(run.entry_digest)]]} />
+            </details>
+          </aside>
+        </div>
       </div>
     </section>
   );
