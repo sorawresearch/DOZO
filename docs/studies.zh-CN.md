@@ -79,7 +79,7 @@
 
 ## 命令行接口
 
-在研究主机上，`python -m dozo.robot_learning.evaluation.study_cli --root <安装根目录>` 不经浏览器即可使用同一套准入、监督与封存流程。从命令行启动的运行会出现在 **Studies** 页面，页面上启动的运行也可以在命令行读取。网关的账户与权限检查在这里不生效：能写安装根目录的人就能启动运行。`--workspace`（默认 `local`）选择工作区，`--actor`（默认为登录名）记录在运行上。
+在研究主机上，`python -m dozo.robot_learning.evaluation.study_cli --root <installation root>` 不经浏览器即可使用同一套准入、监督与封存流程。从命令行启动的运行会出现在 **Studies** 页面，页面上启动的运行也可以在命令行读取。网关的账户与权限检查在这里不生效：能写安装根目录的人就能启动运行。`--workspace`（默认 `local`）选择工作区，`--actor`（默认为登录名）记录在运行上。
 
 | 命令 | 结果 |
 | --- | --- |
@@ -87,7 +87,7 @@
 | `launch <study> <phase> [--param name=value ...] [--parent <phase>=<run id> ...]` | 启动一个阶段。取值按注册表声明的类型转换，例如 `--param flips=40` 以整数发送。输出排队中的运行。 |
 | `list [--study <id>]` | 工作区的运行，最新的在前，每行一个 JSON，附最新进度。 |
 | `show <run id> [--log]` | 状态、进度、报告标题与摘要、已固定的文件名。`--log` 改为输出日志末尾。 |
-| `wait <run id> [--interval <秒>]` | 阻塞直到运行结束。`completed` 退出码为 0，其余为 1。默认间隔 10 秒。 |
+| `wait <run id> [--interval <seconds>]` | 阻塞直到运行结束。`completed` 退出码为 0，其余为 1。默认间隔 10 秒。 |
 | `cancel <run id>` | 请求取消。 |
 
 示例：`python -m dozo.robot_learning.evaluation.study_cli --root /srv/dozo launch my-study pilot --param seed=7`。
