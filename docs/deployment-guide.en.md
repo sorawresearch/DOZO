@@ -1524,7 +1524,7 @@ Packages are stored in `var/dozo/hardware/packages/<sha256>` and source file lis
 
 ## Compute settings
 
-The research gateway reads `configs/project/compute.json` when Compute is first opened. Restart the gateway to apply a change. Registered machines, their keys and rules are kept in `var/dozo/compute/registry.sqlite3`; changing a setting keeps them. [Monitor compute and add machines](https://github.com/ray-ruisun/DOZO/blob/main/docs/compute.en.md)
+The research gateway reads `configs/project/compute.json` and the operator override `configs/project/compute.local.json` on each use, so a change applies to the next request; `history_minutes` applies to a machine's history after a gateway restart. Platform administrators change `night_window` and `scheduled` on **Compute → Placement rules**. The gateway validates the result, compares the revision the editor opened and replaces `compute.local.json` atomically with only the differences from `compute.json`. Releases and backups keep that file. Registered machines, their keys and rules, and the GPU-hour ledger are kept in `var/dozo/compute/registry.sqlite3`; changing a setting keeps them. [Monitor compute and add machines](https://github.com/ray-ruisun/DOZO/blob/main/docs/compute.en.md)
 
 | Parameters | Defaults and example |
 | --- | --- |
@@ -1536,8 +1536,9 @@ The research gateway reads `configs/project/compute.json` when Compute is first 
 | `recent_jobs_h` | Hours a finished job stays in **Queue**. Default 24. |
 | `job_silence_s` | Seconds a study run placed on a registered machine may go without a report before it ends as `supervisor_lost`. Default 120. Applies to runs placed after the change. |
 | `max_upload_bytes` | Largest single file an agent may upload from a placed study run. Default 4 294 967 296 (4 GiB). |
-| `scheduled` | Kinds of work DOZO places on registered machines. Default `["studies"]`. Other kinds in `accepts` are recorded for planning. |
-| `night_window` | When **Nights and weekends** machines take new runs, in the gateway's local time. Default `{"start_hour": 20, "end_hour": 8, "weekends": true}`, which spans midnight. Hours are 0 to 23 and differ. Runs already placed continue outside the window. |
+| `scheduled` | Kinds of work DOZO places on registered machines. Default `["studies"]`. Only `studies` can be scheduled; `[]` keeps studies on the Simulation Computer. Other kinds in `accepts` are recorded for planning. Editable on **Placement rules**. |
+| `night_window` | When **Nights and weekends** machines take new runs, in the gateway's local time. Default `{"start_hour": 20, "end_hour": 8, "weekends": true}`, which spans midnight. Hours are 0 to 23 and differ. Runs already placed continue outside the window. Editable on **Placement rules**; for example `{"start_hour": 19, "end_hour": 7, "weekends": false}` opens 19:00–07:00 every day and not all weekend. |
+| `usage_retention_days` | Days of GPU-hour records kept for **Usage**. Default 400. Each accounting pass removes runs that ended before the retention; lowering it removes older records on the next minute. **Usage** shows at most 30 days. |
 | `local_disks` | Paths whose disk use the Simulation Computer reports, for example `["/", "/lab"]`. |
 | `kinds`, `accepts` | The machine kinds and kinds of work offered in **Add a machine**. |
 
