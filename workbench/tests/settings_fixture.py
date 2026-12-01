@@ -94,6 +94,17 @@ def seed_history(servers):
                                {"workcell": ("online", at), "camera": ("online", at), "arm_B": ("online", at) if at == now-145 else ("offline", now-400)})
 
 
+def seed_usage(server):
+    """Two weeks of finished GPU runs, accounted by the same pass the gateway runs every minute."""
+    import compute_api
+    now = time.time()
+    rows = [{"id": f"vla-{workspace or 'queue'}-{day}", "source": "vla", "kind": "Training", "state": "succeeded", "workspace": workspace,
+             "machine": "simulation", "gpu_index": 0, "requests": {"gpus": 1, "note": None},
+             "started_at": now - day * 86400 - hours * 3600 - 600, "finished_at": now - day * 86400 - 600}
+            for day in range(14) for workspace, hours in (("workcell", 3), ("vision", 5), (None, 1))]
+    compute_api.registry(server).account(rows, now)
+
+
 def hub_fixture(url, timeout):
     """Keep browser tests offline while exercising the real queue, verifier and registry."""
     manifest = json.loads((ROOT / "configs/integrations/cartesian-gain.json").read_bytes())
@@ -237,6 +248,8 @@ if __name__ == "__main__":
                         {"time": at, "system": {"cpu_percent": 27}, "rates": {"capture": 29},
                          "arms": {"arm_A": {"voltage_v": 12.13}, "arm_B": {"voltage_v": 10.31}}},
                         {name: ("online", at) for name in ("workcell", "camera", "arm_A", "arm_B")})
+            if suite == "compute.mjs":
+                seed_usage(servers["research"])
             if suite == "hardware-instances.mjs":
                 replay_sources["archive"] = servers["workcell"].telemetry
             subprocess.run(["node", str(Path(__file__).with_name(suite)), json.dumps(hosts)], check=True,

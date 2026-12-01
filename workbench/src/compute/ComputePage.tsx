@@ -1,13 +1,16 @@
 // Compute: every machine that runs DOZO work, what each job holds now, the queue, and adding machines.
-// Design: design/prototype/ComputeMachines, ComputeQueue, ComputeMachine and ComputeAdd boards.
+// Design: design/prototype/ComputeMachines, ComputeQueue, ComputeMachine, ComputeAdd and ComputeUsage boards.
 import { useEffect, useMemo, useState } from "react";
 import { Banner, Dialog, EmptyState, Icon, Segmented, StatusBadge, useToast } from "../ui";
-import { PageLoading } from "../ui/LoadingState";
-import { acceptLabel, ago, duration, gb, kindLabel, manage, pct, useCompute, useHistory,
-  type ComputeState, type Gpu, type Job, type Machine, type Point, type Rules } from "./computeApi";
+import { LoadingState, PageLoading } from "../ui/LoadingState";
+import { Select } from "../ui/Select";
+import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
+import { acceptLabel, ago, duration, GB, gb, inNightWindow, kindLabel, manage, pct, saveSettings, useCompute, useHistory, usagePath, useUsage,
+  type ComputeState, type Gpu, type Job, type Machine, type NightWindow, type Point, type Rules, type Usage } from "./computeApi";
 import "./compute.css";
 
-type View = "machines" | "queue";
+type View = "machines" | "queue" | "usage" | "rules";
+const VIEWS: View[] = ["machines", "queue", "usage", "rules"];
 const params = () => new URLSearchParams(location.search);
 const href = (p: Record<string, string>) => { const q = new URLSearchParams(p).toString(); return location.pathname + (q ? "?" + q : "") + "#compute"; };
 
@@ -24,10 +27,14 @@ export default function ComputePage() {
   const [revision, setRevision] = useState(0);
   const read = useCompute(revision);
   const [adding, setAdding] = useState(false);
+  const [days, setDays] = useState<"7" | "14" | "30">("14");
+  const [draft, setDraft] = useState<RulesDraft | null>(null);
   const p = params();
-  const view: View = p.get("view") === "queue" ? "queue" : "machines";
+  const view: View = VIEWS.find(v => v === p.get("view")) ?? "machines";
   const machineId = p.get("machine");
   const data = read.data;
+  const dirty = !!data && !!draft && changed(data, draft);
+  useDraftNavigationGuard(dirty, "Discard the unsaved placement rules?", next => new URLSearchParams(next.search).get("view") === "rules");
   if (!data) return read.error ? <div className="page"><header className="page-header"><h1>Compute</h1></header><Banner tone="danger">{read.error}</Banner></div>
     : <PageLoading title="Compute" />;
   const machine = machineId ? data.machines.find(m => m.id === machineId) : undefined;
@@ -41,18 +48,26 @@ export default function ComputePage() {
         <div className="page-title"><h1>{machine ? machine.name : "Compute"}</h1>
           <span className="label">{machine ? `${kindLabel[machine.kind]}${machine.hardware.hostname ? " · " + machine.hardware.hostname : ""}` : "Every machine that runs DOZO work, what each job is using now, and what waits for a GPU."}</span></div>
         <span className="spacer" />
-        {data.can_manage && !machine && <HoldButton on={data.hold.on} onChanged={() => setRevision(r => r + 1)} />}
-        {data.can_manage && !machine && <button type="button" className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Add a machine</button>}
+        {view === "usage" && !machine && <>
+          <Segmented label="Window" value={days} onChange={setDays} options={[["7", "7 days"], ["14", "14 days"], ["30", "30 days"]] as const} />
+          <a className="btn" href={usagePath(+days, true)} download><Icon name="download" size={15} />Export CSV</a></>}
+        {view === "rules" && !machine && data.can_manage && <RulesActions data={data} draft={draft} dirty={dirty}
+          onDiscard={() => setDraft(null)} onSaved={() => { setDraft(null); setRevision(r => r + 1); }} onFailed={() => setRevision(r => r + 1)} />}
+        {data.can_manage && !machine && (view === "machines" || view === "queue") && <HoldButton on={data.hold.on} onChanged={() => setRevision(r => r + 1)} />}
+        {data.can_manage && !machine && (view === "machines" || view === "queue") && <button type="button" className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Add a machine</button>}
       </header>
       {read.error && <Banner tone="warn">Showing the last reading. {read.error}</Banner>}
       {data.hold.on && <Banner tone="warn">New jobs are held on every registered machine{data.hold.by ? ` (held by ${data.hold.by} ${data.hold.at ? ago(data.now - data.hold.at) + " ago" : ""})` : ""}. Running jobs continue; studies can still run on the Simulation Computer.</Banner>}
       {!machine && <nav className="line-tabs" aria-label="Compute">
         <a href={href({})} role="tab" aria-selected={view === "machines"} aria-current={view === "machines" ? "page" : undefined}>Machines <span className="mono label">{data.machines.length}</span></a>
         <a href={href({ view: "queue" })} role="tab" aria-selected={view === "queue"} aria-current={view === "queue" ? "page" : undefined}>Queue <span className="mono label">{running.length} running · {waiting.length} waiting</span></a>
+        <a href={href({ view: "usage" })} role="tab" aria-selected={view === "usage"} aria-current={view === "usage" ? "page" : undefined}>Usage <span className="mono label">{days} d</span></a>
+        <a href={href({ view: "rules" })} role="tab" aria-selected={view === "rules"} aria-current={view === "rules" ? "page" : undefined}>Placement rules</a>
       </nav>}
       {machineId && !machine && <Banner tone="warn">This machine is no longer registered. <a href={href({})}>Show all machines</a></Banner>}
       {machine ? <MachineDetail machine={machine} data={data} onChanged={() => setRevision(r => r + 1)} />
-        : view === "queue" ? <QueueView data={data} /> : <MachinesView data={data} onAdd={() => setAdding(true)} />}
+        : view === "queue" ? <QueueView data={data} /> : view === "usage" ? <UsageView days={+days} />
+        : view === "rules" ? <RulesView data={data} draft={draft} setDraft={setDraft} /> : <MachinesView data={data} onAdd={() => setAdding(true)} />}
       {adding && <AddMachine data={data} onClose={() => { setAdding(false); setRevision(r => r + 1); }} />}
     </div>
   );
@@ -214,7 +229,7 @@ function QueueView({ data }: { data: ComputeState }) {
         {[["filter", "One queue per kind of work", "Training, studies, VLA runs and simulations keep their own queues and rules. This page shows them together with the machine each one holds."],
           ["lock", "Simulations hold the GPU alone", "An Isaac Sim preview or a sealed trial takes an exclusive lease on the Simulation Computer's GPU and waits until it is free."],
           ["flow", "Studies keep their own allowance", "One active run per study and workspace. A CPU study runs with the GPU hidden, beside GPU work."],
-          ["chip", "Registered machines report, DOZO does not place work there yet", "Cloud pods and workstations show their GPUs and processes. Jobs you start there yourself appear as processes."]].map(([ic, t, d]) =>
+          ["chip", "Registered machines take study runs", "DOZO places study phases on a registered machine that has room under its rules. Other jobs you start there yourself appear as processes."]].map(([ic, t, d]) =>
           <div key={t}><Icon name={ic as "lock"} size={18} /><b>{t}</b><span className="label">{d}</span></div>)}
       </section>
     </>
@@ -385,6 +400,223 @@ function RulesCard({ m, data, onChanged }: { m: Machine; data: ComputeState; onC
       <span className="label">{scheduledNote(data, r.accepts)}</span>
       {draft && <div className="cp-row"><span className="spacer" /><button type="button" className="btn sm" onClick={() => setDraft(null)}>Discard</button><button type="button" className="btn sm primary" onClick={() => void save()}>Save rules</button></div>}
     </section>
+  );
+}
+
+// --- Usage ---------------------------------------------------------------------------------------------
+const wsLabel = (w: string) => w || "No workspace";
+const wsColor = (u: Usage, w: string) => w ? `var(--series-${(u.workspaces.filter(Boolean).indexOf(w) % 6) + 1})` : "var(--series-base)";
+const hours = (h: number) => h >= 100 ? h.toFixed(0) : h.toFixed(1);
+/** The top of a four-step axis: a step of 1, 2, 2.5 or 5 times a power of ten. */
+const niceMax = (v: number) => { const raw = Math.max(v, 1) / 4, p = 10 ** Math.floor(Math.log10(raw)); return ([1, 2, 2.5, 5, 10].find(m => m * p >= raw) ?? 10) * p * 4; };
+const dayOf = (date: string) => new Date(date + "T00:00");
+
+function UsageChart({ u }: { u: Usage }) {
+  const W = 680, H = 210, L = 36, R = 6, T = 14, B = 32;
+  const totals = u.days.map(d => Object.values(d.hours).reduce((a, b) => a + b, 0));
+  const max = niceMax(Math.max(...totals, 0));
+  const y = (v: number) => T + (1 - v / max) * (H - T - B);
+  const bw = (W - L - R) / u.days.length;
+  const fmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+  return (
+    <svg className="cp-usage-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`GPU-hours per day by workspace, ${u.window_days} days`}>
+      {[0, .25, .5, .75, 1].map(f => <g key={f}><line x1={L} x2={W - R} y1={y(f * max)} y2={y(f * max)} /><text x={L - 8} y={y(f * max) + 4} textAnchor="end">{+(f * max).toFixed(2)}</text></g>)}
+      {u.days.map((d, i) => {
+        const x = L + i * bw, w = bw * 0.64, day = dayOf(d.date);
+        let acc = 0;
+        return <g key={d.date}>
+          {d.weekend && <rect className="weekend" x={x} y={T} width={bw} height={H - T - B} />}
+          {u.workspaces.map(ws => {
+            const v = d.hours[ws] ?? 0;
+            if (!v) return null;
+            const top = y(acc + v), bottom = y(acc);
+            acc += v;
+            return <rect key={ws} x={x + bw * 0.18} y={top} width={w} height={Math.max(0, bottom - top - 1)} rx={2} style={{ fill: wsColor(u, ws) }}>
+              <title>{`${fmt.format(day)} · ${wsLabel(ws)} · ${v.toFixed(1)} GPU-hours`}</title></rect>;
+          })}
+          {(i === 0 || i === u.days.length - 1) && totals[i] > 0 && <text className="total" x={x + bw / 2} y={y(totals[i]) - 5} textAnchor="middle">{Math.round(totals[i])}</text>}
+          {(u.days.length <= 14 || (u.days.length - 1 - i) % 2 === 0) && <>
+            <text x={x + bw / 2} y={H - B + 14} textAnchor="middle">{day.getDate()}</text>
+            <text x={x + bw / 2} y={H - B + 26} textAnchor="middle" className="wd">{"MTWTFSS"[(day.getDay() + 6) % 7]}</text></>}
+        </g>;
+      })}
+    </svg>
+  );
+}
+
+function UsageView({ days }: { days: number }) {
+  const read = useUsage(days);
+  const u = read.data;
+  const fmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+  const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+  const busiest = u?.machines[0];
+  const scope = u ? (u.all_workspaces ? "every workspace · you are a platform administrator" : "your workspace only") : "";
+  return (
+    <>
+      {read.error && <Banner tone={u ? "warn" : "danger"}>{u ? "Showing the last reading. " : ""}{read.error}</Banner>}
+      <div className="cp-usage">
+        <section className="card cp-usage-days" aria-label="GPU-hours per day by workspace">
+          <div className="cp-sec-head"><b>GPU-hours per day by workspace</b><span className="spacer" />
+            {u && <span className="label">{fmt.format(new Date(u.from * 1000))} – {fmt.format(new Date(u.until * 1000))} · today until {time.format(new Date(u.until * 1000))}</span>}</div>
+          {!u ? <LoadingState label="Reading GPU-hours…" />
+            : !u.total_hours ? <EmptyState icon="bars" title={`No GPU time in the last ${days} days`}>Training, study and simulation runs that hold a GPU are counted from their start to their end.</EmptyState>
+            : <><UsageChart u={u} />
+              <div className="cp-legend">{u.workspaces.map(w => <span key={w}><i style={{ background: wsColor(u, w) }} />{wsLabel(w)}</span>)}<span><i className="weekend" />weekend</span></div></>}
+        </section>
+        <div className="cp-usage-tiles">
+          <Stat k={`GPU-hours · ${days} days`} v={u ? hours(u.total_hours) : "—"} u="h" d={u ? `${hours(u.total_hours / days)} h a day across ${u.machines.length} machine${u.machines.length === 1 ? "" : "s"}` : "reading"} />
+          <Stat k="Utilization while held" v={u?.busy_percent != null ? Math.round(u.busy_percent) + "%" : "—"} d={u && u.sampled_hours ? `mean GPU use over ${hours(u.sampled_hours)} sampled h` : "no telemetry while a run held a GPU"} />
+          <Stat k="Held but idle" v={u ? hours(u.idle_hours) : "—"} u="h" d="runs holding a GPU below 5% use" />
+          <Stat k="Busiest machine" v={busiest?.name ?? "—"} d={busiest && u ? `${hours(busiest.hours)} h · ${Math.round(busiest.hours / u.total_hours * 100)}% of all` : "no GPU time yet"} />
+        </div>
+      </div>
+      <section className="card cp-usage-table" aria-label="By workspace and machine">
+        <div className="cp-sec-head"><b>By workspace and machine</b><span className="spacer" /><span className="label">GPU-hours · {scope}</span></div>
+        {u && u.total_hours > 0 && <div className="table-scroll"><table className="data-table">
+          <thead><tr><th>Workspace</th>{u.machines.map(m => <th key={m.id} className="num">{m.name}</th>)}<th className="num">GPU-hours</th></tr></thead>
+          <tbody>
+            {u.workspaces.map(w => {
+              const row = u.cells.filter(c => c.workspace === w);
+              return <tr key={w}><td><span className="cp-row"><i className="cp-swatch" style={{ background: wsColor(u, w) }} />{wsLabel(w)}</span></td>
+                {u.machines.map(m => { const h = row.find(c => c.machine === m.id)?.hours; return <td key={m.id} className="num mono">{h ? hours(h) : <span className="label">—</span>}</td>; })}
+                <td className="num mono"><b>{hours(row.reduce((a, c) => a + c.hours, 0))}</b></td></tr>;
+            })}
+            {u.workspaces.length > 1 && <tr className="cp-total"><td><b>All workspaces</b></td>{u.machines.map(m => <td key={m.id} className="num mono"><b>{hours(m.hours)}</b></td>)}
+              <td className="num mono"><b className="tone-accent">{hours(u.total_hours)}</b></td></tr>}
+          </tbody></table></div>}
+        <span className="label">{u ? `Usage is kept for ${u.retention_days} days. A run counts from its start to its end on the GPU it holds; utilization comes from its machine's per-minute telemetry while the gateway runs.` : ""}</span>
+      </section>
+    </>
+  );
+}
+
+// --- Placement rules -----------------------------------------------------------------------------------
+type MachineRule = Pick<Rules, "keep_free_gb" | "availability">;
+type RulesDraft = { night: NightWindow; scheduled: string[]; machines: Record<string, MachineRule>; focus?: string };
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const hh = (h: number) => String(h).padStart(2, "0") + ":00";
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const settingsChanged = (data: ComputeState, d: RulesDraft) => !same(d.night, data.config.night_window) || !same([...d.scheduled].sort(), [...data.config.scheduled].sort());
+const machineChanges = (data: ComputeState, d: RulesDraft) => data.machines.filter(m => !m.builtin && d.machines[m.id]
+  && (d.machines[m.id].keep_free_gb !== m.rules.keep_free_gb || d.machines[m.id].availability !== m.rules.availability));
+const changed = (data: ComputeState, d: RulesDraft) => settingsChanged(data, d) || machineChanges(data, d).length > 0;
+const initial = (data: ComputeState): RulesDraft => ({ night: data.config.night_window, scheduled: data.config.scheduled, machines: {} });
+
+/** The largest GPU run a machine can take now: the freest GPU's memory after the per-GPU reserve. */
+function largestRun(m: Machine, keepGb: number) {
+  const gpus = m.status === "offline" ? [] : m.sample?.gpus ?? [];
+  const best = gpus.map(g => ({ g, free: (g.memory_total ?? 0) - (g.memory_used ?? 0) - keepGb * GB })).sort((a, b) => b.free - a.free)[0];
+  return best ? { ...best, free: Math.max(0, best.free) } : null;
+}
+
+function RulesActions({ data, draft, dirty, onDiscard, onSaved, onFailed }: { data: ComputeState; draft: RulesDraft | null; dirty: boolean;
+  onDiscard: () => void; onSaved: () => void; onFailed: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (!draft) return;
+    setBusy(true);
+    try {
+      if (settingsChanged(data, draft)) await saveSettings({ revision: data.config.revision, night_window: draft.night, scheduled: draft.scheduled });
+      const edited = machineChanges(data, draft);
+      for (const m of edited) await manage({ action: "update", id: m.id, revision: m.revision, rules: { ...m.rules, ...draft.machines[m.id] } });
+      const one = edited.length === 1 ? edited[0] : null;
+      toast({ tone: "success", title: one ? `Rules saved. ${one.name} keeps ${draft.machines[one.id].keep_free_gb} GB free per GPU.` : "Rules saved." });
+      onSaved();
+    } catch (e) { toast({ tone: "danger", title: e instanceof Error ? e.message : "The rules were not saved." }); onFailed(); }
+    finally { setBusy(false); }
+  };
+  return <>
+    <button type="button" className="btn ghost" disabled={!dirty || busy} onClick={onDiscard}>Discard</button>
+    <button type="button" className="btn primary" disabled={!dirty || busy} onClick={() => void save()}><Icon name="upload" size={15} />{busy ? "Saving…" : "Save rules"}</button>
+  </>;
+}
+
+function WeekGrid({ night, clock }: { night: NightWindow; clock: ComputeState["clock"] }) {
+  return (
+    <div className="cp-week" role="img" aria-label="Hours in the night window, Monday to Sunday">
+      {WEEKDAYS.map((name, d) => <div key={name} className="cp-week-row"><span className="label">{name}</span>
+        {Array.from({ length: 24 }, (_, h) => <i key={h} className={(inNightWindow(night, d, h) ? "on" : "") + (d === clock.weekday && h === clock.hour ? " now" : "")} />)}</div>)}
+      <div className="cp-week-row hours"><span />{Array.from({ length: 24 }, (_, h) => <span key={h} className="mono label">{h % 4 === 0 ? String(h).padStart(2, "0") : ""}</span>)}</div>
+    </div>
+  );
+}
+
+function RulesView({ data, draft, setDraft }: { data: ComputeState; draft: RulesDraft | null; setDraft: (d: RulesDraft) => void }) {
+  const edit = data.can_manage;
+  const d = draft ?? initial(data);
+  const night = d.night;
+  const set = (next: Partial<RulesDraft>) => setDraft({ ...d, ...next });
+  const rule = (m: Machine): MachineRule => d.machines[m.id] ?? { keep_free_gb: m.rules.keep_free_gb, availability: m.rules.availability };
+  const setRule = (m: Machine, r: Partial<MachineRule>) => set({ machines: { ...d.machines, [m.id]: { ...rule(m), ...r } }, focus: m.id });
+  const inside = inNightWindow(night, data.clock.weekday, data.clock.hour);
+  const c = data.config;
+  const focus = data.machines.find(m => m.id === d.focus) ?? data.machines.find(m => !m.builtin && largestRun(m, 0)) ?? data.machines.find(m => largestRun(m, 0));
+  const fit = focus ? largestRun(focus, rule(focus).keep_free_gb) : null;
+  const availability = (m: Machine) => ({ always: "Always", nights: "Nights and weekends", manual: "Only when chosen by name" })[rule(m).availability];
+  return (
+    <>
+      <div className="cp-rules-top">
+        <section className="card cp-night" aria-label="Night window">
+          <div className="cp-sec-head"><b>Night window</b><span className="spacer" /><span className="label">project profile{edit ? " · saved changes are kept as an operator override" : ""}</span></div>
+          <div className="cp-row cp-night-fields">
+            {edit ? <>
+              <label className="field"><span>Starts</span><Select aria-label="Starts" value={night.start_hour} onValueChange={v => set({ night: { ...night, start_hour: +v } })}>
+                {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hh(h)}</option>)}</Select></label>
+              <label className="field"><span>Ends</span><Select aria-label="Ends" value={night.end_hour} onValueChange={v => set({ night: { ...night, end_hour: +v } })}>
+                {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hh(h)}</option>)}</Select></label>
+              <div className="field"><span>Weekends</span><Segmented label="Weekends" value={night.weekends ? "all" : "nights"} onChange={v => set({ night: { ...night, weekends: v === "all" } })}
+                options={[["all", "All day"], ["nights", "Nights only"]] as const} /></div></>
+              : [["Starts", hh(night.start_hour)], ["Ends", hh(night.end_hour)], ["Weekends", night.weekends ? "all day" : "nights only"]].map(([k, v]) =>
+                <span key={k}><span className="label">{k}</span> <b className="mono">{v}</b></span>)}
+            <span className="spacer" />
+            <span className={"chip" + (inside ? " ok" : "")}><Icon name="clock" size={11} />now {WEEKDAYS[data.clock.weekday]} {String(data.clock.hour).padStart(2, "0")}:{String(data.clock.minute).padStart(2, "0")} · {inside ? "inside" : "outside"}</span>
+          </div>
+          {night.start_hour === night.end_hour && <Banner tone="warn">The window needs different start and end hours.</Banner>}
+          <WeekGrid night={night} clock={data.clock} />
+          <span className="label">Machines marked <b>Nights and weekends</b> take new runs only inside the window, in gateway time. Running work is not stopped when it closes.</span>
+          <div className="cp-row cp-scheduled"><span className="label">Scheduled by DOZO</span>
+            {c.accepts.map(a => {
+              const on = d.scheduled.includes(a), placeable = c.placed.includes(a);
+              return edit && placeable ? <button key={a} type="button" className="chip" aria-pressed={on} onClick={() => set({ scheduled: on ? d.scheduled.filter(x => x !== a) : [...d.scheduled, a] })}>
+                {on && <Icon name="check" size={12} />}{acceptLabel[a] ?? a}</button>
+                : <span key={a} className={"chip" + (on ? " ok" : "")} title={placeable ? undefined : "Started by hand; DOZO does not place this kind yet."}>{acceptLabel[a] ?? a}{on ? " · placed" : placeable ? "" : " · by hand"}</span>;
+            })}</div>
+        </section>
+        <section className="card cp-side cp-reporting" aria-label="Reporting"><div className="cp-sec-head"><b>Reporting</b><span className="spacer" /><span className="label">project profile</span></div>
+          <dl className="cp-dl">{([["Report interval", `${c.heartbeat_s} s`], ["Not answering after", `${c.offline_after_s} s`], ["Join code lifetime", `${Math.round(c.join_code_ttl_s / 60)} min`],
+            ["History", `${Math.round(c.history_minutes / 60)} h · 1 point per minute`], ["Placed run may go silent", `${c.job_silence_s} s`],
+            ["Largest upload", `${gb(c.max_upload_bytes, 0)} GB`], ["Machine limit", String(c.max_machines)], ["Usage kept", `${c.usage_retention_days} days`]] as [string, string][])
+            .map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="mono">{v}</dd></div>)}</dl></section>
+      </div>
+      <section className="card cp-rules-table" aria-label="What each machine is for">
+        <div className="cp-sec-head"><b>What each machine is for</b><span className="label">Study placement applies every rule</span><span className="spacer" />
+          <span className="chip">{data.machines.length} machine{data.machines.length === 1 ? "" : "s"}</span></div>
+        <div className="table-scroll"><table className="data-table">
+          <thead><tr><th>Machine</th><th>Accepts</th><th>Workspaces</th><th className="num">Jobs at once</th><th>Keep free per GPU</th><th>Availability</th><th className="num">Largest run now</th></tr></thead>
+          <tbody>{data.machines.map(m => {
+            const r = rule(m), can = edit && !m.builtin, run = largestRun(m, r.keep_free_gb);
+            return <tr key={m.id} aria-selected={m.id === focus?.id}>
+              <td><b>{m.name}</b></td>
+              <td><div className="cp-chips">{m.rules.accepts.map(a => <span key={a} className={"chip" + (d.scheduled.includes(a) ? " k-study" : "")}>{acceptLabel[a] ?? a}</span>)}</div></td>
+              <td>{m.rules.workspaces === "all" ? "All" : m.rules.workspaces.join(", ")}</td>
+              <td className="num mono">{m.rules.max_jobs}</td>
+              <td>{can ? <span className="cp-row"><input className="input mono cp-keep" type="number" min={0} max={1024} step={0.5} aria-label={`Keep free per GPU on ${m.name}, GB`}
+                value={r.keep_free_gb} onChange={e => setRule(m, { keep_free_gb: Math.max(0, +e.target.value || 0) })} /><span className="label">GB</span></span>
+                : <span className="mono">{r.keep_free_gb} GB</span>}</td>
+              <td>{m.builtin ? <span className="cp-row"><Icon name="lock" size={13} />Always · set by deployment</span>
+                : can ? <Select aria-label={`Availability of ${m.name}`} value={r.availability} onValueChange={v => setRule(m, { availability: v as Rules["availability"] })}>
+                  <option value="always">Always</option><option value="nights">Nights and weekends</option><option value="manual">Only when chosen by name</option></Select>
+                : <span className="cp-row">{availability(m)}{m.paused && <StatusBadge status="warning" label="Not taking new jobs" />}</span>}</td>
+              <td className="num mono">{run ? `${gb(run.free)} GB` : <span className="label">—</span>}</td>
+            </tr>;
+          })}</tbody></table></div>
+        {focus && fit && <div className="cp-row cp-fit"><Icon name="memory" size={15} />
+          <span>{focus.name} can take a GPU run of up to <b className="mono">{gb(fit.free)} GB</b> now</span>
+          <span className="mono label">{gb(fit.g.memory_total)} total − {gb(fit.g.memory_used)} in use − {rule(focus).keep_free_gb} kept free</span></div>}
+        {!edit && <span className="label cp-fit">Platform administrators change these rules.</span>}
+      </section>
+    </>
   );
 }
 

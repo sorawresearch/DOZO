@@ -118,7 +118,7 @@ Spatial 页面读取 Jetson 的归档。Simulation Computer 面板读取 研究�
 
 ## 算力参数
 
-研究网关在首次打开 Compute 时读取 `configs/project/compute.json`，修改后重启网关生效。已注册的机器、密钥和规则保存在 `var/dozo/compute/registry.sqlite3`，修改参数不会影响它们。[监控算力与添加机器](compute.zh-CN.md)
+研究网关每次使用时读取 `configs/project/compute.json` 和运维覆盖文件 `configs/project/compute.local.json`，修改对下一次请求生效；`history_minutes` 在网关重启后才作用于机器历史。平台管理员可在 **Compute → Placement rules** 中修改 `night_window` 和 `scheduled`。网关校验结果、比对编辑时打开的版本，然后原子替换 `compute.local.json`，该文件只记录与 `compute.json` 的差异。发布和备份会保留该文件。已注册的机器、密钥、规则以及 GPU 小时账本保存在 `var/dozo/compute/registry.sqlite3`，修改参数不会影响它们。[监控算力与添加机器](compute.zh-CN.md)
 
 | 参数 | 默认值与示例 |
 | --- | --- |
@@ -130,8 +130,9 @@ Spatial 页面读取 Jetson 的归档。Simulation Computer 面板读取 研究�
 | `recent_jobs_h` | 已结束的任务在 **Queue** 中保留的小时数，默认 24。 |
 | `job_silence_s` | 分配到已注册机器的研究运行最多可以多少秒不上报，超过后以 `supervisor_lost` 结束。默认 120，修改后对新分配的运行生效。 |
 | `max_upload_bytes` | agent 从已分配的研究运行上传的单个文件上限。默认 4 294 967 296（4 GiB）。 |
-| `scheduled` | DOZO 会分配到已注册机器的工作类型。默认 `["studies"]`。`accepts` 中的其他类型只做规划记录。 |
-| `night_window` | **Nights and weekends** 机器接收新运行的时段，按网关本地时间。默认 `{"start_hour": 20, "end_hour": 8, "weekends": true}`，跨越午夜。小时取 0 到 23 且两者不同。已分配的运行在时段外继续。 |
+| `scheduled` | DOZO 会分配到已注册机器的工作类型。默认 `["studies"]`。目前只能调度 `studies`；设为 `[]` 时研究只在 Simulation Computer 上运行。`accepts` 中的其他类型只做规划记录。可在 **Placement rules** 中修改。 |
+| `night_window` | **Nights and weekends** 机器接收新运行的时段，按网关本地时间。默认 `{"start_hour": 20, "end_hour": 8, "weekends": true}`，跨越午夜。小时取 0 到 23 且两者不同。已分配的运行在时段外继续。可在 **Placement rules** 中修改，例如 `{"start_hour": 19, "end_hour": 7, "weekends": false}` 表示每天 19:00–07:00 开放、周末不全天开放。 |
+| `usage_retention_days` | **Usage** 保留 GPU 小时记录的天数，默认 400。每次记账会删除在保留期之前结束的运行；调小后，下一分钟删除更早的记录。**Usage** 最多显示 30 天。 |
 | `local_disks` | Simulation Computer 上报磁盘用量的路径，例如 `["/", "/lab"]`。 |
 | `kinds`、`accepts` | **Add a machine** 中可选的机器类型和工作类型。 |
 

@@ -26,8 +26,17 @@ export type ComputeState = { machines: Machine[]; jobs: Job[]; can_manage: boole
   hold: { on: boolean; by: string | null; at: number | null };
   /** SHA-256 fingerprint of the gateway's release CA; null when it uses a publicly trusted certificate. */
   ca_fingerprint: string | null;
+  /** The gateway's local clock, which the night window uses. */
+  clock: { weekday: number; hour: number; minute: number };
   config: { heartbeat_s: number; offline_after_s: number; join_code_ttl_s: number; kinds: string[]; accepts: string[];
-    scheduled: string[]; night_window: { start_hour: number; end_hour: number; weekends: boolean } } };
+    scheduled: string[]; night_window: NightWindow; revision: string; placed: string[]; history_minutes: number; job_silence_s: number;
+    max_upload_bytes: number; max_machines: number; usage_retention_days: number } };
+export type NightWindow = { start_hour: number; end_hour: number; weekends: boolean };
+/** GPU-hours of a window of local days. Workspace "" is work without a workspace, such as the lab training queue. */
+export type Usage = { window_days: number; from: number; until: number; retention_days: number; all_workspaces: boolean; workspaces: string[];
+  machines: { id: string; name: string; hours: number }[]; days: { date: string; weekend: boolean; hours: Record<string, number> }[];
+  cells: { workspace: string; machine: string; hours: number }[]; total_hours: number; sampled_hours: number;
+  busy_percent: number | null; idle_hours: number };
 export type Point = { t: number; cpu: number | null; mem: number | null; gpus: Record<string, { util: number | null; mem: number | null; temp: number | null; power: number | null }> };
 
 export function useCompute(revision = 0) {
@@ -48,8 +57,25 @@ export function useHistory(machine: string | null) {
   return points;
 }
 
-export function manage<T = { machines: Machine[]; code?: string; expires?: number }>(body: Record<string, unknown>) {
-  return readJson<T>("/api/compute/machines", {
+/** GPU-hours of the last `days` days, read again every minute. */
+export function useUsage(days: number) {
+  return usePoll<Usage>(usagePath(days), 60_000);
+}
+export const usagePath = (days: number, csv = false) => `/api/compute/usage?days=${days}${csv ? "&format=csv" : ""}`;
+
+/** Save the night window and scheduled kinds against the revision they were edited from. */
+export function saveSettings(body: { revision: string; night_window?: NightWindow; scheduled?: string[] }) {
+  return manage<{ config: { revision: string } }>(body, "/api/compute/settings");
+}
+
+/** Whether new work may start on a machine kept for nights and weekends, at a weekday (0 = Monday) and hour. */
+export function inNightWindow(w: NightWindow, weekday: number, hour: number) {
+  if (w.weekends && weekday >= 5) return true;
+  return w.start_hour < w.end_hour ? w.start_hour <= hour && hour < w.end_hour : hour >= w.start_hour || hour < w.end_hour;
+}
+
+export function manage<T = { machines: Machine[]; code?: string; expires?: number }>(body: Record<string, unknown>, path = "/api/compute/machines") {
+  return readJson<T>(path, {
     method: "POST", headers: { "Content-Type": "application/json", "X-Workcell-Action": "compute" }, body: JSON.stringify(body),
     signal: AbortSignal.timeout(site.ui.action_timeout_ms),
   });
