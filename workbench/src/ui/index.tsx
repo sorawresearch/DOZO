@@ -148,16 +148,22 @@ export function Segmented<T extends string>({
   options,
   onChange,
   label,
+  disabled = [],
+  className = "",
 }: {
   value: T;
   options: readonly (readonly [T, ReactNode])[];
   onChange: (value: T) => void;
   label: string;
+  /** Options that cannot be chosen now. The control stays visible so the choice is discoverable. */
+  disabled?: readonly T[];
+  className?: string;
 }) {
   return (
-    <div className="seg" role="group" aria-label={label}>
+    <div className={("seg " + className).trim()} role="group" aria-label={label}>
       {options.map(([id, text]) => (
-        <button key={id} type="button" aria-pressed={id === value} onClick={() => onChange(id)}>
+        <button key={id} type="button" aria-pressed={id === value} disabled={disabled.includes(id)}
+          onClick={() => onChange(id)}>
           {text}
         </button>
       ))}

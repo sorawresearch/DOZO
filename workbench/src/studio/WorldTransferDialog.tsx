@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "../auth";
 import { usePoll } from "../data";
 import { libraryPath, type Library } from "../hardware/libraryApi";
+import { type VlaIndex, vlaPath } from "../research/vlaApi";
 import { site } from "../site";
-import { Banner, Dialog, Icon, Segmented } from "../ui";
+import { Banner, Dialog, Icon, Segmented, type IconName } from "../ui";
 import { LoadingState } from "../ui/LoadingState";
 import { Select } from "../ui/Select";
 import { useWorkbenchPrompt } from "../ui/useWorkbenchPrompt";
@@ -16,25 +17,37 @@ import { ResearchStudies } from "./ResearchStudies";
 import { ArchivedTraining, ArchivedTrial } from "./WorldArchive";
 import { WorldTraining } from "./WorldTraining";
 import { WorldCaptureForm } from "./WorldCaptureForm";
+import { WorldMap } from "./WorldMap";
 import {
   eligibleEvaluation,
   examplePath,
+  latestTraining,
   rememberTransfer,
+  roleLabels,
   transferPath,
+  worldRole,
   worldScene,
   type ExampleLayout,
   type Transfer,
+  type World,
+  type WorldRole,
   type WorldsCatalog,
 } from "./worldTransfer";
 import "./worldTransfer.css";
 
 const leave = () => false;
+// Steps in workflow order. The keys stay stable because they are kept in the page address.
 const tabs = [
-  ["worlds", "Worlds"],
   ["evidence", "Capture"],
+  ["worlds", "Worlds"],
   ["training", "Training"],
   ["transfer", "Evaluation & handover"],
 ] as const;
+const filters = [["all", "All"], ["accepted", "Accepted"], ["rejected", "Rejected"]] as const;
+const mm = (metres: number) => (metres * 1000).toFixed(1);
+const signed = (metres: number) => (metres >= 0 ? "+" : "") + mm(metres);
+const words = (key: string) => key.replaceAll("_", " ");
+const checkCount = (w: World) => Object.values(w.checks).filter(Boolean).length + " of " + Object.keys(w.checks).length + " checks pass";
 export type OpenWorld = (
   scene: string,
   mode: "demonstrate" | "policy",
@@ -61,6 +74,7 @@ export function WorldTransferDialog({
   const entry = new URLSearchParams(location.search);
   const [id, setId] = useState(entry.get("worldExperiment") || "");
   const [worldId, setWorldId] = useState(entry.get("world") || "reference");
+  const [filter, setFilter] = useState<(typeof filters)[number][0]>("all");
   const [tab, setTab] = useState<(typeof tabs)[number][0]>(
     () => tabs.find(([key]) => key === entry.get("transferTab"))?.[0] ?? "worlds",
   );
@@ -122,6 +136,13 @@ export function WorldTransferDialog({
     devices.data?.devices.filter(
       (d) => d.model_id === "roarm-m3" && (d.observation === "arm_A" || d.observation === "arm_B"),
     ) ?? [];
+  // Read-only context: training splits for the world roles, and the reference layout for the top views.
+  const vla = usePoll<VlaIndex>(detail ? vlaPath : null, site.ui.tasks_poll_ms, rev, false);
+  const layout = usePoll<SceneRecord>(detail ? sceneApi + "/" + encodeURIComponent(detail.scene_id) : null,
+    site.ui.catalog_poll_ms, 0, false);
+  const training = detail && vla.data && !vla.unavailable ? latestTraining(detail, vla.data.runs) : undefined;
+  const reference = layout.data?.id === detail?.scene_id ? layout.data : undefined;
+  const role = (w: World): WorldRole => worldRole(detail!, w, training);
   const events = detail?.events.filter((e) => e.receipt.world_id === world?.id) ?? [];
   const evaluated = Boolean(run && events.some((e) => e.event === "evaluation" && e.receipt.run_id === run.id));
   const prepared = events.filter((e) => e.event === "handover");
@@ -204,47 +225,87 @@ export function WorldTransferDialog({
   const canPlaceTarget = catalog.operator && !detail?.measured_parent && capture?.origin === "measured" &&
     capture.depth && capture.camera_serial && capture.calibration_id && capture.robot_device_id &&
     capture.base_registration && capture.base_from_color && pixel;
+  const roles = detail ? detail.worlds.map(role) : [];
+  const tally = (r: WorldRole) => roles.filter((x) => x === r).length;
+  const progress =
+    detail?.real_validation === "operator_reviewed" ? "Operator reviewed"
+    : detail?.real_validation === "physical_trace_recorded" ? "Physical trial imported"
+    : detail?.events.some((e) => e.event === "handover") ? "Handover prepared"
+    : detail?.events.some((e) => e.event === "evaluation") ? "Evaluation recorded"
+    : detail?.events.some((e) => e.event === "evaluation_reserved") ? "Sealed trial reserved"
+    : "Not started";
+  const stepStatus: Record<(typeof tabs)[number][0], [string, boolean]> = detail ? {
+    evidence: [detail.capture.device_id + " · " + (detail.grounding ? words(detail.grounding.status) : detail.capture.origin + " capture"), true],
+    worlds: [`${detail.accepted_count} of ${detail.world_count} accepted`, detail.accepted_count > 0],
+    training: [training ? `${tally("train")} train · ${tally("validation")} validation · ${tally("sealed")} sealed` : "No training run yet",
+      Boolean(training?.has_checkpoint)],
+    transfer: [progress, detail.real_validation === "operator_reviewed"],
+  } : { evidence: ["", false], worlds: ["", false], training: ["", false], transfer: ["", false] };
+  const shown = detail?.worlds.filter((w) => filter === "all" || w.accepted === (filter === "accepted")) ?? [];
+  const reserved = run && events.some((e) => e.event === "evaluation_reserved" && e.receipt.run_id === run.id);
+  const handedOver = run && prepared.find((e) => e.receipt.run_id === run.id);
+  const trials = events.filter((e) => e.event === "physical_trial" && e.receipt.trial_id);
+  const assessed = events.some((e) => e.event === "physical_assessment");
+  const chain: [string, "done" | "active" | "todo"][] = detail && world ? [
+    ["Capture " + detail.capture.rgb.sha256.slice(0, 4), "done"],
+    ["World " + world.id, "done"],
+    [run?.checkpoint_id ? "Checkpoint " + run.checkpoint_id.slice(-6) : "Checkpoint", run ? "done" : "todo"],
+    [run ? (reserved ? "Sealed trial " : "Development trial ") + run.id.slice(-6) : "Policy trial", run ? "done" : "todo"],
+    ["Simulation evaluation", evaluated ? "done" : "todo"],
+    [handedOver ? "Handover " + handedOver.receipt.device_id : "Handover", handedOver ? (trials.length ? "done" : "active") : "todo"],
+    ["Physical assessment", assessed ? "done" : trials.length ? "active" : "todo"],
+  ] : [];
+  const chainIcon: Record<string, IconName> = { done: "ok", active: "running", todo: "clock" };
+  const waiting = prepared.length > 0 && !trials.length ? prepared[prepared.length - 1] : null;
+  const scored = run?.metrics?.task_success;
   return (
     <Dialog
       open
       wide
       title="World transfer"
+      subtitle="From one real capture to generated worlds, a trained checkpoint, a sealed trial and a supervised run on the arm."
       icon="world"
       onClose={async () => {
         if (!lock.current && (await discard())) close();
       }}
     >
       <div className="world-transfer">
+        <div className="wt-toolbar">
+          <label className="field">
+            Transfer experiment
+            <Select
+              value={id}
+              aria-label="Transfer experiment"
+              disabled={!!busy}
+              onValueChange={async (v) => {
+                if (await discard()) select(v);
+              }}
+            >
+              <option value="">{catalog.operator ? "New experiment" : "Choose an experiment"}</option>
+              {id && !all.data?.experiments.some((row) => row.id === id) && (
+                <option value={id}>{detail?.name || "Selected experiment"}</option>
+              )}
+              {all.data?.experiments.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.name} · {row.id.slice(-8)} · rev {row.revision}
+                </option>
+              ))}
+            </Select>
+          </label>
+          {catalog.operator && id && (
+            <button className="btn" disabled={!!busy} onClick={async () => {
+              if (await discard()) select("");
+            }}>
+              <Icon name="plus" size={15} />New experiment
+            </button>
+          )}
+        </div>
         {!id && (
           <div className="world-intro">
             <p>Teach a RoArm-M3 to grasp the yellow cube. Record demonstrations on two layouts, train a policy and test it on a third. You can complete these steps in simulation with both arms disconnected.</p>
             <a href="/docs/en/world-transfer.html" target="_blank" rel="noreferrer">Experiment walkthrough <Icon name="right" size={13} /></a>
           </div>
         )}
-        <ResearchStudies revision={catalog.revision} operator={catalog.operator} />
-        <PhysicsMeasurements revision={catalog.revision} operator={catalog.operator} />
-        {!id && catalog.operator && clean && <ObservationReconstruction revision={catalog.revision} disabled={!!busy || !writable} />}
-        <label className="field">
-          Transfer experiment
-          <Select
-            value={id}
-            aria-label="Transfer experiment"
-            disabled={!!busy}
-            onValueChange={async (v) => {
-              if (await discard()) select(v);
-            }}
-          >
-            <option value="">{catalog.operator ? "New experiment" : "Choose an experiment"}</option>
-            {id && !all.data?.experiments.some((row) => row.id === id) && (
-              <option value={id}>{detail?.name || "Selected experiment"}</option>
-            )}
-            {all.data?.experiments.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name} · {row.id.slice(-8)}
-              </option>
-            ))}
-          </Select>
-        </label>
         {(error || all.error || selected.error) && (
           <Banner
             tone="warn"
@@ -314,63 +375,86 @@ export function WorldTransferDialog({
         {id && !detail && !selected.error && <LoadingState label="Opening transfer experiment…" />}
         {id && detail && world && (
           <>
-            <Segmented label="Transfer details" value={tab} options={tabs} onChange={(value) => {
-              setTab(value);
-              rememberTransfer(id, worldId, true, value);
-            }} />
+            <nav className="wt-steps" aria-label="Transfer steps">
+              {tabs.map(([key, label], i) => {
+                const [line, done] = stepStatus[key];
+                const state = tab === key ? "current" : done ? "done" : "todo";
+                return (
+                  <button key={key} type="button" className={"wt-step " + state} aria-label={label}
+                    aria-describedby={"wt-step-" + key} aria-current={tab === key ? "step" : undefined}
+                    onClick={() => {
+                      setTab(key);
+                      rememberTransfer(id, worldId, true, key);
+                    }}>
+                    <span className="wt-step-mark" aria-hidden="true">
+                      {state === "done" ? <Icon name="check" size={13} stroke={2.6} /> : <span className="mono">{i + 1}</span>}
+                    </span>
+                    <span className="wt-step-text">
+                      <b>{label}</b>
+                      <span id={"wt-step-" + key} className="label">{line}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
             {tab === "training" ? (
-              <>
+              <section className="wt-section" aria-label="Training step">
+                <div className="wt-stats">
+                  {([["train", "Train", "recordings"], ["validation", "Validation", "recordings"]] as const).map(([key, label]) => {
+                    const sources = training?.scene_input?.sources?.filter((s) => s.family_id === detail.id && s.split === key) ?? [];
+                    return (
+                      <div key={key} className="card wt-stat">
+                        <span className="label">{label}</span>
+                        <span className="wt-stat-v"><span className="mono">{training ? tally(key) : "—"}</span>{training && (tally(key) === 1 ? "world" : "worlds")}</span>
+                        <span className="label">{training ? sources.length + (sources.length === 1 ? " recording" : " recordings") + " in the newest training run" : "No training run yet"}</span>
+                      </div>
+                    );
+                  })}
+                  <div className="card wt-stat">
+                    <span className="label">Held out</span>
+                    <span className="wt-stat-v"><span className="mono">{tally("sealed")}</span>{tally("sealed") === 1 ? "world · sealed" : "worlds · sealed"}</span>
+                    <span className="label">{detail.events.filter((e) => e.event === "evaluation_reserved").length} sealed trial reservations</span>
+                  </div>
+                </div>
                 <WorldTraining key={id} current={detail} families={all.data?.experiments ?? []} writable={writable} />
                 {detail.archive && <ArchivedTraining archive={detail.archive} />}
-              </>
+              </section>
             ) : tab === "evidence" ? (
-              <section className="world-evidence">
-                <figure className="world-capture-image">
-                  <img src={path + "/capture/rgb.png"} alt="Archived reference capture" loading="lazy" />
-                  {pixel && capture && (
-                    <i aria-hidden="true" className="world-capture-marker" style={{
-                      left: ((pixel[0] + 0.5) / capture.rgb.shape[1]) * 100 + "%",
-                      top: ((pixel[1] + 0.5) / capture.rgb.shape[0]) * 100 + "%",
-                    }} />
-                  )}
-                </figure>
-                <dl className="studio-facts">
-                  <div>
-                    <dt>Capture origin</dt>
-                    <dd>{detail.capture.origin}</dd>
-                  </div>
-                  <div>
-                    <dt>Device instance</dt>
-                    <dd>{detail.capture.device_id}</dd>
-                  </div>
-                  {capture?.camera_serial && <div><dt>Camera serial</dt><dd>{capture.camera_serial}</dd></div>}
-                  <div>
-                    <dt>Captured at</dt>
-                    <dd>{new Date(detail.capture.captured_at).toLocaleString()}</dd>
-                  </div>
-                  <div>
-                    <dt>RGB shape</dt>
-                    <dd>{detail.capture.rgb.shape.join(" × ")}</dd>
-                  </div>
-                  <div>
-                    <dt>Aligned depth</dt>
-                    <dd>{detail.capture.depth?.shape.join(" × ") || "Unavailable"}</dd>
-                  </div>
-                  {pixel && <div><dt>Marked pixel (column, row)</dt><dd>{pixel.join(", ")}</dd></div>}
-                  {detail.measured_parent && <div><dt>Target placement</dt><dd>Measured top-face centre</dd></div>}
-                  {detail.grounding && (
-                    <div>
-                      <dt>Grounding</dt>
-                      <dd>{detail.grounding.status.replaceAll("_", " ")}</dd>
-                    </div>
-                  )}
-                  {typeof detail.grounding?.surface_error_m === "number" && (
-                    <div>
-                      <dt>Surface error</dt>
-                      <dd>{(detail.grounding.surface_error_m * 1000).toFixed(1)} mm</dd>
-                    </div>
-                  )}
-                </dl>
+              <section className="wt-section world-evidence" aria-label="Capture step">
+                <div className="wt-capture">
+                  <figure className="world-capture-image">
+                    <img src={path + "/capture/rgb.png"} alt="Archived reference capture" loading="lazy" />
+                    {pixel && capture && (
+                      <i aria-hidden="true" className="world-capture-marker" style={{
+                        left: ((pixel[0] + 0.5) / capture.rgb.shape[1]) * 100 + "%",
+                        top: ((pixel[1] + 0.5) / capture.rgb.shape[0]) * 100 + "%",
+                      }} />
+                    )}
+                    <figcaption>
+                      <span className="chip">RGB · {detail.capture.rgb.shape[1]} × {detail.capture.rgb.shape[0]}</span>
+                      {pixel && <span className="chip mono">({pixel.join(", ")})</span>}
+                    </figcaption>
+                  </figure>
+                  <dl className="wt-kv">
+                    <div><dt>Capture origin</dt><dd>{detail.capture.origin}</dd></div>
+                    <div><dt>Device instance</dt><dd>{detail.capture.device_id}</dd></div>
+                    {capture?.camera_serial && <div><dt>Camera serial</dt><dd>{capture.camera_serial}</dd></div>}
+                    <div><dt>Captured at</dt><dd>{new Date(detail.capture.captured_at).toLocaleString()}</dd></div>
+                    <div><dt>RGB shape</dt><dd>{detail.capture.rgb.shape.join(" × ")}</dd></div>
+                    <div><dt>Aligned depth</dt><dd>{detail.capture.depth?.shape.join(" × ") || "Unavailable"}</dd></div>
+                    {pixel && <div><dt>Marked pixel (column, row)</dt><dd>{pixel.join(", ")}</dd></div>}
+                    {detail.measured_parent && <div><dt>Target placement</dt><dd>Measured top-face centre</dd></div>}
+                    {detail.grounding?.world_xyz_m?.length === 3 && (
+                      <div><dt>Top-face centre in the scene</dt>
+                        <dd>{detail.grounding.world_xyz_m.map((v, i) => "xyz"[i] + " " + mm(v)).join(" · ")} mm</dd></div>
+                    )}
+                    {detail.grounding && <div><dt>Grounding</dt><dd>{words(detail.grounding.status)}</dd></div>}
+                    {typeof detail.grounding?.surface_error_m === "number" && (
+                      <div><dt>Surface error</dt><dd>{mm(detail.grounding.surface_error_m)} mm</dd></div>
+                    )}
+                    <div><dt>Capture integrity</dt><dd><code title={detail.capture.rgb.sha256}>sha256 {detail.capture.rgb.sha256.slice(0, 4)}…{detail.capture.rgb.sha256.slice(-4)}</code></dd></div>
+                  </dl>
+                </div>
                 {capture?.origin === "measured" && detail.grounding?.status === "linked_only" && (
                   <p className="label">The RGB image is archived. You can simulate the authored layout. To locate the cube from the camera, import aligned depth, the top-face centre pixel, accepted camera calibration and surveyed arm base registration with the capture.</p>
                 )}
@@ -381,7 +465,7 @@ export function WorldTransferDialog({
                         onChange={(e) => setConfirmedPixel(e.target.checked)} />{" "}
                       I confirm the marked pixel is the centre of the cube’s top face.
                     </label>
-                    <button className="btn" disabled={!!busy || !writable || !confirmedPixel}
+                    <button className="btn primary" disabled={!!busy || !writable || !confirmedPixel}
                       onClick={() => perform("Creating measured reference", async (signal) => {
                         const result = await sceneRequest<{ family: Transfer }>(
                           path + "/measured-reference", catalog.revision,
@@ -390,80 +474,76 @@ export function WorldTransferDialog({
                           select(result.family.id);
                           setConfirmed(result.family);
                         }
-                      })}>Create reference from measured position</button>
+                      })}><Icon name="target" size={15} />Create reference from measured position</button>
                   </div>
                 )}
-                <details>
-                  <summary>Capture integrity</summary>
-                  <code>{detail.capture.rgb.sha256}</code>
-                </details>
               </section>
-            ) : (
-              <>
-                <label className="field">
-                  World
-                  <Select value={world.id} aria-label="World" disabled={!!busy} onValueChange={changeWorld}>
-                    {detail.worlds.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.id} · {w.accepted ? "Accepted" : "Rejected"}
-                      </option>
+            ) : tab === "worlds" ? (
+              <section className="wt-section" aria-label="Worlds step">
+                <div className="wt-head">
+                  <b>Worlds</b>
+                  <span className="label">
+                    {detail.accepted_count} of {detail.world_count} worlds accepted by geometry checks · {detail.capture.origin} capture
+                    {detail.variation_profile && <> · variation profile “{detail.variation_profile}”</>}
+                    {detail.physics_calibration && <> · friction {detail.physics_calibration.sliding_friction.toFixed(3)} · held-out RMSE {(detail.physics_calibration.holdout_rmse_m * 1000).toFixed(2)} mm ({detail.physics_calibration.origin})</>}
+                  </span>
+                  <span className="spacer" />
+                  <Segmented label="Show worlds" value={filter} options={filters} onChange={setFilter} />
+                </div>
+                <div className="wt-worlds">
+                  <div className="wt-grid">
+                    {shown.map((w) => (
+                      <WorldCard key={w.id} world={w} role={role(w)} selected={w.id === world.id}
+                        map={reference && <WorldMap scene={reference} family={detail} world={w} />}
+                        onSelect={() => changeWorld(w.id)} />
                     ))}
-                  </Select>
-                </label>
-                {tab === "worlds" ? (
-                  <>
-                    <p className="label">
-                      {detail.accepted_count} of {detail.world_count} worlds accepted by geometry checks ·{" "}
-                      {detail.capture.origin} capture
-                    </p>
-                    {detail.variation_profile && <p className="label">Variation profile · {detail.variation_profile}{detail.physics_calibration && <> · friction {detail.physics_calibration.sliding_friction.toFixed(3)} · held-out RMSE {(detail.physics_calibration.holdout_rmse_m*1000).toFixed(2)} mm ({detail.physics_calibration.origin})</>}</p>}
-                    {world.cousin && <details><summary>Native material and placement</summary><pre>{JSON.stringify(world.cousin,null,2)}</pre></details>}
-                    {world.accepted && <p className="label">{detail.archive?.scene_files_available === false
-                      ? "The archive includes the recorded layouts, source IDs and scores. Editable scene files are unavailable in this publication."
-                      : sceneId
-                      ? "Open this scene to record demonstrations. Use a second layout for validation and keep a third layout out of training for the checkpoint test."
-                      : "Save this layout as a scene revision to enable demonstrations and checkpoint testing."}</p>}
-                    <dl className="studio-facts">
-                      <div>
-                        <dt>Native physics at generation</dt>
-                        <dd>{world.native_physics}</dd>
-                      </div>
-                      <div>
-                        <dt>Layout seed</dt>
-                        <dd>{world.seed ?? (world.id === "reference" ? "Reference" : "Not archived")}</dd>
-                      </div>
-                      <div>
-                        <dt>XY offset</dt>
-                        <dd>{world.offset_xy_m.length === 2 ? world.offset_xy_m.map(v => (v * 1000).toFixed(1)).join(", ") + " mm" : "Not archived"}</dd>
-                      </div>
+                    {!shown.length && <p className="label">No {filter} worlds in this experiment.</p>}
+                  </div>
+                  <aside className="card wt-detail" aria-label={"World " + world.id + " details"}>
+                    <div className="wt-row">
+                      <b className="mono wt-detail-title">{world.id}</b>
+                      <span className={"wt-chip r-" + role(world)}>{roleLabels[role(world)]}</span>
+                      <span className="spacer" />
+                      <span className={"wt-chip " + (world.accepted ? "r-ok" : "r-rejected")}>
+                        <Icon name={world.accepted ? "ok" : "fail"} size={12} />{world.accepted ? "Accepted" : "Rejected"}
+                      </span>
+                    </div>
+                    {reference && <div className="wt-detail-map"><WorldMap scene={reference} family={detail} world={world} width={300} height={190} /></div>}
+                    <dl className="wt-kv">
+                      <div><dt>Layout seed</dt><dd>{world.seed ?? (world.id === "reference" ? "Reference" : "Not archived")}</dd></div>
+                      <div><dt>XY offset</dt><dd>{world.offset_xy_m.length === 2 ? world.offset_xy_m.map(signed).join(", ") + " mm" : "Not archived"}</dd></div>
+                      <div><dt>Native physics at generation</dt><dd>{world.native_physics}</dd></div>
+                      {typeof world.cousin?.support_friction === "number" && (
+                        <div><dt>Friction{typeof world.cousin.restitution === "number" ? " · restitution" : ""}</dt>
+                          <dd>{world.cousin.support_friction.toFixed(2)}{typeof world.cousin.restitution === "number" ? " · " + world.cousin.restitution.toFixed(2) : ""}</dd></div>
+                      )}
                       {Object.entries(world.checks).map(([key, pass]) => (
                         <div key={key}>
-                          <dt>{key.replaceAll("_", " ")}</dt>
-                          <dd>{pass ? "Pass" : "Fail"}</dd>
+                          <dt>{words(key)}</dt>
+                          <dd className={"wt-check " + (pass ? "pass" : "fail")}><Icon name={pass ? "ok" : "fail"} size={14} />{pass ? "Pass" : "Fail"}</dd>
                         </div>
                       ))}
                     </dl>
-                    {world.reasons.length > 0 && <Banner tone="warn">{world.reasons.join(" · ")}</Banner>}
+                    {world.reasons.some((r) => !(r in world.checks)) && <Banner tone="warn">{world.reasons.map(words).join(" · ")}</Banner>}
+                    <p className="label">
+                      {!world.accepted ? "This layout failed geometric preflight and cannot be simulated."
+                        : role(world) === "sealed" ? "Kept out of training. Each frozen checkpoint can reserve one sealed trial on this world."
+                        : detail.archive?.scene_files_available === false
+                        ? "The archive includes the recorded layouts, source IDs and scores. Editable scene files are unavailable in this publication."
+                        : sceneId
+                        ? "Open this scene to record demonstrations. Use a second layout for validation and keep a third layout out of training for the checkpoint test."
+                        : "Save this layout as a scene revision to enable demonstrations and checkpoint testing."}
+                    </p>
                     {world.accepted && detail.archive?.scene_files_available !== false &&
                       (sceneId ? (
                         <div className="world-actions">
-                          <button
-                            className="btn primary"
-                            disabled={!!busy}
-                            onClick={() =>
-                              perform("Opening world", () => openWorld(sceneId, "demonstrate", detail, world.id))
-                            }
-                          >
-                            Open scene & demonstrations
+                          <button className="btn primary" disabled={!!busy}
+                            onClick={() => perform("Opening world", () => openWorld(sceneId, "policy", detail, world.id))}>
+                            <Icon name="play" size={15} />Test a checkpoint
                           </button>
-                          <button
-                            className="btn"
-                            disabled={!!busy}
-                            onClick={() =>
-                              perform("Opening world", () => openWorld(sceneId, "policy", detail, world.id))
-                            }
-                          >
-                            Test a checkpoint
+                          <button className="btn" disabled={!!busy}
+                            onClick={() => perform("Opening world", () => openWorld(sceneId, "demonstrate", detail, world.id))}>
+                            <Icon name="external" size={15} />Open scene
                           </button>
                         </div>
                       ) : (
@@ -486,9 +566,23 @@ export function WorldTransferDialog({
                           Save as scene revision
                         </button>
                       ))}
-                  </>
-                ) : (
-                  <section className="world-evaluation">
+                    {world.cousin && <details><summary>Native material and placement</summary><pre>{JSON.stringify(world.cousin, null, 2)}</pre></details>}
+                  </aside>
+                </div>
+              </section>
+            ) : (
+              <section className="wt-section" aria-label="Evaluation and handover step">
+                <div className="wt-eval">
+                  <div className="wt-eval-col">
+                    <span className="cap">Simulation evaluation</span>
+                    <label className="field">
+                      World
+                      <Select value={world.id} aria-label="World" disabled={!!busy} onValueChange={changeWorld}>
+                        {detail.worlds.map((w) => (
+                          <option key={w.id} value={w.id}>{w.id} · {roleLabels[role(w)]}</option>
+                        ))}
+                      </Select>
+                    </label>
                     {sceneId ? (
                       <>
                         <label className="field">
@@ -502,7 +596,7 @@ export function WorldTransferDialog({
                             {!eligible.length && <option value="">No completed policy test</option>}
                             {eligible.map((r) => (
                               <option key={r.id} value={r.id}>
-                                {r.id} ·{" "}
+                                {r.id.slice(-8)} · {r.evaluation_protocol ? "sealed" : "development"} ·{" "}
                                 {r.metrics?.task_success === true
                                   ? "Passed"
                                   : r.metrics?.task_success === false
@@ -512,32 +606,43 @@ export function WorldTransferDialog({
                             ))}
                           </Select>
                         </label>
-                        {run && detail.archive?.scene_files_available !== false && (
-                          <button
-                            className="btn sm"
-                            disabled={!!busy}
-                            onClick={() =>
-                              perform("Opening run", () => openWorld(sceneId, "policy", detail, world.id, run.id))
-                            }
-                          >
-                            View run and replay <Icon name="right" size={13} />
-                          </button>
+                        {run && (
+                          <div className="wt-tiles">
+                            <div><span className="label">Verdict</span>
+                              <span className={"mono " + (scored === true ? "tone-success" : scored === false ? "tone-danger" : "")}>{scored === true ? "Pass" : scored === false ? "Fail" : "Unscored"}</span></div>
+                            <div><span className="label">Lowest held lift</span>
+                              <span className="mono">{typeof run.metrics?.minimum_hold_lift_mm === "number" ? run.metrics.minimum_hold_lift_mm.toFixed(1) + " mm" : "—"}</span></div>
+                            <div><span className="label">Two-finger contact</span>
+                              <span className="mono">{typeof run.metrics?.bilateral_hold_fraction === "number" ? (100 * run.metrics.bilateral_hold_fraction).toFixed(1) + "%" : "—"}</span></div>
+                          </div>
                         )}
                         {runs.error && <Banner tone="warn">{runs.error}</Banner>}
                         {!eligible.length && runs.lastRead && !runs.error && !runs.delayed && (
                           <p className="label">In Worlds, select this layout and open Test a checkpoint. A finished policy run will appear here with its replay.</p>
                         )}
-                        {evaluated ? (
-                          <p className="label">Evaluation recorded.</p>
-                        ) : (
-                          <button
-                            className="btn"
-                            disabled={!writable || !!busy || !run || !runs.lastRead || runs.delayed || !!runs.error}
-                            onClick={() => record("evaluation")}
-                          >
-                            Record simulation evaluation
-                          </button>
-                        )}
+                        <div className="world-actions">
+                          {run && detail.archive?.scene_files_available !== false && (
+                            <button
+                              className="btn sm"
+                              disabled={!!busy}
+                              onClick={() =>
+                                perform("Opening run", () => openWorld(sceneId, "policy", detail, world.id, run.id))
+                              }
+                            >
+                              <Icon name="play" size={14} />View run and replay
+                            </button>
+                          )}
+                          {!evaluated && (
+                            <button
+                              className="btn sm primary"
+                              disabled={!writable || !!busy || !run || !runs.lastRead || runs.delayed || !!runs.error}
+                              onClick={() => record("evaluation")}
+                            >
+                              <Icon name="check" size={14} />Record simulation evaluation
+                            </button>
+                          )}
+                        </div>
+                        {evaluated && <p className="label">Evaluation recorded.</p>}
                       </>
                     ) : (
                       <p className="label">
@@ -555,11 +660,13 @@ export function WorldTransferDialog({
                       detail.archive.world_id === world.id && detail.archive.checkpoint_id === run.checkpoint_id &&
                       detail.archive.checkpoint_digest === run.checkpoint_digest &&
                       <ArchivedTrial archive={detail.archive} />}
-                    <h3>Physical handover</h3>
+                  </div>
+                  <div className="wt-eval-col">
+                    <span className="cap">Physical handover</span>
                     <p className="label">
-                      Real validation: {detail.real_validation.replaceAll("_", " ")}. Preparation exports a frozen
-                      policy for supervised use. Physical execution requires a passing test on the measured
-                      reference layout and accepted calibration for the selected arm and camera.
+                      Real validation: {words(detail.real_validation)}. The handover pins the frozen checkpoint, world,
+                      plan and recorded evaluation for supervised use. Physical execution requires a passing test on the
+                      measured reference layout and accepted calibration for the selected arm and camera.
                     </p>
                     {canPrepare && catalog.operator && (
                       <>
@@ -591,28 +698,30 @@ export function WorldTransferDialog({
                         {evaluated && run && run.metrics?.task_success !== true && (
                           <p className="label">A handover requires a recorded pass. Review this run and its contact measurements, then test an updated checkpoint on a new held-out layout.</p>
                         )}
-                        {!evaluated && <p className="label">Record a passing policy evaluation above before preparing a handover.</p>}
+                        {!evaluated && <p className="label">Record a passing simulation evaluation before preparing a handover.</p>}
                         {evaluated && run?.metrics?.task_success === true && !device && devices.lastRead && !devices.error && (
                           <p className="label">{arms.length ? "Choose the registered arm that will receive the package." : "Register the physical arm in Hardware library to prepare its handover package."}</p>
                         )}
-                        <button
-                          className="btn"
-                          disabled={
-                            !writable ||
-                            !!busy ||
-                            !arms.some((arm) => arm.id === device) ||
-                            !evaluated ||
-                            !run?.metrics?.task_success ||
-                            !devices.lastRead ||
-                            devices.delayed ||
-                            !!devices.error ||
-                            runs.delayed ||
-                            !!runs.error
-                          }
-                          onClick={() => record("handover")}
-                        >
-                          Prepare handover package
-                        </button>
+                        <div className="world-actions">
+                          <button
+                            className="btn sm"
+                            disabled={
+                              !writable ||
+                              !!busy ||
+                              !arms.some((arm) => arm.id === device) ||
+                              !evaluated ||
+                              !run?.metrics?.task_success ||
+                              !devices.lastRead ||
+                              devices.delayed ||
+                              !!devices.error ||
+                              runs.delayed ||
+                              !!runs.error
+                            }
+                            onClick={() => record("handover")}
+                          >
+                            <Icon name="send" size={14} />Prepare handover package
+                          </button>
+                        </div>
                       </>
                     )}
                     {prepared.map((e) => (
@@ -630,45 +739,49 @@ export function WorldTransferDialog({
                         {e.receipt.run_id?.slice(-8)}
                       </a>
                     ))}
-                    {events
-                      .filter((e) => e.event === "physical_trial" && e.receipt.trial_id)
-                      .map((e) => (
-                        <div key={e.receipt.trial_id} className="world-evaluation">
-                          <p className="label">
-                            Operator-imported trial · {e.receipt.trial_id} · {e.receipt.outcome} ·{" "}
-                            {e.receipt.steps_completed} steps
-                          </p>
-                          <PhysicalAssessment
-                            path={path}
-                            trialId={e.receipt.trial_id!}
-                            maxBytes={profile?.limits.max_capture_bytes ?? 0}
-                            assessment={
-                              events.find(
-                                (row) =>
-                                  row.event === "physical_assessment" &&
-                                  row.receipt.trial_id === e.receipt.trial_id,
-                              )?.receipt
-                            }
-                            canReview={catalog.operator && canPrepare}
-                            disabled={!writable || !!busy}
-                            submit={(build) =>
-                              perform("Recording physical assessment", async (signal) => {
-                                const assessment = await build();
-                                const family = await sceneRequest<Transfer>(
-                                  path + "/physical-assessment",
-                                  catalog.revision,
-                                  { revision: detail.revision, trial_id: e.receipt.trial_id, ...assessment },
-                                  signal,
-                                );
-                                if (!signal.aborted) setConfirmed(family);
-                              })
-                            }
-                          />
-                        </div>
-                      ))}
+                    {waiting && (
+                      <p className="wt-waiting" role="status">
+                        <Icon name="clock" size={14} />Waiting for the station receipt · handover to {waiting.receipt.device_id}
+                        {waiting.created_at ? " prepared " + new Date(waiting.created_at * 1000).toLocaleString() : ""}
+                      </p>
+                    )}
+                    {trials.map((e) => (
+                      <div key={e.receipt.trial_id} className="world-evaluation">
+                        <p className="label">
+                          Operator-imported trial · {e.receipt.trial_id} · {e.receipt.outcome} ·{" "}
+                          {e.receipt.steps_completed} steps
+                        </p>
+                        <PhysicalAssessment
+                          path={path}
+                          trialId={e.receipt.trial_id!}
+                          maxBytes={profile?.limits.max_capture_bytes ?? 0}
+                          assessment={
+                            events.find(
+                              (row) =>
+                                row.event === "physical_assessment" &&
+                                row.receipt.trial_id === e.receipt.trial_id,
+                            )?.receipt
+                          }
+                          canReview={catalog.operator && canPrepare}
+                          disabled={!writable || !!busy}
+                          submit={(build) =>
+                            perform("Recording physical assessment", async (signal) => {
+                              const assessment = await build();
+                              const family = await sceneRequest<Transfer>(
+                                path + "/physical-assessment",
+                                catalog.revision,
+                                { revision: detail.revision, trial_id: e.receipt.trial_id, ...assessment },
+                                signal,
+                              );
+                              if (!signal.aborted) setConfirmed(family);
+                            })
+                          }
+                        />
+                      </div>
+                    ))}
                     {prepared.length > 0 && canPrepare && catalog.operator && (
                       <details>
-                        <summary>Import an operator trial</summary>
+                        <summary>Import operator trial</summary>
                         <p className="label">Select the JSON receipt written by the supervised station.</p>
                         <label className="field">
                           Operator trial JSON
@@ -700,18 +813,53 @@ export function WorldTransferDialog({
                             })
                           }
                         >
-                          Import trial receipt
+                          <Icon name="upload" size={14} />Import trial receipt
                         </button>
                       </details>
                     )}
-                  </section>
-                )}
-              </>
+                  </div>
+                </div>
+                <div className="wt-chain" role="list" aria-label="Evidence chain">
+                  <span className="cap">Evidence chain</span>
+                  {chain.map(([label, state], i) => (
+                    <span key={label} className="wt-row" role="listitem">
+                      {i > 0 && <Icon name="right" size={13} className="wt-faint" />}
+                      <span className={"wt-chip c-" + state} data-state={state}><Icon name={chainIcon[state]} size={12} />{label}</span>
+                    </span>
+                  ))}
+                </div>
+              </section>
             )}
           </>
         )}
+        <section className="wt-tools" aria-label="Related tools">
+          <ResearchStudies revision={catalog.revision} operator={catalog.operator} />
+          <PhysicsMeasurements revision={catalog.revision} operator={catalog.operator} />
+          {!id && catalog.operator && clean && <ObservationReconstruction revision={catalog.revision} disabled={!!busy || !writable} />}
+        </section>
       </div>
       {prompt}
     </Dialog>
+  );
+}
+
+function WorldCard({ world, role, selected, map, onSelect }: {
+  world: World; role: WorldRole; selected: boolean; map: ReactNode; onSelect: () => void;
+}) {
+  return (
+    <button type="button" className={"card wt-world" + (world.accepted ? "" : " rejected")} aria-pressed={selected}
+      aria-label={"World " + world.id} onClick={onSelect}>
+      <span className="wt-world-map">{map}</span>
+      <span className="wt-world-body">
+        <span className="wt-row"><b className="mono">{world.id}</b><span className="spacer" />
+          <span className={"wt-chip r-" + role}>{roleLabels[role]}</span></span>
+        <span className="mono label">
+          {world.id === "reference" ? "reference layout" : world.offset_xy_m.length === 2 ? "Δ " + world.offset_xy_m.map(signed).join(", ") + " mm" : "Offset not archived"}
+        </span>
+        {world.accepted
+          ? <span className="label">{checkCount(world)}</span>
+          : <span className="wt-reason">{world.reasons.map(words).join(" · ") || "Rejected"}</span>}
+      </span>
+    </button>
   );
 }

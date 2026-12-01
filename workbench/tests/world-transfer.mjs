@@ -100,25 +100,31 @@ try {
   const placeMeasured = () => button("Create reference from measured position");
   assert.equal(await placeMeasured().count(), 0, "Image-only and simulated captures have no placement action.");
   await button("Worlds").click();
-  await choose(dialog.getByRole("combobox", { name: "World", exact: true }), "variant-001");
+  assert.equal(await button("Worlds").getAttribute("aria-current"), "step");
+  const card = button("World variant-001");
+  await card.click();
+  assert.equal(await card.getAttribute("aria-pressed"), "true");
+  await dialog.getByRole("complementary", { name: "World variant-001 details" }).getByText("Native physics at generation").waitFor();
   const published = page.waitForResponse(
     (r) => r.url().endsWith("/materialize") && r.request().method() === "POST",
   );
   await button("Save as scene revision").click();
   const response = await published;
   assert.equal(response.status(), 200, await response.text());
-  await button("Open scene & demonstrations")
+  const openScene = dialog.getByRole("button", { name: "Open scene", exact: true });
+  await openScene
     .waitFor({ timeout: 10000 })
     .catch(async (e) => {
       const raw = await (await page.request.get(origin + "/api/scenes/worlds/" + family)).json();
       throw Error(e.message + " receipts=" + JSON.stringify(raw.events) + " dialog=" + (await dialog.innerText()));
     });
-  await button("Open scene & demonstrations").click();
+  await openScene.click();
   await page.waitForURL(
     (url) => url.searchParams.get("scene") !== reference && url.searchParams.get("sceneFamily") === family,
   );
   const variation = new URL(page.url()).searchParams.get("scene");
   assert.equal(new URL(page.url()).searchParams.get("sceneWorld"), "variant-001");
+  await page.getByRole("group", { name: "Run type" }).getByRole("button", { name: "Open-jaw", exact: true }).click();
   await button("Run open-jaw control").waitFor();
   let selected;
   await page.route("**/api/scenes/runs", async (route) => {
@@ -153,7 +159,7 @@ try {
     });
   await button("Evaluation & handover").click();
   await dialog.getByText(/Real validation: pending/).waitFor();
-  await dialog.getByText(/Record a passing policy evaluation above/).waitFor();
+  await dialog.getByText(/Record a passing simulation evaluation/).waitFor();
   assert.ok(await button("Record simulation evaluation").isDisabled());
   await button("Training").click();
   await dialog.getByRole("region", { name: "Multi-world training" }).waitFor();
@@ -205,6 +211,20 @@ try {
       hold_seconds: 1,
     },
   };
+  // The score card reads thresholds from the run's pinned plan and rebuilds the hold window from its trace.
+  Object.assign(openJaw, {
+    plan: "/api/scenes/runs/" + openJaw.id + "/files/plan.json",
+    trace: "/api/scenes/runs/" + openJaw.id + "/files/trace.jsonl",
+  });
+  const openJawPlan = {
+    settings: { physics_hz: 4 },
+    grasp: { motion: { hold_seconds: 1 }, evaluation: { min_lift_mm: 50, min_bilateral_fraction: 0.95, max_table_contact_steps: 0 } },
+  };
+  const openJawTrace = [
+    { frame: 0, grasp_initial: [0.01, 0, true], grasp_samples: [[0.01, 0, true], [0.01, 0, true]] },
+    { frame: 1, grasp_samples: [[0.01, 1, true], [0.01, 0, true]] },
+    { frame: 2, grasp_samples: [[0.01, 0, true], [0.01, 0, true]] },
+  ].map((row) => JSON.stringify(row)).join("\n") + "\n";
   runs.push(evaluation, failed, openJaw);
   const trainingJobs = [],
     trainingRequests = [],
@@ -238,6 +258,8 @@ try {
     }),
   );
   await page.route("**/api/scenes/runs/" + openJaw.id, (r) => r.fulfill({ json: openJaw }));
+  await page.route("**" + openJaw.plan, (r) => r.fulfill({ json: openJawPlan }));
+  await page.route("**" + openJaw.trace, (r) => r.fulfill({ body: openJawTrace, contentType: "text/plain" }));
   await page.route("**" + path, (r) => r.fulfill({ json: detail }));
   for (const kind of ["evaluation", "handover", "physical-trial", "physical-assessment"]) {
     await page.route("**" + path + "/" + kind, (r) => {
@@ -313,7 +335,7 @@ try {
   await choose(dialog.getByRole("combobox", { name: "Physical arm" }), "fixture-arm");
   await button("Prepare handover package").click();
   await dialog.getByRole("link", { name: /Handover · fixture-arm/ }).waitFor();
-  await dialog.getByText("Import an operator trial", { exact: true }).click();
+  await dialog.getByText("Import operator trial", { exact: true }).click();
   await dialog.getByLabel("Operator trial JSON").setInputFiles({
     name: "trial.json",
     mimeType: "application/json",
@@ -353,7 +375,16 @@ try {
   await page.goto(outcomePage.href);
   const outcome = page.getByRole("region", { name: "Policy test results" });
   await outcome.getByText("Open-jaw control confirmed", { exact: true }).waitFor();
-  await outcome.getByText("0.0 mm", { exact: true }).waitFor();
+  const score = page.getByRole("region", { name: "Grasp score" });
+  await score.getByText("Fail", { exact: true }).waitFor();
+  await score.getByText("0.0 mm", { exact: true }).waitFor();
+  await score.getByText("240", { exact: true }).waitFor();
+  for (const rule of ["needs ≥ 50", "needs ≥ 95%", "needs 0"]) await score.getByText(rule, { exact: true }).waitFor();
+  await score.getByRole("img", { name: /^Lift at each of 4 steps, lowest 0\.0 mm; two-finger contact on 0\.0% of steps$/ }).waitFor();
+  const comparison = page.getByRole("region", { name: "Open-jaw control" });
+  await comparison.getByText(openJaw.id.slice(-8), { exact: true }).waitFor();
+  assert.equal(await page.getByRole("region", { name: "Recorded runs" })
+    .getByRole("button", { pressed: true }).count(), 1, "The selected run is marked in the list.");
   const demo = runs[1];
   await page.route("**/api/scenes/runs/" + demo.id, (r) => r.fulfill({ json: {
     ...demo,

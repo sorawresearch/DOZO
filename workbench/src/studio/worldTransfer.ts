@@ -31,15 +31,18 @@ export type World = {
   offset_xy_m: number[];
   reasons: string[];
   checks: Record<string, boolean>;
+  target_position_m?: number[];
 };
 export type WorldEvent = {
   event: string;
+  created_at?: number;
   receipt: {
     scene_id?: string;
     world_id?: string;
     run_id?: string;
     device_id?: string;
     checkpoint_id?: string;
+    checkpoint_digest?: string;
     task_success?: boolean | null;
     trial_id?: string;
     outcome?: string;
@@ -56,6 +59,7 @@ export type Transfer = WorldSummary & {
   physics_calibration?:{origin:string; sliding_friction:number; holdout_rmse_m:number};
   robot_id: string;
   target_id: string;
+  support_id?: string;
   task_id: string;
   capture: {
     device_id: string;
@@ -71,7 +75,7 @@ export type Transfer = WorldSummary & {
     target_pixel?: [number, number];
   };
   measured_parent?: { family_id: string };
-  grounding?: { status: string; surface_error_m?: number | null };
+  grounding?: { status: string; surface_error_m?: number | null; world_xyz_m?: number[] };
   worlds: World[];
   events: WorldEvent[];
 };
@@ -92,6 +96,29 @@ export function eligibleEvaluation(run: SceneRun, sceneId: string | undefined, f
     run.state === "completed" &&
     Boolean(run.checkpoint_id && run.checkpoint_digest)
   );
+}
+
+// How each world is used. Splits come from the newest training run that names this family;
+// a sealed world has a prospective evaluation reservation. Unused accepted worlds stay unassigned.
+export type WorldRole = "reference" | "train" | "validation" | "sealed" | "rejected" | "unassigned";
+export const roleLabels: Record<WorldRole, string> = {
+  reference: "Reference", train: "Train", validation: "Validation", sealed: "Held out · sealed",
+  rejected: "Rejected", unassigned: "Unassigned",
+};
+type TrainingRun = { id: string; created_at: number; scene_input?: { sources?: { family_id: string; world_id: string; split: string }[] } };
+
+export function latestTraining<T extends TrainingRun>(family: Transfer, runs: T[]) {
+  return runs
+    .filter((r) => r.scene_input?.sources?.some((s) => s.family_id === family.id))
+    .sort((a, b) => b.created_at - a.created_at)[0];
+}
+
+export function worldRole(family: Transfer, world: World, training?: TrainingRun): WorldRole {
+  if (!world.accepted) return "rejected";
+  if (family.events.some((e) => e.event === "evaluation_reserved" && e.receipt.world_id === world.id)) return "sealed";
+  const split = training?.scene_input?.sources?.find((s) => s.family_id === family.id && s.world_id === world.id)?.split;
+  if (split === "train" || split === "validation") return split;
+  return world.id === "reference" ? "reference" : "unassigned";
 }
 
 export type TransferTab = "worlds" | "evidence" | "training" | "transfer";

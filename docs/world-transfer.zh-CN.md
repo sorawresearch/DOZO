@@ -6,16 +6,18 @@
 
 1. 在空白 **Scene editor** 中点击 **World transfer → Load example layout**。编辑器会显示一台 RoArm-M3 和地面上的黄色积木。给场景命名，点击 **Save scene**。如需保留已有场景，先点 **New scene**。
 2. 再次打开 **World transfer**。在 **New experiment** 下点击 **Use simulated capture**，保留默认变体数，再点 **Create transfer experiment**。示例加载的是该布局在 MuJoCo 中实际渲染的彩色图和对齐深度图，相机位姿和目标像素都来自仿真。[采集来源](/docs/examples/world-transfer/provenance.txt) · [原始彩色图](/docs/examples/world-transfer/rgb.png) · [完整采集文件](/docs/examples/world-transfer/capture.json)
-3. 在 **Worlds** 选 **reference → Open scene & demonstrations**，选定物理引擎后点 **Run simulation**。运行中看实时画面，完成后看回放和持稳测量。回到 **World transfer → Worlds**，选择另一条标为 **Accepted** 的变体，点 **Save as scene revision**，再用同样步骤录制示范。
+3. 在 **Worlds** 选中 **reference** 卡片，点 **Open scene**。在 **Scene simulation** 选定物理引擎和 **Run → Demonstrations**，再点 **Run simulation**。运行中看实时画面，完成后看回放和持稳测量。回到 **World transfer → Worlds**，选择另一张标为 **Accepted** 的变体卡片，点 **Save as scene revision**，再用同样步骤录制示范。
 4. 进入 **World transfer → Training**。把参考场景的录制加到 **Training**，把变体的录制加到 **Validation**。选训练方案、显卡和最长运行时间，点击 **Train OpenVLA on selected worlds**。关闭页面再打开，从 **Training runs for this experiment** 可找到训练记录、曲线和检查点。
-5. 在 **Worlds** 选择未参与前两步录制的第三个通过检查的布局，按需保存场景版本。点击 **Test a checkpoint**，选上一步产出的检查点，勾选 **Reserve one sealed trial for this checkpoint and world**，点击 **Run policy test**。在 **Evaluation & handover** 选择已结束的运行，点 **Record simulation evaluation** 登记结果，再点 **View run and replay** 查看回放。完成运行后可能显示 **Failed**，这项结果会保留，页面也会说明当前无法交接的原因。
+5. 在 **Worlds** 选择未参与前两步录制的第三张通过检查的布局卡片，按需保存场景版本。点击 **Test a checkpoint**，选上一步产出的检查点，勾选 **Reserve one sealed trial for this checkpoint and world**，点击 **Run policy test**。在 **Evaluation & handover** 选择已结束的运行，点 **Record simulation evaluation** 登记结果，再点 **View run and replay** 查看回放。完成运行后可能显示 **Failed**，这项结果会保留，页面也会说明当前无法交接的原因。
+
+World transfer 是一个分四步的对话框：**Capture**、**Worlds**、**Training** 和 **Evaluation & handover**。步骤条上每一步都显示是否完成和一行状态，例如通过检查的布局数，或最新训练任务的分组。在 **Worlds** 中，每张卡片按参考场景画出示意俯视图：支撑面、其他固定物、机械臂底座、采集带有 `base_from_color` 时的相机位置，以及按偏移放置的积木。外形只按各物体的偏航角旋转。未通过检查的卡片变暗，并写出未通过的检查项。标签说明该布局的用途：**Train** 与 **Validation** 取自引用本实验的最新训练任务；**Held out · sealed** 表示该布局已登记封存评测；**Unassigned** 表示尚无训练任务或封存登记使用它。选中卡片后，侧栏列出种子、XY 偏移、物理引擎和每项检查，并提供 **Test a checkpoint** 与 **Open scene**。**Evaluation & handover** 将仿真评测与实机交接并排显示，下方的 **Evidence chain** 标出采集、布局、检查点、试验、评测、交接和实机评估中哪些环节已有记录。
 
 示例中机械臂位于原点，积木 XYZ 为 [0.255, 0, 0.0001] 米，使用地面支撑，两者均无旋转、缩放为 1。换用自己的布局时请选 **Use my own capture**。走完仿真流程可得到带来源的观测、按布局分开的训练和验证数据、冻结检查点以及留出布局的原生回放。训练曲线衡量预测示范动作的表现，留出布局的测量用于判断抓取是否成功。
 
 ## 从一份观测建立参考场景
 
 1. 将 RoArm-M3、黄色积木和支撑面放进场景，按实物尺寸和位置保存。长度单位是米。同型号设备也要选对具体实例。
-2. 进入 **World transfer → New experiment**，选机械臂、积木和支撑面，上传采集元数据 JSON 及其对应的已校正 RGB PNG。下面是一个 640 × 480 的模拟相机示例。导入实拍时使用原记录里的时间、相机实例、内参和观测来源。建好实验后，可在 **Capture** 页查阅原始观测。
+2. 进入 **World transfer → New experiment**，选机械臂、积木和支撑面，上传采集元数据 JSON 及其对应的已校正 RGB PNG。下面是一个 640 × 480 的模拟相机示例。导入实拍时使用原记录里的时间、相机实例、内参和观测来源。建好实验后，可在 **Capture** 步骤查阅原始观测及其参数。
 3. 要验证实测表面位置，还需要与彩色图对齐的 16 位深度 PNG、每个深度计数对应的米数、目标表面的像素坐标、机械臂实例 ID、标定 ID 和从彩色相机光学系到机械臂基座的刚体变换。平台反投影这个像素，计算它与场景中积木表面的距离。只有彩色图时，系统保留原图并标记为图像关联。
 4. 打开 **Worlds** 查看参考场景和随机种子生成的 XY 布局。未通过检查的布局会保留原因。将通过检查的变体另存为可运行场景。能把相机定位到场景中时，两种引擎都使用其投影渲染。实测采集需要相机外参和下节说明的基座配准。缺少依据时使用场景的仿真相机。
 
@@ -46,10 +48,10 @@
 
 ## 录示范、训练和评测
 
-1. 从世界家族打开一个场景，选择 **Record robot demonstrations**，在 Isaac Sim 或 MuJoCo 录制。检查回放、双侧接触和离台高度。在相同布局跑张爪对照，可以检查漏抓是否被正确判为失败。
+1. 从世界家族打开一个场景，选择 **Run → Demonstrations**，在 Isaac Sim 或 MuJoCo 录制。检查回放、双侧接触和离台高度。在相同布局选 **Run → Open-jaw** 并点 **Run open-jaw control** 跑张爪对照，可以检查漏抓是否被正确判为失败。**Open-jaw control** 卡片会把对照与最新一次专家示范并排比较。
 2. 进入 **World transfer → Training**，添加不同世界的录制，整组分配给训练集或验证集。相同布局换名字不能跨分组，重复片段也不能混入。清单保留原场景、执行、片段、摘要和分组。标为 `within_capture` 表示两个分组有同一份来源图像。标为 `disjoint_capture_images` 只说明原始图像摘要不同。
 3. 选择 **OpenVLA 7B · World transfer LoRA**、GPU 和运行预算。在对应的训练任务查看检查点。默认科研配置每个训练片段最多取 24 帧、每个验证片段最多取 12 帧，训练 100 个优化步，每步累积一次梯度。四步 Scene Studio 配置用于快速验证链路。[训练配置](../configs/robot_learning/policies/vla/openvla/world-finetune.json)
-4. 打开第三个布局，选择 **Test a trained policy** 和刚生成的检查点，在启动前勾选封存评测。系统核对训练和验证布局，登记场景、模型摘要、计划与运行 ID。失败或中断也占用此次名额。编辑者能查看布局，这种做法记录的是事前约定的评测。
+4. 打开第三个布局，选择 **Run → Policy test** 和刚生成的检查点，在启动前勾选封存评测。系统核对训练和验证布局，登记场景、模型摘要、计划与运行 ID。失败或中断也占用此次名额。编辑者能查看布局，这种做法记录的是事前约定的评测。
 5. 在 **Evaluation & handover** 登记结果。重新打开实验可找回回放、原生测量和检查点。通过条件是最后连续 1 秒内，每一物理步离台高度至少 50 毫米，至少 95% 的步同时接触两侧夹爪，且没有支撑面接触。窗口不完整不能判定通过。统计成功率时保留失败记录。
 
 示范控制器可以读取仿真物体状态。OpenVLA 的输入是执行前的 RGB 和任务指令。每段数据的 RGB 为 `[T,H,W,3]`，对应动作是 `[T,7]`，前三维是世界系 TCP 位移（米），中间三维是旋转增量（弧度），末维是二值夹爪指令。真机回读的是六个关节实测值。[Scene Studio 手册](scene-studio.zh-CN.md)
