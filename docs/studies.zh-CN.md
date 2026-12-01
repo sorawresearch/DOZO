@@ -13,6 +13,24 @@
 
 启动和取消运行需要工作区的编辑权限。查看者可以读取运行、报告和文件。其他工作区的运行不会被列出，也无法打开、下载或用作父运行。
 
+## 排队运行、参数扫描与运行对比
+
+**排队运行。** 该研究在工作区内已有活动运行时，表单提供 **Queue this run**。运行以 **Waiting** 状态被接纳，参数和父运行随即固定；活动运行结束后它会自动开始。**Cancel run** 会立即结束一个等待中的运行。
+
+**参数扫描。** 在表单中选择 **Sweep**，在任意参数中填入以逗号分隔的取值，例如 `seed` 1, 2, 3 与 `flips` 40, 200。每个组合成为一次普通运行，有各自的参数、父运行、机器、报告和固定文件，最多 `limits.max_sweep_runs`（默认 64）次。**Run on** 可选 **Spread over free machines**（先用能接收运行的已注册机器，再用 Simulation Computer）、Simulation Computer 或指定机器。**Runs at once**（1 到 16）限制同时运行的数量；**Stop the sweep after** 在失败达到指定次数后取消尚未开始的运行（0 表示不提前停止）。扫描卡片按排队顺序列出各运行及其机器和状态，可用 **Pause queue**、**Resume queue**、**Cancel waiting** 和 **Stop all** 控制。扫描中的运行不计入该研究“一次活动运行”的限制。等待中的运行由研究网关启动，因此从命令行发起的扫描只在网关运行时推进。等待中的运行在 [Compute](/workbench/?view=queue#compute) 中显示为排队，机器为 **Not placed yet**。
+
+**运行对比。** 在 **Runs in this workspace** 中勾选二到六次运行后选择 **Compare**。对比视图显示参数（取值不同的行高亮）、各汇总指标及其区间、跨运行汇总（均值与 95% 区间，每次运行算一个样本，使用 Student t）、叠加的报告图表以及各运行的备注。若运行之间除种子外还有其他参数不同，会给出提示。**Run again** 以该运行的参数打开表单；**Files** 把该运行的固定文件打包下载，每个文件都先按摘要校验；**Export CSV** 保存对比结果。
+
+**备注。** 在运行页面选择 **Notes → Edit**，可保存最多 2000 字符的备注和最多 8 个标签。备注只用于描述运行，不会被固定，也不改变运行的摘要。标签显示在运行列表中。
+
+## 在页面上注册研究
+
+**Registry** 视图列出随版本发布的研究（只读）和本工作区注册的研究。编辑者选择 **Register a study**，或在工作区研究上选择 **Edit**，填写 ID、标题、方案模块、说明、是否为 GPU 研究及可选的显存需求、阶段（ID、标题、依赖的前置阶段、说明）和参数（名称、类型、默认值、范围或选项、单位、适用阶段、说明）。
+
+**Check module** 用研究解释器导入该模块，并运行 `python -m <module> --help`，输出中须包含 `--phase`、`--out` 和 `--request`。模块必须已安装在研究主机上；在已注册机器上运行时，模块所在的包会随代码包一起传过去。
+
+**Save revision N** 保存一个新修订版本。每次运行都会固定其被接纳时的修订版本和完整条目，因此修订研究不会改变任何已有运行及其参数的含义。如果在你打开后有人已保存过该研究，保存会被拒绝，请重新加载后再编辑。**Archive** 让研究不再用于新运行，同时保留其修订和运行；**Restore** 恢复它。工作区研究不能使用随版本发布研究的 ID，每个工作区最多有 `limits.max_workspace_studies`（默认 64）个有效研究。工作区研究保存在 `var/dozo/studies/registry/<workspace>.json`，并包含在研究备份中。
+
 ## 运行如何结束
 
 | 结果 | 状态 | 含义 |
@@ -24,13 +42,13 @@
 | `timeout` | Failed | 运行达到了 `limits.run_timeout_s`。 |
 | `supervisor_lost` | Failed | 监督进程已停止，例如主机重启之后。已写出的文件会保留。 |
 
-失败或被取消的运行不能用作父运行。重新启动该阶段会得到一次新的运行。之前已完成的运行不会被修改。
+仍处于 **Waiting** 的运行尚未开始，还没有结果。失败或被取消的运行不能用作父运行。重新启动该阶段会得到一次新的运行。之前已完成的运行不会被修改。
 
 阶段启动之前，平台会重新计算每个父运行中所有已固定文件的哈希。如果有文件缺失或被改动，平台会以冲突拒绝该阶段，下载父运行的文件时也会报告同样的完整性错误。请从经过校验的备份中恢复该文件，或者重新运行父阶段。
 
-## 注册一项研究
+## 随版本发布研究
 
-研究登记在 `configs/robot_learning/studies.json` 中。[配置参考](research-config.zh-CN.md#已注册的研究)说明了每个字段。一个最小条目如下。
+随版本发布的研究登记在 `configs/robot_learning/studies.json` 中。[配置参考](research-config.zh-CN.md#已注册的研究)说明了每个字段。一个最小条目如下。
 
 ```json
 {
@@ -66,16 +84,23 @@
 
 ## HTTP 接口
 
-所有路由都需要已登录的会话和当前工作区。写操作还需要编辑权限、同源请求、请求头 `X-Workcell-Action: study`，以及放在 `X-Dozo-Study-Config` 中的当前注册表版本。缺少版本返回 HTTP 428，版本过期返回 HTTP 409。
+所有路由都需要已登录的会话和当前工作区。写操作还需要编辑权限、同源请求、请求头 `X-Workcell-Action: study`，以及放在 `X-Dozo-Study-Config` 中的当前目录版本。目录版本涵盖随版本发布的注册表和本工作区的研究，因此保存或归档工作区研究后会改变。缺少版本返回 HTTP 428，版本过期返回 HTTP 409。
 
 | 路由 | 方法 | 结果 |
 | --- | --- | --- |
-| `/api/studies/catalog` | GET | 已注册的研究、限制、注册表 `revision`、解释器，以及调用者能否启动运行。 |
+| `/api/studies/catalog` | GET | 随版本发布和工作区注册的研究（各带 `source`，工作区研究另带 `revision`）、限制、目录 `revision`、解释器、已注册机器，以及调用者能否启动运行。 |
+| `/api/studies/registry` | GET | 工作区注册的研究及其修订，以及随版本发布研究的 ID。 |
+| `/api/studies/registry` | POST | `{"action": "save", "study", "base_revision"}` 保存修订（新研究的 `base_revision` 为 null），`{"action": "archive", "id", "archived", "base_revision"}` 归档或恢复，`{"action": "check", "module"}` 检查模块。 |
 | `/api/studies/runs` | GET | 当前工作区的运行，最新的在前。`?study=<id>` 按研究过滤。 |
-| `/api/studies/runs` | POST | 启动一个阶段。请求体：`{"study_id", "phase", "params", "parents": {"<phase id>": "<run id>"}, "placement"}`。`placement` 为 `local`（默认）、`auto` 或目录中 `machines` 的机器 ID。返回 HTTP 202 和排队中的运行。 |
+| `/api/studies/runs` | POST | 启动一个阶段。请求体：`{"study_id", "phase", "params", "parents": {"<phase id>": "<run id>"}, "placement"}`。`placement` 为 `local`（默认）、`auto`、`spread` 或目录中 `machines` 的机器 ID。带 `"queue": true` 时，无法立即开始的运行会等待。返回 HTTP 202 和该运行。 |
+| `/api/studies/sweeps` | GET | 工作区的参数扫描及其运行，最新的在前。`?study=<id>` 按研究过滤。 |
+| `/api/studies/sweeps` | POST | 发起参数扫描。请求体：运行的字段，加上 `"vary": {"<parameter>": [values]}`、`"max_parallel"` 和 `"stop_after_failures"`。返回 HTTP 202 和该扫描。 |
+| `/api/studies/sweeps/<sweep id>/<action>` | POST | `pause`、`resume`、`cancel`（取消尚未开始的运行）或 `stop`（同时取消正在运行的）。无请求体。 |
 | `/api/studies/runs/<run id>` | GET | 运行记录、最新进度、通过校验的报告或校验错误、已固定的文件以及日志末尾。 |
 | `/api/studies/runs/<run id>/files/<name>` | GET | 一个已固定的文件（发送第一个字节之前先按摘要校验），或 `log.txt`。 |
 | `/api/studies/runs/<run id>/cancel` | POST | 请求取消。该请求没有请求体。 |
+| `/api/studies/runs/<run id>/notes` | POST | `{"note", "tags"}`：最多 2000 字符的备注和最多 8 个标签。 |
+| `/api/studies/runs/<run id>/archive.zip` | GET | 该运行的全部固定文件打包为一个压缩包，每个文件先按摘要校验。 |
 
 ## 命令行接口
 

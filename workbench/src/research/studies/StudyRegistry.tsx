@@ -1,0 +1,251 @@
+// Studies a workspace registers: list, edit as numbered revisions, check the recipe module, archive.
+// Release studies are listed read-only. Design: design/prototype/StudyRegister.dc.html.
+import { useEffect, useState } from "react";
+import { errorText } from "../../access/api";
+import { usePoll } from "../../data";
+import { site } from "../../site";
+import { Banner, Icon } from "../../ui";
+import { LoadingTableRow } from "../../ui/LoadingState";
+import { Select } from "../../ui/Select";
+import { useDraftNavigationGuard } from "../../ui/useDraftNavigationGuard";
+import { timestamp } from "../api";
+import {
+  archiveStudy,
+  checkModule,
+  registryPath,
+  saveStudy,
+  type Catalog,
+  type ModuleCheck,
+  type Parameter,
+  type RegistryRecord,
+  type Study,
+} from "./api";
+
+const DISCARD = "Discard the study you are editing?";
+const onStudies = (next: URL, current: URL) => next.pathname === current.pathname && next.hash === current.hash;
+const TYPES: Parameter["type"][] = ["int", "float", "string", "choice"];
+
+type PhaseDraft = { id: string; title: string; description: string; requires: string };
+type ParamDraft = { name: string; type: Parameter["type"]; default: string; min: string; max: string; choices: string;
+  unit: string; doc: string; phases: string };
+type Draft = { id: string; title: string; description: string; module: string; needs_gpu: boolean; gpu_memory_gb: string;
+  phases: PhaseDraft[]; parameters: ParamDraft[] };
+
+const list = (text: string) => text.split(",").map((t) => t.trim()).filter(Boolean);
+const blankParam = (): ParamDraft => ({ name: "", type: "int", default: "", min: "", max: "", choices: "", unit: "", doc: "", phases: "" });
+
+function toDraft(study?: Study): Draft {
+  if (!study) return { id: "", title: "", description: "", module: "", needs_gpu: false, gpu_memory_gb: "",
+    phases: [{ id: "pilot", title: "Pilot", description: "First phase of the study.", requires: "" }],
+    parameters: [{ ...blankParam(), name: "seed", default: "7", min: "0", max: "1000000", doc: "Seed of the recipe's random streams." }] };
+  return {
+    id: study.id, title: study.title, description: study.description, module: study.module, needs_gpu: study.needs_gpu,
+    gpu_memory_gb: study.gpu_memory_gb != null ? String(study.gpu_memory_gb) : "",
+    phases: study.phases.map((p) => ({ id: p.id, title: p.title, description: p.description, requires: p.requires.join(", ") })),
+    parameters: study.parameters.map((p) => ({ name: p.name, type: p.type, default: String(p.default), min: p.min != null ? String(p.min) : "",
+      max: p.max != null ? String(p.max) : "", choices: (p.choices ?? []).join(", "), unit: p.unit ?? "", doc: p.doc, phases: (p.phases ?? []).join(", ") })),
+  };
+}
+
+/** The entry the server validates. Numbers that do not parse are reported here; everything else by the server. */
+function toStudy(d: Draft): Study {
+  const number = (text: string, what: string) => {
+    const value = Number(text);
+    if (text.trim() === "" || !Number.isFinite(value)) throw new Error(`${what} must be a number.`);
+    return value;
+  };
+  const study: Study = {
+    id: d.id.trim(), title: d.title.trim(), description: d.description.trim(), module: d.module.trim(), needs_gpu: d.needs_gpu,
+    phases: d.phases.map((p) => ({ id: p.id.trim(), title: p.title.trim(), description: p.description.trim(), requires: list(p.requires) })),
+    parameters: d.parameters.map((p) => {
+      const numeric = p.type === "int" || p.type === "float";
+      const row: Parameter = { name: p.name.trim(), type: p.type, doc: p.doc.trim(),
+        default: numeric ? number(p.default, `The default of ${p.name || "a parameter"}`) : p.default };
+      if (numeric) { row.min = number(p.min, `The minimum of ${p.name}`); row.max = number(p.max, `The maximum of ${p.name}`); }
+      if (p.type === "choice") row.choices = list(p.choices);
+      if (p.unit.trim()) row.unit = p.unit.trim();
+      if (list(p.phases).length) row.phases = list(p.phases);
+      return row;
+    }),
+  };
+  if (d.needs_gpu && d.gpu_memory_gb.trim()) study.gpu_memory_gb = number(d.gpu_memory_gb, "GPU memory needed");
+  return study;
+}
+
+function Editor({ record, catalog, close, saved }: {
+  record: RegistryRecord | null; catalog: Catalog; close: () => void; saved: (id: string) => void;
+}) {
+  const initial = toDraft(record?.entry);
+  const [draft, setDraft] = useState<Draft>(initial);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [check, setCheck] = useState<ModuleCheck | null>(null);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  useDraftNavigationGuard(dirty && !busy, DISCARD, onStudies);
+  const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  const setPhase = (i: number, patch: Partial<PhaseDraft>) => set({ phases: draft.phases.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
+  const setParam = (i: number, patch: Partial<ParamDraft>) => set({ parameters: draft.parameters.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setProblem("");
+    try { await action(); } catch (e) { setProblem(e instanceof Error && !("status" in e) ? e.message : errorText(e)); } finally { setBusy(false); }
+  }
+  const verify = () => run(async () => setCheck(await checkModule(catalog.revision, draft.module.trim())));
+  const save = () => run(async () => {
+    const study = toStudy(draft);
+    await saveStudy(catalog.revision, study, record?.revision ?? null);
+    saved(study.id);
+  });
+  return (
+    <form className="card study-editor" aria-label={record ? "Edit " + record.entry.title : "Register a study"} onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <header className="study-row wrap">
+        <div className="study-sweep-title"><h3>{record ? record.entry.title : "Register a study"}</h3>
+          <span className="label">{record ? `Workspace study · revision ${record.revision} → ${record.revision + 1}` : "Workspace study · first revision"}</span></div>
+      </header>
+      <div className="study-two">
+        <label className="field"><span>Study ID</span>
+          <input className="input mono" aria-label="Study ID" value={draft.id} disabled={!!record} placeholder="grasp-reuse" onChange={(e) => set({ id: e.target.value })} /></label>
+        <label className="field"><span>Title</span>
+          <input className="input" aria-label="Title" value={draft.title} onChange={(e) => set({ title: e.target.value })} /></label>
+      </div>
+      <label className="field"><span>Recipe module</span>
+        <span className="study-row"><input className="input mono" aria-label="Recipe module" value={draft.module} placeholder="my_package.my_study"
+          onChange={(e) => { set({ module: e.target.value }); setCheck(null); }} />
+          <button type="button" className="btn" disabled={busy || !draft.module.trim()} onClick={() => void verify()}><Icon name="check" size={14} />Check module</button></span></label>
+      {check && (
+        <ul className="study-checks" aria-label="Module checks">
+          {check.checks.map((c) => (
+            <li key={c.label}><Icon name={c.ok ? "ok" : "warn"} size={15} /><span><b>{c.label}</b>{c.detail && <span className="label mono">{c.detail}</span>}</span></li>
+          ))}
+          <li className="label">Interpreter {check.interpreter}</li>
+        </ul>
+      )}
+      <label className="field"><span>Description</span>
+        <textarea className="input" aria-label="Description" rows={3} value={draft.description} onChange={(e) => set({ description: e.target.value })} /></label>
+      <div className="study-two">
+        <label className="study-queue"><input type="checkbox" checked={draft.needs_gpu} onChange={(e) => set({ needs_gpu: e.target.checked })} />
+          <span><b>GPU study</b><span className="label">Otherwise the recipe runs with the GPU hidden.</span></span></label>
+        {draft.needs_gpu && <label className="field"><span>GPU memory needed (GB, optional)</span>
+          <input className="input mono" aria-label="GPU memory needed" inputMode="decimal" value={draft.gpu_memory_gb} onChange={(e) => set({ gpu_memory_gb: e.target.value })} /></label>}
+      </div>
+      <span className="study-sec">Phases · each may require earlier phases</span>
+      <div className="table-scroll"><table className="data-table study-edit-table" aria-label="Phases">
+        <thead><tr><th>ID</th><th>Title</th><th>Requires</th><th>Description</th><th /></tr></thead>
+        <tbody>{draft.phases.map((p, i) => (
+          <tr key={i}>
+            <td><input className="input mono" aria-label={`Phase ${i + 1} ID`} value={p.id} onChange={(e) => setPhase(i, { id: e.target.value })} /></td>
+            <td><input className="input" aria-label={`Phase ${i + 1} title`} value={p.title} onChange={(e) => setPhase(i, { title: e.target.value })} /></td>
+            <td><input className="input mono" aria-label={`Phase ${i + 1} requires`} value={p.requires} placeholder="pilot" onChange={(e) => setPhase(i, { requires: e.target.value })} /></td>
+            <td><input className="input" aria-label={`Phase ${i + 1} description`} value={p.description} onChange={(e) => setPhase(i, { description: e.target.value })} /></td>
+            <td><button type="button" className="icon-btn" aria-label={`Remove phase ${i + 1}`} disabled={draft.phases.length === 1}
+              onClick={() => set({ phases: draft.phases.filter((_, j) => j !== i) })}><Icon name="trash" size={14} /></button></td>
+          </tr>))}</tbody>
+      </table></div>
+      <button type="button" className="btn sm" onClick={() => set({ phases: [...draft.phases, { id: "", title: "", description: "", requires: "" }] })}><Icon name="plus" size={13} />Add phase</button>
+      <span className="study-sec">Parameters</span>
+      <div className="table-scroll"><table className="data-table study-edit-table" aria-label="Parameters">
+        <thead><tr><th>Name</th><th>Type</th><th>Default</th><th>Min</th><th>Max</th><th>Choices</th><th>Unit</th><th>Phases</th><th>Description</th><th /></tr></thead>
+        <tbody>{draft.parameters.map((p, i) => {
+          const numeric = p.type === "int" || p.type === "float";
+          return (
+            <tr key={i}>
+              <td><input className="input mono" aria-label={`Parameter ${i + 1} name`} value={p.name} onChange={(e) => setParam(i, { name: e.target.value })} /></td>
+              <td><Select aria-label={`Parameter ${i + 1} type`} value={p.type} onValueChange={(v) => setParam(i, { type: v as Parameter["type"] })}>
+                {TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</Select></td>
+              <td><input className="input mono" aria-label={`Parameter ${i + 1} default`} value={p.default} onChange={(e) => setParam(i, { default: e.target.value })} /></td>
+              <td><input className="input mono" aria-label={`Parameter ${i + 1} minimum`} value={p.min} disabled={!numeric} onChange={(e) => setParam(i, { min: e.target.value })} /></td>
+              <td><input className="input mono" aria-label={`Parameter ${i + 1} maximum`} value={p.max} disabled={!numeric} onChange={(e) => setParam(i, { max: e.target.value })} /></td>
+              <td><input className="input mono" aria-label={`Parameter ${i + 1} choices`} value={p.choices} disabled={p.type !== "choice"} onChange={(e) => setParam(i, { choices: e.target.value })} /></td>
+              <td><input className="input" aria-label={`Parameter ${i + 1} unit`} value={p.unit} onChange={(e) => setParam(i, { unit: e.target.value })} /></td>
+              <td><input className="input mono" aria-label={`Parameter ${i + 1} phases`} value={p.phases} placeholder="all" onChange={(e) => setParam(i, { phases: e.target.value })} /></td>
+              <td><input className="input" aria-label={`Parameter ${i + 1} description`} value={p.doc} onChange={(e) => setParam(i, { doc: e.target.value })} /></td>
+              <td><button type="button" className="icon-btn" aria-label={`Remove parameter ${i + 1}`}
+                onClick={() => set({ parameters: draft.parameters.filter((_, j) => j !== i) })}><Icon name="trash" size={14} /></button></td>
+            </tr>);
+        })}</tbody>
+      </table></div>
+      <button type="button" className="btn sm" onClick={() => set({ parameters: [...draft.parameters, blankParam()] })}><Icon name="plus" size={13} />Add parameter</button>
+      <Banner tone="info">Saving creates revision {record ? record.revision + 1 : 1}. Every run pins the revision it used, so earlier runs keep theirs and stay reproducible.</Banner>
+      {problem && <Banner tone="danger">{problem}</Banner>}
+      <div className="study-actions end">
+        <button type="button" className="btn" disabled={busy} onClick={() => { if (!dirty || window.confirm(DISCARD)) close(); }}>Cancel</button>
+        <button type="submit" className="btn primary" disabled={busy || !dirty}>{busy ? "Saving…" : `Save revision ${record ? record.revision + 1 : 1}`}</button>
+      </div>
+    </form>
+  );
+}
+
+export function StudyRegistry({ catalog, writable, refresh, changed, openStudy }: {
+  catalog: Catalog; writable: boolean; refresh: number; changed: () => void; openStudy: (id: string) => void;
+}) {
+  const registry = usePoll<{ workspace: RegistryRecord[]; release: string[] }>(registryPath, site.ui.library_poll_ms, refresh);
+  const [editing, setEditing] = useState<RegistryRecord | "new" | null>(null);
+  const [problem, setProblem] = useState("");
+  const records = registry.data?.workspace ?? [];
+  const release = catalog.studies.filter((s) => s.source !== "workspace");
+  useEffect(() => { if (!writable) setEditing(null); }, [writable]);
+  async function toggle(record: RegistryRecord) {
+    setProblem("");
+    try {
+      await archiveStudy(catalog.revision, record.id, !record.archived, record.revision);
+      changed();
+    } catch (e) {
+      setProblem(errorText(e));
+    }
+  }
+  return (
+    <div className={"study-work" + (editing ? " with-editor" : "")}>
+      <section className="card study-runs" aria-label="Registered studies">
+        <header className="card-head">
+          <h2>Registered studies</h2>
+          <span className="spacer" />
+          {writable && !editing && <button className="btn sm primary" onClick={() => setEditing("new")}><Icon name="plus" size={14} />Register a study</button>}
+        </header>
+        <p className="label study-registry-note">Release studies ship with DOZO and are read-only. Workspace studies are saved as numbered revisions; each run pins the one it used.</p>
+        {problem && <Banner tone="danger">{problem}</Banner>}
+        {registry.error && <Banner tone="warn">Showing the last verified registry. {registry.error}</Banner>}
+        <div className="table-scroll">
+          <table className="data-table" aria-label="Study registry">
+            <thead><tr><th>Study</th><th>Source</th><th>Needs</th><th>Last saved</th><th /></tr></thead>
+            <tbody>
+              {!registry.data && !registry.error && <LoadingTableRow columns={5} label="Reading the registry…" />}
+              {release.map((s) => (
+                <tr key={s.id} data-study={s.id}>
+                  <td><b>{s.title}</b><br /><span className="mono label">{s.module}</span></td>
+                  <td><span className="chip"><Icon name="lock" size={12} />Release</span></td>
+                  <td><span className="chip">{s.needs_gpu ? `GPU${s.gpu_memory_gb ? ` · ${s.gpu_memory_gb} GB` : ""}` : "CPU"}</span></td>
+                  <td className="label">—</td>
+                  <td><button className="btn sm" onClick={() => openStudy(s.id)}>Open</button></td>
+                </tr>
+              ))}
+              {records.map((r) => (
+                <tr key={r.id} data-study={r.id} data-archived={r.archived || undefined}>
+                  <td><b>{r.entry.title}</b><br /><span className="mono label">{r.entry.module}</span></td>
+                  <td><span className="chip tone-accent">Workspace · r{r.revision}</span>{r.archived && <span className="chip">Archived</span>}</td>
+                  <td><span className="chip">{r.entry.needs_gpu ? `GPU${r.entry.gpu_memory_gb ? ` · ${r.entry.gpu_memory_gb} GB` : ""}` : "CPU"}</span></td>
+                  <td className="label">{r.revisions.at(-1)!.author} · {timestamp(r.revisions.at(-1)!.at)}</td>
+                  <td><div className="study-cmp-actions">
+                    {!r.archived && <button className="btn sm" onClick={() => openStudy(r.id)}>Open</button>}
+                    {writable && !r.archived && <button className="btn sm" onClick={() => setEditing(r)}>Edit</button>}
+                    {writable && <button className="btn sm" onClick={() => void toggle(r)}>{r.archived ? "Restore" : "Archive"}</button>}
+                  </div></td>
+                </tr>
+              ))}
+              {registry.data && !release.length && !records.length && <tr><td colSpan={5}>No study is registered yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        {editing && editing !== "new" && (
+          <details className="study-block"><summary>Revisions of {editing.entry.title}</summary>
+            <ul className="study-files">{[...editing.revisions].reverse().map((v) => (
+              <li key={v.n}><span className="mono">r{v.n}</span><span className="label">{v.author} · {timestamp(v.at)}</span></li>))}</ul>
+          </details>
+        )}
+      </section>
+      {editing && (
+        <Editor key={editing === "new" ? "new" : editing.id + editing.revision} record={editing === "new" ? null : editing} catalog={catalog}
+          close={() => setEditing(null)} saved={(id) => { setEditing(null); changed(); openStudy(id); }} />
+      )}
+    </div>
+  );
+}

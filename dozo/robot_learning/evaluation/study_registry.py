@@ -1,16 +1,24 @@
-"""Registered studies: a release-owned list of Python recipes an operator can run in phases.
+"""Registered studies: Python recipes an operator can run in phases.
 
 A study is one Python module with a ``__main__`` entry. The platform launches it once per
-phase and reads back a progress file and a report. This module validates the registry, the
-operator's parameters and the report. It never imports a recipe.
+phase and reads back a progress file and a report. Release studies ship in
+``configs/robot_learning/studies.json``; a workspace's editors can also register studies, each
+saved as numbered revisions under ``var/dozo/studies/registry/``. This module validates both,
+the operator's parameters and the report. It never imports a recipe.
 """
 
+from contextlib import contextmanager
+import fcntl
 from functools import lru_cache
 import json
 import math
+from pathlib import Path
 import re
+import time
 
 from dozo.core.paths import CONFIG_DIR
+from dozo.core.records import write_json
+from dozo.core.research_config import ConfigChanged
 from dozo.data.integrity import digest_json
 
 SOURCE = CONFIG_DIR / "robot_learning/studies.json"
@@ -18,7 +26,11 @@ SLUG = re.compile(r"[a-z][a-z0-9_-]{0,47}")
 PARAMETER = re.compile(r"[a-z][a-z0-9_]{0,47}")
 TYPES = ("int", "float", "string", "choice")
 LIMITS = ("max_active_runs_per_study", "run_timeout_s", "max_request_bytes", "max_report_bytes",
-          "max_artifact_files", "max_string_chars", "log_tail_bytes")
+          "max_artifact_files", "max_string_chars", "log_tail_bytes", "max_sweep_runs",
+          "max_workspace_studies")
+STORE = "var/dozo/studies/registry"
+WORKSPACE = re.compile(r"[a-z0-9][a-z0-9_-]{0,47}")
+META = ("source", "revision", "author", "saved_at")  # Catalog annotations, never part of an entry's digest.
 REPORT_KEYS = {"schema_version", "study", "phase", "headline", "summary", "tables", "series", "pins", "limitations"}
 SUMMARY_KEYS = {"label", "value", "unit", "ci_low", "ci_high", "n", "note"}
 
@@ -165,7 +177,101 @@ def registry():
 
 
 def entry_digest(entry):
-    return digest_json(entry)
+    return digest_json(pure(entry))
+
+
+def pure(entry):
+    """The registered entry without catalog annotations."""
+    return {key: value for key, value in entry.items() if key not in META}
+
+
+def _store(root, workspace):
+    if not isinstance(workspace, str) or not WORKSPACE.fullmatch(workspace):
+        raise ValueError("Select a workspace.")
+    return Path(root) / STORE / f"{workspace}.json"
+
+
+def _load(path):
+    if not path.is_file():
+        return {"schema_version": 1, "studies": {}}
+    data = json.loads(path.read_bytes())
+    if data.get("schema_version") != 1 or not isinstance(data.get("studies"), dict):
+        raise ValueError("The workspace study registry is unreadable.")
+    return data
+
+
+def workspace_studies(root, workspace):
+    """``{study_id: {"revisions": [{"n", "entry", "author", "at"}], "archived": bool}}`` of one workspace."""
+    return _load(_store(root, workspace))["studies"]
+
+
+def catalog(root, workspace):
+    """Release studies and this workspace's current, unarchived studies: ``(studies, limits, revision)``.
+
+    The revision covers the release file and every workspace study's current revision and archive flag,
+    so a client holding an older catalog is refused before it starts a run.
+    """
+    studies, limits, revision = registry()
+    merged = {sid: {**entry, "source": "release"} for sid, entry in studies.items()}
+    marks = []
+    for sid, record in sorted(workspace_studies(root, workspace).items()):
+        last = record["revisions"][-1]
+        marks.append([sid, last["n"], record["archived"]])
+        if not record["archived"] and sid not in studies:
+            merged[sid] = {**last["entry"], "source": "workspace", "revision": last["n"], "author": last["author"], "saved_at": last["at"]}
+    return merged, limits, digest_json({"release": revision, "workspace": marks}) if marks else revision
+
+
+@contextmanager
+def _locked(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def save_study(root, workspace, actor, row, base_revision):
+    """Register a study or save its next revision. ``base_revision`` is the revision the editor started from
+    (None for a new study); a different current revision is a conflict. Returns the current revision number."""
+    if not isinstance(row, dict) or set(row) & set(META):
+        raise ValueError("Send the study entry without catalog fields.")
+    entry = _study(row)
+    release, limits, _ = registry()
+    if entry["id"] in release:
+        raise ValueError(f"The release already registers a study called {entry['id']}. Choose another ID.")
+    path = _store(root, workspace)
+    with _locked(path):
+        data = _load(path)
+        record = data["studies"].get(entry["id"])
+        current = record["revisions"][-1]["n"] if record else None
+        if base_revision != current:
+            raise ConfigChanged(f"Study {entry['id']} changed since you opened it (now revision {current}). Reload it.")
+        if record and record["revisions"][-1]["entry"] == entry and not record["archived"]:
+            return current
+        if record is None and sum(not r["archived"] for r in data["studies"].values()) >= limits["max_workspace_studies"]:
+            raise ValueError(f"A workspace registers at most {limits['max_workspace_studies']} studies. Archive one first.")
+        record = record or {"revisions": [], "archived": False}
+        record["revisions"].append({"n": (current or 0) + 1, "entry": entry, "author": actor, "at": time.time()})
+        record["archived"] = False
+        data["studies"][entry["id"]] = record
+        write_json(path, data)
+        return record["revisions"][-1]["n"]
+
+
+def archive_study(root, workspace, study_id, archived, base_revision):
+    """Hide a workspace study from new runs, or bring it back. Its revisions and runs are kept."""
+    if type(archived) is not bool:
+        raise ValueError("Send archived true or false.")
+    path = _store(root, workspace)
+    with _locked(path):
+        data = _load(path)
+        record = data["studies"].get(study_id)
+        if record is None:
+            raise KeyError(study_id)
+        if record["revisions"][-1]["n"] != base_revision:
+            raise ConfigChanged(f"Study {study_id} changed since you opened it. Reload it.")
+        record["archived"] = archived
+        write_json(path, data)
 
 
 def applicable(entry, phase):
