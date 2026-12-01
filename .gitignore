@@ -30,6 +30,8 @@ Assets/
 /configs/research/.workbench.settings.lock
 /configs/project/listener.local.json
 /configs/project/.listener.local.lock
+/configs/project/compute.local.json
+/configs/project/.compute.local.lock
 !/workbench/public/assets/
 /workbench/public/assets/*
 !/workbench/public/assets/publishers/
