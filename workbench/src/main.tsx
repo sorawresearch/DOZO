@@ -36,6 +36,7 @@ const RunHistoryPage = React.lazy(() => import("./research/recordings/RunHistory
 const BenchmarksPage = React.lazy(() => import("./research/eval/BenchmarksPage"));
 const StudiesPage = React.lazy(() => import("./research/studies/StudiesPage"));
 const ComputePage = React.lazy(() => import("./compute/ComputePage"));
+const NotificationsPage = React.lazy(() => import("./notifications/NotificationsPage"));
 const ComparePage = React.lazy(() => import("./research/eval/ComparePage"));
 const CheckpointsPage = React.lazy(() => import("./research/eval/CheckpointsPage"));
 const ArenaPage = React.lazy(() => import("./research/arena/ArenaPage"));
@@ -1005,7 +1006,7 @@ function Workbench() {
     <main className="app-main"><NotFoundPage /></main></div>;
   const assistant = identity.status === "signed-in" && identity.workspace &&
     <React.Suspense fallback={null}><AssistantWindow page={page} /></React.Suspense>;
-  if (page!=="access" && page!=="handbook" && identity.status==="signed-in" && !identity.workspace) return <div className="app"><ConnectedNav active={page}/>
+  if (page!=="access" && page!=="handbook" && page!=="notifications" && identity.status==="signed-in" && !identity.workspace) return <div className="app"><ConnectedNav active={page}/>
     <main className="app-main"><EmptyState icon="folder" title="No workspace assigned"
       action={<a className="btn" href="./#access">Account & access</a>}>Ask a platform administrator for a workspace grant.</EmptyState></main></div>;
   const preview = new URLSearchParams(viewQuery).get("error-preview");
@@ -1271,6 +1272,7 @@ const researchPages: Partial<Record<RouteId, React.ComponentType>> = {
   runs: RunHistoryPage,
   studies: StudiesPage,
   compute: ComputePage,
+  notifications: NotificationsPage,
   data: DataWorkspace,
   annotation: AnnotationWorkspace,
   augmentation: AugmentationWorkspace,

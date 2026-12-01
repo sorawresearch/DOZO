@@ -153,6 +153,11 @@ class ArenaExchangeTest(unittest.TestCase):
             ("pending_review", 1, 2, 50),
         )
         self.assertEqual(submit()["id"], r["id"])
+        # The workspace is asked to review once, even when the evaluator retries.
+        from dozo.core.notifications import Notifications
+        reviews = Notifications(self.root).listing("reviewer", ["bench"], False, "reviews")["items"]
+        self.assertEqual([(n["kind"], n["resource"]["id"]) for n in reviews], [("review", r["id"])])
+        self.assertTrue(reviews[0]["title"].startswith("Review requested · "))
         submit({**body, "checkpoint_revision": "other"}, code=409)
         submit({**body, "rank": 1}, key="bad", code=400)
         submit(

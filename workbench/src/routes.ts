@@ -23,6 +23,7 @@ export type RouteId =
   | "arena"
   | "checkpoints"
   | "access"
+  | "notifications"
   | "handbook"
   | "assistant"
   | "settings";
@@ -58,6 +59,7 @@ export const routes: Route[] = [
   { id: "arena", label: "Model arena", icon: "podium", group: "Evaluation", hash: "arena" },
   { id: "checkpoints", label: "Checkpoints", icon: "checkpoint", group: "Evaluation", hash: "checkpoints" },
   { id: "access", label: "Account & access", icon: "lock", group: "", hash: "access" },
+  { id: "notifications", label: "Notifications", icon: "bell", group: "", hash: "notifications" },
   { id: "assistant", label: "Research assistant", icon: "bot", group: "Experiments", hash: "assistant" },
   { id: "handbook", label: "User guide", icon: "book", group: "", hash: "handbook" },
   { id: "settings", label: "Settings", icon: "sliders", group: "", hash: "settings" },

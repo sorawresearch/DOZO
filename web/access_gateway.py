@@ -30,7 +30,7 @@ LEGACY_PREVIEW_PATHS = frozenset((
 # Route families are public knowledge. Their records and operations are resolved after authorization.
 RESEARCH_API_FAMILIES = frozenset((
     "access", "admin", "arena", "auth", "calibrations", "compute", "data", "hardware", "hub", "integrations",
-    "isaac-grasp", "launch", "mujoco", "ra", "research", "runs", "scenes", "sim", "studies", "tasks", "training",
+    "isaac-grasp", "launch", "mujoco", "notifications", "ra", "research", "runs", "scenes", "sim", "studies", "tasks", "training",
     "v1", "workcell", "workcell-controls",
 ))
 
@@ -583,6 +583,12 @@ def allow(h):
             return reply(h, 404, "Unknown research route.")
         from compute_api import serve as serve_compute
         serve_compute(h, path, actor)
+        return False
+    if path == "/api/notifications" or path.startswith("/api/notifications/"):
+        if role != "research":
+            return reply(h, 404, "Unknown research route.")
+        from notification_api import serve as serve_notifications
+        serve_notifications(h, path, actor)
         return False
     if path == "/api/hub/imports" or path.startswith("/api/hub/imports/"):
         if role != "research":
