@@ -8,13 +8,14 @@ only consume a completed parent run of the same study and workspace, after rehas
 """
 
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -32,7 +33,10 @@ from dozo.robot_learning.evaluation import study_registry
 RUN_ID = re.compile(r"study-run-[0-9a-f]{32}")
 ACTIVE = {"queued", "running"}
 # Files the platform writes itself. The log can receive output until the process group is gone.
-PRIVATE = {"job.json", "log.txt", "supervisor.log", "worker.lock", "remote.lock", "cancel"}
+PRIVATE = {"job.json", "log.txt", "supervisor.log", "worker.lock", "remote.lock", "cancel", "notes.json"}
+WAITING = "waiting"  # Admitted, with its parameters and parents pinned, but not started: it waits for room.
+SWEEP_ID = re.compile(r"study-sweep-[0-9a-f]{32}")
+TAG = re.compile(r"[a-z0-9][a-z0-9_-]{0,23}")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*")
 MAX_REMOTE_LOG = 64 << 20
 INTERPRETER_ENV = "DOZO_STUDY_PYTHON"
@@ -114,7 +118,8 @@ def runs(root, workspace, study_id=None):
             row = status(path.parent)
         except (OSError, ValueError, KeyError):
             continue  # A run that is still being created has no readable record yet.
-        if row["workspace"] == workspace and (study_id is None or row["study_id"] == study_id):
+        if workspace in (None, row["workspace"]) and (study_id is None or row["study_id"] == study_id):
+            row["tags"] = read_notes(path.parent).get("tags", [])
             rows.append(row)
     return sorted(rows, key=lambda row: row["created_at"], reverse=True)
 
@@ -224,19 +229,36 @@ def detail(root, workspace, identity):
         except OSError:
             files.append({"name": name, "sha256": digest, "bytes": None})
     return {**job, "progress": read_progress(folder), "report": report, "report_error": problem,
-            "log_tail": log_tail(folder, job["limits"]["log_tail_bytes"]), "files": files}
+            "log_tail": log_tail(folder, job["limits"]["log_tail_bytes"]), "files": files, "notes": read_notes(folder)}
 
 
-def launch(root, workspace, actor, body, place=None):
-    """Admit one phase. Returns the queued job; the supervisor runs detached.
+def read_notes(folder):
+    try:
+        return json.loads((folder / "notes.json").read_bytes())
+    except (OSError, ValueError):
+        return {}
 
-    `body["placement"]` chooses where the recipe runs: "local" (default) on this host, or a
-    registered machine chosen by `place(entry, choice)`, which returns {"machine", "silence_s"}.
-    A remote run is admitted the same way and then waits for that machine's agent.
-    """
-    root = Path(root)
-    studies, limits, revision = study_registry.registry()
-    if not isinstance(body, dict) or not {"study_id", "phase"} <= set(body) <= {"study_id", "phase", "params", "parents", "placement"}:
+
+def save_notes(root, workspace, identity, actor, body):
+    """An editor's note and tags on a run. They describe the run; they are not part of its pinned files."""
+    folder, _ = get(root, workspace, identity)
+    if not isinstance(body, dict) or set(body) != {"note", "tags"}:
+        raise ValueError("Send a note and a list of tags.")
+    note, tags = body["note"], body["tags"]
+    if not isinstance(note, str) or len(note) > 2000:
+        raise ValueError("A note is text of at most 2000 characters.")
+    if not isinstance(tags, list) or len(tags) > 8 or any(not isinstance(t, str) or not TAG.fullmatch(t) for t in tags):
+        raise ValueError("Tags are up to 8 lowercase words of at most 24 characters.")
+    notes = {"note": note.strip(), "tags": list(dict.fromkeys(tags)), "updated_by": actor, "updated_at": time.time()}
+    write_json(folder / "notes.json", notes)
+    return notes
+
+
+def _prepare(root, workspace, body, extra=frozenset()):
+    """Check a launch request against the workspace's catalog. Returns what admission needs."""
+    studies, limits, revision = study_registry.catalog(root, workspace)
+    keys = {"study_id", "phase", "params", "parents", "placement", "queue"} | set(extra)
+    if not isinstance(body, dict) or not {"study_id", "phase"} <= set(body) <= keys:
         raise ValueError("Send a study, a phase, and optionally parameters and parent runs.")
     entry = studies.get(body["study_id"]) if isinstance(body["study_id"], str) else None
     if entry is None:
@@ -247,41 +269,84 @@ def launch(root, workspace, actor, body, place=None):
     chosen = body.get("parents", {})
     if not isinstance(chosen, dict) or set(chosen) != set(needs):
         raise ValueError("Choose one completed run for each required phase: " + (", ".join(needs) or "none") + ".")
-    choice = body.get("placement", "local")
-    if not isinstance(choice, str) or len(choice) > 64:
+    placement = body.get("placement", "local")
+    if not isinstance(placement, str) or not 1 <= len(placement) <= 64:
         raise ValueError("Choose where the run goes.")
-    remote = None
-    if choice != "local":
-        if place is None:
-            raise ValueError("Registered machines are unavailable on this host.")
-        remote = place(entry, choice)
+    if type(body.get("queue", False)) is not bool:
+        raise ValueError("Send queue as true or false.")
+    return entry, limits, revision, phase, params, chosen, placement
+
+
+def _parents(root, workspace, entry, chosen):
+    parents, folders = {}, {}
+    for needed, identity in chosen.items():
+        try:
+            folder, parent = get(root, workspace, identity)
+        except KeyError:
+            raise ValueError(f"The selected {needed} run is unavailable in this workspace.") from None
+        if parent["study_id"] != entry["id"] or parent["phase"] != needed:
+            raise ValueError(f"The selected run is not a {needed} run of this study.")
+        parents[needed] = {"run_id": identity, "artifact_sha256": verify(folder, parent)}
+        folders[needed] = str(folder.resolve())
+    return parents, folders
+
+
+def _create(root, workspace, actor, entry, limits, revision, phase, params, parents, parent_folders, placement,
+            sweep=None, position=None):
+    """Write a run that is admitted and pinned but not started."""
+    identity = "study-run-" + uuid.uuid4().hex
+    target = run_folder(root, identity)
+    target.mkdir(mode=0o700)
+    pinned = study_registry.pure(entry)
+    job = {"id": identity, "study_id": entry["id"], "title": entry["title"], "phase": phase, "params": params,
+           "parents": parents, "workspace": workspace, "actor": actor, "state": WAITING, "reason": None,
+           "message": "Waiting to start.", "exit_code": None, "created_at": time.time(), "started_at": None,
+           "finished_at": None, "deadline": None, "registry_revision": revision,
+           "entry_digest": study_registry.entry_digest(entry), "module": entry["module"],
+           "needs_gpu": entry["needs_gpu"], "python": None, "code_revision": code_revision(),
+           # The study as it was when the run was admitted: a later revision of a workspace study
+           # changes neither this run nor what a rerun of it means.
+           "study_source": entry.get("source", "release"), "study_revision": entry.get("revision"), "study_entry": pinned,
+           "placement": placement, "sweep": sweep, "position": position,
+           # The supervisor and later readers use the limits this run was admitted under.
+           "limits": {key: limits[key] for key in ("max_report_bytes", "max_artifact_files", "log_tail_bytes")},
+           "run_timeout_s": limits["run_timeout_s"], "artifact_sha256": None}
+    write_json(target / "request.json", {"study_id": entry["id"], "phase": phase, "params": params,
+                                         "parents": parent_folders, "seed_note": SEED_NOTE})
+    write_json(target / "job.json", job)
+    return target, job
+
+
+def _start(root, folder, job, place):
+    """Start a waiting run where its placement allows, or raise ConfigChanged/ValueError and leave it waiting.
+
+    Placement "local" runs on this host, a machine ID on that machine, and "spread" on the least busy
+    registered machine that can take it, else on this host. The caller holds the launch lock.
+    """
+    entry = job["study_entry"]
+    placement, remote = job.get("placement") or "local", None
+    if placement != "local":
+        try:
+            if place is None:
+                raise ValueError("Registered machines are unavailable on this host.")
+            remote = place(entry, "auto" if placement == "spread" else placement)
+        except ValueError:
+            if placement != "spread":
+                raise
+    now = time.time()
+    if remote is not None:
+        job.update(state="queued", message=None, started_at=None, deadline=now + job["run_timeout_s"], python=None,
+                   remote={"machine": remote["machine"], "silence_s": remote["silence_s"], "assigned_at": now, "reported_at": None})
+        write_json(folder / "job.json", job)
+        return job
     python = interpreter(root)
-    if remote is None and not os.access(python, os.X_OK):
+    if not os.access(python, os.X_OK):
         raise ValueError("The study interpreter is not installed on this host.")
-    base = directory(root)
-    base.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(
+        filter(None, (str(PACKAGE_ROOT), os.environ.get("PYTHONPATH")))), PYTHONUNBUFFERED="1")
     with ExitStack() as stack:
-        guard = stack.enter_context((base / "launch.lock").open("a"))
-        fcntl.flock(guard, fcntl.LOCK_EX)
-        active = [row for row in runs(root, workspace, entry["id"]) if row["state"] in ACTIVE]
-        if len(active) >= limits["max_active_runs_per_study"]:
-            raise ConfigChanged("This study already has an active run in the workspace. Wait for it or cancel it.")
-        parents, parent_folders = {}, {}
-        for needed, identity in chosen.items():
-            try:
-                folder, parent = get(root, workspace, identity)
-            except KeyError:
-                raise ValueError(f"The selected {needed} run is unavailable in this workspace.") from None
-            if parent["study_id"] != entry["id"] or parent["phase"] != needed:
-                raise ValueError(f"The selected run is not a {needed} run of this study.")
-            parents[needed] = {"run_id": identity, "artifact_sha256": verify(folder, parent)}
-            parent_folders[needed] = str(folder.resolve())
-        env = dict(os.environ, PYTHONPATH=os.pathsep.join(
-            filter(None, (str(PACKAGE_ROOT), os.environ.get("PYTHONPATH")))), PYTHONUNBUFFERED="1")
         lease = None
-        if remote is not None:
-            pass  # The machine's agent chooses its GPU; this host's lease is not involved.
-        elif entry["needs_gpu"]:
+        if entry["needs_gpu"]:
             from dozo.training import gpu_devices
             (root / "logs").mkdir(exist_ok=True)
             lease = stack.enter_context((root / "logs/simulation-gpu.lock").open("a"))
@@ -294,54 +359,295 @@ def launch(root, workspace, actor, body, place=None):
         else:
             # A CPU study must not wait for, or disturb, a card another job is using.
             env["CUDA_VISIBLE_DEVICES"] = ""
-        identity = "study-run-" + uuid.uuid4().hex
-        target = run_folder(root, identity)
-        target.mkdir(mode=0o700)
-        now = time.time()
-        job = {"id": identity, "study_id": entry["id"], "title": entry["title"], "phase": phase, "params": params,
-               "parents": parents, "workspace": workspace, "actor": actor, "state": "queued", "reason": None,
-               "message": None, "exit_code": None, "created_at": now, "started_at": None, "finished_at": None,
-               "deadline": now + limits["run_timeout_s"], "registry_revision": revision,
-               "entry_digest": study_registry.entry_digest(entry), "module": entry["module"],
-               "needs_gpu": entry["needs_gpu"], "python": str(python), "code_revision": code_revision(),
-               # The supervisor and later readers use the limits this run was admitted under.
-               "limits": {key: limits[key] for key in ("max_report_bytes", "max_artifact_files", "log_tail_bytes")},
-               "artifact_sha256": None}
-        write_json(target / "request.json", {"study_id": entry["id"], "phase": phase, "params": params,
-                                             "parents": parent_folders, "seed_note": SEED_NOTE})
-        if remote is not None:
-            job["remote"] = {"machine": remote["machine"], "silence_s": remote["silence_s"], "assigned_at": now, "reported_at": None}
-            job["python"] = None
-            write_json(target / "job.json", job)
-            return job
-        with (target / "worker.lock").open("a") as lock, (target / "supervisor.log").open("wb") as log:
+        job.update(state="queued", message=None, deadline=now + job["run_timeout_s"], python=str(python))
+        with (folder / "worker.lock").open("a") as lock, (folder / "supervisor.log").open("wb") as log:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            write_json(target / "job.json", job)
+            write_json(folder / "job.json", job)
             fds = (lock.fileno(),) + ((lease.fileno(),) if lease else ())
             try:
                 child = subprocess.Popen(
-                    [sys.executable, "-m", "dozo.robot_learning.evaluation.study_runs", str(root), identity,
+                    [sys.executable, "-m", "dozo.robot_learning.evaluation.study_runs", str(root), job["id"],
                      *map(str, fds)], pass_fds=fds, cwd=PACKAGE_ROOT, start_new_session=True,
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env)
                 threading.Thread(target=child.wait, daemon=True).start()
             except OSError:
                 job.update(state="failed", reason="launch_failed", finished_at=time.time(),
                            message="Could not start the study supervisor.")
-                write_json(target / "job.json", job)
+                write_json(folder / "job.json", job)
                 raise
-        return job
+    return job
+
+
+@contextmanager
+def _launch_lock(root):
+    base = directory(root)
+    base.mkdir(parents=True, exist_ok=True)
+    with (base / "launch.lock").open("a") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        yield
+
+
+def _standalone_active(root, workspace, study_id):
+    return [row for row in runs(root, workspace, study_id) if row["state"] in ACTIVE and not row.get("sweep")]
+
+
+def launch(root, workspace, actor, body, place=None):
+    """Admit one phase. Returns the run; a started run's supervisor runs detached.
+
+    `body["placement"]` is "local" (default), "spread" or a registered machine's ID, resolved by
+    `place(entry, choice)`. With `body["queue"]` true a run that cannot start now waits instead of being
+    refused, and the dispatcher starts it when its study and placement have room.
+    """
+    root = Path(root)
+    entry, limits, revision, phase, params, chosen, placement = _prepare(root, workspace, body)
+    queue = body.get("queue", False)
+    with _launch_lock(root):
+        parents, parent_folders = _parents(root, workspace, entry, chosen)
+        busy = len(_standalone_active(root, workspace, entry["id"])) >= limits["max_active_runs_per_study"]
+        if busy and not queue:
+            raise ConfigChanged("This study already has an active run in the workspace. Wait for it, cancel it, or queue this run.")
+        folder, job = _create(root, workspace, actor, entry, limits, revision, phase, params, parents, parent_folders, placement)
+        if busy:
+            job["message"] = "Waiting for the active run of this study to end."
+            write_json(folder / "job.json", job)
+            return job
+        try:
+            return _start(root, folder, job, place)
+        except (ConfigChanged, ValueError) as error:
+            if queue:
+                job["message"] = f"Waiting: {error}"
+                write_json(folder / "job.json", job)
+                return job
+            shutil.rmtree(folder, ignore_errors=True)  # Never started: nothing of it is kept.
+            raise
+
+
+def check_module(root, module, timeout=30):
+    """Checks for registering a recipe: it imports with this host's study interpreter, and its entry point
+    accepts the platform's arguments. The module is code an administrator installed; nothing new is fetched."""
+    if not isinstance(module, str) or not module or len(module) > 200 or not all(part.isidentifier() for part in module.split(".")):
+        raise ValueError("Name an importable module, for example my_package.my_study.")
+    python = interpreter(root)
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, (str(PACKAGE_ROOT), os.environ.get("PYTHONPATH")))),
+               CUDA_VISIBLE_DEVICES="", PYTHONDONTWRITEBYTECODE="1")
+    def run(args):
+        try:
+            done = subprocess.run([str(python), *args], capture_output=True, text=True, timeout=timeout, env=env,
+                                  cwd=PACKAGE_ROOT, stdin=subprocess.DEVNULL)
+            return done.returncode, (done.stdout + done.stderr)[-600:]
+        except subprocess.TimeoutExpired:
+            return None, f"No answer within {timeout} s."
+        except OSError as error:
+            return None, str(error)
+    imported, output = run(["-c", "import importlib, sys; importlib.import_module(sys.argv[1])", module])
+    checks = [{"label": "Module imports on this host", "ok": imported == 0, "detail": None if imported == 0 else output.strip()}]
+    if imported == 0:
+        code, output = run(["-m", module, "--help"])
+        accepts = code == 0 and all(flag in output for flag in ("--phase", "--out", "--request"))
+        checks.append({"label": "Entry point accepts --phase --out --request", "ok": accepts,
+                       "detail": None if accepts else (output.strip() or "The help text names none of the three arguments.")})
+    return {"module": module, "interpreter": str(python), "ok": all(c["ok"] for c in checks), "checks": checks}
+
+
+# Sweeps --------------------------------------------------------------------------------------------------
+# A sweep admits one waiting run per combination of the values to vary. Each run is ordinary: its own
+# parameters, parents, placement and pinned files. The dispatcher starts them in order, at most
+# `max_parallel` at a time, and stops the sweep after `stop_after_failures` failed runs.
+
+def sweep_directory(root):
+    return Path(root) / "var/dozo/studies/sweeps"
+
+
+def _sweep_path(root, identity):
+    if not isinstance(identity, str) or not SWEEP_ID.fullmatch(identity):
+        raise KeyError("Unknown sweep")
+    return sweep_directory(root) / f"{identity}.json"
+
+
+def _read_sweep(root, identity):
+    path = _sweep_path(root, identity)
+    if not regular(path):
+        raise KeyError("Unknown sweep")
+    return json.loads(path.read_bytes())
+
+
+def create_sweep(root, workspace, actor, body, place=None):
+    """Admit every combination of `vary` as a waiting run, then let the dispatcher start what fits."""
+    root = Path(root)
+    extra = {"vary", "max_parallel", "stop_after_failures"}
+    base = {k: v for k, v in body.items() if k not in extra} if isinstance(body, dict) else body
+    entry, limits, revision, phase, _, chosen, placement = _prepare(root, workspace, base)
+    vary, parallel, stop = body.get("vary"), body.get("max_parallel", 1), body.get("stop_after_failures", 0)
+    declared = {p["name"]: p for p in study_registry.applicable(entry, phase)}
+    if not isinstance(vary, dict) or not vary or any(name not in declared for name in vary):
+        raise ValueError("Choose at least one parameter of this phase to vary.")
+    if any(not isinstance(values, list) or not values or len(set(map(json.dumps, values))) != len(values) for values in vary.values()):
+        raise ValueError("Give each varied parameter a list of distinct values.")
+    if type(parallel) is not int or not 1 <= parallel <= 16 or type(stop) is not int or not 0 <= stop <= limits["max_sweep_runs"]:
+        raise ValueError("Runs at once is 1 to 16; stop after 0 (never) or more failures.")
+    combos = [{}]
+    for name, values in vary.items():
+        combos = [{**c, name: v} for c in combos for v in values]
+    if len(combos) > limits["max_sweep_runs"]:
+        raise ValueError(f"A sweep starts at most {limits['max_sweep_runs']} runs; this one would start {len(combos)}.")
+    fixed = body.get("params", {})
+    if not isinstance(fixed, dict) or set(fixed) & set(vary):
+        raise ValueError("A parameter is either fixed or varied.")
+    resolved = [study_registry.resolve(entry, phase, {**fixed, **combo}, limits) for combo in combos]
+    identity = "study-sweep-" + uuid.uuid4().hex
+    with _launch_lock(root):
+        parents, parent_folders = _parents(root, workspace, entry, chosen)
+        ids = []
+        for position, params in enumerate(resolved, 1):
+            _, job = _create(root, workspace, actor, entry, limits, revision, phase, params, parents, parent_folders,
+                             placement, sweep=identity, position=position)
+            ids.append(job["id"])
+        sweep = {"id": identity, "workspace": workspace, "actor": actor, "study_id": entry["id"], "title": entry["title"],
+                 "phase": phase, "fixed": fixed, "vary": vary, "placement": placement, "max_parallel": parallel,
+                 "stop_after_failures": stop, "state": "running", "created_at": time.time(), "runs": ids,
+                 "message": None}
+        sweep_directory(root).mkdir(parents=True, exist_ok=True)
+        write_json(_sweep_path(root, identity), sweep)
+    dispatch(root, lambda _workspace: place)
+    return sweep_detail(root, workspace, identity)
+
+
+def sweep_detail(root, workspace, identity):
+    sweep = _read_sweep(root, identity)
+    if sweep["workspace"] != workspace:
+        raise KeyError("Unknown sweep")
+    rows = []
+    for run_id in sweep["runs"]:
+        try:
+            job = status(run_folder(Path(root), run_id))
+        except (OSError, ValueError, KeyError):
+            continue
+        rows.append({k: job.get(k) for k in ("id", "position", "params", "state", "reason", "message", "remote",
+                                               "started_at", "finished_at")})
+    counts = {}
+    for row in rows:
+        counts[row["state"]] = counts.get(row["state"], 0) + 1
+    return {**sweep, "counts": counts, "run_rows": rows}
+
+
+def sweeps(root, workspace, study_id=None):
+    folder = sweep_directory(root)
+    out = []
+    for path in sorted(folder.glob("study-sweep-*.json")) if folder.is_dir() else []:
+        try:
+            sweep = json.loads(path.read_bytes())
+        except (OSError, ValueError):
+            continue
+        if sweep["workspace"] == workspace and study_id in (None, sweep["study_id"]):
+            out.append(sweep_detail(root, workspace, sweep["id"]))
+    return sorted(out, key=lambda s: s["created_at"], reverse=True)
+
+
+def control_sweep(root, workspace, identity, action):
+    """pause · resume · cancel (the runs that have not started) · stop (also cancel the running ones)."""
+    if action not in ("pause", "resume", "cancel", "stop"):
+        raise ValueError("Pause, resume, cancel or stop a sweep.")
+    with _launch_lock(root):
+        sweep = _read_sweep(root, identity)
+        if sweep["workspace"] != workspace:
+            raise KeyError("Unknown sweep")
+        if sweep["state"] in ("completed", "cancelled", "stopped"):
+            raise ConfigChanged("This sweep has ended.")
+        if action in ("pause", "resume"):
+            sweep["state"] = "paused" if action == "pause" else "running"
+        else:
+            _end_sweep(root, sweep, "cancelled", "Cancelled by an operator.", stop_running=action == "stop")
+        write_json(_sweep_path(root, identity), sweep)
+    return sweep_detail(root, workspace, identity)
+
+
+def _end_sweep(root, sweep, state, message, stop_running=False):
+    for run_id in sweep["runs"]:
+        folder = run_folder(Path(root), run_id)
+        try:
+            job = status(folder)
+        except (OSError, ValueError, KeyError):
+            continue
+        if job["state"] == WAITING:
+            job.update(state="cancelled", reason="cancelled", finished_at=time.time(), message=message)
+            write_json(folder / "job.json", job)
+        elif stop_running and job["state"] in ACTIVE:
+            (folder / "cancel").touch()
+            if job["state"] == "queued" and job.get("remote"):
+                job.update(state="cancelled", reason="cancelled", finished_at=time.time(), message=message)
+                write_json(folder / "job.json", job)
+    sweep.update(state=state, message=message, ended_at=time.time())
+
+
+def dispatch(root, placer=None):
+    """Start waiting runs, oldest first, while their sweep or study has room. Returns the started run IDs.
+
+    `placer(workspace)` returns that workspace's `place(entry, choice)`, or None without registered machines.
+    """
+    root, started = Path(root), []
+    with _launch_lock(root):
+        _settle_sweeps(root, stop_only=True)  # A sweep past its failure limit starts nothing more.
+        waiting = [row for row in runs(root, None) if row["state"] == WAITING]
+        waiting.sort(key=lambda row: (row["created_at"], row.get("position") or 0))
+        limits = study_registry.registry()[1]
+        cache = {}
+        for job in waiting:
+            folder, sweep_id = run_folder(root, job["id"]), job.get("sweep")
+            if sweep_id:
+                sweep = cache.get(sweep_id) or cache.setdefault(sweep_id, _read_sweep(root, sweep_id))
+                if sweep["state"] != "running":
+                    continue
+                active = sum(1 for r in sweep["runs"] if _state(root, r) in ACTIVE)
+                if active >= sweep["max_parallel"]:
+                    continue
+            elif len(_standalone_active(root, job["workspace"], job["study_id"])) >= limits["max_active_runs_per_study"]:
+                continue
+            try:
+                _start(root, folder, job, placer(job["workspace"]) if placer else None)
+                started.append(job["id"])
+            except (ConfigChanged, ValueError) as error:
+                if job.get("message") != f"Waiting: {error}":
+                    job["message"] = f"Waiting: {error}"
+                    write_json(folder / "job.json", job)
+        _settle_sweeps(root)
+    return started
+
+
+def _settle_sweeps(root, stop_only=False):
+    """End sweeps whose runs have all ended, or that reached their failure limit. The caller holds the launch lock."""
+    folder = sweep_directory(root)
+    for path in sorted(folder.glob("study-sweep-*.json")) if folder.is_dir() else []:
+        sweep = json.loads(path.read_bytes())
+        if sweep["state"] not in ("running", "paused"):
+            continue
+        states = [_state(root, r) for r in sweep["runs"]]
+        failed = states.count("failed")
+        if sweep["stop_after_failures"] and failed >= sweep["stop_after_failures"] and WAITING in states:
+            _end_sweep(root, sweep, "stopped", f"Stopped after {failed} failed run{'s' if failed != 1 else ''}.")
+        elif not stop_only and not any(s == WAITING or s in ACTIVE for s in states):
+            sweep.update(state="completed", ended_at=time.time())
+        else:
+            continue
+        write_json(path, sweep)
+
+
+def _state(root, run_id):
+    try:
+        return status(run_folder(Path(root), run_id))["state"]
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 def cancel(root, workspace, identity):
     folder, job = get(root, workspace, identity)
     if job["state"] in ACTIVE:
         (folder / "cancel").touch()
-    if job["state"] == "queued" and job.get("remote"):
-        # No supervisor watches a run still waiting for its machine: close it here.
+    if job["state"] == WAITING or job["state"] == "queued" and job.get("remote"):
+        # No supervisor watches a run that has not started or still waits for its machine: close it here.
         with (folder / "remote.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             job = _read(folder)
-            if job["state"] == "queued":
+            if job["state"] in ("queued", WAITING):
                 job.update(state="cancelled", reason="cancelled", finished_at=time.time(), message="Cancelled before the recipe started.")
                 write_json(folder / "job.json", job)
     return job

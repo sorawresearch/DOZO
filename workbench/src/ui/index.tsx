@@ -16,6 +16,7 @@ const statusStyles: Record<string, [string, IconName, Tone]> = {
   running: ["Running", "running", "accent"],
   starting: ["Starting", "running", "accent"],
   queued: ["Queued", "queued", "neutral"],
+  waiting: ["Waiting", "queued", "neutral"],
   completed: ["Completed", "ok", "success"],
   complete: ["Completed", "ok", "success"],
   finished: ["Finished", "ok", "success"],

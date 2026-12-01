@@ -1534,6 +1534,10 @@ The research gateway reads `configs/project/compute.json` when Compute is first 
 | `history_minutes` | Per-minute history kept in memory for each machine. Default 1440 (one day). |
 | `max_machines`, `max_request_bytes`, `max_processes` | At most 32 registered machines, 65 536 bytes per agent request and 64 GPU processes per report. |
 | `recent_jobs_h` | Hours a finished job stays in **Queue**. Default 24. |
+| `job_silence_s` | Seconds a study run placed on a registered machine may go without a report before it ends as `supervisor_lost`. Default 120. Applies to runs placed after the change. |
+| `max_upload_bytes` | Largest single file an agent may upload from a placed study run. Default 4 294 967 296 (4 GiB). |
+| `scheduled` | Kinds of work DOZO places on registered machines. Default `["studies"]`. Other kinds in `accepts` are recorded for planning. |
+| `night_window` | When **Nights and weekends** machines take new runs, in the gateway's local time. Default `{"start_hour": 20, "end_hour": 8, "weekends": true}`, which spans midnight. Hours are 0 to 23 and differ. Runs already placed continue outside the window. |
 | `local_disks` | Paths whose disk use the Simulation Computer reports, for example `["/", "/lab"]`. |
 | `kinds`, `accepts` | The machine kinds and kinds of work offered in **Add a machine**. |
 
@@ -1628,10 +1632,13 @@ A run keeps the registry revision, the digest of its study entry and the limits 
 | `limits.max_artifact_files` | Files, at least 1 | `512` | Most files one run may leave in its folder. More files fail the run. |
 | `limits.max_string_chars` | Characters, at least 1 | `256` | Longest accepted value of a `string` parameter. |
 | `limits.log_tail_bytes` | Bytes, at least 1 | `16384` | Size of the log excerpt returned with a run. The full log stays downloadable. |
+| `limits.max_sweep_runs` | Runs, at least 1 | `64` | Most runs one sweep may start, the product of its listed values. For example 5 seeds × 2 flip counts is 10. Existing sweeps are unaffected. |
+| `limits.max_workspace_studies` | Studies, at least 1 | `64` | Most active studies a workspace may register from the page. Archived studies do not count. Lowering it keeps existing studies. |
 | `studies[].id` | Lowercase slug, 1 to 48 characters | — | Stable identifier stored in every run. Keep it when editing an entry. |
 | `studies[].title`, `description` | Text, up to 120 and 1200 characters | — | Shown on the page. |
 | `studies[].module` | Dotted Python module path | — | Module with a `__main__` entry, importable by the study interpreter. |
 | `studies[].needs_gpu` | `true` or `false` | — | `true` reserves the research GPU for the run and exposes one card. `false` hides every card from the recipe. |
+| `studies[].gpu_memory_gb` | Number, above 0 and at most 1024 | Absent | Optional, GPU studies only. Free memory the recipe needs on one GPU, in GB, for example `18`. Placement on a registered machine requires that much after the machine's reserve. Existing runs are unaffected. |
 | `studies[].phases[]` | `id`, `title`, `description`, `requires` | — | Run order. `requires` lists earlier phase IDs whose completed run must be chosen as a parent. |
 | `studies[].parameters[]` | `name`, `type`, `default`, `doc`, optional `unit` and `phases` | — | One form field. `type` is `int`, `float`, `string` or `choice`. Numbers need `min` and `max`. A choice needs `choices`. `phases` restricts the field to the listed phases. Omit it to offer the field in every phase. |
 

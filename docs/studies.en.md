@@ -13,6 +13,24 @@ A study is a Python recipe that the research host runs in ordered phases, for ex
 
 Starting and cancelling a run need editor access to the workspace. A viewer can read runs, reports and files. Runs of another workspace are not listed and cannot be opened, downloaded or used as a parent.
 
+## Queue a run, run a sweep and compare runs
+
+**Queue a run.** While a run of the study is active in the workspace, the form offers **Queue this run**. The run is admitted as **Waiting** with its parameters and parents pinned, and starts by itself when the active run ends. **Cancel run** ends a waiting run at once.
+
+**Run a sweep.** In the form choose **Sweep** and list values separated by commas in any parameter, for example `seed` 1, 2, 3 and `flips` 40, 200. Each combination becomes one ordinary run with its own parameters, parents, machine, report and pinned files, up to `limits.max_sweep_runs` (default 64) runs. **Run on** offers **Spread over free machines** (registered machines that can take a run, then the Simulation Computer), the Simulation Computer, or one machine. **Runs at once** (1 to 16) caps how many run together, and **Stop the sweep after** a number of failures cancels the runs that have not started (0 never stops early). The sweep card lists its runs in queue order with their machine and state; **Pause queue**, **Resume queue**, **Cancel waiting** and **Stop all** control it. A sweep's runs do not count against the study's one active run. The research gateway starts waiting runs, so a sweep started from the shell progresses while the gateway runs. Waiting runs appear in [Compute](/workbench/?view=queue#compute) as queued and **Not placed yet**.
+
+**Compare runs.** Tick two to six runs in **Runs in this workspace** and select **Compare**. The comparison shows the parameters with differing rows highlighted, each summary metric with its interval, a summary across the runs (mean and 95% interval, each run counting as one sample, Student t), the report charts overlaid, and the runs' notes. It warns when the runs differ in parameters other than seeds. **Run again** opens the form with that run's parameters, **Files** downloads the run's pinned files as one archive, each checked against its digest, and **Export CSV** saves the comparison.
+
+**Notes.** On a run, **Notes → Edit** stores a note of up to 2000 characters and up to eight tags. Notes describe the run; they are not pinned and do not change its digests. Tags appear in the runs table.
+
+## Register a study from the page
+
+The **Registry** view lists the release's studies, read-only, and the studies this workspace registered. An editor selects **Register a study**, or **Edit** on a workspace study, and fills in the ID, title, recipe module, description, whether it is a GPU study and the optional GPU memory it needs, its phases (ID, title, the earlier phases it requires, description) and its parameters (name, type, default, range or choices, unit, the phases it applies to, description).
+
+**Check module** imports the module with the study interpreter and runs `python -m <module> --help`, which must mention `--phase`, `--out` and `--request`. The module must already be installed on the research host; for a run on a registered machine its package travels in the code bundle.
+
+**Save revision N** stores a new revision. Every run pins the revision and the full entry it was admitted under, so revising a study never changes an earlier run or what its parameters meant. If someone else saved the study after you opened it, the save is refused; reload and edit again. **Archive** hides a study from new runs and keeps its revisions and runs; **Restore** brings it back. A workspace study cannot reuse a release study's ID, and a workspace has at most `limits.max_workspace_studies` (default 64) active studies. Workspace studies are kept in `var/dozo/studies/registry/<workspace>.json` and are part of the research backup.
+
 ## How a run ends
 
 | Outcome | State | Meaning |
@@ -24,13 +42,13 @@ Starting and cancelling a run need editor access to the workspace. A viewer can 
 | `timeout` | Failed | The run reached `limits.run_timeout_s`. |
 | `supervisor_lost` | Failed | The supervising process stopped, for example after a host restart. Files written so far are kept. |
 
-A failed or cancelled run cannot be used as a parent. Start the phase again to get a new run. Earlier completed runs are never modified.
+A run that is still **Waiting** has not started; it has no outcome yet. A failed or cancelled run cannot be used as a parent. Start the phase again to get a new run. Earlier completed runs are never modified.
 
 Before a phase starts, the platform rehashes every pinned file of each parent run. If a file is missing or changed, the phase is refused with a conflict and the parent run reports the same integrity error on download. Restore the file from a verified backup, or run the parent phase again.
 
-## Register a study
+## Ship a study with the release
 
-A study is listed in `configs/robot_learning/studies.json`. The [configuration reference](research-config.en.md#registered-studies) describes every field. A minimal entry looks like this.
+A release study is listed in `configs/robot_learning/studies.json`. The [configuration reference](research-config.en.md#registered-studies) describes every field. A minimal entry looks like this.
 
 ```json
 {
@@ -66,16 +84,23 @@ Exit with status 0 only when the report is complete. A nonzero status marks the 
 
 ## HTTP interface
 
-All routes need a signed-in session and the active workspace. Writes also need editor access, a same-origin request, the header `X-Workcell-Action: study` and the current registry revision in `X-Dozo-Study-Config`. A missing revision returns HTTP 428 and a stale one returns HTTP 409.
+All routes need a signed-in session and the active workspace. Writes also need editor access, a same-origin request, the header `X-Workcell-Action: study` and the current catalog revision in `X-Dozo-Study-Config`. The catalog revision covers the release registry and the workspace's studies, so it changes when a workspace study is saved or archived. A missing revision returns HTTP 428 and a stale one returns HTTP 409.
 
 | Route | Method | Result |
 | --- | --- | --- |
-| `/api/studies/catalog` | GET | Registered studies, limits, the registry `revision`, the interpreter and whether the caller may start runs. |
+| `/api/studies/catalog` | GET | Release and workspace studies (each with its `source`, and a workspace study's `revision`), limits, the catalog `revision`, the interpreter, registered machines and whether the caller may start runs. |
+| `/api/studies/registry` | GET | The workspace's registered studies with their revisions, and the release study IDs. |
+| `/api/studies/registry` | POST | `{"action": "save", "study", "base_revision"}` saves a revision (`base_revision` null for a new study), `{"action": "archive", "id", "archived", "base_revision"}` archives or restores, `{"action": "check", "module"}` runs the module checks. |
 | `/api/studies/runs` | GET | Runs of the active workspace, newest first. `?study=<id>` filters by study. |
-| `/api/studies/runs` | POST | Start a phase. Body: `{"study_id", "phase", "params", "parents": {"<phase id>": "<run id>"}, "placement"}`. `placement` is `local` (default), `auto` or a machine ID from the catalog's `machines`. Returns HTTP 202 with the queued run. |
+| `/api/studies/runs` | POST | Start a phase. Body: `{"study_id", "phase", "params", "parents": {"<phase id>": "<run id>"}, "placement"}`. `placement` is `local` (default), `auto`, `spread` or a machine ID from the catalog's `machines`. With `"queue": true` a run that cannot start now waits. Returns HTTP 202 with the run. |
+| `/api/studies/sweeps` | GET | Sweeps of the workspace with their runs, newest first. `?study=<id>` filters by study. |
+| `/api/studies/sweeps` | POST | Start a sweep. Body: a run's fields plus `"vary": {"<parameter>": [values]}`, `"max_parallel"` and `"stop_after_failures"`. Returns HTTP 202 with the sweep. |
+| `/api/studies/sweeps/<sweep id>/<action>` | POST | `pause`, `resume`, `cancel` (the runs that have not started) or `stop` (also cancel the running ones). No body. |
 | `/api/studies/runs/<run id>` | GET | The run record, latest progress, validated report or the validation error, pinned files and the end of the log. |
 | `/api/studies/runs/<run id>/files/<name>` | GET | One pinned file, verified against its digest before the first byte is sent, or `log.txt`. |
 | `/api/studies/runs/<run id>/cancel` | POST | Request cancellation. The request has no body. |
+| `/api/studies/runs/<run id>/notes` | POST | `{"note", "tags"}`: a note of up to 2000 characters and up to eight tags. |
+| `/api/studies/runs/<run id>/archive.zip` | GET | Every pinned file of the run in one archive, each verified against its digest first. |
 
 ## Shell interface
 
