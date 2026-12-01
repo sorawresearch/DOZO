@@ -58,15 +58,26 @@ def registry(server):
             reg.local_hardware = agent.hardware()
             sampler = agent.Sampler(tuple(reg.config["local_disks"]))
 
+            def listening():
+                try:
+                    return server.socket.fileno() != -1
+                except (AttributeError, OSError):
+                    return False
+
             def loop():
-                while True:
-                    try:
-                        reg.record(LOCAL, sampler.sample())
-                    except Exception:  # A failed reading must not stop later ones.
-                        pass
+                # A listener rebind closes the socket for a moment; a gateway closed for three readings has stopped.
+                missed = 0
+                while missed < 3:
+                    missed = 0 if listening() else missed + 1
+                    if not missed:
+                        try:
+                            reg.record(LOCAL, sampler.sample())
+                        except Exception:  # A failed reading must not stop later ones.
+                            pass
                     time.sleep(reg.config["heartbeat_s"])
 
-            threading.Thread(target=loop, daemon=True, name="compute-local-sampler").start()
+            if listening():
+                threading.Thread(target=loop, daemon=True, name="compute-local-sampler").start()
         return reg
 
 
