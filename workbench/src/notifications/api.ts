@@ -1,0 +1,64 @@
+// The account's notifications. RunNotices polls the list and publishes the summary here; the sidebar
+// bell and the Notifications page read it. Preferences are per account and saved on the server.
+import { useSyncExternalStore } from "react";
+import { readJson } from "../access/api";
+import type { Tone } from "../ui";
+
+export type Kind = "finished" | "failed" | "machine" | "review";
+export type Filter = "all" | "runs" | "compute" | "reviews";
+export type Notification = {
+  id: number; kind: Kind; filter: Exclude<Filter, "all">; tone: Tone; title: string; detail: string;
+  workspace: string | null; workspace_name: string | null; href: string; resource: { type: string; id: string }; at: number; read: boolean;
+};
+export type Preferences = {
+  kinds: Record<Kind, { app: boolean; browser: boolean }>;
+  quiet_hours: { enabled: boolean; start: string; end: string };
+};
+export type Counts = Record<Filter, number>;
+export type Listing = { items: Notification[]; counts: Counts; unread: Counts; latest: number; preferences: Preferences; revision: number };
+
+export const kinds: [Kind, string][] = [
+  ["finished", "Run, sweep or training finished"], ["failed", "Run failed or stopped"],
+  ["machine", "Machine stopped answering or came back"], ["review", "Review requested"],
+];
+export const filters: [Filter, string][] = [["all", "All"], ["runs", "Runs"], ["compute", "Compute"], ["reviews", "Reviews"]];
+export const route = "/api/notifications";
+/** Ask the poller to read now, for example after preferences change. */
+export const refreshEvent = "dozo:notifications-refresh";
+const action = { "Content-Type": "application/json", "X-Workcell-Action": "notifications" };
+
+export const listNotifications = (query: Record<string, string | number> = {}, signal?: AbortSignal) => {
+  const q = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)])).toString();
+  return readJson<Listing>(route + (q ? "?" + q : ""), { signal });
+};
+export const markRead = (body: { ids: number[] } | { filter: Filter }) =>
+  readJson<Pick<Listing, "unread" | "counts" | "latest"> & { marked: number }>(route + "/read", { method: "POST", headers: action, body: JSON.stringify(body) });
+export const savePreferences = (preferences: Preferences, revision: number) =>
+  readJson<{ preferences: Preferences; revision: number }>(route + "/preferences", { method: "POST", headers: action, body: JSON.stringify({ preferences, revision }) });
+
+/** Inside the account's quiet hours (UTC) only failures and silent machines notify; the rest waits in the list. */
+export function quiet(preferences: Preferences, at = new Date()) {
+  const { enabled, start, end } = preferences.quiet_hours;
+  if (!enabled) return false;
+  const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+  const now = at.getUTCHours() * 60 + at.getUTCMinutes(), from = minutes(start), to = minutes(end);
+  return from < to ? now >= from && now < to : now >= from || now < to;
+}
+export const urgent = (n: Notification) => n.tone === "danger";
+/** A link the server gave as a query and fragment, on this workbench's path. */
+export const resourceHref = (n: Notification) => location.pathname + n.href;
+
+type Summary = { unread: Counts; counts: Counts; latest: number; preferences: Preferences | null; revision: number; ready: boolean };
+const zero: Counts = { all: 0, runs: 0, compute: 0, reviews: 0 };
+let summary: Summary = { unread: zero, counts: zero, latest: 0, preferences: null, revision: 0, ready: false };
+const listeners = new Set<() => void>();
+export function publish(next: Partial<Summary>) {
+  summary = { ...summary, ...next, ready: true };
+  for (const listener of listeners) listener();
+}
+export function clearSummary() {
+  summary = { unread: zero, counts: zero, latest: 0, preferences: null, revision: 0, ready: false };
+  for (const listener of listeners) listener();
+}
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+export const useNotificationSummary = () => useSyncExternalStore(subscribe, () => summary);
