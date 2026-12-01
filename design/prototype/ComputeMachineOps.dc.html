@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Machine operations</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;font:500 11.5px/1 Figtree,sans-serif;white-space:nowrap}
+.fmt{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:6px;font:500 10.5px/1 'JetBrains Mono',monospace;color:#B3AEA4;background:#EDE9E00F;border:1px solid #EDE9E017;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:11px}
+.seg>*{height:28px;padding:0 10px;border-radius:8px;color:#B3AEA4;font:500 12.5px/28px Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.seg>.on{background:#292826;color:#EDE9E0}
+.btn{height:34px;padding:0 13px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.btn.sm{height:28px;padding:0 10px;font-size:12.5px;border-radius:9px}
+.btn.ghost{background:transparent}
+.btn.pri{border:0;background:#EDE9E0;color:#151412;font-weight:600}
+.btn.danger{background:transparent;border-color:#EC807966;color:#EC8079}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{text-align:left;font:500 11.5px/16px Figtree,sans-serif;color:#8E8980;padding:9px 12px;border-bottom:1px solid #EDE9E017;white-space:nowrap}
+.tbl td{padding:10px 12px;border-bottom:1px solid #EDE9E00D;vertical-align:middle}
+.tbl tr.sel td{background:#A5B1FF0D}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:99px;background:#EDE9E014;overflow:hidden;display:flex}
+.bar>i{display:block;height:100%}
+.tab{height:46px;display:inline-flex;align-items:center;gap:9px;font:500 15px/1 Figtree,sans-serif;border-bottom:2px solid transparent;white-space:nowrap}
+.field{display:flex;flex-direction:column;gap:6px}
+.field>span:first-child{font-size:12.5px;color:#B3AEA4;font-weight:500}
+.input{height:36px;border:1px solid #EDE9E02E;border-radius:10px;background:#100F0E;display:flex;align-items:center;gap:8px;padding:0 11px;font-size:13.5px;color:#EDE9E0}
+.sec{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8E8980}
+.dot{width:7px;height:7px;border-radius:99px;flex:none;display:inline-block}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:7px 0;border-top:1px solid #EDE9E00D}
+.kv>span:first-child{color:#8E8980}
+
+.dim{position:absolute;inset:0;background:#0B0A09B8}
+.dlg{position:relative;background:#181716;border:1px solid #EDE9E02E;border-radius:18px;box-shadow:0 24px 80px #000A;display:flex;flex-direction:column}
+.dlg-h{display:flex;gap:12px;align-items:flex-start;padding:18px 20px;border-bottom:1px solid #EDE9E017}
+.dlg-b{padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+.dlg-f{display:flex;justify-content:flex-end;gap:8px;padding:14px 20px;border-top:1px solid #EDE9E017}
+.code{font:12px/19px 'JetBrains Mono',monospace;background:#100F0E;border:1px solid #EDE9E017;border-radius:10px;padding:10px 12px;color:#D8D3C8;white-space:pre-wrap;word-break:break-all}
+.code .c{color:#8E8980}
+.step{display:flex;gap:12px;align-items:flex-start}
+.dot{flex:none;width:24px;height:24px;border-radius:99px;display:inline-flex;align-items:center;justify-content:center;font:600 12px 'JetBrains Mono',monospace;border:1.5px solid #EDE9E02E;color:#8E8980}
+.dot.done{background:#86C9A4;border-color:#86C9A4;color:#151412}
+.dot.now{background:#A5B1FF;border-color:#A5B1FF;color:#151412}
+.input{height:34px;border:1px solid #EDE9E02E;border-radius:10px;background:#100F0E;color:#EDE9E0;padding:0 10px;display:flex;align-items:center;font-size:13px}
+.radio{display:flex;gap:10px;align-items:center;padding:9px 11px;border:1px solid #EDE9E017;border-radius:10px}
+.radio.on{border-color:#A5B1FF88;background:#A5B1FF14}
+.radio .o{flex:none;width:14px;height:14px;border-radius:99px;border:1.5px solid #8E8980}
+.radio.on .o{border:4px solid #A5B1FF}
+.radio.off{opacity:.5}
+.gt{display:grid;font-size:13px}
+.gt>div{padding:9px 12px;border-bottom:1px solid #EDE9E00D;display:flex;align-items:center;gap:6px;min-width:0}
+.gt>.h{font:500 11.5px/16px Figtree,sans-serif;color:#8E8980;border-bottom-color:#EDE9E017}
+.gt>.sel{background:#A5B1FF0D}
+.note{display:flex;gap:10px;padding:10px 12px;border-radius:10px;font-size:12.5px;line-height:18px}
+.k{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8E8980}
+</style>
+</helmet>
+<div style="position:relative;display:flex;min-height:100vh;background:#100F0E;color:#EDE9E0;font-family:Figtree,'PingFang SC',system-ui,sans-serif;font-size:14px;line-height:20px"><div style="flex:0 0 248px;background:#141312;border-right:1px solid #EDE9E017"><dc-import name="Sidebar" active="compute" hint-size="248px,1138px"></dc-import></div><main style="flex:1 1 0;min-width:0;padding:0 32px 48px;display:flex;flex-direction:column;gap:18px"><header style="border-bottom:1px solid #EDE9E017;display:flex;flex-direction:column;gap:4px;padding-top:16px;padding-bottom:16px"><div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px"><span style="display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#2A2E4E,#1E2038);box-shadow:inset 0 0 0 1px #A5B1FF33"><dc-import name="Icon" n="chip" s="22" c="#A5B1FF" hint-size="22px,22px"></dc-import></span><div style="display:flex;flex-direction:column;min-width:0;flex:1 1 360px"><h1 style="margin:0;font-size:22px;line-height:28px;font-weight:600">RTX 4090 pod</h1><span style="font-size:13px;line-height:18px;color:#8E8980">Cloud GPU pod · pod-7</span></div><span class="btn"><dc-import name="Icon" n="pause" s="15" c="#EDE9E0" hint-size="15px,15px"></dc-import>Hold new jobs</span><span class="btn pri"><dc-import name="Icon" n="plus" s="15" c="#151412" w="2" hint-size="15px,15px"></dc-import>Add a machine</span></div></header><div style="display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:16px;align-items:start"><div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px"><section class="card" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;"><div style="display:flex;flex-direction:column;gap:8px;min-width:0;"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><dc-import name="Icon" n="chip" s="18" c="#A5B1FF" hint-size="18px,18px"></dc-import><b>Simulation Computer</b><span class="chip" style="background:#86C9A41F;color:#86C9A4">Online</span></div><span class="lbl">RTX 3090 · runs this gateway</span><div class="bar" style="height:6px;flex:1;width:100%"><i style="width:90%;background:#A5B1FF"></i></div></div></section><section class="card" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;"><div style="display:flex;flex-direction:column;gap:8px;min-width:0;"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><dc-import name="Icon" n="chip" s="18" c="#A5B1FF" hint-size="18px,18px"></dc-import><b>RTX 4090 pod</b><span class="chip" style="background:#86C9A41F;color:#86C9A4">Online</span></div><span class="lbl">2 × RTX 4090 · cloud pod</span><div class="bar" style="height:6px;flex:1;width:100%"><i style="width:45%;background:#A5B1FF"></i></div></div></section><section class="card" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;"><div style="display:flex;flex-direction:column;gap:8px;min-width:0;"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><dc-import name="Icon" n="chip" s="18" c="#A5B1FF" hint-size="18px,18px"></dc-import><b>Lab bench 3090</b><span class="chip" style="background:#86C9A41F;color:#86C9A4">Online</span></div><span class="lbl">RTX 3090 · workstation</span><div class="bar" style="height:6px;flex:1;width:100%"><i style="width:5%;background:#A5B1FF"></i></div></div></section></div></div><div style="display:flex;flex-direction:column;gap:14px;min-width:0;"><section class="card" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;"><div style="display:flex;flex-direction:column;gap:9px;min-width:0;"><div style="display:flex;flex-direction:column;gap:2px"><b style="font-size:15px">Health</b><span class="lbl">Checks an operator can act on</span></div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><dc-import name="Icon" n="ok" s="15" c="#86C9A4" hint-size="15px,15px"></dc-import><b>Reporting</b><span class="lbl">every 2 s</span></div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><dc-import name="Icon" n="warn" s="15" c="#E0B865" hint-size="15px,15px"></dc-import><b>Agent 0.2.0</b><span class="lbl">0.3.0 is available: GPU reservation and upload progress</span></div><div class="code">curl -fsSL --cacert dozo-ca.pem https://research.example.org:8765/api/compute/agent.py -o /opt/dozo-agent/dozo-agent.py
+sudo systemctl restart dozo-agent</div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><dc-import name="Icon" n="ok" s="15" c="#86C9A4" hint-size="15px,15px"></dc-import><b>Python 3.12.14</b><span class="lbl">uv environment · recipes import</span></div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><dc-import name="Icon" n="warn" s="15" c="#E0B865" hint-size="15px,15px"></dc-import><b>Disk 91% used</b><span class="lbl">/ has 84 GB free; at today’s rate it fills in about 6 days</span></div></div></section><section class="card" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;"><div style="display:flex;flex-direction:column;gap:10px;min-width:0;"><div style="display:flex;flex-direction:column;gap:2px"><b style="font-size:15px">Machine key</b><span class="lbl">Rotate it if the key file was copied or the machine changed hands.</span></div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><span class="btn sm"><dc-import name="Icon" n="key" s="14" c="#EDE9E0" hint-size="14px,14px"></dc-import>Rotate key</span><span class="lbl">The old key stops working at once; running runs finish under a grace period of 2 minutes.</span></div></div></section></div></div></main><div class="dim"></div><div style="position:absolute;inset:0;display:flex;align-items:flex-start;justify-content:center;padding-top:56px"><div class="dlg" style="width:620px"><div class="dlg-h"><span style="display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;background:#A5B1FF1F"><dc-import name="Icon" n="trash" s="19" c="#A5B1FF" hint-size="19px,19px"></dc-import></span><div style="flex:1;display:flex;flex-direction:column;gap:2px"><b style="font-size:16px">Remove RTX 4090 pod?</b><span class="lbl" style="font-size:12.5px">Its key is deleted and its agent can no longer report.</span></div><dc-import name="Icon" n="close" s="16" c="#8E8980" hint-size="16px,16px"></dc-import></div><div class="dlg-b"><div style="display:flex;flex-direction:column;gap:12px;min-width:0;"><div class="note" style="background:#E0B8651F;border:1px solid #E0B86533"><dc-import name="Icon" n="warn" s="15" c="#E0B865" hint-size="15px,15px"></dc-import><span><b>2 runs are using this machine.</b> Removing it now stops them; they end as lost and keep the files received so far.</span></div><div class="gt" style="grid-template-columns:1fr 110px 110px 120px"><div class="h">Run</div><div class="h">Workspace</div><div class="h">State</div><div class="h">Progress</div><div><b>Grasp reuse study · Pilot</b></div><div><span class="lbl">vision</span></div><div><span class="chip" style="background:#A5B1FF1F;color:#A5B1FF"><dc-import name="Icon" n="running" s="12" c="#A5B1FF" hint-size="12px,12px"></dc-import>Running</span></div><div><div class="bar" style="height:6px;flex:1;width:100%"><i style="width:64%;background:#A5B1FF"></i></div></div><div><b>Lift threshold sweep · Dev</b></div><div><span class="lbl">vision</span></div><div><span class="chip" style="background:#6FC2B21F;color:#6FC2B2"><dc-import name="Icon" n="upload" s="12" c="#6FC2B2" hint-size="12px,12px"></dc-import>Uploading</span></div><div><div class="bar" style="height:6px;flex:1;width:100%"><i style="width:35%;background:#6FC2B2"></i></div></div></div><div class="radio on"><span class="o"></span><span style="display:flex;flex-direction:column"><span>Stop taking new runs, remove when these finish</span><span class="lbl">The machine is paused now and removed automatically after its last run</span></span></div><div class="radio"><span class="o"></span><span style="display:flex;flex-direction:column"><span>Remove now and stop both runs</span><span class="lbl">Type the machine ID to confirm</span></span></div></div></div><div class="dlg-f"><span class="btn">Keep the machine</span><span class="btn danger">Remove when idle</span></div></div></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

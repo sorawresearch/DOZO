@@ -69,6 +69,10 @@
   {
    "id": "studio",
    "name": "15 Scene Studio"
+  },
+  {
+   "id": "notify",
+   "name": "16 Notifications"
   }
  ],
  "boards": {
@@ -623,6 +627,87 @@
    "page": "studio",
    "title": "Scene simulation · task and target, sealed trial, grasp score, open-jaw control",
    "expand": "fill"
+  },
+  "ComputeJoin.dc.html": {
+   "x": 0,
+   "y": 1840,
+   "w": 1440,
+   "h": 1500,
+   "page": "compute",
+   "title": "Add a machine · describe → trust the gateway (CA fingerprint) → install and join (direct or SSH tunnel) → keep running with systemd",
+   "expand": "fill"
+  },
+  "ComputeMachineOps.dc.html": {
+   "x": 1520,
+   "y": 1840,
+   "w": 1440,
+   "h": 1180,
+   "page": "compute",
+   "title": "Machine operations · removal lists affected runs, key rotation, agent update, disk forecast",
+   "expand": "fill"
+  },
+  "ComputeUsage.dc.html": {
+   "x": 3040,
+   "y": 1840,
+   "w": 1440,
+   "h": 1240,
+   "page": "compute",
+   "title": "Usage · GPU-hours, held but idle, cost, busy hours, export",
+   "expand": "fill"
+  },
+  "StudySweep.dc.html": {
+   "x": 0,
+   "y": 2270,
+   "w": 1440,
+   "h": 1180,
+   "page": "studies",
+   "title": "Sweep · seed list × parameter values → runs spread over free machines with a queue",
+   "expand": "fill"
+  },
+  "StudyCompare.dc.html": {
+   "x": 1520,
+   "y": 2270,
+   "w": 1440,
+   "h": 1180,
+   "page": "studies",
+   "title": "Compare runs · parameter differences, metrics with intervals, summary across seeds, notes, run again, download all",
+   "expand": "fill"
+  },
+  "StudyRegister.dc.html": {
+   "x": 3040,
+   "y": 2270,
+   "w": 1440,
+   "h": 1240,
+   "page": "studies",
+   "title": "Workspace study registration · module checks, phases and parameters, a revision pinned in every run",
+   "expand": "fill"
+  },
+  "StudyRemote.dc.html": {
+   "x": 4560,
+   "y": 2270,
+   "w": 1440,
+   "h": 1120,
+   "page": "studies",
+   "title": "Remote runs · placement by GPU memory, dependency readiness, queue, upload progress, silent machine",
+   "expand": "fill"
+  },
+  "SimGpuBusy.dc.html": {
+   "x": 9120,
+   "y": 0,
+   "w": 1440,
+   "h": 980,
+   "page": "ops",
+   "title": "GPU busy · the holding process and its memory; queue the run or run MuJoCo on a registered machine",
+   "expand": "fill"
+  },
+  "Notifications.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1080,
+   "page": "notify",
+   "title": "Notification centre · run, machine and queue events, preferences and quiet hours, toast",
+   "expand": "fill"
   }
  },
  "order": [
@@ -689,7 +774,16 @@
   "Studies.dc.html",
   "StudyRun.dc.html",
   "WorldTransfer.dc.html",
-  "SceneSim.dc.html"
+  "SceneSim.dc.html",
+  "ComputeJoin.dc.html",
+  "ComputeMachineOps.dc.html",
+  "ComputeUsage.dc.html",
+  "StudySweep.dc.html",
+  "StudyCompare.dc.html",
+  "StudyRegister.dc.html",
+  "StudyRemote.dc.html",
+  "SimGpuBusy.dc.html",
+  "Notifications.dc.html"
  ],
  "notes": {
   "t-language": {
@@ -803,6 +897,30 @@
    "maxW": 2960,
    "page": "studio",
    "text": "15 Scene Studio · World transfer steps and the Scene simulation panel"
+  },
+  "t-compute-audit": {
+   "x": 0,
+   "y": 1540,
+   "text": "13 · Audit follow-ups: adding machines, machine operations, usage",
+   "kind": "title1",
+   "maxW": 4480,
+   "page": "compute"
+  },
+  "t-studies-audit": {
+   "x": 0,
+   "y": 1970,
+   "text": "14 · Audit follow-ups: sweeps and queue, run comparison, workspace registration, remote run states",
+   "kind": "title1",
+   "maxW": 6000,
+   "page": "studies"
+  },
+  "t-notify": {
+   "x": 0,
+   "y": -300,
+   "text": "16 Notifications · run, machine and queue events",
+   "kind": "title1",
+   "maxW": 1440,
+   "page": "notify"
   }
  },
  "designSystems": []
