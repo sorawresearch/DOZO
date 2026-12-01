@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Banner, Icon, StatusBadge } from "../ui";
+import { Banner, Icon, Segmented, StatusBadge } from "../ui";
 import { usePoll } from "../data";
 import { site } from "../site";
 import { Select } from "../ui/Select";
@@ -9,6 +9,7 @@ import {
   type Catalog as Checkpoints,
 } from "../research/eval/checkpointData";
 import { SceneCheckpoint, PolicyResult } from "./SceneCheckpoint";
+import { GraspScore, OpenJawComparison } from "./SceneGraspScore";
 import { graspTask, sweepTask, type TransferTab } from "./worldTransfer";
 import { SceneTraining } from "./SceneTraining";
 import {
@@ -23,6 +24,15 @@ import {
   type SceneObject,
   type SceneRun,
 } from "./sceneApi";
+
+// Source: design/prototype/SceneSim.dc.html.
+const runTypes = [
+  ["preview", "Preview"],
+  ["demonstrate", "Demonstrations"],
+  ["policy", "Policy test"],
+  ["control", "Open-jaw"],
+] as const;
+const engineNames: Record<Engine, string> = { isaac: "Isaac Sim", mujoco: "MuJoCo" };
 
 export function SceneRuns({
   sceneId,
@@ -48,7 +58,7 @@ export function SceneRuns({
   const [engine, setEngine] = useState<Engine>("isaac"),
     [mode, setMode] = useState<SceneRun["mode"]>(() => {
       const requested = new URLSearchParams(location.search).get("sceneMode");
-      return requested === "policy" || requested === "demonstrate" ? requested : "preview";
+      return runTypes.some(([key]) => key === requested) ? requested as SceneRun["mode"] : "preview";
     });
   const [taskId, setTask] = useState(() => new URLSearchParams(location.search).get("sceneTask") === graspTask ? graspTask : sweepTask);
   const [sealed, setSealed] = useState(false);
@@ -91,8 +101,16 @@ export function SceneRuns({
   const requested = list.unavailable || detail.unavailable ? null : detail.data || sceneRuns.find((r) => r.id === runId);
   const run = requested?.scene_id === sceneId ? requested : null;
   const transferBinding = run?.world_binding ?? familyBinding;
+  const robots = objects.filter(
+    (o) => assets.find((a) => a.id === o.asset_id)?.kind === "robot",
+  );
+  const targets = objects.filter(o => o.asset_id === "cube");
+  const activeTarget = targets.find(o => o.id === target)?.id ?? targets[0]?.id;
+  // Without a robot only a physics preview runs. The open-jaw control needs a cube to grasp.
+  const currentMode = !robots.length ? "preview" : mode === "control" && !activeTarget ? "demonstrate" : mode;
+  const activeTask = currentMode === "control" ? graspTask : taskId;
   const models = usePoll<Checkpoints>(
-    mode === "policy" ? checkpointPath : null,
+    currentMode === "policy" ? checkpointPath : null,
     site.ui.catalog_poll_ms,
     revision,
   );
@@ -103,11 +121,6 @@ export function SceneRuns({
       !c.card.trashed &&
       !c.card.purged,
   );
-  const robots = objects.filter(
-    (o) => assets.find((a) => a.id === o.asset_id)?.kind === "robot",
-  );
-  const targets = objects.filter(o => o.asset_id === "cube");
-  const activeTarget = targets.find(o => o.id === target)?.id ?? targets[0]?.id;
   const engines = (["isaac", "mujoco"] as const).filter((e) =>
     objects.every((o) =>
       assets.find((a) => a.id === o.asset_id)?.engines.includes(e),
@@ -125,7 +138,6 @@ export function SceneRuns({
       viewer.current.scrollIntoView({ block: "nearest" });
     }
   }, [run]);
-  const currentMode = robots.length ? mode : "preview";
   useEffect(() => {
     fail("");
   }, [sceneId, runId]);
@@ -137,10 +149,10 @@ export function SceneRuns({
     !activeEngine ||
     !catalog.operator ||
     !list.data || Boolean(list.error) || list.delayed ||
-    hasActive || (currentMode !== "preview" && taskId === graspTask && !activeTarget) ||
+    hasActive || (currentMode !== "preview" && activeTask === graspTask && !activeTarget) ||
     (currentMode === "policy" &&
       (!checkpoint || !activeRobot || Boolean(models.error) || models.delayed));
-  async function launch(openJaw = false) {
+  async function launch() {
     if (locked) return;
     setBusy("run");
     fail("");
@@ -151,9 +163,9 @@ export function SceneRuns({
         {
           scene_id: sceneId,
           engine: activeEngine,
-          mode: openJaw ? "control" : currentMode,
+          mode: currentMode,
           ...(currentMode !== "preview" && { robot_id: activeRobot }),
-          ...(currentMode !== "preview" && taskId !== sweepTask && {task_id: taskId, target_id: activeTarget}),
+          ...(currentMode !== "preview" && activeTask !== sweepTask && {task_id: activeTask, target_id: activeTarget}),
           ...(usesFamily && {family_id: family, world_id: world}),
           ...(usesFamily && currentMode === "policy" && sealed && {sealed_evaluation: true}),
           ...(currentMode === "policy" &&
@@ -173,265 +185,207 @@ export function SceneRuns({
       setBusy("");
     }
   }
-  const launchButton = (
-    <button className="btn primary" disabled={locked} onClick={() => launch()}>
-      <Icon name={busy === "run" ? "running" : "play"} />
-      {currentMode === "policy" ? "Run policy test" : "Run simulation"}
-    </button>
-  );
+  const robotLabel = currentMode === "policy" ? "Policy robot" : currentMode === "control" ? "Control robot" : "Demonstration robot";
+  const grasping = run && (run.mode === "policy" || run.mode === "control") && run.task_id === graspTask;
   return (
     <section className="card studio-runs" aria-label="Scene simulation">
-      <header>
-        <div>
-          <span className="cap">Execution</span>
-          <h2 className="h2">Scene simulation</h2>
-        </div>
-        {run && <StatusBadge status={run.state} />}
-      </header>
-      <div className="studio-launch" ref={launchForm}>
-        <label className="field">
-          <span>Physics engine</span>
-          <Select
-            aria-label="Physics engine"
-            value={activeEngine || ""}
-            onValueChange={(value) => setEngine(value as Engine)}
-          >
-            {!engines.length && <option>No compatible engine</option>}
-            {engines.map((e) => (
-              <option key={e} value={e}>
-                {e === "isaac" ? "Isaac Sim" : "MuJoCo"}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label className="field">
-          <span>Experiment</span>
-          <Select
-            aria-label="Experiment"
-            value={currentMode}
-            onValueChange={(value) => setMode(value as typeof mode)}
-          >
-            <option value="preview">Physics preview</option>
-            <option value="demonstrate" disabled={!robots.length}>
-              Record robot demonstrations
-            </option>
-            <option value="policy" disabled={!robots.length}>
-              Test a trained policy
-            </option>
-          </Select>
-        </label>
-        {currentMode !== "preview" && <label className="field"><span>Task</span>
-          <Select aria-label="Simulation task" value={taskId} onValueChange={setTask} disabled={usesFamily}>
-            <option value={sweepTask}>Sweep left and return</option>
-            <option value={graspTask} disabled={!activeTarget}>Grasp and hold the yellow cube</option>
-          </Select></label>}
-        {currentMode !== "preview" && (
-          <label className="field">
-            <span>
-              {currentMode === "policy"
-                ? "Policy robot"
-                : "Demonstration robot"}
-            </span>
-            <Select
-              aria-label={
-                currentMode === "policy"
-                  ? "Policy robot"
-                  : "Demonstration robot"
-              }
-              disabled={usesFamily}
-              value={activeRobot}
-              onValueChange={setRobot}
-            >
-              {robots.map((r) => (
-                <option key={r.id}>{r.id}</option>
-              ))}
-            </Select>
-          </label>
-        )}
-        {currentMode !== "preview" && taskId === graspTask && <label className="field">
-          <span>Grasp target</span><Select aria-label="Simulation grasp target" value={activeTarget || ""} disabled={usesFamily} onValueChange={setTarget}>
-            {targets.map(t => <option key={t.id}>{t.id}</option>)}
-          </Select></label>}
-        {currentMode !== "policy" && launchButton}
-      </div>
-      {currentMode === "demonstrate" && taskId === graspTask && <div className="studio-runlinks">
-        <button type="button" className="btn sm" disabled={locked} onClick={() => launch(true)}>Run open-jaw control</button>
-      </div>}
-      {currentMode === "policy" && (
-        <SceneCheckpoint
-          catalog={models.data}
-          error={models.error}
-          sceneId={sceneId}
-          checkpoint={checkpoint}
-          selectedId={model}
-          select={setModel}
-        />
-      )}
-      {currentMode === "policy" && usesFamily && <label className="sf-favorite">
-        <input type="checkbox" checked={sealed} onChange={e => setSealed(e.target.checked)} />
-        Reserve one sealed trial for this checkpoint and world
-      </label>}
-      {currentMode === "policy" && (
-        <div className="studio-runlinks">{launchButton}</div>
-      )}
-      {archived && (
-        <p className="label">
-          Restore this file from Trash to run a new simulation.
-        </p>
-      )}
-      {(!sceneId || dirty) && (
-        <p className="label">Save the scene to run this arrangement.</p>
-      )}
-      {engines.length === 1 && (
-        <p className="label">
-          The selected assets support{" "}
-          {engines[0] === "isaac" ? "Isaac Sim" : "MuJoCo"}.
-        </p>
-      )}
-      {hasActive && (
-        <p className="label">A simulation is active for this scene.</p>
-      )}
-      {error && <Banner tone="danger">{error}</Banner>}
-      {(list.error || detail.error) && (
-        <Banner tone="warn">{detail.error || list.error}</Banner>
-      )}
-      {!!sceneRuns.length && (
-        <label className="field studio-runselect">
-          <span>Recorded runs</span>
-          <Select
-            aria-label="Recorded runs"
-            value={runId}
-            onValueChange={selectRun}
-          >
-            <option value="">Choose a run</option>
-            {sceneRuns.map((r) => (
-              <option key={r.id} value={r.id}>
-                {new Date(r.created_at * 1000).toLocaleString()} · {r.engine} ·{" "}
-                {experimentNames[r.mode]} · {r.state}
-              </option>
-            ))}
-          </Select>
-        </label>
-      )}
-      {runId && requested && requested.scene_id !== sceneId && (
-        <Banner tone="danger">This run belongs to another scene.</Banner>
-      )}
-      {run && (
-        <div className="studio-run-result" ref={viewer} tabIndex={-1}>
-          <div className="studio-runfacts">
-            <strong>{run.stage || run.state}</strong>
-            <code>{run.id}</code>
-            {liveRun(run) && <progress value={run.progress} max={1} />}
-          </div>
-          {run.error && <Banner tone="danger">{run.error}</Banner>}
-          {run.replay ? (
-            <VideoPlayer
-              poster={run.latest_frame || undefined}
-              src={run.replay}
-              aria-label="Scene simulation replay"
-            />
-          ) : (
-            run.latest_frame && (
-              <img
-                src={
-                  run.latest_frame +
-                  "?frame=" +
-                  encodeURIComponent(run.frame_revision ?? String(run.progress))
-                }
-                alt="Latest native simulation frame"
-              />
-            )
-          )}
-          {run.task_id && <p className="label">Task <code>{run.task_id}</code>
-            {run.mode === "demonstrate" && run.instruction && <> · {run.instruction}</>}
-          </p>}
-          {(run.mode === "policy" || run.mode === "control") && <PolicyResult run={run} />}
-          {run.mode === "demonstrate" && run.task_id === graspTask && run.state === "completed" &&
-            !!run.episodes?.length && <GraspDemonstrationResult episodes={run.episodes} manifest={run.demonstrations} />}
-          {!!run.episodes?.length && (
-            <details className="studio-episodes">
-              <summary>
-                Recorded episodes{" "}
-                <span className="mono">{run.episodes.length}</span>
-              </summary>
-              <div className="studio-episode-list">
-                {run.episodes.map((episode) => (
-                  <a
-                    href={episode.url}
-                    key={episode.id}
-                    download={episode.id + ".npz"}
-                    aria-label={"Download " + episode.id + " NPZ"}
-                    title={"SHA-256 " + episode.sha256}
-                  >
-                    <Icon name="download" size={15} />
-                    <strong>{episode.id}</strong>
-                    <span>
-                      {episode.split} · {episode.frames} frames
-                    </span>
-                    <span className="mono">NPZ</span>
-                  </a>
-                ))}
-              </div>
-            </details>
-          )}
-          <div className="studio-runlinks">
-            {[
-              [run.inspection, "Inspect objects"],
-              [run.visibility, "Object visibility"],
-              [run.native_scene, "Native scene"],
-            ].map(
-              ([file, label]) =>
-                file && (
-                  <a
-                    key={label}
-                    className="btn sm"
-                    href={file}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <Icon
-                      name={label === "Inspect objects" ? "image" : "file"}
+      <div className="sr-grid">
+        <div className="sr-main">
+          <div className="studio-run-result" ref={viewer} tabIndex={-1}>
+            {run ? (
+              <>
+                <div className="studio-runfacts">
+                  <StatusBadge status={run.state} />
+                  <strong>{run.stage || run.state}</strong>
+                  <span className="label">{experimentNames[run.mode]} · {engineNames[run.engine]}</span>
+                  <code>{run.id}</code>
+                  {liveRun(run) && <progress value={run.progress} max={1} />}
+                </div>
+                {run.error && <Banner tone="danger">{run.error}</Banner>}
+                {run.replay ? (
+                  <VideoPlayer
+                    poster={run.latest_frame || undefined}
+                    src={run.replay}
+                    aria-label="Scene simulation replay"
+                  />
+                ) : (
+                  run.latest_frame && (
+                    <img
+                      src={
+                        run.latest_frame +
+                        "?frame=" +
+                        encodeURIComponent(run.frame_revision ?? String(run.progress))
+                      }
+                      alt="Latest native simulation frame"
                     />
-                    {label}
-                  </a>
-                ),
-            )}
-            {run.report && (
-              <a
-                className="btn sm"
-                href={run.report}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <Icon name="file" />
-                Physics report
-              </a>
-            )}
-            {run.log && (
-              <a
-                className="btn sm"
-                href={run.log}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <Icon name="terminal" />
-                Run log
-              </a>
-            )}
-            {run.demonstrations && (
-              <a
-                className="btn sm"
-                href={run.demonstrations}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <Icon name="data" />
-                Demonstration manifest
-              </a>
+                  )
+                )}
+                {run.task_id && <p className="label">Task <code>{run.task_id}</code>
+                  {run.mode === "demonstrate" && run.instruction && <> · {run.instruction}</>}
+                </p>}
+                {(run.mode === "policy" || run.mode === "control") && <PolicyResult run={run} />}
+                {run.mode === "demonstrate" && run.task_id === graspTask && run.state === "completed" &&
+                  !!run.episodes?.length && <GraspDemonstrationResult episodes={run.episodes} manifest={run.demonstrations} />}
+                {!!run.episodes?.length && (
+                  <details className="studio-episodes">
+                    <summary>
+                      Recorded episodes{" "}
+                      <span className="mono">{run.episodes.length}</span>
+                    </summary>
+                    <div className="studio-episode-list">
+                      {run.episodes.map((episode) => (
+                        <a
+                          href={episode.url}
+                          key={episode.id}
+                          download={episode.id + ".npz"}
+                          aria-label={"Download " + episode.id + " NPZ"}
+                          title={"SHA-256 " + episode.sha256}
+                        >
+                          <Icon name="download" size={15} />
+                          <strong>{episode.id}</strong>
+                          <span>
+                            {episode.split} · {episode.frames} frames
+                          </span>
+                          <span className="mono">NPZ</span>
+                        </a>
+                      ))}
+                    </div>
+                  </details>
+                )}
+                <div className="studio-runlinks">
+                  {[
+                    [run.inspection, "Inspect objects"],
+                    [run.visibility, "Object visibility"],
+                    [run.native_scene, "Native scene"],
+                  ].map(
+                    ([file, label]) =>
+                      file && (
+                        <a key={label} className="btn sm" href={file} target="_blank" rel="noreferrer">
+                          <Icon name={label === "Inspect objects" ? "image" : "file"} />
+                          {label}
+                        </a>
+                      ),
+                  )}
+                  {run.report && (
+                    <a className="btn sm" href={run.report} target="_blank" rel="noreferrer">
+                      <Icon name="file" />
+                      Physics report
+                    </a>
+                  )}
+                  {run.log && (
+                    <a className="btn sm" href={run.log} target="_blank" rel="noreferrer">
+                      <Icon name="terminal" />
+                      Run log
+                    </a>
+                  )}
+                  {run.demonstrations && (
+                    <a className="btn sm" href={run.demonstrations} target="_blank" rel="noreferrer">
+                      <Icon name="data" />
+                      Demonstration manifest
+                    </a>
+                  )}
+                </div>
+              </>
+            ) : (
+              <p className="label sr-empty">{sceneRuns.length ? "Choose a recorded run to see its native frames, replay and scores." : "Run a simulation to see its native frames, replay and scores here."}</p>
             )}
           </div>
+          {runId && requested && requested.scene_id !== sceneId && (
+            <Banner tone="danger">This run belongs to another scene.</Banner>
+          )}
+          {!!sceneRuns.length && <RecordedRuns runs={sceneRuns} selected={run?.id ?? ""} select={selectRun} />}
         </div>
-      )}
+        <div className="sr-side">
+          <div className="sr-launch" ref={launchForm}>
+            <header className="sr-row">
+              <h2 className="h2">Scene simulation</h2>
+              <span className="spacer" />
+              {sceneId && !dirty && !archived
+                ? <span className="sr-chip v-pass"><Icon name="ok" size={12} />Revision saved</span>
+                : <span className="sr-chip">{archived ? "In Trash" : "Not saved"}</span>}
+            </header>
+            {currentMode !== "preview" && <label className="field"><span>Task</span>
+              <Select aria-label="Simulation task" value={activeTask} onValueChange={setTask} disabled={usesFamily || currentMode === "control"}>
+                <option value={sweepTask}>Sweep left and return</option>
+                <option value={graspTask} disabled={!activeTarget}>Grasp and hold the yellow cube</option>
+              </Select></label>}
+            {currentMode !== "preview" && activeTask === graspTask && <label className="field">
+              <span>Grasp target</span><Select aria-label="Simulation grasp target" value={activeTarget || ""} disabled={usesFamily} onValueChange={setTarget}>
+                {targets.map(t => <option key={t.id}>{t.id}</option>)}
+              </Select></label>}
+            <div className="field">
+              <span>Physics engine</span>
+              {engines.length
+                ? <Segmented label="Physics engine" className="sr-seg" value={activeEngine!} onChange={setEngine}
+                    options={engines.map((e) => [e, engineNames[e]] as const)} />
+                : <span className="label">No engine supports every placed asset.</span>}
+            </div>
+            <div className="field">
+              <span>Run</span>
+              <Segmented label="Run type" className="sr-seg" value={currentMode} onChange={setMode} options={runTypes}
+                disabled={!robots.length ? ["demonstrate", "policy", "control"] : !activeTarget ? ["control"] : []} />
+            </div>
+            {currentMode !== "preview" && (
+              <label className="field">
+                <span>{robotLabel}</span>
+                <Select aria-label={robotLabel} disabled={usesFamily} value={activeRobot} onValueChange={setRobot}>
+                  {robots.map((r) => (
+                    <option key={r.id}>{r.id}</option>
+                  ))}
+                </Select>
+              </label>
+            )}
+            {currentMode === "policy" && (
+              <SceneCheckpoint
+                catalog={models.data}
+                error={models.error}
+                sceneId={sceneId}
+                checkpoint={checkpoint}
+                selectedId={model}
+                select={setModel}
+              />
+            )}
+            {currentMode === "policy" && usesFamily && <label className={"sr-seal" + (sealed ? " on" : "")}>
+              <input type="checkbox" checked={sealed} onChange={e => setSealed(e.target.checked)} />
+              <span>
+                <b>Reserve one sealed trial for this checkpoint and world</b>
+                <span className="label">Before launch the server checks that world {world} was not used to train or validate this
+                  checkpoint, then pins the run, plan, checkpoint and layout. Each checkpoint gets one sealed trial per world; a
+                  failure keeps its slot.</span>
+              </span>
+            </label>}
+            {currentMode === "control" && (
+              <p className="label">The expert path runs with the fingers left open. A pass would show the score does not need a closed grasp.</p>
+            )}
+            <button className="btn primary sr-run" disabled={locked} onClick={() => launch()}>
+              <Icon name={busy === "run" ? "running" : "play"} />
+              {currentMode === "policy" ? "Run policy test" : currentMode === "control" ? "Run open-jaw control" : "Run simulation"}
+            </button>
+            {archived && (
+              <p className="label">
+                Restore this file from Trash to run a new simulation.
+              </p>
+            )}
+            {(!sceneId || dirty) && (
+              <p className="label">Save the scene to run this arrangement.</p>
+            )}
+            {engines.length === 1 && (
+              <p className="label">
+                The selected assets support {engineNames[engines[0]]}.
+              </p>
+            )}
+            {hasActive && (
+              <p className="label">A simulation is active for this scene.</p>
+            )}
+            {error && <Banner tone="danger">{error}</Banner>}
+            {(list.error || detail.error) && (
+              <Banner tone="warn">{detail.error || list.error}</Banner>
+            )}
+          </div>
+          {grasping && <GraspScore run={run} />}
+          <OpenJawComparison runs={sceneRuns} />
+        </div>
+      </div>
       {transferBinding ? (
         <section className="studio-training" aria-label="Continue world transfer">
           <h3>Continue world transfer</h3>
@@ -458,6 +412,41 @@ export function SceneRuns({
           launchForm.current?.scrollIntoView({ block: "center" });
         }}
       />}
+    </section>
+  );
+}
+
+function RecordedRuns({ runs, selected, select }: { runs: SceneRun[]; selected: string; select: (id: string) => void }) {
+  return (
+    <section className="sr-runs" aria-label="Recorded runs">
+      <div className="sr-row"><b>Recorded runs</b><span className="mono label">this scene · {runs.length}</span></div>
+      <div className="sr-tr head" aria-hidden="true"><span>Run</span><span>World</span><span>Verdict</span><span className="num">Lift · contact</span></div>
+      <ul>
+        {runs.map((r) => {
+          const m = r.metrics, scored = (r.mode === "policy" || r.mode === "control") ? m?.task_success : undefined;
+          return (
+            <li key={r.id}>
+              <button type="button" className="sr-tr" aria-pressed={r.id === selected} onClick={() => select(r.id)}>
+                <span className="sr-cell">
+                  <b className="mono">{r.id.slice(-8)}</b>
+                  <span className="label">
+                    {experimentNames[r.mode]}{r.mode === "policy" ? (r.evaluation_protocol ? " · sealed" : r.world_binding ? " · development" : "") : ""} ·{" "}
+                    {engineNames[r.engine]} · {new Date(r.created_at * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  </span>
+                </span>
+                <span className="mono label">{r.world_binding?.world_id ?? "—"}</span>
+                <span>{typeof scored === "boolean"
+                  ? <span className={"sr-chip v-" + (scored ? "pass" : "fail")}>{scored ? "Pass" : "Fail"}</span>
+                  : <StatusBadge status={r.state} />}</span>
+                <span className="sr-cell num">
+                  <span className="mono">{typeof m?.minimum_hold_lift_mm === "number" ? m.minimum_hold_lift_mm.toFixed(1) + " mm" : "—"}</span>
+                  <span className="mono label">{typeof m?.bilateral_hold_fraction === "number" ? (100 * m.bilateral_hold_fraction).toFixed(1) + "%" : ""}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

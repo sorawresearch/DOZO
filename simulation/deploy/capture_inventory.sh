@@ -15,5 +15,5 @@ mkdir -p "$evidence"
     if command -v "$tool" >/dev/null; then "$tool" --version || true; fi
   done
 } > "$evidence/system.txt" 2>&1
-"$root/runtime/.venv/bin/python" -m pip freeze --all > "$evidence/python.txt"
+"${DOZO_UV:-$(command -v uv || echo "$HOME/.local/bin/uv")}" pip freeze --python "$root/runtime/.venv/bin/python" > "$evidence/python.txt"
 printf 'Saved the private inventory to %s.\n' "$evidence"

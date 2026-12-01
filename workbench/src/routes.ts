@@ -9,6 +9,8 @@ export type RouteId =
   | "simulation"
   | "integrations"
   | "runs"
+  | "studies"
+  | "compute"
   | "data"
   | "annotation"
   | "augmentation"
@@ -42,6 +44,7 @@ export const routes: Route[] = [
   { id: "simulation", label: "Simulation", icon: "sim", group: "Experiments", hash: "simulation" },
   { id: "integrations", label: "Integrations", icon: "branch", group: "Experiments", hash: "integrations" },
   { id: "runs", label: "Run history", icon: "history", group: "Experiments", hash: "runs" },
+  { id: "studies", label: "Studies", icon: "flow", group: "Experiments", hash: "studies" },
   { id: "data", label: "Datasets", icon: "data", group: "Data", hash: "data" },
   { id: "annotation", label: "Annotation", icon: "edit", group: "Data", hash: "annotation" },
   { id: "augmentation", label: "Augmentation", icon: "wand", group: "Data", hash: "augmentation" },
@@ -49,6 +52,7 @@ export const routes: Route[] = [
   { id: "metrics", label: "Metrics", icon: "bars", group: "Training", hash: "training", view: "metrics" },
   { id: "foundation", label: "Foundation models", icon: "layers", group: "Training", hash: "training", view: "foundation" },
   { id: "jobs", label: "Manage runs", icon: "queue", group: "Training", hash: "training", view: "runs" },
+  { id: "compute", label: "Compute", icon: "chip", group: "Platform", hash: "compute" },
   { id: "benchmarks", label: "Benchmarks", icon: "gauge", group: "Evaluation", hash: "benchmarks" },
   { id: "compare", label: "Compare", icon: "compare", group: "Evaluation", hash: "compare" },
   { id: "arena", label: "Model arena", icon: "podium", group: "Evaluation", hash: "arena" },

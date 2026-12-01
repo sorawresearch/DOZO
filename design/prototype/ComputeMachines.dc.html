@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Compute machines</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;font:500 11.5px/1 Figtree,sans-serif;white-space:nowrap}
+.fmt{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:6px;font:500 10.5px/1 'JetBrains Mono',monospace;color:#B3AEA4;background:#EDE9E00F;border:1px solid #EDE9E017;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:11px}
+.seg>*{height:28px;padding:0 10px;border-radius:8px;color:#B3AEA4;font:500 12.5px/28px Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.seg>.on{background:#292826;color:#EDE9E0}
+.btn{height:34px;padding:0 13px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.btn.sm{height:28px;padding:0 10px;font-size:12.5px;border-radius:9px}
+.btn.ghost{background:transparent}
+.btn.pri{border:0;background:#EDE9E0;color:#151412;font-weight:600}
+.btn.danger{background:transparent;border-color:#EC807966;color:#EC8079}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{text-align:left;font:500 11.5px/16px Figtree,sans-serif;color:#8E8980;padding:9px 12px;border-bottom:1px solid #EDE9E017;white-space:nowrap}
+.tbl td{padding:10px 12px;border-bottom:1px solid #EDE9E00D;vertical-align:middle}
+.tbl tr.sel td{background:#A5B1FF0D}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:99px;background:#EDE9E014;overflow:hidden;display:flex}
+.bar>i{display:block;height:100%}
+.tab{height:46px;display:inline-flex;align-items:center;gap:9px;font:500 15px/1 Figtree,sans-serif;border-bottom:2px solid transparent;white-space:nowrap}
+.field{display:flex;flex-direction:column;gap:6px}
+.field>span:first-child{font-size:12.5px;color:#B3AEA4;font-weight:500}
+.input{height:36px;border:1px solid #EDE9E02E;border-radius:10px;background:#100F0E;display:flex;align-items:center;gap:8px;padding:0 11px;font-size:13.5px;color:#EDE9E0}
+.sec{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8E8980}
+.dot{width:7px;height:7px;border-radius:99px;flex:none;display:inline-block}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:7px 0;border-top:1px solid #EDE9E00D}
+.kv>span:first-child{color:#8E8980}
+</style>
+</helmet>
+<div style="display:flex;min-height:100vh;background:#100F0E;color:#EDE9E0;font-family:Figtree,'PingFang SC',system-ui,sans-serif;font-size:14px;line-height:20px"><div style="flex:0 0 248px;background:#141312;border-right:1px solid #EDE9E017"><dc-import name="Sidebar" active="compute" hint-size="248px,1138px"></dc-import></div><main style="flex:1 1 0;min-width:0;padding:0 32px 48px;display:flex;flex-direction:column;gap:18px"><header style="border-bottom:1px solid #EDE9E017;display:flex;flex-direction:column;gap:4px;padding-top:16px">
+  <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px">
+    <span style="display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#2A2E4E,#1E2038);box-shadow:inset 0 0 0 1px #A5B1FF33"><dc-import name="Icon" n="chip" s="22" c="#A5B1FF" hint-size="22px,22px"></dc-import></span>
+    <div style="display:flex;flex-direction:column;min-width:0;flex:1 1 360px"><h1 style="margin:0;font-size:22px;line-height:28px;font-weight:600">Compute</h1>
+      <span style="font-size:13px;line-height:18px;color:#8E8980">Every machine that runs DOZO work, what each job is using now, and what waits for a GPU.</span></div>
+    <span class="btn ghost"><dc-import name="Icon" n="pause" s="15" hint-size="15px,15px"></dc-import>Pause new jobs</span><a class="btn pri" href="ComputeAdd.dc.html"><dc-import name="Icon" n="plus" s="15" c="#151412" w="2" hint-size="15px,15px"></dc-import>Add a machine</a>
+  </div><nav style="display:flex;gap:26px;margin-top:6px"><span class="tab" style="color:#EDE9E0;border-bottom-color:#A5B1FF"><dc-import name="Icon" n="chip" s="18" c="#A5B1FF" hint-size="18px,18px"></dc-import>Machines<span class="m" style="display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font-size:11px;font-weight:600;background:#EDE9E014;color:#B3AEA4">4</span></span><span class="tab" style="color:#8E8980;border-bottom-color:transparent"><dc-import name="Icon" n="queue" s="18" c="#8E8980" hint-size="18px,18px"></dc-import>Queue<span class="m" style="display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font-size:11px;font-weight:600;background:#EDE9E014;color:#B3AEA4">2 running · 4 waiting</span></span><span class="tab" style="color:#8E8980;border-bottom-color:transparent"><dc-import name="Icon" n="history" s="18" c="#8E8980" hint-size="18px,18px"></dc-import>Usage history</span><span class="tab" style="color:#8E8980;border-bottom-color:transparent"><dc-import name="Icon" n="sliders" s="18" c="#8E8980" hint-size="18px,18px"></dc-import>Placement rules</span></nav>
+</header>
+<section style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px"><div class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:4px"><span class="lbl">GPUs busy</span><span style="display:flex;align-items:baseline;gap:8px"><span class="m" style="font-size:24px;line-height:30px;color:#E0B865">3 / 3</span><span style="font-size:13px;color:#B3AEA4">GPUs</span></span><span class="lbl">Every GPU is running a job</span></div><div class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:4px"><span class="lbl">GPU memory</span><span style="display:flex;align-items:baseline;gap:8px"><span class="m" style="font-size:24px;line-height:30px;color:#EDE9E0">52.5</span><span style="font-size:13px;color:#B3AEA4">of 72 GB</span></span><span class="lbl">3090 23.0 · RunPod 14.7 + 14.8</span></div><div class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:4px"><span class="lbl">Running</span><span style="display:flex;align-items:baseline;gap:8px"><span class="m" style="font-size:24px;line-height:30px;color:#A5B1FF">2</span><span style="font-size:13px;color:#B3AEA4">jobs</span></span><span class="lbl">1 study run · 1 batch of 882 tasks</span></div><div class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:4px"><span class="lbl">Waiting</span><span style="display:flex;align-items:baseline;gap:8px"><span class="m" style="font-size:24px;line-height:30px;color:#EDE9E0">4</span><span style="font-size:13px;color:#B3AEA4">jobs</span></span><span class="lbl">Next start in about 3 h, on the Simulation Computer</span></div><div class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:4px"><span class="lbl">Machines</span><span style="display:flex;align-items:baseline;gap:8px"><span class="m" style="font-size:24px;line-height:30px;color:#86C9A4">3</span><span style="font-size:13px;color:#B3AEA4">online of 4</span></span><span class="lbl">Bench PC has not answered for 2 days</span></div></section>
+<section class="card" style="padding:16px 18px 8px">
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px"><b style="font-size:15px">Every GPU, now</b><span class="lbl">memory held by each job · last 2 min of utilization · temperature and power</span>
+    <span style="flex:1"></span><div class="seg"><span class="on">Now</span><span>1 h</span><span>24 h</span></div></div>
+  <div style="display:grid;grid-template-columns:150px 1fr 120px 64px 64px;gap:14px;align-items:center;padding:10px 0;border-top:1px solid #EDE9E00D">
+  <div style="display:flex;flex-direction:column;min-width:0"><b style="font-size:13px">Simulation Computer</b><span class="lbl">RTX 3090 · GPU 0</span></div>
+  <div style="display:flex;flex-direction:column;gap:6px;min-width:0">
+    <div style="display:flex;align-items:center;gap:8px;min-width:0"><span class="chip" style="background:#A5B1FF1F;color:#A5B1FF;max-width:100%;overflow:hidden;text-overflow:ellipsis"><dc-import name="Icon" n="running" s="12" c="#A5B1FF" hint-size="12px,12px"></dc-import>Study run d8b0501 · Policy server serve</span><span class="m lbl" style="margin-left:auto">23.0 / 24 GB</span></div>
+    <div class="bar" style="height:8px"><i style="width:95.83333333333334%;background:#A5B1FF"></i></div>
+  </div>
+  <div><svg width="120" height="28" viewBox="0 0 120 28" style="display:block"><path d="M0.0 2.0 L5.2 2.7 L10.4 2.9 L15.7 3.8 L20.9 5.1 L26.1 3.9 L31.3 3.3 L36.5 2.7 L41.7 2.0 L47.0 3.4 L52.2 4.2 L57.4 4.2 L62.6 4.7 L67.8 3.1 L73.0 2.2 L78.3 2.8 L83.5 2.6 L88.7 4.2 L93.9 4.9 L99.1 3.8 L104.3 3.6 L109.6 2.4 L114.8 2.0 L120.0 3.6 L120 28 L0 28 Z" fill="#A5B1FF" fill-opacity=".12"></path><path d="M0.0 2.0 L5.2 2.7 L10.4 2.9 L15.7 3.8 L20.9 5.1 L26.1 3.9 L31.3 3.3 L36.5 2.7 L41.7 2.0 L47.0 3.4 L52.2 4.2 L57.4 4.2 L62.6 4.7 L67.8 3.1 L73.0 2.2 L78.3 2.8 L83.5 2.6 L88.7 4.2 L93.9 4.9 L99.1 3.8 L104.3 3.6 L109.6 2.4 L114.8 2.0 L120.0 3.6" fill="none" stroke="#A5B1FF" stroke-width="1.5" stroke-linejoin="round"></path></svg></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:15px">100%</span><span class="lbl">util</span></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:13px">71°C</span><span class="lbl">331 W</span></div>
+</div><div style="display:grid;grid-template-columns:150px 1fr 120px 64px 64px;gap:14px;align-items:center;padding:10px 0;border-top:1px solid #EDE9E00D">
+  <div style="display:flex;flex-direction:column;min-width:0"><b style="font-size:13px">RunPod pod</b><span class="lbl">RTX 4090 · GPU 0</span></div>
+  <div style="display:flex;flex-direction:column;gap:6px;min-width:0">
+    <div style="display:flex;align-items:center;gap:8px;min-width:0"><span class="chip" style="background:#6FC2B21F;color:#6FC2B2;max-width:100%;overflow:hidden;text-overflow:ellipsis"><dc-import name="Icon" n="running" s="12" c="#6FC2B2" hint-size="12px,12px"></dc-import>SmolVLA rollout bank · worker 1</span><span class="m lbl" style="margin-left:auto">14.7 / 24 GB</span></div>
+    <div class="bar" style="height:8px"><i style="width:61.24999999999999%;background:#6FC2B2"></i></div>
+  </div>
+  <div><svg width="120" height="28" viewBox="0 0 120 28" style="display:block"><path d="M0.0 2.8 L5.2 3.3 L10.4 4.1 L15.7 5.7 L20.9 4.2 L26.1 3.3 L31.3 2.9 L36.5 2.0 L41.7 3.6 L47.0 4.8 L52.2 4.6 L57.4 5.1 L62.6 3.2 L67.8 2.0 L73.0 3.0 L78.3 3.0 L83.5 4.6 L88.7 5.6 L93.9 4.0 L99.1 3.6 L104.3 2.5 L109.6 2.0 L114.8 3.9 L120.0 4.4 L120 28 L0 28 Z" fill="#6FC2B2" fill-opacity=".12"></path><path d="M0.0 2.8 L5.2 3.3 L10.4 4.1 L15.7 5.7 L20.9 4.2 L26.1 3.3 L31.3 2.9 L36.5 2.0 L41.7 3.6 L47.0 4.8 L52.2 4.6 L57.4 5.1 L62.6 3.2 L67.8 2.0 L73.0 3.0 L78.3 3.0 L83.5 4.6 L88.7 5.6 L93.9 4.0 L99.1 3.6 L104.3 2.5 L109.6 2.0 L114.8 3.9 L120.0 4.4" fill="none" stroke="#6FC2B2" stroke-width="1.5" stroke-linejoin="round"></path></svg></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:15px">99%</span><span class="lbl">util</span></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:13px">66°C</span><span class="lbl">402 W</span></div>
+</div><div style="display:grid;grid-template-columns:150px 1fr 120px 64px 64px;gap:14px;align-items:center;padding:10px 0;border-top:1px solid #EDE9E00D">
+  <div style="display:flex;flex-direction:column;min-width:0"><b style="font-size:13px">RunPod pod</b><span class="lbl">RTX 4090 · GPU 1</span></div>
+  <div style="display:flex;flex-direction:column;gap:6px;min-width:0">
+    <div style="display:flex;align-items:center;gap:8px;min-width:0"><span class="chip" style="background:#6FC2B21F;color:#6FC2B2;max-width:100%;overflow:hidden;text-overflow:ellipsis"><dc-import name="Icon" n="running" s="12" c="#6FC2B2" hint-size="12px,12px"></dc-import>SmolVLA rollout bank · worker 2</span><span class="m lbl" style="margin-left:auto">14.8 / 24 GB</span></div>
+    <div class="bar" style="height:8px"><i style="width:61.66666666666667%;background:#6FC2B2"></i></div>
+  </div>
+  <div><svg width="120" height="28" viewBox="0 0 120 28" style="display:block"><path d="M0.0 3.9 L5.2 4.4 L10.4 5.9 L15.7 4.5 L20.9 3.2 L26.1 3.1 L31.3 2.2 L36.5 3.8 L41.7 5.3 L47.0 4.8 L52.2 5.1 L57.4 3.5 L62.6 2.1 L67.8 3.3 L73.0 3.5 L78.3 4.8 L83.5 5.9 L88.7 4.2 L93.9 3.6 L99.1 2.9 L104.3 2.1 L109.6 4.2 L114.8 4.9 L120.0 4.9 L120 28 L0 28 Z" fill="#6FC2B2" fill-opacity=".12"></path><path d="M0.0 3.9 L5.2 4.4 L10.4 5.9 L15.7 4.5 L20.9 3.2 L26.1 3.1 L31.3 2.2 L36.5 3.8 L41.7 5.3 L47.0 4.8 L52.2 5.1 L57.4 3.5 L62.6 2.1 L67.8 3.3 L73.0 3.5 L78.3 4.8 L83.5 5.9 L88.7 4.2 L93.9 3.6 L99.1 2.9 L104.3 2.1 L109.6 4.2 L114.8 4.9 L120.0 4.9" fill="none" stroke="#6FC2B2" stroke-width="1.5" stroke-linejoin="round"></path></svg></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:15px">99%</span><span class="lbl">util</span></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:13px">68°C</span><span class="lbl">395 W</span></div>
+</div><div style="display:grid;grid-template-columns:150px 1fr 120px 64px 64px;gap:14px;align-items:center;padding:10px 0;border-top:1px solid #EDE9E00D">
+  <div style="display:flex;flex-direction:column;min-width:0"><b style="font-size:13px">Onboard Computer</b><span class="lbl">Orin · 2048-core GPU</span></div>
+  <div style="display:flex;flex-direction:column;gap:6px;min-width:0">
+    <div style="display:flex;align-items:center;gap:8px;min-width:0"><span class="chip" style="background:#B3AEA41F;color:#B3AEA4;max-width:100%;overflow:hidden;text-overflow:ellipsis"><dc-import name="Icon" n="signal" s="12" c="#B3AEA4" hint-size="12px,12px"></dc-import>Workcell services · camera, telemetry</span><span class="m lbl" style="margin-left:auto">22.4 / 64 GB</span></div>
+    <div class="bar" style="height:8px"><i style="width:35.0%;background:#B3AEA4"></i></div><span class="lbl">Memory is shared with the CPU. Training is never placed here.</span>
+  </div>
+  <div><svg width="120" height="28" viewBox="0 0 120 28" style="display:block"><path d="M0.0 22.2 L5.2 23.5 L10.4 22.3 L15.7 20.7 L20.9 20.9 L26.1 20.2 L31.3 21.5 L36.5 23.3 L41.7 22.5 L47.0 22.6 L52.2 21.3 L57.4 19.7 L62.6 21.0 L67.8 21.6 L73.0 22.5 L78.3 23.7 L83.5 21.9 L88.7 21.0 L93.9 20.7 L99.1 20.0 L104.3 22.0 L109.6 23.0 L114.8 22.6 L120.0 22.8 L120 28 L0 28 Z" fill="#B3AEA4" fill-opacity=".12"></path><path d="M0.0 22.2 L5.2 23.5 L10.4 22.3 L15.7 20.7 L20.9 20.9 L26.1 20.2 L31.3 21.5 L36.5 23.3 L41.7 22.5 L47.0 22.6 L52.2 21.3 L57.4 19.7 L62.6 21.0 L67.8 21.6 L73.0 22.5 L78.3 23.7 L83.5 21.9 L88.7 21.0 L93.9 20.7 L99.1 20.0 L104.3 22.0 L109.6 23.0 L114.8 22.6 L120.0 22.8" fill="none" stroke="#B3AEA4" stroke-width="1.5" stroke-linejoin="round"></path></svg></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:15px">18%</span><span class="lbl">util</span></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:13px">52°C</span><span class="lbl">31 W</span></div>
+</div>
+</section>
+<div style="display:flex;align-items:center;gap:10px"><b style="font-size:16px">Machines</b><span class="m lbl">4 registered</span><span style="flex:1"></span>
+  <div class="seg"><span class="on">All</span><span>GPU servers</span><span>Cloud</span><span>Edge</span></div></div>
+<section style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px"><div class="card" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;border-color:#EDE9E017">
+  <div style="display:flex;align-items:flex-start;gap:12px">
+    <span style="display:inline-flex;width:40px;height:40px;border-radius:11px;align-items:center;justify-content:center;background:#201F1D;border:1px solid #EDE9E017"><dc-import name="Icon" n="chip" s="20" c="#B3AEA4" hint-size="20px,20px"></dc-import></span>
+    <div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px"><div style="display:flex;align-items:center;gap:8px"><b style="font-size:15px">Simulation Computer</b><span class="chip" style="background:#86C9A424;color:#86C9A4"><dc-import name="Icon" n="dot" s="12" c="#86C9A4" hint-size="12px,12px"></dc-import>Online</span></div>
+      <span class="lbl" style="font-size:12.5px">Research host · runs this gateway · lab network</span></div>
+    <span class="btn sm ghost" style="padding:0 6px"><dc-import name="Icon" n="more" s="16" hint-size="16px,16px"></dc-import></span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:5px"><span class="fmt">RTX 3090 24 GB</span><span class="fmt">Ubuntu 22.04</span><span class="fmt">Driver 550.120</span><span class="fmt">CUDA 12.4</span><span class="fmt">Docker</span></div>
+  <div><div style="display:grid;grid-template-columns:96px 1fr 56px 56px;gap:12px;align-items:center;padding:10px 0;border-top:1px solid #EDE9E00D">
+  <div style="display:flex;flex-direction:column"><b style="font-size:13px">GPU 0</b><span class="lbl">RTX 3090</span></div>
+  <div style="display:flex;flex-direction:column;gap:6px;min-width:0"><div style="min-width:0;overflow:hidden"><span class="chip" style="background:#A5B1FF1F;color:#A5B1FF;max-width:100%;overflow:hidden;text-overflow:ellipsis"><dc-import name="Icon" n="running" s="12" c="#A5B1FF" hint-size="12px,12px"></dc-import>Study run d8b0501</span></div><div class="bar" style="height:6px"><i style="width:95.83333333333334%;background:#A5B1FF"></i></div>
+    <span class="m lbl" style="font-size:11.5px">23.0 / 24 GB</span></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:14px">100%</span><span class="lbl">util</span></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:13px">71°C</span><span class="lbl">331 W</span></div>
+</div></div>
+  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px"><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">CPU</span><span class="m" style="font-size:13px">38% of 16 cores</span><div class="bar" style="height:4px"><i style="width:38%;background:#A5B1FF"></i></div></div><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">Memory</span><span class="m" style="font-size:13px">52 / 128 GB</span><div class="bar" style="height:4px"><i style="width:41%;background:#A5B1FF"></i></div></div><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">Disk /lab</span><span class="m" style="font-size:13px">1.8 / 3.6 TB</span><div class="bar" style="height:4px"><i style="width:49%;background:#A5B1FF"></i></div></div><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">Heartbeat</span><span class="m" style="font-size:13px">2 s ago</span><div class="bar" style="height:4px"><i style="width:100%;background:#86C9A4"></i></div></div></div>
+  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:10px;border-top:1px solid #EDE9E00D"><span class="lbl" style="margin-right:4px">Accepts</span><span class="chip" style="background:#EDE9E014;color:#B3AEA4">Training</span><span class="chip" style="background:#EDE9E014;color:#B3AEA4">Studies</span><span class="chip" style="background:#EDE9E014;color:#B3AEA4">Simulation · exclusive</span><span style="flex:1"></span><a class="btn sm" href="ComputeMachine.dc.html">Open</a></div>
+</div><div class="card" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;border-color:#A5B1FF55">
+  <div style="display:flex;align-items:flex-start;gap:12px">
+    <span style="display:inline-flex;width:40px;height:40px;border-radius:11px;align-items:center;justify-content:center;background:#201F1D;border:1px solid #EDE9E017"><dc-import name="Icon" n="chip" s="20" c="#B3AEA4" hint-size="20px,20px"></dc-import></span>
+    <div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px"><div style="display:flex;align-items:center;gap:8px"><b style="font-size:15px">RunPod pod</b><span class="chip" style="background:#86C9A424;color:#86C9A4"><dc-import name="Icon" n="dot" s="12" c="#86C9A4" hint-size="12px,12px"></dc-import>Online</span></div>
+      <span class="lbl" style="font-size:12.5px">Cloud GPU pod · SSH tunnel from the Simulation Computer · stops after 30 min idle</span></div>
+    <span class="btn sm ghost" style="padding:0 6px"><dc-import name="Icon" n="more" s="16" hint-size="16px,16px"></dc-import></span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:5px"><span class="fmt">2 × RTX 4090 24 GB</span><span class="fmt">Driver 550.90</span><span class="fmt">CUDA 12.4</span><span class="fmt">batch-runner 0.3</span><span class="fmt">1.38 / h entered</span></div>
+  <div><div style="display:grid;grid-template-columns:96px 1fr 56px 56px;gap:12px;align-items:center;padding:10px 0;border-top:1px solid #EDE9E00D">
+  <div style="display:flex;flex-direction:column"><b style="font-size:13px">GPU 0</b><span class="lbl">RTX 4090</span></div>
+  <div style="display:flex;flex-direction:column;gap:6px;min-width:0"><div style="min-width:0;overflow:hidden"><span class="chip" style="background:#6FC2B21F;color:#6FC2B2;max-width:100%;overflow:hidden;text-overflow:ellipsis"><dc-import name="Icon" n="running" s="12" c="#6FC2B2" hint-size="12px,12px"></dc-import>SmolVLA bank · worker 1</span></div><div class="bar" style="height:6px"><i style="width:61.24999999999999%;background:#6FC2B2"></i></div>
+    <span class="m lbl" style="font-size:11.5px">14.7 / 24 GB</span></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:14px">99%</span><span class="lbl">util</span></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:13px">66°C</span><span class="lbl">402 W</span></div>
+</div><div style="display:grid;grid-template-columns:96px 1fr 56px 56px;gap:12px;align-items:center;padding:10px 0;border-top:1px solid #EDE9E00D">
+  <div style="display:flex;flex-direction:column"><b style="font-size:13px">GPU 1</b><span class="lbl">RTX 4090</span></div>
+  <div style="display:flex;flex-direction:column;gap:6px;min-width:0"><div style="min-width:0;overflow:hidden"><span class="chip" style="background:#6FC2B21F;color:#6FC2B2;max-width:100%;overflow:hidden;text-overflow:ellipsis"><dc-import name="Icon" n="running" s="12" c="#6FC2B2" hint-size="12px,12px"></dc-import>SmolVLA bank · worker 2</span></div><div class="bar" style="height:6px"><i style="width:61.66666666666667%;background:#6FC2B2"></i></div>
+    <span class="m lbl" style="font-size:11.5px">14.8 / 24 GB</span></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:14px">99%</span><span class="lbl">util</span></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:13px">68°C</span><span class="lbl">395 W</span></div>
+</div></div>
+  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px"><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">CPU</span><span class="m" style="font-size:13px">71% of 32 cores</span><div class="bar" style="height:4px"><i style="width:71%;background:#6FC2B2"></i></div></div><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">Memory</span><span class="m" style="font-size:13px">88 / 251 GB</span><div class="bar" style="height:4px"><i style="width:35%;background:#6FC2B2"></i></div></div><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">Disk /</span><span class="m" style="font-size:13px">45% of 1 TB</span><div class="bar" style="height:4px"><i style="width:45%;background:#6FC2B2"></i></div></div><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">Heartbeat</span><span class="m" style="font-size:13px">4 s ago</span><div class="bar" style="height:4px"><i style="width:100%;background:#86C9A4"></i></div></div></div>
+  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:10px;border-top:1px solid #EDE9E00D"><span class="lbl" style="margin-right:4px">Accepts</span><span class="chip" style="background:#EDE9E014;color:#B3AEA4">Batch</span><span class="chip" style="background:#EDE9E014;color:#B3AEA4">Training</span><span style="flex:1"></span><a class="btn sm" href="ComputeMachine.dc.html">Open</a></div>
+</div><div class="card" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;border-color:#EDE9E017">
+  <div style="display:flex;align-items:flex-start;gap:12px">
+    <span style="display:inline-flex;width:40px;height:40px;border-radius:11px;align-items:center;justify-content:center;background:#201F1D;border:1px solid #EDE9E017"><dc-import name="Icon" n="chip" s="20" c="#B3AEA4" hint-size="20px,20px"></dc-import></span>
+    <div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px"><div style="display:flex;align-items:center;gap:8px"><b style="font-size:15px">Onboard Computer</b><span class="chip" style="background:#86C9A424;color:#86C9A4"><dc-import name="Icon" n="dot" s="12" c="#86C9A4" hint-size="12px,12px"></dc-import>Online</span></div>
+      <span class="lbl" style="font-size:12.5px">Jetson AGX Orin 64 GB · owns the physical workcell</span></div>
+    <span class="btn sm ghost" style="padding:0 6px"><dc-import name="Icon" n="more" s="16" hint-size="16px,16px"></dc-import></span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:5px"><span class="fmt">JetPack 6.0</span><span class="fmt">MAXN 60 W</span><span class="fmt">CUDA 12.2</span><span class="fmt">TensorRT 10</span></div>
+  <div><div style="display:grid;grid-template-columns:96px 1fr 56px 56px;gap:12px;align-items:center;padding:10px 0;border-top:1px solid #EDE9E00D">
+  <div style="display:flex;flex-direction:column"><b style="font-size:13px">GPU</b><span class="lbl">Orin iGPU</span></div>
+  <div style="display:flex;flex-direction:column;gap:6px;min-width:0"><div style="min-width:0;overflow:hidden"><span class="chip" style="background:#B3AEA41F;color:#B3AEA4;max-width:100%;overflow:hidden;text-overflow:ellipsis"><dc-import name="Icon" n="signal" s="12" c="#B3AEA4" hint-size="12px,12px"></dc-import>Workcell services</span></div><div class="bar" style="height:6px"><i style="width:35.0%;background:#B3AEA4"></i></div>
+    <span class="m lbl" style="font-size:11.5px">22.4 / 64 GB</span></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:14px">18%</span><span class="lbl">util</span></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end"><span class="m" style="font-size:13px">52°C</span><span class="lbl">31 W</span></div>
+</div></div>
+  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px"><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">CPU</span><span class="m" style="font-size:13px">24% of 12 cores</span><div class="bar" style="height:4px"><i style="width:24%;background:#B3AEA4"></i></div></div><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">Memory</span><span class="m" style="font-size:13px">shared, above</span><div class="bar" style="height:4px"><i style="width:35%;background:#B3AEA4"></i></div></div><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">Disk</span><span class="m" style="font-size:13px">212 / 1000 GB</span><div class="bar" style="height:4px"><i style="width:21%;background:#B3AEA4"></i></div></div><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">Heartbeat</span><span class="m" style="font-size:13px">1 s ago</span><div class="bar" style="height:4px"><i style="width:100%;background:#86C9A4"></i></div></div></div>
+  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:10px;border-top:1px solid #EDE9E00D"><span class="lbl" style="margin-right:4px">Accepts</span><span class="chip" style="background:#EDE9E014;color:#B3AEA4">Edge inference</span><span style="flex:1"></span><a class="btn sm" href="ComputeMachine.dc.html">Open</a></div>
+</div><div class="card" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;border-color:#EDE9E017;opacity:.72">
+  <div style="display:flex;align-items:flex-start;gap:12px">
+    <span style="display:inline-flex;width:40px;height:40px;border-radius:11px;align-items:center;justify-content:center;background:#201F1D;border:1px solid #EDE9E017"><dc-import name="Icon" n="chip" s="20" c="#B3AEA4" hint-size="20px,20px"></dc-import></span>
+    <div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px"><div style="display:flex;align-items:center;gap:8px"><b style="font-size:15px">Bench PC</b><span class="chip" style="background:#EC807924;color:#EC8079"><dc-import name="Icon" n="dot" s="12" c="#EC8079" hint-size="12px,12px"></dc-import>Not answering</span></div>
+      <span class="lbl" style="font-size:12.5px">Workstation · lab network · registered Nov 20</span></div>
+    <span class="btn sm ghost" style="padding:0 6px"><dc-import name="Icon" n="more" s="16" hint-size="16px,16px"></dc-import></span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:5px"><span class="fmt">RTX 4070 Ti 12 GB</span><span class="fmt">Ubuntu 24.04</span><span class="fmt">Driver 560.35</span></div>
+  <div><div style="display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:12px;background:#EC807912;border:1px solid #EC807933"><dc-import name="Icon" n="warn" s="16" c="#EC8079" hint-size="16px,16px"></dc-import><div style="display:flex;flex-direction:column;gap:3px;font-size:13px"><b>The agent has not answered since Nov 29, 10:14</b><span class="lbl">No job was running. New jobs skip this machine until it answers. Check that the machine is on and that dozo-agent is running.</span></div></div></div>
+  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px"><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">CPU</span><span class="m" style="font-size:13px">—</span><div class="bar" style="height:4px"><i style="width:0%;background:#B3AEA4"></i></div></div><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">Memory</span><span class="m" style="font-size:13px">—</span><div class="bar" style="height:4px"><i style="width:0%;background:#B3AEA4"></i></div></div><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">Disk</span><span class="m" style="font-size:13px">—</span><div class="bar" style="height:4px"><i style="width:0%;background:#B3AEA4"></i></div></div><div style="display:flex;flex-direction:column;gap:5px;min-width:0"><span class="lbl">Last contact</span><span class="m" style="font-size:13px">2 d ago</span><div class="bar" style="height:4px"><i style="width:0%;background:#EC8079"></i></div></div></div>
+  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:10px;border-top:1px solid #EDE9E00D"><span class="lbl" style="margin-right:4px">Accepts</span><span class="chip" style="background:#EDE9E014;color:#B3AEA4">Training</span><span class="chip" style="background:#EDE9E014;color:#B3AEA4">Batch</span><span style="flex:1"></span><span class="btn sm"><dc-import name="Icon" n="copy" s="15" hint-size="15px,15px"></dc-import>Copy reconnect command</span><span class="btn sm danger">Remove</span></div>
+</div>
+  <a class="card" href="ComputeAdd.dc.html" style="display:flex;align-items:center;gap:14px;padding:16px 18px;border-style:dashed;border-color:#EDE9E02E;background:transparent;grid-column:1 / -1">
+    <span style="display:inline-flex;width:40px;height:40px;border-radius:12px;align-items:center;justify-content:center;border:1px dashed #A5B1FF"><dc-import name="Icon" n="plus" s="20" c="#A5B1FF" hint-size="20px,20px"></dc-import></span>
+    <div style="flex:1;display:flex;flex-direction:column"><b style="font-size:14px">Add a machine</b><span class="lbl" style="font-size:12.5px">A GPU server or workstation, a cloud pod, or a Jetson. Install the agent with a one-time command, or connect over SSH from the Simulation Computer. DOZO checks the GPUs, driver and disk before any job is placed.</span></div>
+    <span class="btn "><dc-import name="Icon" n="plus" s="15" hint-size="15px,15px"></dc-import>Add a machine</span></a>
+</section></main></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1720}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

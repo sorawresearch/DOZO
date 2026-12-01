@@ -172,6 +172,9 @@ def authorize(handler, path, principal, workspace_id):
     if path == "/api/scenes/worlds" or path.startswith("/api/scenes/worlds/"):
         # WorldStore partitions families by workspace. The handler rechecks all native dependencies.
         return handler.command in ("GET", "HEAD", "POST")
+    if path.startswith("/api/studies/"):
+        # The study store partitions runs by workspace. The handler rechecks every parent run.
+        return handler.command in ("GET", "HEAD", "POST")
     if write and path in CREATE:
         return True
     if path == "/api/sim/telemetry":

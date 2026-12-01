@@ -753,8 +753,8 @@ Open **Simulation → Scene editor**. Start with an empty floor, drag a robot an
 1. Click **New scene** and enter a name. The editor opens a Z-up world with an implicit ground plane. Drag **Table platform** to the floor and **RoArm-M3** onto the table. On a touch screen or keyboard, use the asset's place button and the numeric inspector for precise placement. Drag the background to orbit, scroll to zoom, and use the object list to select a partially hidden item.
 2. Add **Yellow cube**. To add the real NVIDIA carton, choose **White corrugated box** in **Asset library**, download the package if prompted, then place it on the table. Use the transform handles to move, rotate or scale the selection. Translation is in world metres. Rotation is roll, pitch, yaw in degrees. The position anchor is the bottom centre before rotation. The RoArm anchor is its URDF base. The robot stays at unit scale to preserve its joint geometry.
 3. Click **Save scene**. Open an earlier arrangement with **Open scene**. Saving edited placements creates another content-addressed revision. A run stores the selected revision, asset pins, simulator settings and selected robot. You can share the URL after opening a saved version.
-4. Under **Scene simulation**, choose **Isaac Sim → Physics preview → Run simulation**. Watch the latest frame from the native simulator. After completion, open the replay, native scene and report. The editor camera only changes your authoring view. The run camera is calculated from the placed objects and the runtime camera profile.
-5. To record labeled data, choose **Record robot demonstrations**, select the robot and click **Run simulation** again. Choose the default seeded sweep or the yellow cube grasp task. The physics engine measures tool displacement. Other robot instances keep their own bases and home positions. When the recording completes, click **Fine-tune OpenVLA**, then **Open training run**. In **Training → Manage runs**, select that checkpoint and **Run benchmark → Scene Studio · held-out motion** to evaluate its predictions on the original held-out episode. [Training dashboard guide](#chapter-training-benchmarks)
+4. Under **Scene simulation**, choose **Physics engine → Isaac Sim** and **Run → Preview**, then click **Run simulation**. Watch the latest frame from the native simulator. After completion, open the replay, native scene and report. The editor camera only changes your authoring view. The run camera is calculated from the placed objects and the runtime camera profile.
+5. To record labeled data, choose **Run → Demonstrations**, select the robot and click **Run simulation** again. Choose the default seeded sweep or the yellow cube grasp task. The physics engine measures tool displacement. Other robot instances keep their own bases and home positions. When the recording completes, click **Fine-tune OpenVLA**, then **Open training run**. In **Training → Manage runs**, select that checkpoint and **Run benchmark → Scene Studio · held-out motion** to evaluate its predictions on the original held-out episode. [Training dashboard guide](#chapter-training-benchmarks)
 
 This layout reproduces the recorded four-object scene. In the transform inspector, enter the three numbers in X, Y, Z order.
 
@@ -991,8 +991,8 @@ From the source checkout, activate a Python environment with NumPy installed, th
 ## Train and test a checkpoint in the editor
 
 1. Open a saved layout or place a RoArm and props in an empty scene, then **Save scene**. Choose an engine supported by every placed asset. The NVIDIA USD carton used here runs in Isaac.
-2. Under **Scene simulation**, choose **Record robot demonstrations**, the robot and **Run simulation**. When the recording finishes, select it under scene training. Check the training and validation episode/frame counts, click **Fine-tune OpenVLA**, and follow the optimizer step and **Open training run** link. A new revision needs its own demonstration to train from that layout.
-3. Click **Test this checkpoint**, or choose **Test a trained policy**, then choose a **Policy robot** and **Policy checkpoint**. The card shows adapter size, validation errors, data source and checkpoint hash. **Unavailable checkpoints** explains compatibility. A policy trained on another scene can be tested when its action schema is supported.
+2. Under **Scene simulation**, choose **Run → Demonstrations**, the robot and **Run simulation**. When the recording finishes, select it under scene training. Check the training and validation episode/frame counts, click **Fine-tune OpenVLA**, and follow the optimizer step and **Open training run** link. A new revision needs its own demonstration to train from that layout.
+3. Click **Test this checkpoint**, or choose **Run → Policy test**, then choose a **Policy robot** and **Policy checkpoint**. The card shows adapter size, validation errors, data source and checkpoint hash. **Unavailable checkpoints** explains compatibility. A policy trained on another scene can be tested when its action schema is supported.
 4. Click **Run policy test**. The native simulated camera publishes an image before each inference. The browser displays the latest frame and decision number. Model startup can take longer than later decisions. The simulation can advance between browser updates. Open the same link later for the H.264 replay, decision trace, arrays and task score.
 5. For a separate offline comparison select **Training → Run benchmark → Scene Studio · held-out motion**. It evaluates the base and adapted models on identical frames. For a closed-loop trial review actual tool motion and the task verdict in the scene.
 
@@ -1014,6 +1014,8 @@ Place a unit-scale RoArm and a yellow cube in reach on a table or the ground. Se
 
 The final one second of simulation is sampled at every physics step. A passing grasp requires minimum lift of 50 mm above the settled cube centre, bilateral contact on at least 95% of those steps, and zero contacts with the ground or table. An incomplete window has no verdict. The open-jaw control follows the expert trajectory with open fingers and publishes its score and replay without generating training data. Simulator contact measurements belong to this simulated target instance.
 
+Choose **Run → Open-jaw**, then **Run open-jaw control**, to launch the control. Select a grasp policy test or control in **Recorded runs** to see its **Grasp score**: the verdict and the lowest held lift, two-finger contact fraction and table contact steps beside the thresholds pinned in that run's plan. For a completed run, a strip draws the lift and two-finger contact at every physics step of the final hold, rebuilt from the run trace. The strip appears only when it reproduces the recorded minimum lift. The **Open-jaw control** card compares the newest control with the newest grasp demonstration in the scene. **Recorded runs** lists each run with its type, world, verdict, lowest lift and contact fraction.
+
 The `grasp_policy_timeout_s` setting in `configs/simulation/scene-runtime.json` is a positive wall-clock limit in seconds for a closed-loop grasp policy, at least the per-response timeout. The default is 3600. For example, 1800 permits a 30-minute trial and leaves the simulation hold duration unchanged. Physics and render rates, phase lengths in seconds, gripper limits in radians, and success thresholds come from the existing `configs/simulation/grasp.json`. The run plan pins their values.
 
 For a frozen OpenVLA checkpoint and a materialized transfer world, select **Reserve one sealed trial for this checkpoint and world** before launching the native policy run. DOZO compares the layout against the checkpoint's training and validation sources. The reservation pins the run ID, plan, checkpoint and layout before execution. A failure or interruption keeps its slot. Other frozen checkpoints can each run once on that same world for a paired comparison. Ordinary runs are labeled as development evidence. Workspace editors can inspect the scene, so the reservation records a prospective trial and does not establish researcher blinding.
@@ -1033,16 +1035,18 @@ Open **Simulation → Scene editor → World transfer**. Use a workspace editor 
 
 1. In an empty **Scene editor**, open **World transfer → Load example layout**. You will see a RoArm-M3 and a yellow cube on the ground. Give the scene a name and click **Save scene**. To keep an existing scene, start from **New scene**.
 2. Reopen **World transfer**. Under **New experiment**, select **Use simulated capture** and **Create transfer experiment**. Keep the default variants for the first run. This loads an archived MuJoCo RGB image and aligned depth from this exact layout. Its camera pose and target pixel are known in simulation. [Capture provenance](/docs/examples/world-transfer/provenance.txt) · [Original RGB](/docs/examples/world-transfer/rgb.png) · [Capture JSON](/docs/examples/world-transfer/capture.json)
-3. In **Worlds**, choose **reference → Open scene & demonstrations**. Select the physics engine, then **Run simulation**. Watch the live frame while it runs. When the run completes, check the replay and hold measurements. Return to **World transfer → Worlds**, select an accepted variant, click **Save as scene revision**, then record its demonstrations in the same way.
+3. In **Worlds**, select the **reference** card and click **Open scene**. Under **Scene simulation**, choose the physics engine and **Run → Demonstrations**, then **Run simulation**. Watch the live frame while it runs. When the run completes, check the replay and hold measurements. Return to **World transfer → Worlds**, select an accepted variant card, click **Save as scene revision**, then record its demonstrations in the same way.
 4. Open **World transfer → Training**. Add the reference recording to **Training** and the variant recording to **Validation**. Pick a recipe, GPU and wall time. Click **Train OpenVLA on selected worlds**. Reopen this tab to find the training run, curves and checkpoint through **Training runs for this experiment**.
-5. Choose a third, unused accepted layout in **Worlds**. Save its scene revision if needed and click **Test a checkpoint**. Choose the checkpoint from step 4, check **Reserve one sealed trial for this checkpoint and world**, then click **Run policy test**. In **Evaluation & handover**, select the finished run, click **Record simulation evaluation**, then **View run and replay**. A completed run may report **Failed**. That result stays in the record and explains why handover is unavailable.
+5. Choose a third, unused accepted layout card in **Worlds**. Save its scene revision if needed and click **Test a checkpoint**. Choose the checkpoint from step 4, check **Reserve one sealed trial for this checkpoint and world**, then click **Run policy test**. In **Evaluation & handover**, select the finished run, click **Record simulation evaluation**, then **View run and replay**. A completed run may report **Failed**. That result stays in the record and explains why handover is unavailable.
+
+World transfer is one dialog with four steps: **Capture**, **Worlds**, **Training** and **Evaluation & handover**. Each step in the bar shows whether it is done and a one-line status, for example the accepted world count or the split of the newest training run. In **Worlds**, every card draws a schematic top view of the reference scene: the support, other fixtures, the arm base, the camera when the capture includes `base_from_color`, and the cube at its offset. Footprints use each object's yaw only. A rejected card is dimmed and names its failed checks. The chip shows how the world is used. **Train** and **Validation** come from the newest training run that names this experiment. **Held out · sealed** means a sealed trial is reserved on the world. **Unassigned** means no training run or reservation uses it yet. Select a card to see its seed, XY offset, physics and each check in the side panel, with **Test a checkpoint** and **Open scene**. **Evaluation & handover** places the simulation evaluation beside the physical handover. Its **Evidence chain** marks which links of capture, world, checkpoint, trial, evaluation, handover and physical assessment are recorded.
 
 The example uses a robot at the origin and a cube at XYZ [0.255, 0, 0.0001] m, with ground support, zero rotation and unit scale for both. Select **Use my own capture** to work with another layout. A complete simulated run gives you one observation, separate training and validation inputs, a frozen checkpoint, and a held-out native replay. Training curves measure prediction on demonstrations. The held-out run measures grasp performance.
 
 ## Start from an observation
 
 1. Save a scene containing the RoArm-M3, the yellow cube, and its support. Use real dimensions in metres. Select the actual robot and target instances, even when the scene contains two identical arms. Register their geometry in the scene yourself.
-2. In **World transfer → New experiment**, choose the saved robot, cube and support, then select the capture metadata JSON and the matching rectified RGB PNG. The example below describes a simulated 640 × 480 image. Substitute the original timestamp, camera instance, intrinsics and observation origin for your recording. After creation, the **Capture** tab displays the archived observation.
+2. In **World transfer → New experiment**, choose the saved robot, cube and support, then select the capture metadata JSON and the matching rectified RGB PNG. The example below describes a simulated 640 × 480 image. Substitute the original timestamp, camera instance, intrinsics and observation origin for your recording. After creation, the **Capture** step displays the archived observation and its facts.
 3. To check a measured surface, also provide the aligned 16-bit depth PNG, its metres per count, an annotated pixel on the target, the robot instance ID, a calibration ID and the rigid color-optical-to-base transform. The selected pixel measures a point on the visible surface. Save the experiment to see its distance to the authored box surface. An RGB-only observation remains available as an image reference.
 4. In **Worlds**, inspect the reference and the seeded XY variants. A rejected layout retains its reasons. Select an accepted variant and save it as a scene before recording. Both engines use the capture projection when they can resolve the camera pose in the scene. Measured captures require camera extrinsics and the base registration described below. Otherwise the native scene camera supplies simulated images.
 
@@ -1073,10 +1077,10 @@ Collect corresponding points in both frames with a surveyed fixture. Do not gene
 
 ## Record, train and evaluate
 
-1. Open a world from the experiment and choose **Record robot demonstrations**. Run Isaac Sim or MuJoCo and inspect the contact measurements and replay. Run the open-jaw control on the same layout to check that a missed grasp is scored as a failure.
+1. Open a world from the experiment and choose **Run → Demonstrations**. Run Isaac Sim or MuJoCo and inspect the contact measurements and replay. Choose **Run → Open-jaw** and **Run open-jaw control** on the same layout to check that a missed grasp is scored as a failure. The **Open-jaw control** card compares it with the newest expert demonstration.
 2. In **World transfer → Training**, add recordings from different worlds. Select an entire world for training and another for validation. Equivalent layouts and duplicate episodes cannot cross splits. The manifest identifies the original scene, run, episode, digest and sampling partition. `within_capture` means the two partitions share at least one original image. `disjoint_capture_images` establishes separation by image digest only.
 3. Select **OpenVLA 7B · World transfer LoRA**, the GPU and the training budget. Follow the training run to its checkpoint. The default research profile samples up to 24 frames per training episode and 12 per validation episode, with 100 optimizer steps and one gradient accumulation step. The four-step Scene Studio profile is also available for wiring tests. See the [world training profile](https://github.com/ray-ruisun/DOZO/blob/main/configs/robot_learning/policies/vla/openvla/world-finetune.json).
-4. Open a third world and select **Test a trained policy**. Choose the checkpoint and reserve its sealed trial before launch. The run pins the source geometry, trial plan, checkpoint and world. A failed or interrupted launch consumes the reservation. Editors can inspect the scene, so this is a prospective evaluation with an inspectable layout.
+4. Open a third world and select **Run → Policy test**. Choose the checkpoint and reserve its sealed trial before launch. The run pins the source geometry, trial plan, checkpoint and world. A failed or interrupted launch consumes the reservation. Editors can inspect the scene, so this is a prospective evaluation with an inspectable layout.
 5. In **Evaluation & handover**, record the native result and reopen its replay, measurements and checkpoint reference. The last second must contain at least 50 mm of lift at every physics step, bilateral finger contact for at least 95% of the steps and zero support contacts. An incomplete window cannot establish a pass. Retain the runs that failed when computing success rates.
 
 The simulator expert uses object state. OpenVLA receives the pre-action RGB image and the instruction. An episode pairs RGB `[T,H,W,3]` with TCP actions `[T,7]`. The first three values specify world-frame translation in metres, the next three rotation increments in radians and the last value the binary jaw command. Physical feedback contains six measured joints. [Scene Studio manual](#chapter-scene-studio)
@@ -1516,6 +1520,23 @@ The research gateway reads `configs/project/hardware-library.json` when it first
 
 Packages are stored in `var/dozo/hardware/packages/<sha256>` and source file listings, cached per commit, in `var/dozo/hardware/sources`. Library entries live in the accounts database next to the hardware registry. [Using the library](https://github.com/ray-ruisun/DOZO/blob/main/docs/handbook/workcell.en.md#keep-a-hardware-library)
 
+<a id="compute-settings"></a>
+
+## Compute settings
+
+The research gateway reads `configs/project/compute.json` when Compute is first opened. Restart the gateway to apply a change. Registered machines, their keys and rules are kept in `var/dozo/compute/registry.sqlite3`; changing a setting keeps them. [Monitor compute and add machines](https://github.com/ray-ruisun/DOZO/blob/main/docs/compute.en.md)
+
+| Parameters | Defaults and example |
+| --- | --- |
+| `heartbeat_s` | Seconds between agent reports and Simulation Computer readings. Default 2. Agents read the value from each reply, so a change reaches them without reinstalling. |
+| `offline_after_s` | Seconds without a report before a machine shows **Not answering**. Default 60. |
+| `join_code_ttl_s` | Lifetime of a join code in seconds. Default 900 (15 minutes). A code works once. |
+| `history_minutes` | Per-minute history kept in memory for each machine. Default 1440 (one day). |
+| `max_machines`, `max_request_bytes`, `max_processes` | At most 32 registered machines, 65 536 bytes per agent request and 64 GPU processes per report. |
+| `recent_jobs_h` | Hours a finished job stays in **Queue**. Default 24. |
+| `local_disks` | Paths whose disk use the Simulation Computer reports, for example `["/", "/lab"]`. |
+| `kinds`, `accepts` | The machine kinds and kinds of work offered in **Add a machine**. |
+
 <a id="arena-import-settings"></a>
 
 ## Arena import settings
@@ -1590,6 +1611,31 @@ Read `GET /api/research/config`, review the desired inputs and copy `revision` i
 Each newly published dataset or submitted job records the configuration revision. Read `GET /api/research/config/<revision>` for its original settings. These snapshots are verified by SHA-256 and stored below `/opt/dozo/current/var/dozo/config/research/`. Include `var/dozo/config`, `var/dozo/datasets` and `var/dozo/training` together in a consistent backup. Records created before this feature have no configuration revision. Their original dataset splits, job parameters and checkpoint bytes remain available.
 
 [Data and training operations](#chapter-data-training) · [Chinese configuration reference](https://github.com/ray-ruisun/DOZO/blob/main/docs/research-config.zh-CN.md)
+
+## Registered studies
+
+`configs/robot_learning/studies.json` lists the studies the **Studies** page can run and the limits that apply to every run. It is a release-owned file. Edit it in the source tree and deploy it with the code that contains the study module. The service reads the file again when it changes and gives it a new revision, the SHA-256 of its canonical JSON. Browsers and API clients send that revision in `X-Dozo-Study-Config` with every start or cancel. A malformed file makes the study routes return an error until it is corrected. The [study guide](https://github.com/ray-ruisun/DOZO/blob/main/docs/studies.en.md) describes the page, the recipe process and the report.
+
+A run keeps the registry revision, the digest of its study entry and the limits it was admitted under. Changing or removing an entry leaves existing runs readable and their pinned files downloadable. A parent run from an earlier revision can still be chosen while its study ID and phase ID exist.
+
+| Field | Unit and range | Shipped value | Effect |
+| --- | --- | --- | --- |
+| `schema_version` | `1` | `1` | Registry format understood by the installed service. |
+| `limits.max_active_runs_per_study` | Runs, at least 1 | `1` | Queued or running runs of one study allowed in one workspace. A further start returns a conflict. |
+| `limits.run_timeout_s` | Seconds, at least 1 | `86400` | Wall-time limit from admission. The supervisor stops the recipe and records `timeout`. For example, `7200` stops a run after two hours. |
+| `limits.max_request_bytes` | Bytes, at least 1 | `65536` | Largest accepted start request body. |
+| `limits.max_report_bytes` | Bytes, at least 1 | `4194304` | Largest `report.json` that is validated and shown. A larger report fails the run with `invalid_report`. |
+| `limits.max_artifact_files` | Files, at least 1 | `512` | Most files one run may leave in its folder. More files fail the run. |
+| `limits.max_string_chars` | Characters, at least 1 | `256` | Longest accepted value of a `string` parameter. |
+| `limits.log_tail_bytes` | Bytes, at least 1 | `16384` | Size of the log excerpt returned with a run. The full log stays downloadable. |
+| `studies[].id` | Lowercase slug, 1 to 48 characters | — | Stable identifier stored in every run. Keep it when editing an entry. |
+| `studies[].title`, `description` | Text, up to 120 and 1200 characters | — | Shown on the page. |
+| `studies[].module` | Dotted Python module path | — | Module with a `__main__` entry, importable by the study interpreter. |
+| `studies[].needs_gpu` | `true` or `false` | — | `true` reserves the research GPU for the run and exposes one card. `false` hides every card from the recipe. |
+| `studies[].phases[]` | `id`, `title`, `description`, `requires` | — | Run order. `requires` lists earlier phase IDs whose completed run must be chosen as a parent. |
+| `studies[].parameters[]` | `name`, `type`, `default`, `doc`, optional `unit` and `phases` | — | One form field. `type` is `int`, `float`, `string` or `choice`. Numbers need `min` and `max`. A choice needs `choices`. `phases` restricts the field to the listed phases. Omit it to offer the field in every phase. |
+
+For example, `{"name": "histories", "type": "int", "default": 32, "min": 1, "max": 512, "unit": "histories", "doc": "Independent supervisor histories.", "phases": ["sealed"]}` offers a whole number from 1 to 512 on the sealed phase only and prefills 32. The shipped registry has an empty `studies` list.
 
 
 ---

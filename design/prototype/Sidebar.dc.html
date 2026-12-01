@@ -56,7 +56,8 @@ body{margin:0}
   <div style="display: flex; flex-direction: column; gap: 8px">
     <div style="border: 1px solid #EDE9E017; border-radius: 12px; background: #181716; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; line-height: 16px">
       <div style="display: flex; align-items: center; gap: 8px"><span style="width: 7px; height: 7px; border-radius: 999px; background: #86C9A4; flex: none"></span><span style="flex: 1 1 0; color: #EDE9E0">Onboard Computer</span><span style="font-family: 'JetBrains Mono', Menlo, monospace; color: #8E8980">4/4</span></div>
-      <div style="display: flex; align-items: center; gap: 8px"><span style="width: 7px; height: 7px; border-radius: 999px; background: #86C9A4; flex: none"></span><span style="flex: 1 1 0; color: #EDE9E0">Simulation Computer</span><span style="font-family: 'JetBrains Mono', Menlo, monospace; color: #8E8980">GPU ready</span></div>
+      <div style="display: flex; align-items: center; gap: 8px"><span style="width: 7px; height: 7px; border-radius: 999px; background: #86C9A4; flex: none"></span><span style="flex: 1 1 0; color: #EDE9E0">Simulation Computer</span><span style="font-family: 'JetBrains Mono', Menlo, monospace; color: #8E8980">GPU busy</span></div>
+      <div style="display: flex; align-items: center; gap: 8px"><span style="width: 7px; height: 7px; border-radius: 999px; background: #86C9A4; flex: none"></span><span style="flex: 1 1 0; color: #EDE9E0">Compute</span><span style="font-family: 'JetBrains Mono', Menlo, monospace; color: #8E8980">3/3 GPUs</span></div>
     </div>
     <a href="Settings.dc.html" style="height: 36px; border-radius: 10px; display: flex; align-items: center; gap: 10px; padding: 0 10px; text-decoration: none; font-weight: 500; background: {{ setBg }}; color: {{ setFg }}">
       <dc-import name="Icon" n="sliders" s="18" hint-size="18px,18px"></dc-import>
@@ -70,7 +71,7 @@ body{margin:0}
   </div>
 </nav>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","default":"training","options":["ra","spatial","depth","hardware","simulation","runs","data","annotate","augment","training","metrics","jobs","benchmarks","compare","arena","models","settings"]},"$preview":{"width":248,"height":1138}}'>
+<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","default":"training","options":["ra","spatial","depth","hardware","simulation","studio","runs","studies","compute","data","annotate","augment","training","metrics","jobs","benchmarks","compare","arena","models","settings"]},"$preview":{"width":248,"height":1316}}'>
 class Component extends DCLogic {
   renderVals() {
     var active = this.props.active || 'training';
@@ -91,6 +92,8 @@ class Component extends DCLogic {
         ] },
         { title: 'Experiments', items: [
           mk('simulation', 'Simulation', 'sim', 'Simulation.dc.html', '1'),
+          mk('studio', 'Scene Studio', 'world', 'SceneSim.dc.html'),
+          mk('studies', 'Studies', 'flow', 'Studies.dc.html', '1'),
           mk('runs', 'Run history', 'history', 'Runs.dc.html')
         ] },
         { title: 'Data', items: [
@@ -102,6 +105,9 @@ class Component extends DCLogic {
           mk('training', 'Overview', 'curve', 'Training.dc.html'),
           mk('metrics', 'Metrics', 'bars', 'Metrics.dc.html'),
           mk('jobs', 'Manage runs', 'queue', 'Job.dc.html', '2')
+        ] },
+        { title: 'Platform', items: [
+          mk('compute', 'Compute', 'chip', 'ComputeMachines.dc.html', '3')
         ] },
         { title: 'Evaluation', items: [
           mk('benchmarks', 'Benchmarks', 'gauge', 'Benchmarks.dc.html'),

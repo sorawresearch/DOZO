@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "limits": {
+    "max_active_runs_per_study": 1,
+    "run_timeout_s": 86400,
+    "max_request_bytes": 65536,
+    "max_report_bytes": 4194304,
+    "max_artifact_files": 512,
+    "max_string_chars": 256,
+    "log_tail_bytes": 16384
+  },
+  "studies": []
+}

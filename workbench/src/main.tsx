@@ -34,6 +34,8 @@ const TrainingWorkspace = React.lazy(() => import("./research/TrainingWorkspace"
 const SimulationPage = React.lazy(() => import("./simulation/SimulationPage"));
 const RunHistoryPage = React.lazy(() => import("./research/recordings/RunHistoryPage"));
 const BenchmarksPage = React.lazy(() => import("./research/eval/BenchmarksPage"));
+const StudiesPage = React.lazy(() => import("./research/studies/StudiesPage"));
+const ComputePage = React.lazy(() => import("./compute/ComputePage"));
 const ComparePage = React.lazy(() => import("./research/eval/ComparePage"));
 const CheckpointsPage = React.lazy(() => import("./research/eval/CheckpointsPage"));
 const ArenaPage = React.lazy(() => import("./research/arena/ArenaPage"));
@@ -1267,6 +1269,8 @@ const researchPages: Partial<Record<RouteId, React.ComponentType>> = {
   integrations: IntegrationsPage,
   simulation: SimulationPage,
   runs: RunHistoryPage,
+  studies: StudiesPage,
+  compute: ComputePage,
   data: DataWorkspace,
   annotation: AnnotationWorkspace,
   augmentation: AugmentationWorkspace,

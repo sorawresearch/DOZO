@@ -270,6 +270,14 @@ def publish_files(candidate, overlay, record, previous):
         directory.chmod(0o755)
 
 
+def uv_command():
+    """uv manages every Python environment of the release. A non-interactive SSH PATH often lacks ~/.local/bin."""
+    for candidate in (os.environ.get("DOZO_UV"), shutil.which("uv"), str(Path.home() / ".local/bin/uv")):
+        if candidate and os.access(candidate, os.X_OK):
+            return candidate
+    raise RuntimeError("Install uv for the service account (https://docs.astral.sh/uv/) or set DOZO_UV.")
+
+
 def prepare_research(candidate, release_id, record):
     python = candidate / "runtime/.venv/bin/python"
     if not python.is_file():
@@ -280,8 +288,9 @@ def prepare_research(candidate, release_id, record):
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1"}
     if ADAPTER_INSTALLER in record:
         check_bundled_adapter(candidate, candidate, verify_only=False)
-    subprocess.run([python, "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
-                    "-r", candidate / "deploy/access-requirements.txt"], check=True, stdout=sys.stderr, env=env)
+    subprocess.run([uv_command(), "pip", "install", "--quiet", "--python", python,
+                    "-r", candidate / "deploy/access-requirements.txt"], check=True, stdout=sys.stderr,
+                   env={**env, "UV_NO_CONFIG": "1"})
     subprocess.run([python, candidate / "deploy/accounts.py", "--root", candidate, "provision-admin", "admin"],
                    check=True, stdout=sys.stderr, env=env)
     tls = "deploy/provision_gateway_tls.py"

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Register a study</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;font:500 11.5px/1 Figtree,sans-serif;white-space:nowrap}
+.fmt{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:6px;font:500 10.5px/1 'JetBrains Mono',monospace;color:#B3AEA4;background:#EDE9E00F;border:1px solid #EDE9E017;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:11px}
+.seg>*{height:28px;padding:0 10px;border-radius:8px;color:#B3AEA4;font:500 12.5px/28px Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.seg>.on{background:#292826;color:#EDE9E0}
+.btn{height:34px;padding:0 13px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.btn.sm{height:28px;padding:0 10px;font-size:12.5px;border-radius:9px}
+.btn.ghost{background:transparent}
+.btn.pri{border:0;background:#EDE9E0;color:#151412;font-weight:600}
+.btn.danger{background:transparent;border-color:#EC807966;color:#EC8079}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{text-align:left;font:500 11.5px/16px Figtree,sans-serif;color:#8E8980;padding:9px 12px;border-bottom:1px solid #EDE9E017;white-space:nowrap}
+.tbl td{padding:10px 12px;border-bottom:1px solid #EDE9E00D;vertical-align:middle}
+.tbl tr.sel td{background:#A5B1FF0D}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:99px;background:#EDE9E014;overflow:hidden;display:flex}
+.bar>i{display:block;height:100%}
+.tab{height:46px;display:inline-flex;align-items:center;gap:9px;font:500 15px/1 Figtree,sans-serif;border-bottom:2px solid transparent;white-space:nowrap}
+.field{display:flex;flex-direction:column;gap:6px}
+.field>span:first-child{font-size:12.5px;color:#B3AEA4;font-weight:500}
+.input{height:36px;border:1px solid #EDE9E02E;border-radius:10px;background:#100F0E;display:flex;align-items:center;gap:8px;padding:0 11px;font-size:13.5px;color:#EDE9E0}
+.sec{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8E8980}
+.dot{width:7px;height:7px;border-radius:99px;flex:none;display:inline-block}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:7px 0;border-top:1px solid #EDE9E00D}
+.kv>span:first-child{color:#8E8980}
+
+.dim{position:absolute;inset:0;background:#0B0A09B8}
+.dlg{position:relative;background:#181716;border:1px solid #EDE9E02E;border-radius:18px;box-shadow:0 24px 80px #000A;display:flex;flex-direction:column}
+.dlg-h{display:flex;gap:12px;align-items:flex-start;padding:18px 20px;border-bottom:1px solid #EDE9E017}
+.dlg-b{padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+.dlg-f{display:flex;justify-content:flex-end;gap:8px;padding:14px 20px;border-top:1px solid #EDE9E017}
+.code{font:12px/19px 'JetBrains Mono',monospace;background:#100F0E;border:1px solid #EDE9E017;border-radius:10px;padding:10px 12px;color:#D8D3C8;white-space:pre-wrap;word-break:break-all}
+.code .c{color:#8E8980}
+.step{display:flex;gap:12px;align-items:flex-start}
+.dot{flex:none;width:24px;height:24px;border-radius:99px;display:inline-flex;align-items:center;justify-content:center;font:600 12px 'JetBrains Mono',monospace;border:1.5px solid #EDE9E02E;color:#8E8980}
+.dot.done{background:#86C9A4;border-color:#86C9A4;color:#151412}
+.dot.now{background:#A5B1FF;border-color:#A5B1FF;color:#151412}
+.input{height:34px;border:1px solid #EDE9E02E;border-radius:10px;background:#100F0E;color:#EDE9E0;padding:0 10px;display:flex;align-items:center;font-size:13px}
+.radio{display:flex;gap:10px;align-items:center;padding:9px 11px;border:1px solid #EDE9E017;border-radius:10px}
+.radio.on{border-color:#A5B1FF88;background:#A5B1FF14}
+.radio .o{flex:none;width:14px;height:14px;border-radius:99px;border:1.5px solid #8E8980}
+.radio.on .o{border:4px solid #A5B1FF}
+.radio.off{opacity:.5}
+.gt{display:grid;font-size:13px}
+.gt>div{padding:9px 12px;border-bottom:1px solid #EDE9E00D;display:flex;align-items:center;gap:6px;min-width:0}
+.gt>.h{font:500 11.5px/16px Figtree,sans-serif;color:#8E8980;border-bottom-color:#EDE9E017}
+.gt>.sel{background:#A5B1FF0D}
+.note{display:flex;gap:10px;padding:10px 12px;border-radius:10px;font-size:12.5px;line-height:18px}
+.k{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8E8980}
+</style>
+</helmet>
+<div style="position:relative;display:flex;min-height:100vh;background:#100F0E;color:#EDE9E0;font-family:Figtree,'PingFang SC',system-ui,sans-serif;font-size:14px;line-height:20px"><div style="flex:0 0 248px;background:#141312;border-right:1px solid #EDE9E017"><dc-import name="Sidebar" active="studies" hint-size="248px,1138px"></dc-import></div><main style="flex:1 1 0;min-width:0;padding:0 32px 48px;display:flex;flex-direction:column;gap:18px"><header style="border-bottom:1px solid #EDE9E017;display:flex;flex-direction:column;gap:4px;padding-top:16px"><div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px"><span style="display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#2A2E4E,#1E2038);box-shadow:inset 0 0 0 1px #A5B1FF33"><dc-import name="Icon" n="flow" s="22" c="#A5B1FF" hint-size="22px,22px"></dc-import></span><div style="display:flex;flex-direction:column;min-width:0;flex:1 1 360px"><h1 style="margin:0;font-size:22px;line-height:28px;font-weight:600">Studies</h1><span style="font-size:13px;line-height:18px;color:#8E8980">Recipes run in ordered phases. Each run keeps its parameters, parents, code revision and file digests.</span></div><span class="btn pri"><dc-import name="Icon" n="plus" s="15" c="#151412" w="2" hint-size="15px,15px"></dc-import>Register a study</span></div><nav style="display:flex;gap:26px;margin-top:6px"><span class="tab" style="color:#8E8980;border-bottom-color:transparent"><dc-import name="Icon" n="flow" s="18" c="#8E8980" hint-size="18px,18px"></dc-import>Phases<span class="m" style="display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font-size:11px;font-weight:600;background:#EDE9E014;color:#B3AEA4">3</span></span><span class="tab" style="color:#8E8980;border-bottom-color:transparent"><dc-import name="Icon" n="history" s="18" c="#8E8980" hint-size="18px,18px"></dc-import>All runs<span class="m" style="display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font-size:11px;font-weight:600;background:#EDE9E014;color:#B3AEA4">27</span></span><span class="tab" style="color:#EDE9E0;border-bottom-color:#A5B1FF"><dc-import name="Icon" n="file" s="18" c="#A5B1FF" hint-size="18px,18px"></dc-import>Registry<span class="m" style="display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font-size:11px;font-weight:600;background:#EDE9E014;color:#B3AEA4">4</span></span></nav></header><div style="display:grid;grid-template-columns:minmax(0,1fr) 560px;gap:16px;align-items:start"><section class="card" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;"><div style="display:flex;flex-direction:column;gap:8px;min-width:0;"><div style="display:flex;flex-direction:column;gap:2px"><b style="font-size:15px">Registered studies</b><span class="lbl">Release studies ship with DOZO and are read-only. Workspace studies are versioned here.</span></div><div class="gt" style="grid-template-columns:1fr 150px 110px"><div class="h">Study</div><div class="h">Source</div><div class="h">Needs</div><div class="sel"><div style="display:flex;flex-direction:column;gap:2px;min-width:0;"><b>Grasp reuse study</b><span class="m lbl" style="font-size:11.5px">vision.grasp_reuse.study</span></div></div><div class="sel"><div style="display:flex;flex-direction:column;gap:4px;min-width:0;"><span class="chip" style="background:#A5B1FF1F;color:#A5B1FF">Workspace · r3</span><span class="lbl">alice · Nov 28</span></div></div><div class="sel"><span class="chip" style="background:#EDE9E014;color:#B3AEA4">GPU · 18 GB</span></div><div><div style="display:flex;flex-direction:column;gap:2px;min-width:0;"><b>Two-arm coin flip</b><span class="m lbl" style="font-size:11.5px">dozo.studies.coin_flip</span></div></div><div><div style="display:flex;flex-direction:column;gap:4px;min-width:0;"><span class="chip" style="background:#EDE9E014;color:#B3AEA4"><dc-import name="Icon" n="lock" s="12" c="#B3AEA4" hint-size="12px,12px"></dc-import>Release</span><span class="lbl">release 25c6af4</span></div></div><div><span class="chip" style="background:#EDE9E014;color:#B3AEA4">CPU</span></div><div><div style="display:flex;flex-direction:column;gap:2px;min-width:0;"><b>Lift threshold sweep</b><span class="m lbl" style="font-size:11.5px">vision.lift.threshold</span></div></div><div><div style="display:flex;flex-direction:column;gap:4px;min-width:0;"><span class="chip" style="background:#A5B1FF1F;color:#A5B1FF">Workspace · r1</span><span class="lbl">ben · Dec 1</span></div></div><div><span class="chip" style="background:#EDE9E014;color:#B3AEA4">CPU</span></div></div></div></section><section class="card" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;"><div style="display:flex;flex-direction:column;gap:12px;min-width:0;"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><div style="display:flex;flex-direction:column;gap:2px"><b style="font-size:15px">Grasp reuse study</b><span class="lbl">Workspace study · editing revision r3 → r4</span></div><span style="flex:1"></span><span class="chip" style="background:#EDE9E014;color:#B3AEA4"><dc-import name="Icon" n="user" s="12" c="#B3AEA4" hint-size="12px,12px"></dc-import>Editor</span></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><label class="field"><span>Recipe module</span><div class="input m">vision.grasp_reuse.study</div></label><label class="field"><span>Title</span><div class="input">Grasp reuse study</div></label></div><label class="field"><span>Description</span><div class="input" style="height:56px;align-items:flex-start;padding-top:8px">Lift a hidden target and regrasp failed lifts within four target executions.</div></label><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><div class="radio on" style="flex:1"><span class="o"></span>GPU study</div><div class="radio" style="flex:1"><span class="o"></span>CPU study · GPU hidden</div><label class="field" style="width:200px"><span>GPU memory needed</span><div class="input m">18 GB</div></label></div><span class="k">Phases · each may require earlier phases</span><div class="gt" style="grid-template-columns:110px 1fr 120px 30px"><div class="h">ID</div><div class="h">Title</div><div class="h">Requires</div><div class="h"></div><div><span class="m">pilot</span></div><div>Pilot</div><div><span class="lbl">—</span></div><div><dc-import name="Icon" n="more" s="14" c="#8E8980" hint-size="14px,14px"></dc-import></div><div><span class="m">dev</span></div><div>Development</div><div><span class="chip" style="background:#EDE9E014;color:#B3AEA4">pilot</span></div><div><dc-import name="Icon" n="more" s="14" c="#8E8980" hint-size="14px,14px"></dc-import></div><div><span class="m">confirm</span></div><div>Confirmation</div><div><span class="chip" style="background:#EDE9E014;color:#B3AEA4">dev</span></div><div><dc-import name="Icon" n="more" s="14" c="#8E8980" hint-size="14px,14px"></dc-import></div></div><span class="k">Parameters</span><div class="gt" style="grid-template-columns:110px 70px 80px 120px 80px 1fr"><div class="h">Name</div><div class="h">Type</div><div class="h">Default</div><div class="h">Range</div><div class="h">Unit</div><div class="h">Phases</div><div><span class="m">seed</span></div><div>int</div><div><span class="m">7</span></div><div><span class="m">0 – 1000000</span></div><div></div><div>all</div><div><span class="m">episodes</span></div><div>int</div><div><span class="m">64</span></div><div><span class="m">1 – 4096</span></div><div>episodes</div><div>all</div><div><span class="m">lift_mm</span></div><div>float</div><div><span class="m">20</span></div><div><span class="m">5 – 80</span></div><div>mm</div><div>pilot, dev</div></div><span class="k">Checks</span><div style="display:flex;flex-direction:column;gap:7px;min-width:0;"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><dc-import name="Icon" n="ok" s="15" c="#86C9A4" hint-size="15px,15px"></dc-import><span>Module imports on the Simulation Computer</span><span style="flex:1"></span><span class="lbl m">uv env 3.12</span></div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><dc-import name="Icon" n="ok" s="15" c="#86C9A4" hint-size="15px,15px"></dc-import><span>Entry point accepts <span class="m">--phase --out --request</span></span></div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><dc-import name="Icon" n="ok" s="15" c="#86C9A4" hint-size="15px,15px"></dc-import><span>RTX 4090 pod · dependencies ready</span></div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><dc-import name="Icon" n="warn" s="15" c="#E0B865" hint-size="15px,15px"></dc-import><span>Lab bench 3090 · missing <span class="m">torch==2.6.0</span></span><span style="flex:1"></span><span class="btn sm">Show uv command</span></div></div><div class="note" style="background:#A5B1FF1F;border:1px solid #A5B1FF33"><dc-import name="Icon" n="lock" s="15" c="#A5B1FF" hint-size="15px,15px"></dc-import><span>Saving creates <b>revision r4</b>. Every run pins the revision it used, so earlier runs keep r3 and stay reproducible. Viewers can read studies; editors register and revise them.</span></div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><span style="flex:1"></span><span class="btn">Cancel</span><span class="btn"><dc-import name="Icon" n="check" s="15" c="#EDE9E0" hint-size="15px,15px"></dc-import>Validate</span><span class="btn pri">Save revision r4</span></div></div></section></div></main></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

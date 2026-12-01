@@ -160,8 +160,9 @@ export async function scenePolicyWorkflow(browser, origin, sceneUrl) {
       r.fulfill({ json: { ...trainer, history: [{ step, train_loss: 1 / step }] } }),
     );
     await page.goto(sceneUrl);
-    const experiment = page.getByRole("combobox", { name: "Experiment", exact: true });
-    await choose(experiment, "policy");
+    const runType = page.getByRole("group", { name: "Run type" });
+    await runType.getByRole("button", { name: "Policy test", exact: true }).click();
+    assert.equal(await runType.getByRole("button", { name: "Policy test", exact: true }).getAttribute("aria-pressed"), "true");
     const picker = page.getByRole("combobox", { name: "Policy checkpoint", exact: true });
     assert.deepEqual(
       (await choices(picker)).map((x) => x.value),
@@ -184,7 +185,7 @@ export async function scenePolicyWorkflow(browser, origin, sceneUrl) {
       await scores.getByText(value, { exact: true }).waitFor();
     await page.getByText("Unavailable checkpoints (1)").click();
     await page.getByText("Different action coordinates.", { exact: false }).waitFor();
-    await choose(page.getByRole("combobox", { name: "Physics engine" }), "mujoco");
+    await page.getByRole("group", { name: "Physics engine" }).getByRole("button", { name: "MuJoCo", exact: true }).click();
     await btn("Run policy test").click();
     await page.waitForURL((u) => u.searchParams.get("sceneRun") === testId);
     assert.deepEqual(calls[0], {

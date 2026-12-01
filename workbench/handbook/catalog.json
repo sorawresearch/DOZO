@@ -112,6 +112,26 @@
     "publicSections": "all"
   },
   {
+    "slug": "studies",
+    "guide": "studies",
+    "group": "experiments",
+    "title": "Run a registered study",
+    "routes": [
+      "studies"
+    ],
+    "publicSections": "all"
+  },
+  {
+    "slug": "compute",
+    "guide": "compute",
+    "group": "tools",
+    "title": "Monitor compute and add machines",
+    "routes": [
+      "compute"
+    ],
+    "publicSections": "all"
+  },
+  {
     "slug": "datasets",
     "guide": "handbook/datasets",
     "group": "models",

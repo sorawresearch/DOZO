@@ -9,8 +9,8 @@
 1. 点 **New scene**，输入名称。场景采用 Z 轴向上的世界坐标系，默认有地面。将 **Table platform** 拖到地面，再把 **RoArm-M3** 拖到桌面。触屏或键盘可直接使用资产的放置按钮，在右侧输入精确坐标。拖动空白区域环绕观察，滚轮缩放，互相遮挡的物体可从对象列表选中。
 2. 放入 **Yellow cube**。要使用 NVIDIA 的真实纸箱，在 **Asset library** 选 **White corrugated box**，如有提示，先下载，再拖到桌面。通过移动、旋转、缩放手柄调整物体，或直接修改数值。位置用米，三个旋转角依次为横滚、俯仰和偏航，单位为度。位置锚点是旋转前包围盒的底面中心。机械臂以 URDF 底座为锚点，缩放固定为 1 保持关节几何尺寸。
 3. 点 **Save scene**，以后用 **Open scene** 找回。修改摆放并保存会生成新的内容版本。每次仿真会记录场景 ID、资产来源、运行仿真的设置和所选机械臂。选中已保存的版本后可复制浏览器地址。
-4. 在 **Scene simulation** 选 **Isaac Sim → Physics preview → Run simulation**。运行时查看原生渲染帧，结束后查看回放、原生场景文件和报告。自由转动编辑器视角只影响摆放时的视图，仿真录像的相机由场景范围和运行配置决定。
-5. 要采集训练数据，改选 **Record robot demonstrations**，选中一台机械臂，再点 **Run simulation**。机械臂按回合种子向外摆动并返回，仿真器记录末端位移。其他机械臂保持各自的底座和初始姿态。采集完成后点 **Fine-tune OpenVLA**，再点 **Open training run** 看训练进度。在 **Training → Manage runs** 选该检查点，通过 **Run benchmark → Scene Studio · held-out motion** 在独立保留回合上评价动作预测。[训练及评测手册](training-benchmarks.zh-CN.md)
+4. 在 **Scene simulation** 选 **Physics engine → Isaac Sim** 和 **Run → Preview**，再点 **Run simulation**。运行时查看原生渲染帧，结束后查看回放、原生场景文件和报告。自由转动编辑器视角只影响摆放时的视图，仿真录像的相机由场景范围和运行配置决定。
+5. 要采集训练数据，改选 **Run → Demonstrations**，选中一台机械臂，再点 **Run simulation**。机械臂按回合种子向外摆动并返回，仿真器记录末端位移。其他机械臂保持各自的底座和初始姿态。采集完成后点 **Fine-tune OpenVLA**，再点 **Open training run** 看训练进度。在 **Training → Manage runs** 选该检查点，通过 **Run benchmark → Scene Studio · held-out motion** 在独立保留回合上评价动作预测。[训练及评测手册](training-benchmarks.zh-CN.md)
 
 下表是已运行场景的具体摆放。位置、旋转和缩放均按 X、Y、Z 三个分量填写。
 
@@ -247,8 +247,8 @@ curl -fsSI "$DOZO_URL/workbench/"
 ## 在场景页面训练和测试检查点
 
 1. 打开已保存的布局，或从空场景拖入 RoArm 和物体，点击 **Save scene**。选择所有资产均支持的引擎。本实验中的 NVIDIA USD 纸箱支持 Isaac。
-2. 在 **Scene simulation** 选择 **Record robot demonstrations**、目标机械臂和 **Run simulation**。录制完成后，在场景训练区选择该次示范，核对训练与验证的回合数及帧数，然后点 **Fine-tune OpenVLA**。面板会显示优化步数，**Open training run** 可查看训练记录。若要使用修改后的布局训练，请保存新版本并重新录制。
-3. 点 **Test this checkpoint**，或手动选择 **Test a trained policy**、**Policy robot** 和 **Policy checkpoint**。卡片显示适配器大小、验证误差、数据来源和检查点摘要。展开 **Unavailable checkpoints** 可查看各模型不可用的原因。来自另一场景的模型也可用于测试，前提是动作格式兼容。
+2. 在 **Scene simulation** 选择 **Run → Demonstrations**、目标机械臂和 **Run simulation**。录制完成后，在场景训练区选择该次示范，核对训练与验证的回合数及帧数，然后点 **Fine-tune OpenVLA**。面板会显示优化步数，**Open training run** 可查看训练记录。若要使用修改后的布局训练，请保存新版本并重新录制。
+3. 点 **Test this checkpoint**，或手动选择 **Run → Policy test**、**Policy robot** 和 **Policy checkpoint**。卡片显示适配器大小、验证误差、数据来源和检查点摘要。展开 **Unavailable checkpoints** 可查看各模型不可用的原因。来自另一场景的模型也可用于测试，前提是动作格式兼容。
 4. 点击 **Run policy test**。每次推理前仿真器都会渲染相机画面，页面显示最新可用帧和当前决策步。首次加载模型通常较慢；浏览器刷新期间仿真可能已执行多步。运行结束后，原链接可直接播放 H.264 录像，查看动作轨迹、数组和任务判定。
 5. 从 **Training → Run benchmark → Scene Studio · held-out motion** 可另行启动留出集评测。基础模型和微调模型读取同一组观测。在场景闭环测试中则应查看实际末端运动和任务是否达标。
 
@@ -270,6 +270,8 @@ curl -fsSI "$DOZO_URL/workbench/"
 在桌面或地面放置单位缩放的 RoArm，以及一个在机械臂可达范围内的黄色方块。选择抓起方块并持稳的任务。如果场景中有多个方块，请明确选定目标实例。仿真专家读取稳定后的方块位置，执行接近、下降、闭合夹爪、抬升、持稳。学习策略只接收动作前的 RGB 图像和任务指令。动作由世界坐标中的末端位姿增量（米、弧度）与二值夹爪组成。
 
 最后 1 秒按每个物理步采样。方块中心相对稳定起始位置的最低抬升须达到 50 毫米，双指垫同时接触的步数占比须达到 95%，且不得接触地面或桌面。窗口未完整时记为无法判定。开爪对照沿相同专家轨迹执行并保持夹爪张开，生成回放和评分，不产生训练样本。
+
+选 **Run → Open-jaw** 后点 **Run open-jaw control** 启动对照。在 **Recorded runs** 中选中抓取策略测试或对照，可在 **Grasp score** 卡片看到判定结果，以及最低持稳高度、双指接触占比和桌面接触步数，旁边列出该运行计划中保存的阈值。运行完成后，卡片按运行轨迹重建最后持稳窗口内每个物理步的高度与双指接触条带；只有重建结果与记录的最低高度一致时才显示该条带。**Open-jaw control** 卡片把场景内最新一次对照与最新一次抓取示范并排比较。**Recorded runs** 逐行列出运行类型、布局、判定、最低高度和接触占比。
 
 `configs/simulation/scene-runtime.json` 的 `grasp_policy_timeout_s` 是抓取策略闭环评测的实际时间上限，单位秒，取正数且至少等于单次响应的时限。默认 3600。例如改为 1800 可将试验限时缩短到 30 分钟，仿真持稳时长不变。物理和渲染频率、动作阶段秒数、夹爪弧度与抓取阈值来自已有的 `configs/simulation/grasp.json`，运行计划保存对应数值。
 

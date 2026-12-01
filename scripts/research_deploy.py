@@ -142,7 +142,8 @@ def pending(root, external_gpu_root=None, gpu_report=None):
                     for state, count in db.execute(f"SELECT state,count(*) FROM {table} GROUP BY state"):
                         if state in LIVE_STATES:
                             work.append(f"{table}: {count} {state}")
-    for pattern in ("vla/runs/*/job.json", "scenes/runs/*/job.json", "world-study-jobs/campaign-*/job.json"):
+    for pattern in ("vla/runs/*/job.json", "scenes/runs/*/job.json", "world-study-jobs/campaign-*/job.json",
+                    "studies/runs/study-run-*/job.json"):
         for path in base.glob(pattern):
             if json.loads(path.read_bytes()).get("state") in LIVE_STATES:
                 work.append(path.parent.name)
@@ -209,11 +210,8 @@ def inspect_host(raw, external_gpu_root=None):
         raise RuntimeError("The nonempty install root has no account database. Check the target or restore the existing state first.")
     from deploy_project import check_runtime_layout
     check_runtime_layout(root)
-    if fresh:
-        # NumPy and SciPy in the reviewed simulation lock require Python 3.12+.
-        python = os.environ.get("DOZO_PYTHON") or "/usr/bin/python3"
-        if subprocess.run([python, "-I", "-c", "import sys; sys.exit(sys.version_info < (3, 12))"]).returncode:
-            raise RuntimeError("The research runtime needs Python 3.12+ for its pinned numerical wheels. Use Ubuntu 24.04 or configure DOZO_PYTHON on the research host.")
+    from deploy_project import uv_command
+    uv_command()  # uv provides Python 3.12 and every environment; it must exist before maintenance starts.
     if root.parent.is_dir() and not os.access(root.parent, os.W_OK):
         raise RuntimeError(f"The service account needs a dedicated writable parent for atomic release exchange: {root.parent}")
     active = units(root)
@@ -369,7 +367,7 @@ def deploy(raw, stage, external_gpu_root=None, backup_dir=None):
         fresh = base["new_install"]
         if base["required_commands_missing"] or fresh:
             command(*sudo, "apt-get", "update")
-            command(*sudo, "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "--no-install-recommends", "ca-certificates", "git", "python3-venv", "rsync", "ffmpeg", "curl", "xz-utils", "libgl1", "libegl1")
+            command(*sudo, "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "--no-install-recommends", "ca-certificates", "git", "rsync", "ffmpeg", "curl", "xz-utils", "libgl1", "libegl1")
         if fresh:
             root.mkdir(mode=0o755, exist_ok=True)
         # This marker is independent of directory exchange and records exactly which stopped units to recover on retry.

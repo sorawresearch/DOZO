@@ -23,6 +23,14 @@ import provision_snapshot_key
 import research_deploy as lifecycle
 
 
+def fake_uv(folder):
+    """A uv that accepts every request, so maintenance tests stay independent of PyPI and Python downloads."""
+    uv = Path(folder) / "fake-uv"
+    uv.write_text("#!/bin/sh\nexit 0\n")
+    uv.chmod(0o755)
+    return str(uv)
+
+
 class ResearchMaintenanceTests(unittest.TestCase):
     def test_simulation_only_profile_prevents_station_access_before_ssh(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -157,7 +165,7 @@ class ResearchMaintenanceTests(unittest.TestCase):
             ready = mocks.enter_context(patch.object(lifecycle, "components_ready", return_value=True))
             https = mocks.enter_context(patch.object(lifecycle, "https_entry", return_value="https://fixture"))
             mocks.enter_context(patch.object(lifecycle, "command", external))
-            mocks.enter_context(patch.dict(os.environ))
+            mocks.enter_context(patch.dict(os.environ, {"DOZO_UV": fake_uv(base)}))
             # Mixed owner operations are unnecessary inside this user-owned disposable root.
             mocks.enter_context(patch.object(deploy_project, "filesystem_command", lambda *args: subprocess.run(args, check=True)))
             external = str(base / "independent")
@@ -239,7 +247,7 @@ class ResearchMaintenanceTests(unittest.TestCase):
             studio = mocks.enter_context(patch.object(lifecycle, "verify_studio"))
             https = mocks.enter_context(patch.object(lifecycle, "https_entry", side_effect=ValueError("certificate")))
             mocks.enter_context(patch.object(lifecycle, "command", external))
-            mocks.enter_context(patch.dict(os.environ))
+            mocks.enter_context(patch.dict(os.environ, {"DOZO_UV": fake_uv(base)}))
             mocks.enter_context(patch.object(deploy_project, "filesystem_command", lambda *args: subprocess.run(args, check=True)))
             with self.assertRaisesRegex(ValueError, "certificate"):
                 lifecycle.deploy(str(root), stage)
@@ -395,6 +403,11 @@ class ResearchMaintenanceTests(unittest.TestCase):
                     fcntl.flock(owner, fcntl.LOCK_EX)
                     self.assertCountEqual(lifecycle.pending(root), ["test", "vla-fixture", "simulation publisher"])
                 self.assertCountEqual(lifecycle.pending(root), ["test", "vla-fixture"])
+                # A study phase also runs outside the services, locally or on a registered machine.
+                study = root / "var/dozo/studies/runs" / ("study-run-" + "a" * 32) / "job.json"
+                study.parent.mkdir(parents=True)
+                study.write_text('{"state":"queued"}')
+                self.assertCountEqual(lifecycle.pending(root), ["test", "vla-fixture", "study-run-" + "a" * 32])
 
 
 class ExternalGPUAdmissionTests(unittest.TestCase):
