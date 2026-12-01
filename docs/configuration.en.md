@@ -130,6 +130,8 @@ The research gateway reads `configs/project/compute.json` when Compute is first 
 | `recent_jobs_h` | Hours a finished job stays in **Queue**. Default 24. |
 | `job_silence_s` | Seconds a study run placed on a registered machine may go without a report before it ends as `supervisor_lost`. Default 120. Applies to runs placed after the change. |
 | `max_upload_bytes` | Largest single file an agent may upload from a placed study run. Default 4 294 967 296 (4 GiB). |
+| `scheduled` | Kinds of work DOZO places on registered machines. Default `["studies"]`. Other kinds in `accepts` are recorded for planning. |
+| `night_window` | When **Nights and weekends** machines take new runs, in the gateway's local time. Default `{"start_hour": 20, "end_hour": 8, "weekends": true}`, which spans midnight. Hours are 0 to 23 and differ. Runs already placed continue outside the window. |
 | `local_disks` | Paths whose disk use the Simulation Computer reports, for example `["/", "/lab"]`. |
 | `kinds`, `accepts` | The machine kinds and kinds of work offered in **Add a machine**. |
 

@@ -58,6 +58,12 @@ class RegistryTests(unittest.TestCase):
         broken(lambda s, d: d["studies"].append(dict(s)))
         broken(lambda s, d: d["limits"].update(run_timeout_s=0))
         broken(lambda s, d: d.update(schema_version=2))
+        broken(lambda s, d: s.update(gpu_memory_gb=8))  # Only a GPU study states a GPU memory need.
+        broken(lambda s, d: s.update(needs_gpu=True, gpu_memory_gb=0))
+        broken(lambda s, d: s.update(needs_gpu=True, gpu_memory_gb="8"))
+        document = copy.deepcopy(coin.registry())
+        document["studies"][0].update(needs_gpu=True, gpu_memory_gb=18)
+        self.assertEqual(registry.validate(document)[0]["coin-flip"]["gpu_memory_gb"], 18)
 
     def test_parameters_take_defaults_ranges_and_phase_scope(self):
         studies, limits, _ = registry.validate(coin.registry())

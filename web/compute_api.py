@@ -6,6 +6,7 @@ Session routes (signed-in members; changes need a platform administrator):
   POST /api/compute/machines              create_join · update · pause · remove · hold
 Machine routes (no browser session; the machine key or a join code):
   GET  /api/compute/agent.py              the agent script
+  GET  /api/compute/agent/ca.pem          the gateway's public release CA, when it uses one
   POST /api/compute/agent/join            exchange a one-time code for a machine key
   POST /api/compute/agent/heartbeat       report a sample; the reply lists study runs placed on the machine
   POST /api/compute/agent/jobs/<run>/start|report|finish     run a placed study phase
@@ -187,17 +188,36 @@ def _version(text):
         return (0, 0)
 
 
-def candidates(server, workspace, needs_gpu, job_rows=None):
-    """Every registered machine, with whether a study run of this workspace can be placed on it now and why not."""
+def in_night_window(config, now=None):
+    """Whether a machine marked for nights and weekends may take new work now, in the gateway's local time."""
+    window, moment = config["night_window"], time.localtime(now)
+    if window["weekends"] and moment.tm_wday >= 5:
+        return True
+    start, end, hour = window["start_hour"], window["end_hour"], moment.tm_hour
+    return start <= hour < end if start < end else hour >= start or hour < end
+
+
+def candidates(server, workspace, needs_gpu, job_rows=None, gpu_memory_gb=None, now=None):
+    """Every registered machine, with whether a study run of this workspace can be placed on it now and why not.
+
+    `available` allows choosing the machine by name; `auto` also allows "any free machine". A machine kept
+    for manual use takes runs only when chosen by name. GPU memory is what the fullest-free GPU has left after
+    the machine's per-GPU reserve.
+    """
     reg = registry(server)
-    hold = reg.hold()["on"]
-    rows = job_rows if job_rows is not None else jobs(server.launch_root, reg.config)
+    hold, config = reg.hold()["on"], reg.config
+    rows = job_rows if job_rows is not None else jobs(server.launch_root, config)
     active = Counter(j["machine"] for j in rows if j["state"] in ("queued", "running", "starting"))
+    window = config["night_window"]
     out = []
     for m in reg.machines():
         sample, rules = reg.latest(m["id"]), m["rules"]
         gpus = (sample or {}).get("gpus") or []
-        status = _status(sample, reg.config, m["paused"])
+        status = _status(sample, config, m["paused"])
+        reserve = rules["keep_free_gb"] * 2**30
+        free = [max(0, (g.get("memory_total") or 0) - (g.get("memory_used") or 0) - reserve) for g in gpus]
+        best = max(free, default=0)
+        need = (gpu_memory_gb or 0) * 2**30
         reason = ("New jobs are held on every machine." if hold else
                   "Not answering." if status == "offline" else
                   "Not taking new jobs." if status == "paused" else
@@ -205,18 +225,28 @@ def candidates(server, workspace, needs_gpu, job_rows=None):
                   "Not open to this workspace." if rules["workspaces"] != "all" and workspace not in rules["workspaces"] else
                   "Has no GPU." if needs_gpu and not gpus else
                   "Update the agent to run studies." if _version((m["hardware"] or {}).get("agent")) < JOBS_AGENT else
-                  f"Already running {active[m['id']]} of {rules['max_jobs']} jobs." if active[m["id"]] >= rules["max_jobs"] else None)
+                  f"Already running {active[m['id']]} of {rules['max_jobs']} jobs." if active[m["id"]] >= rules["max_jobs"] else
+                  (f"Available nights{' and weekends' if window['weekends'] else ''} "
+                   f"({window['start_hour']:02d}:00–{window['end_hour']:02d}:00).")
+                  if rules["availability"] == "nights" and not in_night_window(config, now) else
+                  f"Needs {gpu_memory_gb:g} GB free on one GPU; {best / 2**30:.1f} GB is free after the {rules['keep_free_gb']:g} GB reserve."
+                  if needs_gpu and need and best < need else
+                  f"No GPU memory is free after the {rules['keep_free_gb']:g} GB reserve." if needs_gpu and best <= 0 else None)
         load = sum(g.get("util") or 0 for g in gpus) / len(gpus) if gpus else 0
         out.append({"id": m["id"], "name": m["name"], "kind": m["kind"], "gpus": len(gpus), "active": active[m["id"]],
-                    "max_jobs": rules["max_jobs"], "load": round(load, 1), "available": reason is None, "reason": reason})
+                    "max_jobs": rules["max_jobs"], "load": round(load, 1), "availability": rules["availability"],
+                    "gpu_free_gb": round(best / 2**30, 1),
+                    "gpu_memory": [{"index": g.get("index"), "used_gb": round((g.get("memory_used") or 0) / 2**30, 1),
+                                    "total_gb": round((g.get("memory_total") or 0) / 2**30, 1)} for g in gpus],
+                    "available": reason is None, "auto": reason is None and rules["availability"] != "manual", "reason": reason})
     return out
 
 
 def place(server, workspace, entry, choice):
     """Choose the machine for a study run: a named one, or with "auto" the least busy one that can take it."""
-    rows = candidates(server, workspace, entry["needs_gpu"])
+    rows = candidates(server, workspace, entry["needs_gpu"], gpu_memory_gb=entry.get("gpu_memory_gb"))
     if choice == "auto":
-        ready = sorted((r for r in rows if r["available"]), key=lambda r: (r["active"] / r["max_jobs"], r["load"]))
+        ready = sorted((r for r in rows if r["auto"]), key=lambda r: (r["active"] / r["max_jobs"], r["load"], -r["gpu_free_gb"]))
         if not ready:
             raise ValueError("No registered machine can take this run now. Run it on the Simulation Computer or try later.")
         chosen = ready[0]
@@ -322,8 +352,11 @@ def serve(h, path, actor):
             rows = machines(reg, admin)
             job_rows = jobs(h.server.launch_root, reg.config)
             attach_processes(rows, job_rows)
+            authority = gateway_ca(h.server.launch_root)
             return h.json_reply(200, {"machines": rows, "jobs": redact(job_rows, current), "can_manage": admin, "now": time.time(), "hold": reg.hold(),
-                                      "config": {k: reg.config[k] for k in ("heartbeat_s", "offline_after_s", "join_code_ttl_s", "kinds", "accepts")}})
+                                      "ca_fingerprint": authority["fingerprint"] if authority else None,
+                                      "config": {k: reg.config[k] for k in ("heartbeat_s", "offline_after_s", "join_code_ttl_s", "kinds", "accepts",
+                                                                            "scheduled", "night_window")}})
         match = HISTORY.fullmatch(path)
         if match and h.command in ("GET", "HEAD"):
             return h.json_reply(200, {"machine": match.group(1), "points": reg.series(match.group(1))})
@@ -386,6 +419,11 @@ def serve_agent(h, path):
         return h.json_reply(403, {"error": "Use the HTTPS research endpoint or an SSH tunnel to it."})
     if path == "/api/compute/agent.py" and h.command in ("GET", "HEAD"):
         return send_file(h, Path(agent.__file__), mime="text/x-python; charset=utf-8")
+    if path == "/api/compute/agent/ca.pem" and h.command in ("GET", "HEAD"):
+        authority = gateway_ca(h.server.launch_root)
+        if authority is None:
+            return h.json_reply(404, {"error": "This gateway uses a publicly trusted certificate."})
+        return send_file(h, authority["path"], mime="application/x-pem-file")
     reg = registry(h.server)
     try:
         if JOB.fullmatch(path) or CODE.fullmatch(path):
@@ -414,6 +452,22 @@ def serve_agent(h, path):
         return h.json_reply(400, {"error": str(error)})
     except (OSError, sqlite3.Error):
         return h.json_reply(503, {"error": "Compute records are unavailable."})
+
+
+def gateway_ca(root):
+    """The release CA a new machine must trust, with its SHA-256 fingerprint, or None for a provided certificate."""
+    try:
+        from lab_tls import ingress
+        if ingress(root)[0]["mode"] != "release_ca":
+            return None
+    except (OSError, ValueError, KeyError):
+        return None
+    path = Path(root) / "var/dozo/private/pki/authority/root.crt"
+    if not path.is_file():
+        return None
+    der = ssl.PEM_cert_to_DER_cert(path.read_text())
+    digest = hashlib.sha256(der).hexdigest().upper()
+    return {"path": path, "fingerprint": ":".join(digest[i:i + 2] for i in range(0, 64, 2))}
 
 
 def _key(h):

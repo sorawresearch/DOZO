@@ -23,6 +23,8 @@ export type Study = {
   description: string;
   module: string;
   needs_gpu: boolean;
+  /** Free memory a GPU study needs on one GPU, in GB, when the study declares it. */
+  gpu_memory_gb?: number;
   phases: Phase[];
   parameters: Parameter[];
 };
@@ -35,7 +37,7 @@ export type Catalog = {
   /** Registered machines this workspace may place runs on, with availability for a GPU and for a CPU study. */
   machines?: StudyMachine[];
 };
-export type Availability = { available: boolean; reason: string | null };
+export type Availability = { available: boolean; auto: boolean; reason: string | null };
 export type StudyMachine = {
   id: string;
   name: string;
@@ -44,8 +46,10 @@ export type StudyMachine = {
   active: number;
   max_jobs: number;
   load: number;
-  gpu: Availability;
-  cpu: Availability;
+  availability: "always" | "nights" | "manual";
+  gpu_memory: { index: number | null; used_gb: number; total_gb: number }[];
+  /** Whether each registered study can be placed here now, by name (available) or as any free machine (auto). */
+  studies: Record<string, Availability>;
 };
 export type RunState = "queued" | "running" | "completed" | "failed" | "cancelled";
 export type Run = {

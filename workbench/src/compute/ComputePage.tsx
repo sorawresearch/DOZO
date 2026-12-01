@@ -349,6 +349,15 @@ function MachineDetail({ machine: m, data, onChanged }: { machine: Machine; data
   );
 }
 
+/** DOZO places only the scheduled kinds; the others record what the machine is for. */
+function scheduledNote(data: ComputeState, accepts: string[]) {
+  const placed = accepts.filter(a => data.config.scheduled.includes(a)).map(a => acceptLabel[a] ?? a);
+  const listed = accepts.filter(a => !data.config.scheduled.includes(a)).map(a => acceptLabel[a] ?? a);
+  return [placed.length ? `DOZO places ${placed.join(", ")} here, within the workspaces, jobs at once, availability and memory to keep free.`
+    : `DOZO places only ${data.config.scheduled.map(a => acceptLabel[a] ?? a).join(", ")}; add it to schedule runs here.`,
+    listed.length ? `${listed.join(", ")} ${listed.length === 1 ? "is" : "are"} recorded for planning; start that work yourself.` : ""].filter(Boolean).join(" ");
+}
+
 function RulesCard({ m, data, onChanged }: { m: Machine; data: ComputeState; onChanged: () => void }) {
   const [draft, setDraft] = useState<Rules | null>(null);
   const toast = useToast();
@@ -362,16 +371,18 @@ function RulesCard({ m, data, onChanged }: { m: Machine; data: ComputeState; onC
     <section className="card cp-side"><b>What this machine is for</b>
       <div className="cp-chips">{data.config.accepts.map(a => {
         const on = r.accepts.includes(a);
-        return editable ? <button key={a} type="button" className="chip" aria-pressed={on} onClick={() => setDraft({ ...r, accepts: on ? r.accepts.filter(x => x !== a) : [...r.accepts, a] })}>{on && <Icon name="check" size={12} />}{acceptLabel[a] ?? a}</button>
-          : on ? <span key={a} className="chip">{acceptLabel[a] ?? a}</span> : null;
+        return editable ? <button key={a} type="button" className="chip" aria-pressed={on} onClick={() => setDraft({ ...r, accepts: on ? r.accepts.filter(x => x !== a) : [...r.accepts, a] })}>{on && <Icon name="check" size={12} />}{acceptLabel[a] ?? a}{data.config.scheduled.includes(a) && <span className="cp-placed">placed</span>}</button>
+          : on ? <span key={a} className="chip">{acceptLabel[a] ?? a}{data.config.scheduled.includes(a) && <span className="cp-placed">placed</span>}</span> : null;
       })}</div>
       <dl className="cp-dl">
         <div><dt>Workspaces</dt><dd>{r.workspaces === "all" ? "All workspaces" : r.workspaces.join(", ")}</dd></div>
         <div><dt>Jobs at once</dt><dd>{r.max_jobs}</dd></div>
         <div><dt>Keep free per GPU</dt><dd>{r.keep_free_gb} GB</dd></div>
-        <div><dt>Available</dt><dd>{{ always: "Always", nights: "Nights and weekends", manual: "Only when started by hand" }[r.availability]}</dd></div></dl>
+        <div><dt>Available</dt><dd>{{ always: "Always",
+          nights: `Nights${data.config.night_window.weekends ? " and weekends" : ""} (${String(data.config.night_window.start_hour).padStart(2, "0")}:00–${String(data.config.night_window.end_hour).padStart(2, "0")}:00)`,
+          manual: "Only when chosen by name" }[r.availability]}</dd></div></dl>
       {r.note && <span className="label">{r.note}</span>}
-      <span className="label">{r.accepts.includes("studies") ? "Study runs placed on this machine respect the workspaces and jobs at once." : "Add Studies to place study runs here."} Other work is listed by process name.</span>
+      <span className="label">{scheduledNote(data, r.accepts)}</span>
       {draft && <div className="cp-row"><span className="spacer" /><button type="button" className="btn sm" onClick={() => setDraft(null)}>Discard</button><button type="button" className="btn sm primary" onClick={() => void save()}>Save rules</button></div>}
     </section>
   );
@@ -400,7 +411,13 @@ function AddMachine({ data, onClose }: { data: ComputeState; onClose: () => void
     finally { setBusy(false); }
   };
   const origin = location.origin;
-  const command = join ? `curl -fsSL ${origin}/api/compute/agent.py -o dozo-agent.py && python3 dozo-agent.py --server ${origin} --join ${join.code}` : "";
+  // A gateway with its own release CA is trusted after the operator compares the CA fingerprint.
+  const command = !join ? "" : data.ca_fingerprint
+    ? [`curl -fsSk ${origin}/api/compute/agent/ca.pem -o dozo-ca.pem`,
+       "openssl x509 -in dozo-ca.pem -noout -fingerprint -sha256",
+       `curl -fsSL --cacert dozo-ca.pem ${origin}/api/compute/agent.py -o dozo-agent.py`,
+       `python3 dozo-agent.py --server ${origin} --ca dozo-ca.pem --join ${join.code}`].join("\n")
+    : `curl -fsSL ${origin}/api/compute/agent.py -o dozo-agent.py && python3 dozo-agent.py --server ${origin} --join ${join.code}`;
   const left = join ? Math.max(0, Math.round(join.expires - Date.now() / 1000)) : 0;
   return (
     <Dialog open wide onClose={onClose} icon="chip" title="Add a machine" subtitle="Nothing runs on the machine until its agent reports. The agent only reaches out to this gateway and never runs commands it receives."
@@ -414,6 +431,7 @@ function AddMachine({ data, onClose }: { data: ComputeState; onClose: () => void
           <div className="field"><span>Kind</span><Segmented label="Kind" value={kind} onChange={setKind} options={[["server", "GPU server or workstation"], ["cloud", "Cloud GPU pod"], ["edge", "Jetson or edge device"]] as const} /></div>
           {kind !== "edge" && <div className="field"><span>For</span><div className="cp-chips">{data.config.accepts.filter(a => a !== "edge").map(a =>
             <button key={a} type="button" className="chip" aria-pressed={accepts.includes(a)} onClick={() => setAccepts(s => s.includes(a) ? s.filter(x => x !== a) : [...s, a])}>{accepts.includes(a) && <Icon name="check" size={12} />}{acceptLabel[a]}</button>)}</div></div>}
+          {kind !== "edge" && <span className="label">{scheduledNote(data, accepts)}</span>}
           {kind === "edge" && <span className="label">Edge devices are shown for monitoring and edge inference. They are never given training work.</span>}
           <div className="cp-two"><label className="field"><span>Jobs at once</span><input className="input mono" type="number" min={1} max={64} value={maxJobs} onChange={e => setMaxJobs(+e.target.value || 1)} /></label>
             <label className="field"><span>Keep free per GPU (GB)</span><input className="input mono" type="number" min={0} max={1024} value={keep} onChange={e => setKeep(+e.target.value || 0)} /></label></div>
@@ -421,7 +439,9 @@ function AddMachine({ data, onClose }: { data: ComputeState; onClose: () => void
           <div className="cp-steps"><span className="chip ok"><Icon name="check" size={12} />Join command created</span><Icon name="right" size={14} />
             <span className={"chip" + (joined ? " ok" : " busy")}>{joined ? <><Icon name="check" size={12} />{joined.name} joined</> : <><Icon name="running" size={12} />Waiting for the machine</>}</span></div>
           <span className="label">Run this on the new machine. It downloads the agent from this gateway and joins once. Keep the agent running, for example as a systemd service.</span>
-          <code className="cp-code mono">{command}</code>
+          <code className="cp-code mono" style={{ whiteSpace: "pre-wrap" }}>{command}</code>
+          {data.ca_fingerprint && <span className="label">This gateway uses its own certificate authority. The second command must print
+            <span className="mono"> SHA256 Fingerprint={data.ca_fingerprint}</span>. Stop if it differs.</span>}
           <div className="cp-row"><button type="button" className="btn sm" onClick={() => void navigator.clipboard?.writeText(command)}><Icon name="copy" size={14} />Copy</button>
             <span className="label">{left ? `The join code works once and expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}.` : "The join code expired. Close and create a new one."}</span></div>
           <span className="label">A machine that cannot reach this address, such as a cloud pod, can use an SSH tunnel from the Simulation Computer and pass its local end as <span className="mono">--server</span>.</span>

@@ -96,7 +96,7 @@ def check_value(parameter, value, max_chars):
 
 
 def _study(row):
-    _keys(row, {"id", "title", "description", "module", "needs_gpu", "phases", "parameters"}, set(), "A registered study")
+    _keys(row, {"id", "title", "description", "module", "needs_gpu", "phases", "parameters"}, {"gpu_memory_gb"}, "A registered study")
     if not isinstance(row["id"], str) or not SLUG.fullmatch(row["id"]):
         raise ValueError("A study ID is a lowercase slug of at most 48 characters.")
     _text(row["title"], 120, "The study title")
@@ -106,6 +106,9 @@ def _study(row):
         raise ValueError(f"Study {row['id']} needs an importable module path.")
     if type(row["needs_gpu"]) is not bool:
         raise ValueError(f"Study {row['id']} must state needs_gpu as true or false.")
+    memory = row.get("gpu_memory_gb")
+    if memory is not None and (not row["needs_gpu"] or type(memory) not in (int, float) or not 0 < memory <= 1024):
+        raise ValueError(f"Study {row['id']}: gpu_memory_gb is a GPU study's free memory need, above 0 and at most 1024 GB.")
     phases = row["phases"]
     if not isinstance(phases, list) or not phases:
         raise ValueError(f"Study {row['id']} needs at least one phase.")

@@ -25,18 +25,19 @@ def _session(handler):
     return None
 
 
-def _machines(handler, workspace):
-    """Registered machines a run of this workspace could go to, for a GPU study and for a CPU study."""
+def _machines(handler, workspace, studies):
+    """Registered machines a run of this workspace could go to, with each study's availability on each machine."""
     try:
         import compute_api
         jobs = compute_api.jobs(handler.server.launch_root, compute_api.registry(handler.server).config)
-        gpu = compute_api.candidates(handler.server, workspace, True, jobs)
-        cpu = {m["id"]: m for m in compute_api.candidates(handler.server, workspace, False, jobs)}
+        per_study = {s["id"]: {m["id"]: m for m in compute_api.candidates(
+            handler.server, workspace, s["needs_gpu"], jobs, s.get("gpu_memory_gb"))} for s in studies}
+        machines = compute_api.candidates(handler.server, workspace, False, jobs)
     except Exception:  # Compute is optional: without it every run stays on this host.
         return []
-    return [{**{k: m[k] for k in ("id", "name", "kind", "gpus", "active", "max_jobs", "load")},
-             "gpu": {"available": m["available"], "reason": m["reason"]},
-             "cpu": {"available": cpu[m["id"]]["available"], "reason": cpu[m["id"]]["reason"]}} for m in gpu]
+    return [{**{k: m[k] for k in ("id", "name", "kind", "gpus", "active", "max_jobs", "load", "availability", "gpu_memory")},
+             "studies": {sid: {k: rows[m["id"]][k] for k in ("available", "auto", "reason")} for sid, rows in per_study.items()}}
+            for m in machines]
 
 
 def serve_studies(handler, path, writing=False):
@@ -68,7 +69,7 @@ def serve_studies(handler, path, writing=False):
             return handler.json_reply(200, {"revision": revision, "studies": list(studies.values()), "limits": limits,
                                             "can_edit": editor, "workspace": workspace,
                                             "interpreter": {"path": str(python), "available": python.is_file()},
-                                            "machines": _machines(handler, workspace)})
+                                            "machines": _machines(handler, workspace, studies.values())})
         if path == BASE + "/runs":
             query = parse_qs(urlsplit(handler.path).query, max_num_fields=4)
             study = query.get("study", [None])[0]

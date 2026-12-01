@@ -23,8 +23,8 @@
 
 平台管理员可以添加机器。
 
-1. 点击 **Add a machine**，填写名称，选择 **GPU server or workstation**、**Cloud GPU pod** 或 **Jetson or edge device**，并选择它用于哪些工作。边缘设备只用于监控和边缘推理，不会接到训练任务。
-2. 点击 **Create join command**，在新机器上运行这条命令。它从网关下载 agent，并用一次性加入码加入；加入码 15 分钟后失效。agent 把机器密钥保存在 `~/.config/dozo-agent/key.json`，权限为 600。
+1. 点击 **Add a machine**，填写名称，选择 **GPU server or workstation**、**Cloud GPU pod** 或 **Jetson or edge device**，并选择它用于哪些工作。DOZO 会把 **Studies** 分配到已注册机器；其他工作类型只做规划记录，需要你自行启动。边缘设备只用于监控和边缘推理，不会接到训练任务。
+2. 点击 **Create join command**，在新机器上运行这条命令。它从网关下载 agent，并用一次性加入码加入；加入码 15 分钟后失效。网关使用自己的证书颁发机构（CA）时，命令共四行：先获取 CA 并打印其 SHA-256 指纹，再信任该 CA 下载 agent 并加入。请把打印出的指纹与对话框中的指纹核对，不一致时停止。agent 把机器密钥保存在 `~/.config/dozo-agent/key.json`，权限为 600。
 3. 第一次上报到达后，对话框显示 **joined**。请让 agent 持续运行，例如作为 systemd 服务：
 
 ```ini
@@ -47,7 +47,7 @@ agent 只依赖 Python 标准库。GPU 机器读取 `nvidia-smi`，Jetson 读取
 
 在机器页面点击 **Stop taking new jobs** 将其标记为暂停，正在运行的工作不会停止。点击 **Remove** 再点击 **Confirm removal** 会删除机器及其密钥；agent 下次上报时收到 HTTP 401 并退出。Simulation Computer 由部署管理，不能在这里移除。
 
-**What this machine is for** 列出工作类型、工作区、同时运行的任务数、每块 GPU 预留的显存和可用时间。管理员可在机器页面修改。研究运行的分配使用工作类型、工作区和同时运行的任务数，其余规则记录机器的用途。
+**What this machine is for** 列出工作类型、工作区、同时运行的任务数、每块 GPU 预留的显存和可用时间。管理员可在机器页面修改。研究运行的分配会应用全部规则。**每块 GPU 预留的显存**会先从每块 GPU 的可用显存中扣除，再判断 GPU 研究能否放上去。**Nights and weekends** 只在夜间时段（默认网关时间 20:00–08:00）和周末接收新运行。**Only when chosen by name** 的机器不参与 **Any free machine**。标有 **placed** 的工作类型由 DOZO 分配，其余只记录机器用途。
 
 Compute 页顶部的 **Hold new jobs** 会让所有已注册机器停止接收新的研究运行，直到点击 **Release new jobs**。已分配的运行继续进行，研究仍可在 Simulation Computer 上运行。
 

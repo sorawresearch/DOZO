@@ -40,6 +40,13 @@ def settings():
     for key in ("heartbeat_s", "offline_after_s", "join_code_ttl_s", "history_minutes", "max_machines", "max_request_bytes", "max_processes", "recent_jobs_h", "job_silence_s", "max_upload_bytes"):
         if type(data.get(key)) is not int or data[key] < 1:
             raise ValueError(f"Invalid compute setting: {key}.")
+    night = data.get("night_window")
+    if (not isinstance(night, dict) or set(night) != {"start_hour", "end_hour", "weekends"}
+            or any(type(night[k]) is not int or not 0 <= night[k] <= 23 for k in ("start_hour", "end_hour"))
+            or night["start_hour"] == night["end_hour"] or type(night["weekends"]) is not bool):
+        raise ValueError("Invalid compute setting: night_window.")
+    if not isinstance(data.get("scheduled"), list) or not set(data["scheduled"]) <= set(data["accepts"]):
+        raise ValueError("Invalid compute setting: scheduled.")
     return data
 
 

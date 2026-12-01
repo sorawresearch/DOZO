@@ -120,3 +120,4 @@
 .cp-health li { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
 .cp-health li > span { display: flex; flex-direction: column; gap: 2px; }
 .cp-health .ok { color: var(--success); flex: none; margin-top: 3px; } .cp-health .warn { color: var(--warning); flex: none; margin-top: 3px; }
+.cp-placed { margin-left: 6px; font: 500 10.5px var(--mono); color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }

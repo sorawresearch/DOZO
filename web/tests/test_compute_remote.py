@@ -1,6 +1,8 @@
 """Study phases placed on a registered machine: the real agent runner against the research gateway."""
 import json
 import os
+import shutil
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -16,6 +18,7 @@ import fixture_study_coin_flip as coin
 import test_compute_api as base
 import compute_api
 from dozo.compute import agent
+from dozo.core.paths import CONFIG_DIR
 from dozo.robot_learning.evaluation import study_registry, study_runs
 
 TESTS = Path(__file__).resolve().parents[2] / "tests"
@@ -127,6 +130,69 @@ class RemoteStudyTest(unittest.TestCase):
         job["remote"]["reported_at"] -= 1000
         (folder / "job.json").write_text(json.dumps(job))
         self.assertEqual(self.state(lost["id"])["reason"], "supervisor_lost")
+
+    def place_gpu(self, need):
+        return compute_api.place(self.research, "lab", {"needs_gpu": True, "gpu_memory_gb": need}, "auto")
+
+    def test_gpu_memory_reserve_and_availability_rules(self):
+        # The sample reports one 24 GB GPU with 14.7 GB in use, so about 8.7 GiB is free.
+        with self.assertRaisesRegex(ValueError, "No registered machine"):
+            self.place_gpu(12)
+        row = next(r for r in compute_api.candidates(self.research, "lab", True, gpu_memory_gb=12) if r["id"] == self.id)
+        self.assertIn("Needs 12 GB free on one GPU; 8.7 GB is free", row["reason"])
+        self.assertEqual(self.place_gpu(6)["machine"], self.id)
+        revision = lambda: next(m["revision"] for m in compute_api.registry(self.research).machines() if m["id"] == self.id)
+        self.assertEqual(self.manage({"action": "update", "id": self.id, "revision": revision(), "rules": dict(STUDIES, keep_free_gb=4)})[0], 200)
+        with self.assertRaisesRegex(ValueError, "No registered machine"):
+            self.place_gpu(6)  # 4 GB stays free for other work on each GPU.
+        self.assertEqual(self.manage({"action": "update", "id": self.id, "revision": revision(), "rules": dict(STUDIES, availability="manual")})[0], 200)
+        with self.assertRaisesRegex(ValueError, "No registered machine"):
+            self.launch("auto")
+        self.assertEqual(self.launch(self.id)["remote"]["machine"], self.id)  # Chosen by name.
+        night = self.join("Night box", "0.2.0", dict(STUDIES, availability="nights", max_jobs=2))[1]
+        with patch.object(compute_api, "in_night_window", return_value=False):
+            row = next(r for r in compute_api.candidates(self.research, "lab", False) if r["id"] == night)
+            self.assertFalse(row["available"])
+            self.assertIn("Available nights and weekends (20:00–08:00)", row["reason"])
+        with patch.object(compute_api, "in_night_window", return_value=True):
+            row = next(r for r in compute_api.candidates(self.research, "lab", False) if r["id"] == night)
+            self.assertTrue(row["auto"])
+
+    def test_night_window_crosses_midnight_and_covers_weekends(self):
+        config = {"night_window": {"start_hour": 20, "end_hour": 8, "weekends": True}}
+        def at(day, hour):  # 2026-11-30 is a Monday.
+            return time.mktime((2026, 11, 30 + day, hour, 30, 0, 0, 0, -1))
+        self.assertTrue(compute_api.in_night_window(config, at(0, 22)))
+        self.assertTrue(compute_api.in_night_window(config, at(1, 3)))
+        self.assertFalse(compute_api.in_night_window(config, at(1, 12)))
+        self.assertTrue(compute_api.in_night_window(config, at(5, 12)))  # Saturday.
+        config["night_window"]["weekends"] = False
+        self.assertFalse(compute_api.in_night_window(config, at(5, 12)))
+
+    @unittest.skipUnless(shutil.which("openssl"), "openssl creates the test certificate authority")
+    def test_release_ca_is_served_with_its_fingerprint(self):
+        conn = base.HTTPConnection(*self.research.server_address, timeout=4)
+        conn.request("GET", "/api/compute/agent/ca.pem")
+        self.assertEqual(conn.getresponse().status, 404)  # No release CA in this root yet.
+        conn.close()
+        (self.root / "configs/project").mkdir(parents=True, exist_ok=True)
+        for name in ("ingress.json", "site.json"):
+            shutil.copy(CONFIG_DIR / "project" / name, self.root / "configs/project" / name)
+        pki = self.root / "var/dozo/private/pki/authority"
+        pki.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=test",
+                        "-keyout", str(pki / "root.key"), "-out", str(pki / "root.crt")], check=True, capture_output=True)
+        expected = subprocess.run(["openssl", "x509", "-in", str(pki / "root.crt"), "-noout", "-fingerprint", "-sha256"],
+                                  check=True, capture_output=True, text=True).stdout.strip().split("=", 1)[1]
+        self.assertEqual(compute_api.gateway_ca(self.root)["fingerprint"], expected)
+        conn = base.HTTPConnection(*self.research.server_address, timeout=4)
+        conn.request("GET", "/api/compute/agent/ca.pem")
+        res = conn.getresponse()
+        self.assertEqual((res.status, res.read()), (200, (pki / "root.crt").read_bytes()))
+        conn.close()
+        self.assertEqual(self.manage({"action": "hold", "hold": False})[0], 200)
+        status, body, = base.ComputeTest.state(self)
+        self.assertEqual(body["ca_fingerprint"], expected)
 
 
 if __name__ == "__main__":

@@ -24,7 +24,10 @@ export type Job = { id: string | null; source: "study" | "vla" | "training" | "s
   machine: string; gpu_index: number | null; href: string | null; position?: number };
 export type ComputeState = { machines: Machine[]; jobs: Job[]; can_manage: boolean; now: number;
   hold: { on: boolean; by: string | null; at: number | null };
-  config: { heartbeat_s: number; offline_after_s: number; join_code_ttl_s: number; kinds: string[]; accepts: string[] } };
+  /** SHA-256 fingerprint of the gateway's release CA; null when it uses a publicly trusted certificate. */
+  ca_fingerprint: string | null;
+  config: { heartbeat_s: number; offline_after_s: number; join_code_ttl_s: number; kinds: string[]; accepts: string[];
+    scheduled: string[]; night_window: { start_hour: number; end_hour: number; weekends: boolean } } };
 export type Point = { t: number; cpu: number | null; mem: number | null; gpus: Record<string, { util: number | null; mem: number | null; temp: number | null; power: number | null }> };
 
 export function useCompute(revision = 0) {

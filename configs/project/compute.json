@@ -24,5 +24,13 @@
     "simulation",
     "batch",
     "edge"
-  ]
+  ],
+  "scheduled": [
+    "studies"
+  ],
+  "night_window": {
+    "start_hour": 20,
+    "end_hour": 8,
+    "weekends": true
+  }
 }

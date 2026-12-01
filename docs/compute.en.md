@@ -23,8 +23,8 @@ Study runs can be placed on a registered machine; see [Run studies on a register
 
 Platform administrators add machines.
 
-1. Select **Add a machine**. Name it, choose **GPU server or workstation**, **Cloud GPU pod** or **Jetson or edge device**, and choose the kinds of work it is for. An edge device is shown for monitoring and edge inference and never receives training work.
-2. Select **Create join command** and run the command on the new machine. It downloads the agent from the gateway and joins with a one-time code that expires after 15 minutes. The agent saves its machine key in `~/.config/dozo-agent/key.json` with permissions 600.
+1. Select **Add a machine**. Name it, choose **GPU server or workstation**, **Cloud GPU pod** or **Jetson or edge device**, and choose the kinds of work it is for. DOZO places **Studies** on registered machines; the other kinds are marked for planning, and you start that work yourself. An edge device is shown for monitoring and edge inference and never receives training work.
+2. Select **Create join command** and run the command on the new machine. It downloads the agent from the gateway and joins with a one-time code that expires after 15 minutes. When the gateway uses its own certificate authority, the command has four lines: it fetches the CA, prints its SHA-256 fingerprint, then downloads the agent and joins trusting that CA. Compare the printed fingerprint with the one in the dialog and stop if it differs. The agent saves its machine key in `~/.config/dozo-agent/key.json` with permissions 600.
 3. The dialog shows **joined** when the first report arrives. Keep the agent running, for example as a systemd service:
 
 ```ini
@@ -47,7 +47,7 @@ The agent uses only the Python standard library. It reads `nvidia-smi` on GPU ma
 
 On a machine's page, **Stop taking new jobs** marks it paused; running work is not stopped. **Remove** then **Confirm removal** deletes the machine and its key. Its agent receives HTTP 401 at the next report and exits. The Simulation Computer is managed by its deployment and cannot be removed here.
 
-**What this machine is for** lists the kinds of work, workspaces, jobs at once, memory to keep free per GPU and availability. Administrators change them on the machine's page. Study placement uses the kinds of work, workspaces and jobs at once. The other rules document the machine's purpose.
+**What this machine is for** lists the kinds of work, workspaces, jobs at once, memory to keep free per GPU and availability. Administrators change them on the machine's page. Study placement applies all of them. **Memory to keep free per GPU** is subtracted from each GPU's free memory before a GPU study is placed. **Nights and weekends** takes new runs only inside the night window (default 20:00–08:00 gateway time) and at weekends. **Only when chosen by name** is skipped by **Any free machine**. Kinds marked **placed** are scheduled by DOZO; the others record what the machine is for.
 
 **Hold new jobs**, at the top of Compute, stops every registered machine from receiving new study runs until **Release new jobs**. Runs already placed continue, and studies can still run on the Simulation Computer.
 

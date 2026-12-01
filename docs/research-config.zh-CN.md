@@ -68,6 +68,7 @@
 | `studies[].title`、`description` | 文本，分别最多 120 和 1200 个字符 | — | 显示在页面上。 |
 | `studies[].module` | 以点分隔的 Python 模块路径 | — | 带有 `__main__` 入口、能被研究解释器导入的模块。 |
 | `studies[].needs_gpu` | `true` 或 `false` | — | `true` 为运行保留研究 GPU 并暴露一张显卡。`false` 对方案隐藏所有显卡。 |
+| `studies[].gpu_memory_gb` | 数值，大于 0 且不超过 1024 | 不设置 | 可选，仅用于 GPU 研究。方案在单块 GPU 上需要的可用显存（GB），例如 `18`。分配到已注册机器时，扣除该机器的预留显存后仍需满足这一数值。已有运行不受影响。 |
 | `studies[].phases[]` | `id`、`title`、`description`、`requires` | — | 运行顺序。`requires` 列出前置阶段 ID，启动时必须为每个前置阶段选择一次已完成的运行作为父运行。 |
 | `studies[].parameters[]` | `name`、`type`、`default`、`doc`，可选 `unit` 和 `phases` | — | 一个表单字段。`type` 为 `int`、`float`、`string` 或 `choice`。数值需要 `min` 和 `max`。选项需要 `choices`。`phases` 把字段限制在列出的阶段内。省略时每个阶段都提供该字段。 |
 

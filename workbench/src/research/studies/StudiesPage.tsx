@@ -64,8 +64,10 @@ function LaunchForm({
   const [values, setValues] = useState<Record<string, string>>(defaults);
   const [parents, setParents] = useState<Record<string, string>>({});
   const [placement, setPlacement] = useState("local");
-  const fit = (m: StudyMachine) => (study.needs_gpu ? m.gpu : m.cpu);
-  const anyFree = machines.some((m) => fit(m).available);
+  const fit = (m: StudyMachine) => m.studies[study.id] ?? { available: false, auto: false, reason: "Reload the study catalog." };
+  const anyFree = machines.some((m) => fit(m).auto);
+  const memory = (m: StudyMachine) =>
+    m.gpu_memory.map((g) => `GPU ${g.index ?? 0} ${g.used_gb} of ${g.total_gb} GB used`).join(" · ") || "No GPU";
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const parsed = parameters.map((p) => ({ spec: p, ...parseParameter(p, values[p.name] ?? "") }));
@@ -140,7 +142,9 @@ function LaunchForm({
             {[{ id: "local", title: "Simulation Computer", note: study.needs_gpu ? "This host's GPU, one study at a time" : "This host, with the GPU hidden", ok: true },
               { id: "auto", title: "Any free machine", note: anyFree ? "The least busy registered machine that accepts studies" : "No registered machine can take it now", ok: anyFree },
               ...machines.map((m) => ({ id: m.id, title: m.name, ok: fit(m).available,
-                note: fit(m).reason ?? `${m.gpus} GPU${m.gpus === 1 ? "" : "s"} · ${m.active} of ${m.max_jobs} jobs · ${Math.round(m.load)}% busy` }))].map((o) => (
+                note: fit(m).reason ?? [study.needs_gpu ? memory(m) : `${m.gpus} GPU${m.gpus === 1 ? "" : "s"}`,
+                  `${m.active} of ${m.max_jobs} jobs`, `${Math.round(m.load)}% busy`,
+                  m.availability === "manual" ? "only when chosen by name" : ""].filter(Boolean).join(" · ") }))].map((o) => (
               <label key={o.id} className="study-parent" data-on={placement === o.id || undefined} aria-disabled={!o.ok || undefined}>
                 <input type="radio" name="placement" value={o.id} checked={placement === o.id} disabled={!o.ok}
                   onChange={() => setPlacement(o.id)} />
@@ -304,7 +308,7 @@ export default function StudiesPage() {
           <div className="card study-intro">
             <div className="study-intro-text">
               <div className="study-row wrap"><h2>{study.title}</h2>
-                <span className="chip"><Icon name="chip" size={12} />{study.needs_gpu ? "Uses the research GPU" : "CPU study · GPU hidden"}</span>
+                <span className="chip"><Icon name="chip" size={12} />{study.needs_gpu ? `GPU study${study.gpu_memory_gb ? ` · needs ${study.gpu_memory_gb} GB free` : ""}` : "CPU study · GPU hidden"}</span>
                 <span className="chip">{limits?.max_active_runs_per_study ?? 1} active run per workspace</span></div>
               <p>{study.description}</p>
               {!catalog.data.can_edit && <Banner tone="info">You can read this workspace. Starting or cancelling a run needs editor access.</Banner>}
