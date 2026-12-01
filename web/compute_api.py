@@ -19,7 +19,6 @@ import gzip
 import hashlib
 from importlib.machinery import PathFinder
 import io
-import json
 import os
 from pathlib import Path
 import re
@@ -30,7 +29,6 @@ import tarfile
 import threading
 import time
 
-from access_capabilities import effective_access
 from auth_routes import session_token
 from json_request import request_body
 from dozo.compute import agent

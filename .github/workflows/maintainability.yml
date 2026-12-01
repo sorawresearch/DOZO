@@ -19,6 +19,8 @@ jobs:
             requirements-dev.txt
             scripts/setup-requirements.txt
             web/access-requirements.txt
+      # The release builds its environments and the bundled adapter with uv.
+      - uses: astral-sh/setup-uv@v6
       - run: python -m pip install -r requirements-dev.txt
       - run: make lint PYTHON=python
       - run: python -m dozo.robot_learning.policies.agentic_robotics.agentic_policy_base.agentic_policy_example --provider scripted

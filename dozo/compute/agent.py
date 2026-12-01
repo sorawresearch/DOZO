@@ -129,7 +129,7 @@ def hardware():
     jetson = Path("/etc/nv_tegra_release").exists()
     model = None
     try:
-        model = next((l.split(":", 1)[1].strip() for l in Path("/proc/cpuinfo").read_text().splitlines() if l.lower().startswith("model name")), None)
+        model = next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines() if line.lower().startswith("model name")), None)
     except OSError:
         pass
     if jetson and model is None:
