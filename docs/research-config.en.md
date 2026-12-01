@@ -64,6 +64,8 @@ A run keeps the registry revision, the digest of its study entry and the limits 
 | `limits.max_artifact_files` | Files, at least 1 | `512` | Most files one run may leave in its folder. More files fail the run. |
 | `limits.max_string_chars` | Characters, at least 1 | `256` | Longest accepted value of a `string` parameter. |
 | `limits.log_tail_bytes` | Bytes, at least 1 | `16384` | Size of the log excerpt returned with a run. The full log stays downloadable. |
+| `limits.max_sweep_runs` | Runs, at least 1 | `64` | Most runs one sweep may start, the product of its listed values. For example 5 seeds × 2 flip counts is 10. Existing sweeps are unaffected. |
+| `limits.max_workspace_studies` | Studies, at least 1 | `64` | Most active studies a workspace may register from the page. Archived studies do not count. Lowering it keeps existing studies. |
 | `studies[].id` | Lowercase slug, 1 to 48 characters | — | Stable identifier stored in every run. Keep it when editing an entry. |
 | `studies[].title`, `description` | Text, up to 120 and 1200 characters | — | Shown on the page. |
 | `studies[].module` | Dotted Python module path | — | Module with a `__main__` entry, importable by the study interpreter. |

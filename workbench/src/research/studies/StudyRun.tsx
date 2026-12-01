@@ -8,8 +8,9 @@ import { LoadingState } from "../../ui/LoadingState";
 import { timestamp } from "../api";
 import { TrainingChart } from "../LossPlot";
 import {
-  active,
+  pending,
   cancelRun,
+  saveNotes,
   duration,
   filePath,
   formatNumber,
@@ -18,6 +19,7 @@ import {
   type Cell,
   type Report,
   type ReportChart,
+  type Notes,
   type RunDetail,
 } from "./api";
 
@@ -34,6 +36,46 @@ function bytes(size: number | null) {
   return (size / 1048576).toFixed(1) + " MiB";
 }
 
+/** An editor's note and tags on a run. They describe it; they are not part of its pinned files. */
+function RunNotes({ id, notes, revision, writable, changed }: { id: string; notes: Notes; revision: string; writable: boolean; changed: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [note, setNote] = useState(notes.note ?? "");
+  const [tags, setTags] = useState((notes.tags ?? []).join(", "));
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  async function save() {
+    setBusy(true);
+    setProblem("");
+    try {
+      await saveNotes(revision, id, { note, tags: tags.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean) });
+      setEditing(false);
+      changed();
+    } catch (e) {
+      setProblem(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="card study-block" aria-label="Notes">
+      <div className="study-row"><h3>Notes</h3><span className="spacer" />
+        {writable && !editing && <button className="btn sm" onClick={() => { setNote(notes.note ?? ""); setTags((notes.tags ?? []).join(", ")); setEditing(true); }}>
+          <Icon name="edit" size={13} />Edit</button>}</div>
+      {editing ? <>
+        <textarea className="input" aria-label="Note" rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+        <input className="input mono" aria-label="Tags" placeholder="baseline, seed-fix" value={tags} onChange={(e) => setTags(e.target.value)} />
+        {problem && <Banner tone="danger">{problem}</Banner>}
+        <div className="study-actions end"><button className="btn sm" disabled={busy} onClick={() => setEditing(false)}>Cancel</button>
+          <button className="btn sm primary" disabled={busy} onClick={() => void save()}>Save note</button></div>
+      </> : <>
+        {(notes.tags ?? []).length > 0 && <div className="study-row wrap">{notes.tags!.map((t) => <span key={t} className="chip">{t}</span>)}</div>}
+        <span className={notes.note ? "" : "label"}>{notes.note || "No note yet."}</span>
+        {notes.updated_by && <span className="label">{notes.updated_by} · {timestamp(notes.updated_at ?? null)}</span>}
+      </>}
+    </section>
+  );
+}
+
 /** Lines of one chart on a shared x axis. A line has no sample where another line has one. */
 function aligned(chart: ReportChart): uPlot.AlignedData {
   const xs = Array.from(new Set(chart.lines.flatMap((line) => line.points.map((point) => point[0] as number)))).sort(
@@ -48,7 +90,7 @@ function aligned(chart: ReportChart): uPlot.AlignedData {
   ] as uPlot.AlignedData;
 }
 
-function ReportChartView({ chart }: { chart: ReportChart }) {
+export function ReportChartView({ chart }: { chart: ReportChart }) {
   const data = useMemo(() => aligned(chart), [chart]);
   const intervals = chart.lines.some((line) => line.points.some((point) => point.length === 4));
   return (
@@ -171,7 +213,7 @@ export function StudyRun({
   const [live, setLive] = useState(true);
   const { data, error, delayed, unavailable } = usePoll<RunDetail>(runPath(id), live ? site.ui.run_poll_ms : site.ui.library_poll_ms);
   const run = data?.id === id ? data : null;
-  const running = !!run && active(run);
+  const running = !!run && pending(run);
   if (run && running !== live) setLive(running);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -215,15 +257,15 @@ export function StudyRun({
             {run.progress ? (
               <LoadingState label={run.progress.stage} completed={run.progress.total > 0 ? run.progress.done : undefined} total={run.progress.total > 0 ? run.progress.total : undefined} />
             ) : (
-              <LoadingState label={run.state === "queued" ? (run.remote ? `Waiting for ${machineName(run.remote.machine)} to start it…` : "Waiting for the supervisor…") : "The recipe has not reported progress yet."} />
+              <LoadingState label={run.state === "waiting" ? (run.message ?? "Waiting to start.") : run.state === "queued" ? (run.remote ? `Waiting for ${machineName(run.remote.machine)} to start it…` : "Waiting for the supervisor…") : "The recipe has not reported progress yet."} />
             )}
-            <a className="study-placement" href="?view=queue#compute"><Icon name="chip" size={16} />
+            {run.state !== "waiting" && <a className="study-placement" href="?view=queue#compute"><Icon name="chip" size={16} />
               {run.remote ? (
                 <span>Runs on <b>{machineName(run.remote.machine)} · {needsGpu ? "GPU" : "CPU"}</b>, from a verified code bundle. Files return with their digests.</span>
               ) : (
                 <span>Runs on <b>Simulation Computer · {needsGpu ? "GPU" : "CPU"}</b>{needsGpu ? "" : ", with the GPU hidden so it can run beside GPU work"}.</span>
               )}
-              <span className="spacer" /><span className="mono">Compute ›</span></a>
+              <span className="spacer" /><span className="mono">Compute ›</span></a>}
             {run.log_tail && <pre className="study-tail">{run.log_tail.split("\n").filter(Boolean).slice(-5).join("\n")}</pre>}
           </div>
         )}
@@ -261,6 +303,7 @@ export function StudyRun({
             </details>
           </div>
           <aside className="study-run-side">
+            <RunNotes id={run.id} notes={run.notes ?? {}} revision={revision} writable={writable} changed={changed} />
             {run.report && <section className="card study-block"><h3>Pinned inputs</h3>
               <Facts entries={Object.entries(run.report.pins).map(([k, v]) => [k, pin(v)])} empty="The recipe reported no pinned inputs." /></section>}
             <section className="card study-block"><h3>Parameters</h3>

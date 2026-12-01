@@ -7,7 +7,9 @@
     "max_report_bytes": 4194304,
     "max_artifact_files": 512,
     "max_string_chars": 256,
-    "log_tail_bytes": 16384
+    "log_tail_bytes": 16384,
+    "max_sweep_runs": 64,
+    "max_workspace_studies": 64
   },
   "studies": []
 }

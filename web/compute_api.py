@@ -119,16 +119,18 @@ def jobs(root, config):
                 row = study_runs.status(path.parent)
             except (OSError, ValueError, KeyError):
                 continue
-            if row["state"] not in study_runs.ACTIVE and not _recent(row.get("finished_at"), hours):
+            waiting = row["state"] == study_runs.WAITING  # Admitted and pinned; starts when its sweep or study has room.
+            if row["state"] not in study_runs.ACTIVE and not waiting and not _recent(row.get("finished_at"), hours):
                 continue
             entry = studies.get(row["study_id"], {})
             phase = next((p["title"] for p in entry.get("phases", []) if p["id"] == row["phase"]), row["phase"])
             progress = study_runs.read_progress(path.parent) if row["state"] == "running" else None
             out.append({"id": row["id"], "source": "study", "kind": "Study", "title": f'{row.get("title") or row["study_id"]} · {phase}',
-                        "workspace": row["workspace"], "owner": row.get("actor"), "state": row["state"], "created_at": row["created_at"],
+                        "workspace": row["workspace"], "owner": row.get("actor"), "state": "queued" if waiting else row["state"], "created_at": row["created_at"],
                         "started_at": row.get("started_at"), "finished_at": row.get("finished_at"), "progress": progress,
                         "requests": {"gpus": 1 if row.get("needs_gpu") else 0, "note": "GPU" if row.get("needs_gpu") else "CPU only, GPU hidden"},
-                        "machine": (row.get("remote") or {}).get("machine") or LOCAL, "gpu_index": None, "href": f"?run={row['id']}#studies"})
+                        "machine": "" if waiting else (row.get("remote") or {}).get("machine") or LOCAL, "gpu_index": None,
+                        "href": f"?run={row['id']}#studies"})
     except ImportError:
         pass  # Studies are not installed in this release.
     vla = root / "var/dozo/vla/runs"

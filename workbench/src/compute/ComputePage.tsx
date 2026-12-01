@@ -202,7 +202,7 @@ function QueueView({ data }: { data: ComputeState }) {
                 <button type="button" role="row" key={(j.id ?? "x") + i} className={"cp-tr" + (j === job ? " sel" : "")} onClick={() => setSelected(i)}>
                   <span role="cell" className="cp-job"><b>{j.title}</b><span className="cp-row"><span className={"chip k-" + j.kind.toLowerCase()}>{j.kind}</span><span className="label">{j.workspace === "other" ? "another workspace" : [j.workspace, j.owner].filter(Boolean).join(" · ")}</span></span></span>
                   <span role="cell" className="mono cp-small">{j.requests.gpus ? `${j.requests.gpus} GPU` : "CPU"}{j.requests.note && <span className="label">{j.requests.note}</span>}</span>
-                  <span role="cell" className="cp-small">{data.machines.find(m => m.id === j.machine)?.name ?? j.machine}{j.gpu_index != null && <span className="label">GPU {j.gpu_index}</span>}</span>
+                  <span role="cell" className="cp-small">{(data.machines.find(m => m.id === j.machine)?.name ?? j.machine) || "Not placed yet"}{j.gpu_index != null && <span className="label">GPU {j.gpu_index}</span>}</span>
                   <span role="cell" className="cp-small"><StatusBadge status={j.state === "starting" ? "running" : j.state} />{j.position ? <span className="label">{j.position === 1 ? "next" : `#${j.position} in line`}</span> : j.progress?.total ? <span className="mono label">{j.progress.done} / {j.progress.total}</span> : null}</span>
                   <span role="cell" className="mono label cp-small">{j.started_at ? duration((j.finished_at ?? data.now) - j.started_at) : j.created_at ? "waiting " + duration(data.now - j.created_at) : "—"}</span>
                 </button>))}
@@ -233,7 +233,7 @@ function JobPanel({ job, data }: { job: Job; data: ComputeState }) {
       {progress != null && <div className="cp-progress"><div className="cp-row"><span className="label">{job.progress?.stage ?? "Progress"}</span><span className="mono">{job.progress?.done} / {job.progress?.total}</span></div><span className="cp-meter"><i style={{ width: progress + "%" }} /></span></div>}
       <dl className="cp-dl">
         <div><dt>Needs</dt><dd>{job.requests.gpus ? `${job.requests.gpus} GPU` : "CPU only"}{job.requests.note ? ` · ${job.requests.note}` : ""}</dd></div>
-        <div><dt>Runs on</dt><dd>{m?.name ?? job.machine}{job.gpu_index != null ? ` · GPU ${job.gpu_index}` : ""}</dd></div>
+        <div><dt>Runs on</dt><dd>{(m?.name ?? job.machine) || "Not placed yet"}{job.gpu_index != null ? ` · GPU ${job.gpu_index}` : ""}</dd></div>
         <div><dt>GPU memory held</dt><dd className="mono">{procs.length ? gb(procs.reduce((a, p) => a + (p.memory_used ?? 0), 0)) + " GB" : "—"}</dd></div>
         <div><dt>Started</dt><dd>{job.started_at ? ago(data.now - job.started_at) : "not yet"}</dd></div>
       </dl>
