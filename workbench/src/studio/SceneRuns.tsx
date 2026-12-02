@@ -11,12 +11,15 @@ import {
 import { SceneCheckpoint, PolicyResult } from "./SceneCheckpoint";
 import { GraspScore, OpenJawComparison } from "./SceneGraspScore";
 import { graspTask, sweepTask, type TransferTab } from "./worldTransfer";
+import { adapterForm, adapterInputs, SceneAdapterFields } from "./SceneAdapterFields";
+import { adaptersPath } from "../integrations/api";
 import { SceneTraining } from "./SceneTraining";
 import {
   experimentNames,
   liveRun,
   sceneApi,
   sceneRequest,
+  type AdapterChoice,
   type Asset,
   type Catalog,
   type Engine,
@@ -32,6 +35,7 @@ const runTypes = [
   ["demonstrate", "Demonstrations"],
   ["policy", "Policy test"],
   ["control", "Open-jaw"],
+  ["adapter", "Adapters"],
 ] as const;
 const engineNames: Record<Engine, string> = { isaac: "Isaac Sim", mujoco: "MuJoCo" };
 
@@ -109,7 +113,19 @@ export function SceneRuns({
   const targets = objects.filter(o => o.asset_id === "cube");
   const activeTarget = targets.find(o => o.id === target)?.id ?? targets[0]?.id;
   // Without a robot only a physics preview runs. The open-jaw control needs a cube to grasp.
-  const currentMode = !robots.length ? "preview" : mode === "control" && !activeTarget ? "demonstrate" : mode;
+  const effectiveMode = !robots.length ? "preview" : mode === "control" && !activeTarget ? "demonstrate" : mode;
+  const engines = (["isaac", "mujoco"] as const).filter(e =>
+    objects.every(o => assets.find(a => a.id === o.asset_id)?.engines.includes(e)));
+  const activeEngine = engines.includes(engine) ? engine : engines[0];
+  const allowAdapters = activeEngine === "mujoco" && !usesFamily;
+  const currentMode = effectiveMode === "adapter" && !allowAdapters ? "preview" : effectiveMode;
+  const isAdapter = currentMode === "adapter";
+  const builtInTask = currentMode !== "preview" && !isAdapter;
+  const [form, setForm] = useState(() => adapterForm());
+  const registry = usePoll<{adapters: AdapterChoice[]}>(isAdapter ? adaptersPath + "?view=scene" : null, site.ui.catalog_poll_ms, revision);
+  const choices = registry.data?.adapters ?? [];
+  const boxes = objects.filter(o => assets.find(a => a.id === o.asset_id)?.kind === "box").map(o => o.id);
+  const pair = isAdapter ? adapterInputs(form, choices, boxes) : null;
   const activeTask = currentMode === "control" ? graspTask : taskId;
   const models = usePoll<Checkpoints>(
     currentMode === "policy" ? checkpointPath : null,
@@ -123,12 +139,6 @@ export function SceneRuns({
       !c.card.trashed &&
       !c.card.purged,
   );
-  const engines = (["isaac", "mujoco"] as const).filter((e) =>
-    objects.every((o) =>
-      assets.find((a) => a.id === o.asset_id)?.engines.includes(e),
-    ),
-  );
-  const activeEngine = engines.includes(engine) ? engine : engines[0];
   const activeRobot = robots.some((r) => r.id === robot)
     ? robot
     : robots[0]?.id;
@@ -143,7 +153,7 @@ export function SceneRuns({
   useEffect(() => {
     fail("");
   }, [sceneId, runId]);
-  const locked =
+  const launchLocked =
     archived ||
     !sceneId ||
     dirty ||
@@ -151,7 +161,9 @@ export function SceneRuns({
     !activeEngine ||
     !catalog.operator ||
     !list.data || Boolean(list.error) || list.delayed ||
-    hasActive || (currentMode !== "preview" && activeTask === graspTask && !activeTarget) ||
+    hasActive;
+  const locked = launchLocked || (isAdapter && (!pair || Boolean(registry.error) || registry.delayed)) ||
+    (builtInTask && activeTask === graspTask && !activeTarget) ||
     (currentMode === "policy" &&
       (!checkpoint || !activeRobot || Boolean(models.error) || models.delayed));
   const [templateName, nameTemplate] = useState("");
@@ -172,6 +184,7 @@ export function SceneRuns({
       .then(({inputs, goal}) => {
         if (ctrl.signal.aborted) return;
         if (inputs.scene_id !== sceneId) throw Error("The template belongs to a different scene.");
+        setForm(adapterForm(inputs.adapter_pair));
         setEngine(inputs.engine); setMode(inputs.mode); setTask(inputs.task_id ?? sweepTask);
         setRobot(inputs.robot_id ?? ""); setTarget(inputs.target_id ?? ""); setModel(inputs.checkpoint_id ?? "");
         nameTemplate(linkedName); setLoaded({name:linkedName,revision:linkedRevision});
@@ -183,8 +196,10 @@ export function SceneRuns({
   }, [linkedRevision, linkedName, sceneId]);
   const inputs = {
     scene_id: sceneId, engine: activeEngine, mode: currentMode,
-    ...(currentMode !== "preview" && {robot_id: activeRobot, task_id: activeTask}),
-    ...(currentMode !== "preview" && activeTask === graspTask && {target_id: activeTarget}),
+    ...(currentMode !== "preview" && {robot_id: activeRobot}),
+    ...(builtInTask && {task_id: activeTask}),
+    ...(isAdapter && pair && {adapter_pair: pair}),
+    ...(builtInTask && activeTask === graspTask && {target_id: activeTarget}),
     ...(usesFamily && {family_id: family, world_id: world}),
     ...(usesFamily && currentMode === "policy" && stationBudget && {station_budget: true}),
     ...(usesFamily && currentMode === "policy" && sealed && {sealed_evaluation: true}),
@@ -203,7 +218,7 @@ export function SceneRuns({
     } catch (e) { fail(String(e)); } finally { setBusy(""); }
   }
   async function launch(saved?: string) {
-    if (locked) return;
+    if (saved ? launchLocked : locked) return;
     setBusy("run");
     fail("");
     try {
@@ -219,7 +234,7 @@ export function SceneRuns({
       setBusy("");
     }
   }
-  const robotLabel = currentMode === "policy" ? "Policy robot" : currentMode === "control" ? "Control robot" : "Demonstration robot";
+  const robotLabel = isAdapter ? "Controlled robot" : currentMode === "policy" ? "Policy robot" : currentMode === "control" ? "Control robot" : "Demonstration robot";
   const grasping = run && (run.mode === "policy" || run.mode === "control") && run.task_id === graspTask;
   return (
     <section className="card studio-runs" aria-label="Scene simulation">
@@ -235,8 +250,9 @@ export function SceneRuns({
                   <code>{run.id}</code>
                   {liveRun(run) && <progress value={run.progress} max={1} />}
                 </div>
+                {run.adapter_result && <p>Terminal score {run.adapter_result.score.toPrecision(6)} · Passing score ≥ {run.adapter_result.pass_at} · {run.adapter_result.passed ? "Passed" : "Failed"}</p>}
                 {run.goal_result && <p>Position goal {run.goal_result.passed ? "passed" : "failed"} · {run.goal_result.position_m.toPrecision(5)} m</p>}
-                {run.template_revision && <button className="btn" disabled={locked} onClick={() => launch(run.template_revision)}>Repeat original template revision</button>}
+                {run.template_revision && <button className="btn" disabled={launchLocked} onClick={() => launch(run.template_revision)}>Repeat original template revision</button>}
                 {run.error && <Banner tone="danger">{run.error}</Banner>}
                 {run.replay ? (
                   <VideoPlayer
@@ -340,26 +356,26 @@ export function SceneRuns({
                 ? <span className="sr-chip v-pass"><Icon name="ok" size={12} />Revision saved</span>
                 : <span className="sr-chip">{archived ? "In Trash" : "Not saved"}</span>}
             </header>
-            {currentMode !== "preview" && <label className="field"><span>Task</span>
+            {builtInTask && <label className="field"><span>Task</span>
               <Select aria-label="Simulation task" value={activeTask} onValueChange={setTask} disabled={usesFamily || currentMode === "control"}>
                 <option value={sweepTask}>Sweep left and return</option>
                 <option value={graspTask} disabled={!activeTarget}>Grasp and hold the yellow cube</option>
               </Select></label>}
-            {currentMode !== "preview" && activeTask === graspTask && <label className="field">
+            {builtInTask && activeTask === graspTask && <label className="field">
               <span>Grasp target</span><Select aria-label="Simulation grasp target" value={activeTarget || ""} disabled={usesFamily} onValueChange={setTarget}>
                 {targets.map(t => <option key={t.id}>{t.id}</option>)}
               </Select></label>}
             <div className="field">
               <span>Physics engine</span>
               {engines.length
-                ? <Segmented label="Physics engine" className="sr-seg" value={activeEngine!} onChange={setEngine}
+                ? <Segmented label="Physics engine" className="sr-seg" value={activeEngine!} onChange={next => { setEngine(next); if (mode === "adapter" && next !== "mujoco") setMode("preview"); }}
                     options={engines.map((e) => [e, engineNames[e]] as const)} />
                 : <span className="label">No engine supports every placed asset.</span>}
             </div>
             <div className="field">
               <span>Run</span>
-              <Segmented label="Run type" className="sr-seg" value={currentMode} onChange={setMode} options={runTypes}
-                disabled={!robots.length ? ["demonstrate", "policy", "control"] : !activeTarget ? ["control"] : []} />
+              <Segmented label="Run type" className="sr-seg" value={currentMode} onChange={setMode} options={runTypes.filter(([key]) => key !== "adapter" || allowAdapters)}
+                disabled={!robots.length ? ["demonstrate", "policy", "control", "adapter"] : !activeTarget ? ["control"] : []} />
             </div>
             {currentMode !== "preview" && (
               <label className="field">
@@ -371,6 +387,8 @@ export function SceneRuns({
                 </Select>
               </label>
             )}
+            {isAdapter && <SceneAdapterFields form={form} set={setForm} boxes={boxes} choices={choices}
+              error={registry.error || ""} loaded={!!registry.data} />}
             {currentMode === "policy" && (
               <SceneCheckpoint
                 taskId={activeTask}
@@ -480,7 +498,7 @@ function RecordedRuns({ runs, selected, select }: { runs: SceneRun[]; selected: 
       <div className="sr-tr head" aria-hidden="true"><span>Run</span><span>World</span><span>Verdict</span><span className="num">Lift · contact</span></div>
       <ul>
         {runs.map((r) => {
-          const m = r.metrics, scored = (r.mode === "policy" || r.mode === "control") ? m?.task_success : undefined;
+          const m = r.metrics, scored = (r.mode === "policy" || r.mode === "control") ? m?.task_success : r.adapter_result?.passed;
           return (
             <li key={r.id}>
               <button type="button" className="sr-tr" aria-pressed={r.id === selected} onClick={() => select(r.id)}>

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { workspaceAdapterForm } from "./scene-adapters.mjs";
 import { chromium } from "playwright-core";
 import { signInFixture } from "./gateway-login.mjs";
 
@@ -108,6 +109,7 @@ try {
   await page.getByRole("region", { name: "External observations" }).waitFor();
   await button("Integration guide").click();
   await page.getByRole("link", { name: "English guide" }).waitFor();
+  await workspaceAdapterForm(page, research);
   assert.deepEqual(errors, []);
   console.log(
     "Integrations browser workflow passed registration, inference, archive/restore, verified import, provenance, reload and deletion.",
