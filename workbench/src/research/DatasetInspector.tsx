@@ -1,7 +1,7 @@
 import { Select } from "../ui/Select";
 // One dataset version. Source: design/prototype/DatasetInspector.dc.html.
 import { useResearchSettings } from "./ResearchSettings";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { usePoll } from "../data";
 import { Banner, EmptyState, Icon, Skeleton } from "../ui";
 import {
@@ -15,7 +15,7 @@ import {
   type DatasetDetail,
 } from "./api";
 import { DetailDialog } from "./WorkspaceTools";
-import { SamplePreview } from "./SamplePreview";
+const SamplePreview = lazy(() => import("./SamplePreview").then(m => ({default: m.SamplePreview})));
 import { EpisodeGrid } from "./data/EpisodeGrid";
 import { PairPreview } from "./data/PairPreview";
 import { useEpisodes } from "./data/media";
@@ -197,7 +197,7 @@ export function DatasetInspector({
       )}
       {tab === "Signals" && (
         <section className="card ds-pad">
-          <SamplePreview detail={detail} />
+          <Suspense fallback={<p role="status">Loading sample…</p>}><SamplePreview detail={detail} /></Suspense>
         </section>
       )}
       {tab === "Sources" && (
