@@ -187,7 +187,10 @@ export function TrainingForm({
     fail("");
     try {
       const numericalBody = {
-        version_id: version, recipe, epochs: epochValue, learning_rate: rateValue,
+        version_id: version, recipe, workspace_revision: config.workspace_revision ?? null,
+        ...(epochValue !== config.training.default_epochs && {epochs: epochValue}),
+        ...(rateValue !== (mode === "fine-tune" ? config.training.finetune_learning_rate : config.training.default_learning_rate) &&
+          {learning_rate: rateValue}),
         ...(mode === "fine-tune" ? { parent_job_id: parent, ...numericalCompute.request } : {}),
       };
       const id = gpu
@@ -445,6 +448,7 @@ export function TrainingForm({
               </p>
             ) : (
               <div className="tl-params">
+                <p className="label">Edits apply to this run. Workspace defaults stay available for the next run.</p>
                 <label className="field">
                   <span>Epochs</span>
                   <input

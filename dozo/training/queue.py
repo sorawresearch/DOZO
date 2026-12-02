@@ -25,7 +25,7 @@ _UNSET = object()
 
 PUBLIC_JOB = ("id,request_id,version_id,dataset_digest,config_revision,recipe,parent_job_id,epochs,learning_rate,compute_device,gpu_index,gpu_uuid,"
               "state,epoch,created_at,updated_at,worker_id,attempts,metrics,error,"
-              "checkpoint IS NOT NULL AS has_checkpoint,checkpoint_card")
+              "checkpoint IS NOT NULL AS has_checkpoint,checkpoint_card,launch_settings")
 
 DDL = """
 CREATE TABLE IF NOT EXISTS jobs(
@@ -54,7 +54,7 @@ def _encode(data):
 class TrainingQueue:
     """One SQLite DB per deployment; no queue state lives in an HTTP process."""
 
-    schema_version = 8
+    schema_version = 9
 
     def __init__(self, root, config=None):
         self.config = config or research_config()
@@ -141,6 +141,10 @@ class TrainingQueue:
                         db.execute("CREATE INDEX IF NOT EXISTS recent_terminal ON jobs(updated_at DESC,id) "
                                    "WHERE state NOT IN ('queued','running')")
                         db.execute("PRAGMA user_version=8")
+                    if schema_version < 9:
+                        if "launch_settings" not in {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}:
+                            db.execute("ALTER TABLE jobs ADD COLUMN launch_settings TEXT")
+                        db.execute("PRAGMA user_version=9")
 
     @contextmanager
     def _db(self, write=False):
@@ -174,6 +178,8 @@ class TrainingQueue:
             raise KeyError("Unknown training job")
         self._check_recorded_settings(row)
         job = dict(row)
+        if "launch_settings" in job:
+            job["launch_settings"] = json.loads(job["launch_settings"]) if job["launch_settings"] else None
         if job.get("request_id"):
             # The public key alphabet excludes the separator used for authenticated submissions.
             job["request_id"] = job["request_id"].rsplit(":", 1)[-1]
@@ -211,16 +217,37 @@ class TrainingQueue:
 
     def enqueue(self, version_id, *, epochs=_UNSET, learning_rate=_UNSET, parent_job_id=None,
                 recipe=_UNSET, request_id=None, gpu_status=None, gpu_indices=None, on_create=None,
-                request_scope=None, owns_legacy_job=None):
+                request_scope=None, owns_legacy_job=None, workspace_revision=_UNSET, workspace=None):
         from dozo.data import DatasetStore
         settings = self.config.training
-        if request_scope:
+        if request_id is not None and (not isinstance(request_id, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,96}", request_id)):
+            raise ValueError("Invalid request_id")
+        stored_key = (f"{digest_json(request_scope)}:{request_id}"
+                      if request_scope is not None and request_id else request_id)
+        workspace = request_scope[0] if request_scope else workspace
+        overrides = {k: v for k, v in (("epochs", epochs), ("learning_rate", learning_rate), ("recipe", recipe)) if v is not _UNSET}
+        if workspace_revision is not _UNSET and workspace_revision is not None and (
+                not isinstance(workspace_revision, str) or not re.fullmatch("[0-9a-f]{64}", workspace_revision)):
+            raise ValueError("Invalid workspace training revision.")
+        intent = dict(version=version_id, parent=parent_job_id, gpu_indices=gpu_indices, overrides=overrides,
+                      site_revision=self.config.revision)
+        if workspace_revision is not _UNSET:
+            intent["workspace_revision"] = workspace_revision
+        request_hash = digest_json(intent)
+        revision = None
+        if workspace:
             from dozo.core.workspace_settings import WorkspaceSettings
             from dozo.core.research_config import workspace_training
-            versions = WorkspaceSettings(self.root, request_scope[0])
-            revision = versions.heads("training").get("defaults")
+            versions = WorkspaceSettings(self.root, workspace)
+            revision = versions.heads("training").get("defaults") if workspace_revision is _UNSET else workspace_revision
+            if request_id and workspace_revision is _UNSET:
+                with self._db() as db:
+                    old = db.execute("SELECT launch_settings FROM jobs WHERE request_id=?", (stored_key,)).fetchone()
+                if old and old[0]:
+                    revision = json.loads(old[0])["workspace_revision"]
             if revision:
                 settings = workspace_training(self.config, versions.get("training", revision))
+        launch_settings = dict(workspace_revision=revision, overrides=overrides, request_hash=request_hash)
         if epochs is _UNSET:
             epochs = settings.default_epochs
         if learning_rate is _UNSET:
@@ -231,8 +258,6 @@ class TrainingQueue:
             raise ValueError(f"epochs must be an integer from 1 to {settings.max_epochs}")
         if type(learning_rate) not in (int, float) or not 0 < learning_rate <= settings.max_learning_rate or not math.isfinite(learning_rate):
             raise ValueError(f"learning_rate must be in (0, {settings.max_learning_rate}]")
-        if request_id is not None and (not isinstance(request_id, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,96}", request_id)):
-            raise ValueError("Invalid request_id")
         if parent_job_id is not None and not isinstance(parent_job_id, str):
             raise ValueError("Invalid parent training job")
         if gpu_indices is not None and (not parent_job_id or not isinstance(gpu_indices, list) or len(gpu_indices) != 1
@@ -258,8 +283,6 @@ class TrainingQueue:
         store.require_verified(version_id)
         self.config.pin(self.root)
         fields = (version_id, version["digest"], recipe, parent_job_id, epochs, float(learning_rate))
-        stored_key = (f"{digest_json(request_scope)}:{request_id}"
-                      if request_scope is not None and request_id else request_id)
         with self._db(write=True) as db:
             self.config.require_current()
             if request_id:
@@ -272,8 +295,12 @@ class TrainingQueue:
                         old = legacy
                 if old:
                     keys = ("version_id","dataset_digest","recipe","parent_job_id","epochs","learning_rate")
-                    if (tuple(old[k] for k in keys) != fields or old["config_revision"] not in (None, self.config.revision)
-                            or (gpu_indices is not None and old["gpu_index"] != gpu_indices[0])):
+                    if old["launch_settings"]:
+                        matches = json.loads(old["launch_settings"])["request_hash"] == request_hash
+                    else:
+                        matches = (tuple(old[k] for k in keys) == fields and old["config_revision"] in (None, self.config.revision)
+                                   and (gpu_indices is None or old["gpu_index"] == gpu_indices[0]))
+                    if not matches:
                         raise ValueError("Request ID belongs to a different training configuration")
                     job = self._job(old, with_augmentation=True)
                     job["request_id"] = request_id
@@ -308,9 +335,9 @@ class TrainingQueue:
                                                         revision=saved["revision"], recorded_at=now)
             job_id = "train-" + uuid.uuid4().hex
             db.execute("""INSERT INTO jobs
-                (id,request_id,version_id,dataset_digest,recipe,parent_job_id,epochs,learning_rate,config_revision,state,created_at,updated_at,augmentation_snapshot,compute_device,gpu_index,gpu_uuid)
-                VALUES(?,?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?)""", (job_id, stored_key, *fields, self.config.revision, now, now, _encode(snapshot), "CUDA" if parent_job_id else "CPU",
-                selected["index"] if selected else None, selected["uuid"] if selected else None))
+                (id,request_id,version_id,dataset_digest,recipe,parent_job_id,epochs,learning_rate,config_revision,state,created_at,updated_at,augmentation_snapshot,compute_device,gpu_index,gpu_uuid,launch_settings)
+                VALUES(?,?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?,?)""", (job_id, stored_key, *fields, self.config.revision, now, now, _encode(snapshot), "CUDA" if parent_job_id else "CPU",
+                selected["index"] if selected else None, selected["uuid"] if selected else None, _encode(launch_settings)))
             row = db.execute(f"SELECT {PUBLIC_JOB},augmentation_snapshot FROM jobs WHERE id=?", (job_id,)).fetchone()
             if on_create is not None:
                 on_create(job_id)

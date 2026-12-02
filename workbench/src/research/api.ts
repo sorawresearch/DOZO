@@ -71,6 +71,7 @@ export type Metrics = {
   validation_persistence_loss?: number | null;
 };
 export type Job = {
+  launch_settings?: {workspace_revision: string | null; overrides: Record<string, unknown>} | null;
   id: string;
   version_id: string;
   recipe: string;

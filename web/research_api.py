@@ -461,7 +461,7 @@ def post_research(handler, path, config):
         return handler.json_reply(200, DatasetStore(root, config).save_augmentation(recipe[1], body["recipe"], body["revision"]))
     queue = TrainingQueue(root, config)
     if path == JOBS:
-        allowed = {"version_id", "recipe", "epochs", "learning_rate", "parent_job_id", "request_id", "gpu_indices"}
+        allowed = {"workspace_revision", "version_id", "recipe", "epochs", "learning_rate", "parent_job_id", "request_id", "gpu_indices"}
         if not isinstance(body.get("version_id"), str) or set(body) - allowed:
             raise ValueError("Choose a dataset version and a registered training recipe.")
         ctx = getattr(handler, "resource_scope", None)
@@ -476,7 +476,7 @@ def post_research(handler, path, config):
 
         with native_publication(handler, "training") as reserve:
             job = queue.enqueue(**body, gpu_status=lambda: numerical_cuda.readiness(lambda: handler.gpu_status(refresh=True)),
-                                request_scope=(ctx.workspace, ctx.user) if ctx else None,
+                                request_scope=(ctx.workspace, ctx.user) if ctx else None, workspace=ctx.workspace if ctx else "legacy",
                                 owns_legacy_job=owns_legacy_job if ctx else None, on_create=reserve)
         if ctx:
             # A concurrent replay may have read the native transaction just before its grant was finalized.

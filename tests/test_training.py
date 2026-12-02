@@ -64,6 +64,29 @@ class TrainingTests(unittest.TestCase):
             sources.append((row, folder))
         return self.store.create("unit", sources)["id"]
 
+    def test_workspace_defaults_replay_and_one_run_override(self):
+        from dozo.core.workspace_settings import WorkspaceSettings
+        versions = WorkspaceSettings(self.root, "alpha")
+        first = versions.save("training", "defaults", {"default_epochs":2,"default_learning_rate":0.04}, None)
+        version = self.version(2)
+        def enqueue(key, **options):
+            return self.queue.enqueue(version, request_scope=("alpha","alice"), request_id=key, **options)
+        original = enqueue("one", learning_rate=0.02)
+        self.assertEqual((original["epochs"], original["learning_rate"]), (2, 0.02))
+        self.assertEqual(original["launch_settings"]["overrides"], {"learning_rate":0.02})
+        versions.save("training", "defaults", {"default_epochs":3}, first)
+        self.assertEqual(enqueue("one", learning_rate=0.02)["id"], original["id"])
+        with self.assertRaisesRegex(ValueError, "different training configuration"):
+            enqueue("one", learning_rate=0.03)
+        repeated = enqueue("two", workspace_revision=first, learning_rate=0.02)
+        for job in (original, repeated):
+            self.assertTrue(run_once(self.queue, "cpu"))
+            self.assertEqual(self.queue.get(job["id"])["state"], "completed")
+        def measurements(job):
+            return [{k:v for k,v in row.items() if k != "recorded_at"} for row in self.queue.metrics(job["id"])]
+        self.assertEqual(measurements(original), measurements(repeated))
+        self.assertEqual(enqueue("three")["epochs"], 3)
+
     @gpu_double()
     def test_measured_training_holdout_and_parent_weights(self):
         version = self.version(2)
