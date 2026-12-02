@@ -62,7 +62,7 @@ class StudyIdentityTest(unittest.TestCase):
         fixture = fixtures.StudyRunTests()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
-        with patch.object(study_runs, "_standalone_active", return_value=[{}]):
+        with patch.object(study_runs, "_standalone_active", return_value=1):
             job = study_runs.launch(fixture.root, "alpha", "alice", {"study_id": "coin-flip", "phase": "pilot", "queue": True})
         self.assertEqual(job["state"], "waiting")
         with patch.object(study_runs, "code_revision", return_value={"source": "checkout-runtime", "revision": "changed"}):
