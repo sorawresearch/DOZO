@@ -324,13 +324,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.json_reply(200, payload)
         if path == "/api/telemetry":
             return self.server.telemetry.serve(self)
-        if path in frames:
-            from depth_view import native_frame
-            return native_frame(self, ROOT / "captures/monitor" / frames[path])
-        camera_routes = {"/api/depth-sample": "sample", "/api/remote/rgb.jpg": "rgb", "/api/remote/depth.jpg": "depth"}
-        if path in camera_routes:
-            from depth_view import camera_image
-            return camera_image(self, ROOT / "captures/monitor", camera_routes[path])
+        if path in frames or path in ("/api/depth-sample", "/api/remote/rgb.jpg", "/api/remote/depth.jpg"):
+            from depth_view import camera_image, native_frame, request_product
+            folder = ROOT / "captures/monitor"
+            if path in frames:
+                source = folder / frames[path]
+                request_product(Path("/run/dozo-workbench"), source.stem, source)
+                return native_frame(self, source)
+            kind, name = {
+                "/api/depth-sample": ("sample", "depth_raw.png"),
+                "/api/remote/rgb.jpg": ("rgb", "rgb.jpg"),
+                "/api/remote/depth.jpg": ("depth", "depth.jpg"),
+            }[path]
+            request_product(Path("/run/dozo-workbench"), kind, folder / name)
+            return camera_image(self, folder, kind)
         if path in files:
             return send_file(self, ROOT / "captures/monitor" / files[path])
         if path == "/api/isaac-snapshot":
