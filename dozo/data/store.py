@@ -21,7 +21,7 @@ from threading import Lock
 import uuid
 
 from dozo.core.research_config import recorded_settings, research_config
-from . import joint_control, preview_pages, split_plan, trajectory
+from . import joint_control, preview_pages, split_plan, trajectory, trajectory_projection
 from .annotations import STATUSES, validate_label, validate_recipe
 from .integrity import IntegrityError, catalog_name, check_object, digest_json, read_manifest, verified_copy
 
@@ -34,7 +34,7 @@ _pool = None
 _pool_size = 0
 
 
-def _capture_jobs(config, adapter, selected, working):
+def _capture_jobs(config, capture, selected, working):
     global _pool, _pool_size
     with _pool_lock:
         config.require_current()
@@ -43,7 +43,7 @@ def _capture_jobs(config, adapter, selected, working):
                 _pool.shutdown(wait=True)
             _pool_size = config.dataset.capture_threads
             _pool = ThreadPoolExecutor(max_workers=_pool_size, thread_name_prefix="dozo-capture")
-        return [_pool.submit(adapter.capture, row, folder, working / str(i))
+        return [_pool.submit(capture, row, folder, working / str(i))
                 for i, (row, folder) in enumerate(selected)]
 
 
@@ -63,6 +63,7 @@ def _version_schema(db):
     )""")
     db.execute("""CREATE TABLE IF NOT EXISTS split_members(
         name TEXT, plan TEXT, member TEXT, side TEXT NOT NULL, PRIMARY KEY(name,plan,member))""")
+    trajectory_projection.schema(db)
     _episode_schema(db)
     _summary_schema(db)
     # Working labels and recipes are editable. Each row is sealed by the digest of its
@@ -188,9 +189,15 @@ class DatasetStore:
         self._initialize()
         with TemporaryDirectory(prefix=".capture-", dir=self.directory) as tmp:
             working = Path(tmp)
-            jobs = _capture_jobs(self.config, adapter, selected, working)
+            def capture(row, folder, temp):
+                if adapter is trajectory:
+                    return trajectory_projection.capture(self, workspace, row, folder, temp)
+                return adapter.capture(row, folder, temp), False
+
+            jobs = _capture_jobs(self.config, capture, selected, working)
             wait(jobs)  # All writers finish before an error can trigger temp directory cleanup.
-            pins = [job.result() for job in jobs]
+            pins, reused = zip(*(job.result() for job in jobs))
+            pins = list(pins)
             facts = [pin.pop("capture_facts") for pin in pins]
             carried = self._carried_labels(parent, pins) if parent else {}
             annotations = None
@@ -212,6 +219,9 @@ class DatasetStore:
             # writers of identical content may race on link(); either object is the same.
             for i, source in enumerate(pins):
                 for stage, key in (("source", "sha256"), ("channel", "channel_sha256"), ("result", "result_sha256")):
+                    if reused[i] and stage in ("source", "channel"):
+                        check_object(self.objects / source[key], source[key], self.config.api.stream_chunk_bytes)
+                        continue
                     blob = working / str(i) / stage
                     blob.chmod(0o444)
                     try:
@@ -235,7 +245,9 @@ class DatasetStore:
             if annotations is not None:
                 identity.append(annotations)
             digest = digest_json(identity)
-            for pin, entry in zip(pins, facts):
+            for pin, entry, hit in zip(pins, facts, reused):
+                if adapter is trajectory and not hit:
+                    trajectory_projection.save(db, workspace, pin, entry)
                 _save_facts(db, pin, entry)
             existing = db.execute("SELECT * FROM versions WHERE name=? AND digest=?", (name_key, digest)).fetchone()
             if existing:
