@@ -5,6 +5,7 @@ commands. No physical driver is imported. The policy sees one pre-grasp RGB imag
 and the initial base angle, while the scorekeeper alone observes per-step contacts.
 """
 import argparse
+from contextlib import contextmanager, nullcontext
 import copy
 import fcntl
 import hashlib
@@ -13,6 +14,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 import numpy as np
 from PIL import Image
@@ -72,13 +74,27 @@ class Campaign:
         plan["settings"]["image_size_px"] = cfg["image_size_px"]
         return plan
 
-    def rollout(self, partition, label, layout, repetition=0, checkpoint=None, external=None, transfer_hold=False):
+    @contextmanager
+    def _active_backend(self, folder, plan):
+        backend = self.backend(folder, plan)
+        try:
+            yield backend
+        finally:
+            backend.renderer.close()
+
+    def rollout(self, partition, label, layout, repetition=0, checkpoint=None, external=None, transfer_hold=False,
+                *, prepared=None):
         sub = Path("trials") / partition / label / (layout["id"] + f"-{repetition}")
         folder = self.folder / sub
         folder.mkdir(parents=True, exist_ok=False)
-        plan = self.plan_for(layout, partition, external)
-        backend = self.backend(folder, plan)
-        try:
+        if prepared is None:
+            plan = self.plan_for(layout, partition, external)
+            active = self._active_backend(folder, plan)
+        else:
+            plan, backend, xml = prepared
+            (folder / "scene.xml").write_bytes(xml)
+            active = nullcontext(backend)
+        with active as backend:
             # Reset perturbations are deterministic and shared by all treatments for a layout.
             initial = np.r_[plan["grasp"]["scene"]["home_arm_rad"], plan["grasp"]["motion"]["open_jaw_rad"]]
             initial[0] += np.random.default_rng(layout["seed"] + repetition).uniform(*plan["settings"]["base_start_offset_rad"])
@@ -132,8 +148,6 @@ class Campaign:
             write_once(folder/"result.json",row)
             print(partition,label,layout["id"],repetition,metrics["task_success"],round(metrics["minimum_hold_lift_mm"],2),flush=True)
             return row
-        finally:
-            backend.renderer.close()
 
     def expert_rows(self, partition, layouts):
         rows = [self.rollout(partition, "expert", layout) for layout in layouts]
@@ -221,13 +235,19 @@ class Campaign:
         if external and set(external["plans"]) != {layout["id"] for layout in self.splits[partition]}:
             raise ValueError("Integrated scene set must exactly match the precommitted layout IDs.")
         for layout in self.splits[partition]:
-            plan = external["plans"][layout["id"]] if external else None
-            for repeat in range(self.profile["repetitions"]):
-                for name, model in freeze["models"].items():
-                    path = self.folder / model["file"]
-                    if sha(path) != model["sha256"]:
-                        raise ValueError("Frozen model checksum differs.")
-                    trials.append(self.rollout(partition,name,layout,repeat,path,plan,bool(external)))
+            external_plan = external["plans"][layout["id"]] if external else None
+            plan = self.plan_for(layout, partition, external_plan)
+            with TemporaryDirectory(prefix=".native-layout-", dir=self.folder) as temporary:
+                staging = Path(temporary)
+                with self._active_backend(staging, plan) as backend:
+                    prepared = plan, backend, (staging / "scene.xml").read_bytes()
+                    for repeat in range(self.profile["repetitions"]):
+                        for name, model in freeze["models"].items():
+                            path = self.folder / model["file"]
+                            if sha(path) != model["sha256"]:
+                                raise ValueError("Frozen model checksum differs.")
+                            trials.append(self.rollout(partition, name, layout, repeat, path,
+                                                       transfer_hold=bool(external), prepared=prepared))
         write_once(self.folder / (partition+"-results.json"),trials)
         all_trials = [read(p) for p in sorted((self.folder/"trials").glob("*/*/*/result.json"))]
         result = {"schema":"dozo.world-learning.study.v1","commitment_sha256":self.commit["sha256"],
