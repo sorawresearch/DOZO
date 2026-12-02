@@ -441,12 +441,23 @@ def _start(root, folder, job, place):
 
 
 @contextmanager
-def _launch_lock(root):
+def _launch_lock(root, stop=None):
     base = directory(root)
     base.mkdir(parents=True, exist_ok=True)
     with (base / "launch.lock").open("a") as guard:
-        fcntl.flock(guard, fcntl.LOCK_EX)
-        yield
+        if stop is None:
+            fcntl.flock(guard, fcntl.LOCK_EX)
+        else:
+            while not stop.is_set():
+                try:
+                    fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    stop.wait(0.1)
+            else:
+                yield False
+                return
+        yield True
 
 
 def _standalone_active(root, workspace, study_id):
@@ -647,17 +658,19 @@ def _end_sweep(root, sweep, state, message, stop_running=False):
     sweep.update(state=state, message=message, ended_at=time.time())
 
 
-def dispatch(root, placer=None, *, reconcile=False):
+def dispatch(root, placer=None, *, reconcile=False, stop=None):
     """Start waiting runs, oldest first, while their sweep or study has room. Returns the started run IDs.
 
     `placer(workspace)` returns that workspace's `place(entry, choice)`, or None without registered machines.
     """
     root, started = Path(root), []
-    with _launch_lock(root):
+    with _launch_lock(root, stop) as locked:
+        if not locked:
+            return started
         _settle_sweeps(root, stop_only=True)  # A sweep past its failure limit starts nothing more.
         waiting = []
         standalone, sweep_counts = Counter(), Counter()
-        for source, row in _live_records(root, reconcile=reconcile):
+        for source, row in _live_records(root, reconcile=reconcile, stop=stop):
             # Older native writers and a restored run directory may predate the assignment index.
             if row["state"] in ACTIVE and (row.get("remote") or {}).get("machine"):
                 _mark_assignment(source, row["remote"]["machine"])
@@ -672,6 +685,8 @@ def dispatch(root, placer=None, *, reconcile=False):
         limits = study_registry.registry()[1]
         cache = {}
         for job in waiting:
+            if stop is not None and stop.is_set():
+                return started
             folder, sweep_id = run_folder(root, job["id"]), job.get("sweep")
             if sweep_id:
                 if sweep_id not in cache:
@@ -841,13 +856,15 @@ def _mark_assignment(folder, machine):
         _mark_candidate(path)
 
 
-def _live_records(root, *, reconcile=False):
+def _live_records(root, *, reconcile=False, stop=None):
     """Under the launch lock, repair from native records once and then verify only live candidates."""
     base = directory(root).parent / "live-runs-v1"
     ready = base / "initialized"
     if reconcile or not ready.is_file():
         _index_directory(base)
         for folder, job in _run_records(root):
+            if stop is not None and stop.is_set():
+                return  # The incomplete rebuild cannot publish its ready record.
             marker = base / folder.name
             if job["state"] == WAITING or job["state"] in ACTIVE:
                 _mark_candidate(marker)
@@ -858,6 +875,8 @@ def _live_records(root, *, reconcile=False):
             write_json(ready, {"version": 1})
         return
     for marker in base.glob("study-run-*"):
+        if stop is not None and stop.is_set():
+            return
         if not RUN_ID.fullmatch(marker.name):
             continue
         try:

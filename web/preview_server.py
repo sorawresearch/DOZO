@@ -571,6 +571,8 @@ if __name__ == '__main__':
         server.instance_collector.thread.start()
         from notification_api import ensure_watcher
         ensure_watcher(server)
+        from study_api import start_dispatcher, stop_dispatcher
+        start_dispatcher(server)
     serve = server.serve_forever
     if args.site_service == "research" and args.launch_root:
         from listener_settings import ListenerControl
@@ -582,6 +584,8 @@ if __name__ == '__main__':
     except KeyboardInterrupt:
         pass
     finally:
+        if args.launch_root:
+            stop_dispatcher(server)
         if getattr(server, "package_maintenance", None):
             server.package_maintenance.set()
         if getattr(server, "arena_snapshot", None):
