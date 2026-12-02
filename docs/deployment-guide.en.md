@@ -202,12 +202,14 @@ The earlier source is retained on the Jetson as `src/camera_probe.cpp.pre-live-2
 1. Continuous capture uses `captures/monitor`; earlier finite tests remain in `captures/initial-30s` and `captures/live`.
 2. Warm-up also aligns depth to color. A fixed publication time grid avoids degrading 15 fps toward 10 fps due to capture jitter.
 3. Full JPEG quality is 80 and the smaller remote stream uses 76. Raw depth is lossless 16-bit PNG.
-4. Writing raw PNG on every preview initially reduced capture toward 24 fps. Continuous mode now writes it every 15 publications, about once per second. It is not necessarily synchronized to an arbitrary latest RGB JPEG; finite capture should be used for quantitative paired-frame recording.
+4. Writing raw PNG on every preview initially reduced capture toward 24 fps. When a depth inspector holds a request, continuous mode writes a raw frame on wake and every 15 publications thereafter. It is not necessarily synchronized to an arbitrary latest RGB JPEG; finite capture should be used for quantitative paired-frame recording.
 5. Continuous mode overwrites/atomically replaces files instead of writing unbounded frame logs/video. Finite mode retains per-frame CSV with 17-digit timestamps.
 6. Status separates capture FPS, publication FPS, native frame-number gaps, and GUI frame counts. Point clouds use native SDK deprojection; details are in the scene guide.
 
 A short earlier window measured 29.9 fps capture/15.0 fps publication. At167.40 seconds, 29.35/14.95 fps and 102 depth-frame gaps were recorded; at 28.54 seconds, 2 gaps. After adding point clouds, a 1580-second snapshot measured 27.71/14.46 fps and 3567 gaps. These are cumulative observed windows, not a zero-loss or constant 30 fps claim. File freshness is not a synchronized browser end-to-end latency measurement.
 
+
+The live service continues measuring camera health. Its RGB preview, colorized depth, raw-depth sample and point-cloud products have independent eight-second demand windows. Opening a view or taking a snapshot renews its product. A new station publishes an initial cloud for table fitting. Finite diagnostic captures retain their normal evidence. A Jetson release rebuilds the camera executable in the staged candidate when the producer changes, using a C++17 compiler and the installed realsense2 and opencv4 pkg-config files.
 
 ## Operational charts
 
@@ -1377,6 +1379,15 @@ python3 scripts/deploy_project.py simulation --deploy
 
 To inspect the target before deployment, use `--preflight`. The manual staging and recovery procedure follows below. In a development checkout, run `make test` and `make check` to exercise the offline suites and repository checks.
 
+A new research host defaults to all four optional components. For a gateway that schedules remote jobs, select `core` during preflight and deployment. A new core installation runs the HTTPS gateway and CPU training service. Both the builder and a new host still need the standard workbench build and core research dependencies.
+
+```bash
+python3 scripts/deploy_project.py simulation --preflight --research-components core
+python3 scripts/deploy_project.py simulation --deploy --research-components core
+```
+
+Use `full` or a comma-separated selection of `studio` (MuJoCo and the Studio listener), `usd` (OpenUSD and OpenCV), `assistant` (Node worker) and `astra` (pinned world tools). Each explicit selection replaces the previous set. Omitting the option retains the deployed selection. Older installations default to full. For example, `--research-components studio,usd` enables those two components. An upgrade retains existing environments, data and account settings. The candidate installs and probes the selected runtimes before exchanging the release. A failed check restores the previous service set. **Settings → Devices & access** shows the published selection.
+
 A research deployment normally requires an idle GPU. If another project is running independent Python GPU jobs, identify its physical directory explicitly. Run the same command with `--deploy` after reviewing `gpu_processes.exempt`, `gpu_processes.blocking` and `pending_work`. Each exempt PID must have its working directory and Python entry script inside that project. An ambiguous process, DOZO service, job or held DOZO lease still blocks publication. The deployment leaves external jobs running.
 
 ```bash
@@ -1398,6 +1409,8 @@ python3 scripts/deploy_project.py simulation --stage-only --preserve-owners
 ```
 
 Staging verifies files and returns a private temporary directory on the research host plus an `activate_on_host` command. The active service continues serving while that upload runs. For the short maintenance window, drain accepted jobs, confirm no other experiment writers, and stop the active research viewer, training supervisor and MuJoCo Studio units. Record which units were active so you restart exactly those units afterward. On a mixed-owner installation, run `sudo -v` in the same research-host terminal as activation. The installer uses sudo for filesystem copies and cleanup. Dependency installation and account provisioning run as the service user.
+
+The Studio service holds only its loopback listener until the first connection. It loads the native viewer for that session, advances replay while browsers watch the state stream, and reclaims the renderer after 60 seconds without viewers. A later connection on the same tunnel wakes it again. The release check deliberately opens the real Studio page once.
 
 Create a protected backup on the research host. The following example uses the scripts in the uploaded overlay. Set `stage` to the unique directory printed during staging. The create operation prints a SHA-256 of the manifest. Retain it separately from the backup, which contains account and private key material.
 
@@ -1448,6 +1461,8 @@ Create a private `configs/project/site.local.json` with the setup tool. See `pyt
 | World action models and shared workers | [Training settings](https://github.com/ray-ruisun/DOZO/blob/main/configs/research/workbench.json) control recipe admission, queue parameters and budgets. |
 | Simulation | The [simulation catalog](https://github.com/ray-ruisun/DOZO/blob/main/configs/simulation/workbench.json) declares supported engine/task/method combinations and allowed model choices. |
 | Research assistant | The [assistant profile](https://github.com/ray-ruisun/DOZO/blob/main/configs/assistant/assistant.json) accepts integer `schema_version` 1. Set the supported stable Node floor with `worker.minimum_node_version` (major.minor.patch, default `22.19.0`, for example `22.23.1`). A site can raise the minimum above the bundled Pi SDK’s floor. An incompatible interpreter makes the worker unavailable. New workspaces use the profile defaults. Each settings save submits the complete values and revision for each changed scope. |
+
+The numerical training service advertises ready execution slots. Idle slots share the supervisor PID. It observes committed SQLite changes at the configured idle interval, starts executors when jobs arrive, and reclaims them when the queue drains.
 
 
 ## What the browser remembers
@@ -2004,6 +2019,7 @@ HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false "$P" -m dozo.robot_learning.polici
 | `dataset_root`, `dataset_revision`, `dataset_sha256`, `tasks` | Native HDF5 root, public release commit, per-task file digests and selected LIBERO task names. `task` resolves to `<task>_demo.hdf5`. |
 | `train_episodes`, `validation_episodes` | Demo indices for each selected task. The shipped split uses 0 and 1 for training, 2 for evaluation. Overlap is rejected. |
 | `train_frames_per_episode`, `validation_frames_per_episode` | Evenly spaced frame indices including endpoints, six training and three evaluation frames per demonstration in the shipped profile. |
+| `scene_frame_cache_bytes` | Temporary disk budget for selected RGB frames per reader process. Scene/World recipes default to 134217728 bytes (128 MiB). Set 0 to disable. A reader retains up to 32 episode indices and evicts least recently used entries. An episode that exceeds the budget uses a single full-episode scratch file. Source verification and legacy Fortran decoding may use additional short-lived scratch space. Existing frozen profiles without the field use the single-episode reader. |
 | `quantile_bounds` | Fit lower and upper quantiles of all six Cartesian components from the training episodes only. The 0.01 and 0.99 quantiles map to −1 and +1; the gripper has its own binary convention. |
 | `seed` | Sets model initialization and shuffled sample order, for example 17. |
 | `steps`, `accumulation_steps` | Optimizer update count and gradient accumulation steps per GPU. For a completed run, the total number of examples processed is `steps × accumulation_steps × world_size`, where `world_size` is the number of participating GPUs. With 12 updates and accumulation of 2, one GPU processes 24 examples and two GPUs process 48 in total. |
