@@ -47,6 +47,8 @@ python3 scripts/deploy_project.py simulation --stage-only --preserve-owners
 
 Staging verifies files and returns a private temporary directory on the research host plus an `activate_on_host` command. The active service continues serving while that upload runs. For the short maintenance window, drain accepted jobs, confirm no other experiment writers, and stop the active research viewer, training supervisor and MuJoCo Studio units. Record which units were active so you restart exactly those units afterward. On a mixed-owner installation, run `sudo -v` in the same research-host terminal as activation. The installer uses sudo for filesystem copies and cleanup. Dependency installation and account provisioning run as the service user.
 
+The Studio service holds only its loopback listener until the first connection. It loads the native viewer for that session, advances replay while browsers watch the state stream, and reclaims the renderer after 60 seconds without viewers. A later connection on the same tunnel wakes it again. The release check deliberately opens the real Studio page once.
+
 Create a protected backup on the research host. The following example uses the scripts in the uploaded overlay. Set `stage` to the unique directory printed during staging. The create operation prints a SHA-256 of the manifest. Retain it separately from the backup, which contains account and private key material.
 
 ```sh
