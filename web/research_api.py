@@ -30,6 +30,7 @@ from workbench_native import cli_folder, directory, regular
 from workbench_runs import RECORD_ID, current_job, library, record, trash_ids
 
 DATA = "/api/data/versions"
+NODE_POLICY = "/api/research/node-reclamation"
 DEFAULTS = "/api/research/workspace-defaults"
 JOBS = "/api/training/jobs"
 ID = r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,150}"
@@ -47,7 +48,7 @@ def write_action(path, method="POST"):
             return "train"
         if re.fullmatch(rf"/api/training/checkpoints/{ID}", path):
             return "train"
-        if path == "/api/research/config":
+        if path in ("/api/research/config", NODE_POLICY):
             return "settings"
         if re.fullmatch(rf"{DATA}/{ID}/(annotations/{RECORD_ID}|augmentation)", path):
             return "dataset"
@@ -160,6 +161,9 @@ def workspace_view(handler, config):
 
 
 def get_research(handler, path, config):
+    if path == NODE_POLICY:
+        from dozo.core.node_policy import read_policy
+        return handler.json_reply(200, read_policy(handler.server.launch_root))
     if path == DEFAULTS:
         return handler.json_reply(200, workspace_view(handler, config))
     if path == "/api/research/config":
@@ -405,6 +409,11 @@ def post_research(handler, path, config):
     root = handler.server.launch_root
     body = read_body(handler, config.api.max_body_bytes)
     dependencies(handler, path, body)
+    if path == NODE_POLICY:
+        from dozo.core.node_policy import save_policy
+        if set(body) != {"expected", "values"}:
+            raise ValueError("Supply node timings and the loaded revision.")
+        return handler.json_reply(200, save_policy(root, body["expected"], body["values"]))
     if path == DEFAULTS:
         if set(body) != {"expected", "overrides"}:
             raise ValueError("Supply workspace overrides and the previously loaded revision.")

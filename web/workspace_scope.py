@@ -188,7 +188,7 @@ def authorize(handler, path, principal, workspace_id):
         # The configured asset catalog and the publisher's public files are common lab infrastructure.
         # Changes to installed packages and project settings are restricted to administrators.
         allowed = ctx.admin and (
-            ctx.legacy or path == "/api/research/config" or path.startswith("/api/scenes/assets/")
+            ctx.legacy or path in ("/api/research/config", "/api/research/node-reclamation") or path.startswith("/api/scenes/assets/")
         )
         for pattern, kind in DETAILS:
             found = re.fullmatch(pattern, path)

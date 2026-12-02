@@ -87,6 +87,15 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual(measurements(original), measurements(repeated))
         self.assertEqual(enqueue("three")["epochs"], 3)
 
+    def test_cpu_zero_keep_warm_retires_after_job(self):
+        from dozo.core.node_policy import read_policy, save_policy
+        from dozo.training import worker
+        save_policy(self.root, read_policy(self.root)["revision"], {"cpu_keep_warm_s":0,"studio_idle_s":2})
+        job = self.queue.enqueue(self.version(), epochs=1)
+        with patch.object(worker, "shutdown_requested", return_value=lambda:False):
+            worker.consume(self.root, self.queue.config.revision, "retire")
+        self.assertEqual(self.queue.get(job["id"])["state"], "completed")
+
     @gpu_double()
     def test_measured_training_holdout_and_parent_weights(self):
         version = self.version(2)

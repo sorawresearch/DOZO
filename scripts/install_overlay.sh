@@ -68,6 +68,8 @@ case "$role" in
     cp -p "$repo/dozo/scenes/requirements.lock.txt" "$target/runtime/dozo/scenes/"
     cp -p "$repo/web/site_config.py" "$target/deploy/"
     cp -p "$repo/web/site_config.py" "$target/mujoco/"
+    mkdir -p "$target/mujoco/dozo/core"
+    cp -p "$repo/dozo/core/node_policy.py" "$target/mujoco/dozo/core/"
     cp -p "$repo/scripts/"{check_cuda_training,verify_scene_training,verify_scene_policy}.py "$target/deploy/"
     cp -p "$repo/scripts/roarm_observation/"{collect_tcp,tcp_sample,arm_a_calibration,snapshot}.py "$repo/scripts/roarm_observation/collect_tcp.html" "$repo/jetson/src/scene_geometry.py" "$target/deploy/"
     cp -p "$repo/web/"*.py "$target/deploy/"

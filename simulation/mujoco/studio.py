@@ -13,6 +13,7 @@ import mujoco as mj
 from mujoco.studio import app, launch_web, viewer_protocol
 from mujoco.studio.web import web_server
 from site_config import read_site, site
+from dozo.core.node_policy import read_policy
 
 ROOT = Path(os.environ.get("DOZO_ROOT", "/opt/dozo/current")) / "var"
 STATUS = ROOT / "visualization/live/mujoco-status.json"
@@ -136,17 +137,22 @@ def main():
     run_id = trajectory = model = data = last_index = None
     next_check = replay_start = 0.0
     state = {}
+    idle_timeout = read_policy(ROOT.parent)["values"]["studio_idle_s"]
     idle_since = time.monotonic()
+    connected = False
     with launch_web.launch(config, plugins=[app.App()]) as viewer:
         try:
             while viewer.is_running():
                 now = time.monotonic()
                 if not audience:
-                    if now - idle_since >= 60 and os.environ.get("DOZO_STUDIO_SOCKET_FD"):
+                    # The initial HTTP request must have time to load WASM and open its state socket.
+                    timeout = idle_timeout if connected else max(60, idle_timeout)
+                    if now - idle_since >= timeout and os.environ.get("DOZO_STUDIO_SOCKET_FD"):
                         break  # Release the renderer; the lightweight listener keeps its port.
                     next_check = 0.0  # The browser may briefly disconnect while loading a new model.
                     time.sleep(0.1)
                     continue
+                connected = True
                 idle_since = now
                 if now >= next_check:
                     next_check = now + 0.25

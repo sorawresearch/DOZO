@@ -188,6 +188,7 @@ def consume(root, expected_revision, owner):
     if queue.config.revision != expected_revision:
         raise ConfigChanged("Research settings changed during worker startup")
     progressed = False
+    from dozo.core.node_policy import read_policy
     warm_until = 0
     try:
         with demand_wait(queue.lock_path) as wait:
@@ -203,7 +204,7 @@ def consume(root, expected_revision, owner):
                     wait(min(remaining, queue.config.training.idle_seconds))
                     continue
                 progressed = True
-                warm_until = time.monotonic() + queue.config.training.heartbeat_seconds if outcome == "completed_cpu" else 0
+                warm_until = time.monotonic() + read_policy(root)["values"]["cpu_keep_warm_s"] if outcome == "completed_cpu" else 0
         if not progressed and not stopping():
             raise SystemExit(os.EX_TEMPFAIL)
     finally:

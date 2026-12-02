@@ -1,3 +1,4 @@
+import { NodeReclamation } from "./NodeReclamation";
 import { WorkspaceDefaults } from "./WorkspaceDefaults";
 import { DeviceParticipationSettings, useDeviceSelectionDraft } from "../hardware/DeviceParticipationSettings";
 import { readJson, unavailableRead } from "../access/api";
@@ -188,6 +189,7 @@ export default function SettingsPage({ close, keepEditing, initialSection }: { i
           </>}
         </>}
         {section === "devices" && <Devices operator={snapshot?.operator} participation={participation} busy={busy}>
+          {auth.admin && snapshot && <NodeReclamation configRevision={snapshot.config.revision} />}
           {auth.admin && <GatewayListener state={listener} busy={busy} dirty={dirty} applying={applying} onApply={applyListener}
             onEdit={value => { fail(""); listener.edit(value); }} onReload={() => { fail(""); listener.reload(); }} />}
         </Devices>}
