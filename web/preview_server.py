@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 import argparse
 import fcntl
+import gzip
 import json
 import os
 import re
@@ -24,6 +25,22 @@ load_project()
 
 HARDWARE_PACKAGE_MEDIA = re.compile(r"/api/hardware/library/packages/[a-f0-9]{64}/files/.+\Z")
 SCENE_PREVIEW_MEDIA = re.compile(r"/api/scenes/(?:asset-(?:material|mesh|thumbnail)|(?:scene-[0-9a-f]{64}/)?assets/[a-z][a-z0-9_-]{0,63}/thumbnail)\Z")
+
+def accepts_gzip(header):
+    weights = {}
+    for offer in header.lower().split(","):
+        coding, *params = offer.strip().split(";")
+        quality = 1.0
+        for param in params:
+            name, sep, value = param.strip().partition("=")
+            if name == "q" and sep:
+                try:
+                    quality = float(value)
+                except ValueError:
+                    quality = 0.0
+        weights[coding.strip()] = quality if 0 <= quality <= 1 else 0
+    return weights.get("gzip", weights.get("*", 0)) > 0
+
 
 def publish_submission(logs, run):
     """Keep each accepted run's chosen task even if its child never starts."""
@@ -208,14 +225,28 @@ class Handler(SimpleHTTPRequestHandler):
             import hashlib
             payload = json.dumps(data).encode()
             tag = '"' + hashlib.sha256(payload).hexdigest() + '"'
+        negotiates = path == "/api/arena" and status == 200 and self.command in ("GET", "HEAD")
+        if negotiates and tag:
+            # Both encodings represent the same authorized document. Weak validation avoids
+            # compressing a body on conditional reads and permits byte differences between encoders.
+            tag = "W/" + tag if not tag.startswith("W/") else tag
         if tag and self.headers.get("If-None-Match") == tag:
             self.send_response(304)
+            if negotiates:
+                self.send_header("Vary", "Accept-Encoding")
             self.send_header("ETag", tag)
             self.end_headers()
             return
         if payload is None:
             payload = json.dumps(data).encode()
+        compressed = negotiates and len(payload) >= 4096 and accepts_gzip(self.headers.get("Accept-Encoding", ""))
+        if compressed:
+            payload = gzip.compress(payload, compresslevel=4, mtime=0)
         self.send_response(status)
+        if negotiates:
+            self.send_header("Vary", "Accept-Encoding")
+        if compressed:
+            self.send_header("Content-Encoding", "gzip")
         if tag:
             self.send_header('ETag', tag)
         self.send_header('Content-Type', 'application/json')
