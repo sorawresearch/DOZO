@@ -96,6 +96,25 @@ class DatasetStoreTests(unittest.TestCase):
                 self.store.create("Study", [(source, folder)], workspace="lab")
             self.assertTrue(self.store.verify(first["id"])["ok"])
 
+    def test_native_source_and_result_share_a_directory_snapshot(self):
+        from dozo.data import trajectory, trajectory_projection
+        from dozo.data.native import snapshot_result
+        for reuse in (False, True):
+            source, folder = self.source("source-" + str(reuse))
+            other, replacement = self.source("replacement-" + str(reuse), offset=50)
+            (replacement / "result.json").write_text('{"status":"different-folder"}')
+            if reuse:
+                self.store.create("Preload", [(source, folder)])
+            def rotate(*args, **kwargs):
+                folder.rename(folder.with_suffix(".finished"))
+                replacement.rename(folder)
+                return snapshot_result(*args, **kwargs)
+            module = trajectory_projection if reuse else trajectory
+            with patch.object(module, "snapshot_result", side_effect=rotate):
+                frozen = self.store.create("Capture", [(source, folder)])
+            self.assertEqual(frozen["sources"][0]["outcome"], "grasp_failed")
+            self.assertTrue(self.store.verify(frozen["id"])["ok"])
+
     def test_projection_migration_recovery_and_process_race(self):
         from concurrent.futures import ProcessPoolExecutor
         import multiprocessing

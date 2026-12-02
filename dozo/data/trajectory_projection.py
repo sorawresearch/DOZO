@@ -6,7 +6,7 @@ from contextlib import closing
 
 from . import trajectory
 from .integrity import digest_json
-from .native import open_native, regular, snapshot_result
+from .native import native_directory, open_native, regular, snapshot_result
 
 # Change the revision if the projection, row encoding or capture facts change.
 _REVISION = "grasp-telemetry-jsonl.1"
@@ -23,9 +23,19 @@ def _key(workspace, simulator, native_sha):
 
 
 def capture(store, workspace, row, folder, temporary):
+    with native_directory(folder) as directory_fd:
+        pin = _lookup(store, workspace, row, folder, temporary, directory_fd)
+        if pin is not None:
+            return pin, True
+    # Reopened native bytes may have changed. The new receipt is keyed to the
+    # adapter's actual snapshot in save(), never to the speculative lookup key.
+    return trajectory.capture(row, folder, temporary), False
+
+
+def _lookup(store, workspace, row, folder, temporary, directory_fd):
     # Historical sources can lack a trusted native digest. Hash the same regular
     # file even on a hit; current, authorized input remains a prerequisite for reuse.
-    with open_native(folder / "trajectory.jsonl") as stream:
+    with open_native(folder / "trajectory.jsonl", directory_fd=directory_fd) as stream:
         start = os.fstat(stream.fileno())
         checksum = hashlib.sha256()
         for block in iter(lambda: stream.read(store.config.api.stream_chunk_bytes), b""):
@@ -47,12 +57,9 @@ def capture(store, workspace, row, folder, temporary):
         if (isinstance(body, dict) and digest_json([key, body]) == receipt[1]
                 and regular(store.objects / native_sha) and regular(store.objects / body["channel_sha256"])):
             temporary.mkdir()
-            pin = dict(**snapshot_result(row, folder, temporary), **body, native_format="trajectory-jsonl",
-                       source_bytes=end.st_size, sha256=native_sha)
-            return pin, True
-    # Reopened native bytes may have changed. The new receipt is keyed to the
-    # adapter's actual snapshot in save(), never to the speculative lookup key.
-    return trajectory.capture(row, folder, temporary), False
+            current = snapshot_result(row, folder, temporary, directory_fd=directory_fd)
+            return dict(**current, **body, native_format="trajectory-jsonl", source_bytes=end.st_size, sha256=native_sha)
+    return None
 
 
 def save(db, workspace, pin, facts):
