@@ -109,6 +109,10 @@ class RecoveryDrill(unittest.TestCase):
                 (live / name).parent.mkdir(parents=True)
                 (live / name).write_bytes(name.encode())
 
+            from dozo.core.node_policy import read_policy, save_policy
+            from dozo.core.workspace_settings import WorkspaceSettings
+            policy = save_policy(live, read_policy(live)["revision"], {"cpu_keep_warm_s":0, "studio_idle_s":2})
+            defaults = WorkspaceSettings(live,"labone").save("training","defaults",{"default_epochs":2},None)
             result = backup(live, archive)
             with self.assertRaisesRegex(ValueError, "manifest differs"):
                 restore(archive, recovered, "0" * 64)
@@ -116,6 +120,8 @@ class RecoveryDrill(unittest.TestCase):
             receipt = restore(archive, recovered, result["manifest_sha256"])
             self.assertEqual(receipt["files_and_directories"], result["files_and_directories"])
             self.assertEqual((archive.stat().st_mode & 0o777, recovered.stat().st_mode & 0o777), (0o700, 0o700))
+            self.assertEqual(read_policy(recovered), policy)
+            self.assertEqual(WorkspaceSettings(recovered,"labone").get("training",defaults), {"default_epochs":2})
             self.assertTrue((recovered / "logs/historic-python").is_symlink())
             with self.assertRaises(FileExistsError):
                 restore(archive, recovered)

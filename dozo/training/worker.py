@@ -189,7 +189,7 @@ def consume(root, expected_revision, owner):
         raise ConfigChanged("Research settings changed during worker startup")
     progressed = False
     from dozo.core.node_policy import read_policy
-    warm_until = 0
+    warm_until = next_idle_heartbeat = 0
     try:
         with demand_wait(queue.lock_path) as wait:
             queue.heartbeat(owner)
@@ -198,13 +198,19 @@ def consume(root, expected_revision, owner):
                 if outcome == "busy":
                     raise SystemExit(os.EX_TEMPFAIL)  # A competing slot or GPU holder won.
                 if outcome == "empty":
-                    remaining = warm_until - time.monotonic()
+                    now = time.monotonic()
+                    remaining = warm_until - now
                     if remaining <= 0:
                         break
+                    if now >= next_idle_heartbeat:
+                        queue.heartbeat(owner)
+                        next_idle_heartbeat = now + queue.config.training.heartbeat_seconds
                     wait(min(remaining, queue.config.training.idle_seconds))
                     continue
                 progressed = True
-                warm_until = time.monotonic() + read_policy(root)["values"]["cpu_keep_warm_s"] if outcome == "completed_cpu" else 0
+                now = time.monotonic()
+                warm_until = now + read_policy(root)["values"]["cpu_keep_warm_s"] if outcome == "completed_cpu" else 0
+                next_idle_heartbeat = now + queue.config.training.heartbeat_seconds
         if not progressed and not stopping():
             raise SystemExit(os.EX_TEMPFAIL)
     finally:

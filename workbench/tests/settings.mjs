@@ -27,6 +27,21 @@ try {
   await page.getByLabel("Scene name",{exact:true}).fill("Retain this draft");
   await show(page);
   await button(page,"Devices & access").click();
+  await dialog(page).getByLabel("Studio idle timeout (s)").fill("2");
+  await dialog(page).getByRole("button",{name:"Save node policy"}).click();
+  await dialog(page).getByText("Node policy saved.",{exact:true}).waitFor();
+  await button(page,"Research defaults").click();
+  await dialog(page).getByLabel("Workspace Epochs").fill("3");
+  await dialog(page).getByRole("button",{name:"Save workspace defaults"}).click();
+  await dialog(page).getByText("Workspace defaults saved.",{exact:true}).waitFor();
+  const defaultsUrl = hosts.research+"/api/research/workspace-defaults";
+  assert.equal((await (await page.request.get(defaultsUrl)).json()).training.default_epochs,3);
+  // Clearing the field resumes inheritance for the site settings checks below.
+  await dialog(page).getByLabel("Workspace Epochs").fill("");
+  await dialog(page).getByRole("button",{name:"Save workspace defaults"}).click();
+  await dialog(page).getByText("Workspace defaults saved.",{exact:true}).waitFor();
+  assert.deepEqual((await (await page.request.get(defaultsUrl)).json()).overrides,{});
+  await button(page,"Devices & access").click();
   for (const [name, state] of [["MuJoCo Studio","Disabled"],["USD / OpenCV","Enabled"],
                                ["Assistant runtime","Disabled"],["Astra world tools","Disabled"]]) {
     const row = dialog(page).locator(".settings-row").filter({has:page.getByText(name,{exact:true})});
