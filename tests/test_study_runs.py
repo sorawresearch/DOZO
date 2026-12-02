@@ -53,6 +53,24 @@ class StudyRunTests(unittest.TestCase):
             time.sleep(0.05)
         self.fail("The study run did not reach " + "/".join(states))
 
+    def test_dispatch_reads_history_once_and_reserves_each_workspace_slot_in_fifo_order(self):
+        rows = []
+        for i, (workspace, state) in enumerate((("alpha", "waiting"), ("alpha", "waiting"),
+                                               ("beta", "waiting"), ("history", "completed"))):
+            identity = "study-run-" + format(i, "032x")
+            folder = study_runs.run_folder(self.root, identity)
+            folder.mkdir(parents=True)
+            row = dict(id=identity, workspace=workspace, study_id="coin-flip", state=state, created_at=i)
+            write_json(folder / "job.json", row)
+            rows.append(row)
+        def started(root, folder, job, place):
+            return {**job, "state": "queued"}
+        with (patch.object(study_runs, "_read", wraps=study_runs._read) as read,
+              patch.object(study_runs, "read_notes", side_effect=AssertionError("dispatch fetched display tags")),
+              patch.object(study_runs, "_start", side_effect=started)):
+            self.assertEqual(study_runs.dispatch(self.root), [rows[0]["id"], rows[2]["id"]])
+            self.assertEqual(read.call_count, len(rows))
+
     def test_pilot_then_confirm_pins_artifacts_and_parent(self):
         queued = self.launch(seed=11, flips=20)
         self.assertEqual(queued["state"], "queued")

@@ -9,6 +9,7 @@ only consume a completed parent run of the same study and workspace, after rehas
 
 import argparse
 import base64
+from collections import Counter
 from contextlib import ExitStack, contextmanager
 import fcntl
 import hashlib
@@ -142,20 +143,24 @@ def status(folder):
     return job
 
 
-def runs(root, workspace, study_id=None):
+def _run_records(root):
     folder = directory(root)
     if not plain_directory(folder):
-        return []
-    rows = []
+        return
     for path in folder.glob("study-run-*/job.json"):
         if not RUN_ID.fullmatch(path.parent.name) or path.parent.is_symlink():
             continue
         try:
-            row = status(path.parent)
+            yield path.parent, status(path.parent)
         except (OSError, ValueError, KeyError):
             continue  # A run that is still being created has no readable record yet.
+
+
+def runs(root, workspace, study_id=None):
+    rows = []
+    for folder, row in _run_records(root):
         if workspace in (None, row["workspace"]) and (study_id is None or row["study_id"] == study_id):
-            row["tags"] = read_notes(path.parent).get("tags", [])
+            row["tags"] = read_notes(folder).get("tags", [])
             rows.append(row)
     return sorted(rows, key=lambda row: row["created_at"], reverse=True)
 
@@ -641,25 +646,37 @@ def dispatch(root, placer=None):
     root, started = Path(root), []
     with _launch_lock(root):
         _settle_sweeps(root, stop_only=True)  # A sweep past its failure limit starts nothing more.
-        waiting = [row for row in runs(root, None) if row["state"] == WAITING]
+        waiting = []
+        standalone, sweep_counts = Counter(), Counter()
+        for _, row in _run_records(root):
+            if row["state"] == WAITING:
+                waiting.append(row)
+            elif row["state"] in ACTIVE:
+                if row.get("sweep"):
+                    sweep_counts[row["sweep"]] += 1
+                else:
+                    standalone[row["workspace"], row["study_id"]] += 1
         waiting.sort(key=lambda row: (row["created_at"], row.get("position") or 0))
         limits = study_registry.registry()[1]
         cache = {}
         for job in waiting:
             folder, sweep_id = run_folder(root, job["id"]), job.get("sweep")
             if sweep_id:
-                sweep = cache.get(sweep_id) or cache.setdefault(sweep_id, _read_sweep(root, sweep_id))
-                if sweep["state"] != "running":
+                if sweep_id not in cache:
+                    cache[sweep_id] = _read_sweep(root, sweep_id)
+                sweep = cache[sweep_id]
+                if sweep["state"] != "running" or sweep_counts[sweep_id] >= sweep["max_parallel"]:
                     continue
-                active = sum(1 for r in sweep["runs"] if _state(root, r) in ACTIVE)
-                if active >= sweep["max_parallel"]:
-                    continue
-            elif len(_standalone_active(root, job["workspace"], job["study_id"])) >= limits["max_active_runs_per_study"]:
+            elif standalone[job["workspace"], job["study_id"]] >= limits["max_active_runs_per_study"]:
                 continue
             try:
                 updated = _start(root, folder, job, placer(job["workspace"]) if placer else None)
                 if updated["state"] in ACTIVE:
                     started.append(job["id"])
+                    if sweep_id:
+                        sweep_counts[sweep_id] += 1
+                    else:
+                        standalone[job["workspace"], job["study_id"]] += 1
             except (ConfigChanged, ValueError) as error:
                 if job.get("message") != f"Waiting: {error}":
                     job["message"] = f"Waiting: {error}"
