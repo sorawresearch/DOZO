@@ -82,9 +82,52 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual((row["sampled_s"], row["busy_s"], row["idle_s"]), (135, 51, 30))
         [part] = restarted.usage(T0+117, "lab", until=T0+130)
         self.assertEqual((part["sampled_s"], part["busy_s"]), (13, 4.75))
+        # Later evidence for the other GPU in an already frozen minute fills only that missing card.
+        point(68, {1: 50})
+        self.reg.account([], T0+250)
+        self.reg.account([], T0+260)
+        [amended] = restarted.usage(0)
+        self.assertEqual((amended["sampled_s"], amended["busy_s"], amended["idle_s"]), (195, 81, 30))
         # A stale concurrent running snapshot cannot resurrect an observed terminal run.
         restarted.account([dict(job, state="running", finished_at=None)], T0+999)
         self.assertEqual(restarted.usage(0)[0]["end"], T0+135)
+
+    def test_running_job_advances_across_open_minutes(self):
+        for t in (1, 61, 121):
+            self.reg.record(LOCAL, {"time": T0+t, "cpu_percent": 0, "memory_used": 1,
+                            "gpus": [{"index": 0, "util": 50, "memory_used": 1, "temperature": 40, "power": 1}]})
+        job = run("continuous", started=T0+10)
+        for now, sampled in ((50, 0), (75, 50), (120, 110), (125, 110), (200, 170)):
+            self.reg.account([job], T0+now)
+            [row] = self.reg.usage(0)
+            self.assertEqual((row["sampled_s"], row["busy_s"], row["end"]), (sampled, sampled/2, T0+now))
+
+    def test_numerical_settlement_covers_bursts_retries_and_concurrent_restarts(self):
+        from dozo.training.queue import TrainingQueue
+        queue = TrainingQueue(self.root)
+        now = int(time.time())
+        with queue._db(True) as db:
+            for i in range(71):
+                key = "train-" + format(i, "032x")
+                db.execute("INSERT INTO jobs(id,version_id,dataset_digest,recipe,epochs,learning_rate,state,"
+                           "created_at,updated_at,compute_device) VALUES(?,'v','d','linear',1,.1,'queued',?,?,'CUDA')",
+                           (key, now-500, now-500))
+                db.execute("UPDATE jobs SET state='running',attempts=1,updated_at=? WHERE id=?", (now-450, key))
+                db.execute("UPDATE jobs SET state=?,updated_at=? WHERE id=?", ("failed" if i==0 else "completed", now-430, key))
+                if i == 0:
+                    db.execute("UPDATE jobs SET state='queued',updated_at=? WHERE id=?", (now-400, key))
+                    db.execute("UPDATE jobs SET state='running',attempts=2,updated_at=? WHERE id=?", (now-100, key))
+                    db.execute("UPDATE jobs SET state='completed',updated_at=? WHERE id=?", (now-90, key))
+        peer = Registry(self.root)
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(lambda reg: compute_api.account_jobs(reg, self.root), (self.reg, peer)))
+        rows = peer.usage(0)
+        self.assertEqual((len(rows), sum(r["end"] - r["start"] for r in rows)), (72, 71*20+10))
+        self.assertGreater(peer.numerical_cursor(), 71)
+        self.assertEqual(queue.usage_attempts(peer.numerical_cursor(), 0)[0], [])
+        with closing(peer._db()) as db:
+            db.execute("CREATE TRIGGER detect_replay BEFORE INSERT ON usage BEGIN SELECT RAISE(FAIL,'duplicate settlement'); END")
+        compute_api.account_jobs(peer, self.root)
 
     def test_legacy_aggregates_are_preserved_and_unverified_samples_excluded(self):
         import sqlite3

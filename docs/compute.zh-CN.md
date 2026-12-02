@@ -63,7 +63,7 @@ Compute 页顶部的 **Hold new jobs** 会让所有已注册机器停止接收�
 3. **By workspace and machine** 按工作区和机器拆分小时数。**No workspace** 是没有工作区的工作，例如尚未分配归属的历史作业。
 4. **Export CSV** 下载每天、每个工作区、每台机器一行的数据：`date`、`workspace`、`machine`、`machine_name`、`gpu_hours`。
 
-成员只能看到当前工作区的用量，平台管理员可以看到所有工作区。网关每分钟按运行的起止时间记账，打开 **Usage** 即可读取最近一次结算。没有报告开始时间的运行（例如实验室队列中的训练任务）从网关第一次看到它运行的那一分钟开始计算。在 DOZO 之外启动的 GPU 工作和仅用 CPU 的运行不计入。账本保存在 `var/dozo/compute/registry.sqlite3`，保留 `usage_retention_days` 天，网关重启后仍在。
+成员只能看到当前工作区的用量，平台管理员可以看到所有工作区。网关每分钟按运行的起止时间记账，打开 **Usage** 即可读取最近一次结算。数值队列按每次工作器认领到释放或完成的实际区间结算，覆盖两次采样之间结束的作业及重试。缺少起点的运行从首次观察到运行状态时起算。在 DOZO 之外启动的 GPU 工作和仅用 CPU 的运行不计入。账本保存在 `var/dozo/compute/registry.sqlite3`，保留 `usage_retention_days` 天，网关重启后仍在。
 
 ## 修改分配规则
 

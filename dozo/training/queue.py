@@ -318,6 +318,36 @@ class TrainingQueue:
                                 "AND updated_at >= ? ORDER BY updated_at DESC,id LIMIT ?", (since, recent_limit))
             return [self._job(row) for row in (*active, *recent)]
 
+    def usage_attempts(self, cursor, since):
+        """GPU claim intervals changed since the durable event cursor, plus all running claims."""
+        with self._db() as db:
+            db.execute("BEGIN")
+            last = db.execute("SELECT coalesce(max(sequence),0) FROM job_events").fetchone()[0]
+            if cursor > last:
+                cursor = 0  # A restored queue may precede the ledger checkpoint.
+            attempts = db.execute("""
+                WITH relevant(id,attempt) AS (
+                    SELECT job_id,attempt FROM job_events WHERE sequence>? AND at>=?
+                    UNION SELECT id,attempts FROM jobs WHERE state='running'
+                )
+                SELECT j.id,j.recipe,j.epochs,j.created_at,j.compute_device,j.gpu_index,
+                       b.attempt,b.event,b.at,(
+                           SELECT e.at FROM job_events e WHERE e.job_id=j.id AND e.sequence>b.sequence
+                           AND e.state<>'running' ORDER BY e.sequence LIMIT 1
+                       ) AS stop
+                FROM relevant r JOIN jobs j ON j.id=r.id AND j.compute_device='CUDA'
+                JOIN job_events b ON b.job_id=r.id AND b.attempt=r.attempt AND b.state='running'
+                """, (cursor, since))
+            rows = []
+            for attempt in attempts:
+                row = dict(attempt)
+                row["state"] = "running" if row["stop"] is None else "completed"
+                row["meter_start"] = row["at"] if row["event"] == "claimed" else None
+                row["meter_id"] = row["id"] if row["attempt"] <= 1 or row["event"] == "legacy_snapshot" else (
+                    row["id"] + "/attempt/" + str(row["attempt"]))
+                rows.append(row)
+            return rows, last
+
     def _jobs(self, db, limit, clause="", bindings=()):
         return [self._job(r) for r in db.execute(
             f"SELECT {PUBLIC_JOB} FROM jobs {clause} ORDER BY created_at DESC,id LIMIT ?", (*bindings, limit))]

@@ -82,7 +82,7 @@ def registry(server):
                         if time.time() - accounted >= 60:
                             accounted = time.time()
                             try:
-                                reg.account(jobs(server.launch_root, reg.config))
+                                account_jobs(reg, server.launch_root)
                             except Exception:  # The next minute accounts what this one missed.
                                 pass
                     time.sleep(reg.config["heartbeat_s"])
@@ -115,7 +115,16 @@ def _recent(ts, hours):
     return ts is not None and time.time() - ts < hours * 3600
 
 
-def jobs(root, config):
+def account_jobs(reg, root):
+    """Commit native numerical claims and their event cursor together with the other queues."""
+    from dozo.training.queue import TrainingQueue
+    config = reg.config
+    before = reg.numerical_cursor()
+    attempts, cursor = TrainingQueue(root).usage_attempts(before, time.time() - config["usage_retention_days"] * 86400)
+    reg.account(jobs(root, config, numerical=attempts), numerical_cursor=(before, cursor))
+
+
+def jobs(root, config, *, numerical=None):
     """Every queue's active and recent jobs, each with where it runs and what it asked for."""
     root, out, hours = Path(root), [], config["recent_jobs_h"]
     try:
@@ -163,10 +172,13 @@ def jobs(root, config):
                         "gpu_indices": indices, "gpu_index": indices[0] if indices else None, "href": f"?view=runs&job={item['id']}#training"})
     try:
         from dozo.training.queue import TrainingQueue
-        for row in TrainingQueue(root).compute_jobs(time.time() - hours * 3600):
+        if numerical is None:
+            numerical = TrainingQueue(root).compute_jobs(time.time() - hours * 3600)
+        for row in numerical:
             out.append({"id": row["id"], "source": "training", "kind": "Training", "title": f'Train {row.get("recipe") or "model"} · {row["epochs"]} epochs',
-                        "workspace": None, "owner": None, "state": row["state"], "created_at": row["created_at"], "started_at": None,
-                        "finished_at": row.get("updated_at") if row["state"] not in ("queued", "running") else None,
+                        "workspace": None, "owner": None, "state": row["state"], "created_at": row["created_at"], "started_at": row.get("meter_start"),
+                        "_meter_id": row.get("meter_id"),
+                        "finished_at": row.get("stop", row.get("updated_at")) if row["state"] not in ("queued", "running") else None,
                         "progress": {"stage": "Epoch", "done": row.get("epoch") or 0, "total": row["epochs"]} if row["state"] == "running" else None,
                         "requests": {"gpus": 0 if row.get("compute_device") == "CPU" else 1, "note": row.get("compute_device")}, "machine": LOCAL,
                         "gpu_index": row.get("gpu_index"), "href": f"?view=runs&job={row['id']}#training"})

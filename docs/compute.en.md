@@ -63,7 +63,7 @@ On a machine's page, **Health** checks that the machine reports, that its agent 
 3. **By workspace and machine** splits the hours by workspace and machine. **No workspace** is work without a workspace, such as an unassigned legacy job.
 4. **Export CSV** downloads one row per day, workspace and machine: `date`, `workspace`, `machine`, `machine_name`, `gpu_hours`.
 
-A member sees the usage of the active workspace only. A platform administrator sees every workspace. The gateway accounts each run from its start and end once a minute. Opening **Usage** reads the latest committed ledger. A run without a reported start, such as a lab queue training job, counts from the first minute the gateway saw it running. GPU work started outside DOZO and CPU-only runs are not counted. The ledger is kept in `var/dozo/compute/registry.sqlite3` for `usage_retention_days`, so it survives restarts.
+A member sees the usage of the active workspace only. A platform administrator sees every workspace. The gateway accounts each run from its start and end once a minute. Opening **Usage** reads the latest committed ledger. The numerical queue records each native claim through its release or finish, including retries between sampler passes. Runs without a known start count from the first observation of the running state. GPU work started outside DOZO and CPU-only runs are not counted. The ledger is kept in `var/dozo/compute/registry.sqlite3` for `usage_retention_days`, so it survives restarts.
 
 ## Change placement rules
 

@@ -216,7 +216,7 @@ class Registry:
         self.lock = threading.Lock()
         self.live, self.history, self.persisted = {}, {}, {}
         self.account_lock = threading.Lock()
-        self.history_generation, self.meter_stamps, self.meter_times = {}, {}, {}
+        self.history_generation, self.meter_stamps, self.meter_devices = {}, {}, {}
         with closing(self._db()) as db:
             db.executescript(SCHEMA)
             gpu_usage.initialize(db)
@@ -362,7 +362,12 @@ class Registry:
             self.live.pop(machine, None)
             self.history.pop(machine, None)
 
-    def account(self, jobs, now=None):
+    def numerical_cursor(self):
+        with closing(self._db()) as db:
+            row = db.execute("SELECT sequence FROM usage_cursor WHERE source='numerical'").fetchone()
+            return row[0] if row else 0
+
+    def account(self, jobs, now=None, *, numerical_cursor=None):
         """Record the GPU time each run holds, from its lifecycle and the telemetry of its machine.
 
         `jobs` are the queue rows of compute_api.jobs. A run without a reported start counts from the first
@@ -370,7 +375,7 @@ class Registry:
         and idle seconds once; a run whose GPU index is not reported uses the busiest GPU of its machine.
         """
         with self.account_lock:
-            gpu_usage.account(self, jobs, time.time() if now is None else now)
+            gpu_usage.account(self, jobs, time.time() if now is None else now, numerical_cursor)
 
     def usage(self, since, workspace=None, until=None):
         """Ledger rows that overlap `since`..now; with a workspace, only that workspace's rows."""

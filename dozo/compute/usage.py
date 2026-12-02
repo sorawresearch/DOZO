@@ -17,6 +17,7 @@ def initialize(db):
         db.execute("CREATE INDEX usage_v1_end ON usage_v1(end)")
         db.execute("ALTER TABLE usage ADD COLUMN devices TEXT")
         db.execute("ALTER TABLE usage ADD COLUMN terminal INTEGER NOT NULL DEFAULT 0")
+    db.execute("CREATE TABLE IF NOT EXISTS usage_cursor(source TEXT PRIMARY KEY, sequence INTEGER NOT NULL)")
     db.execute("CREATE UNIQUE INDEX IF NOT EXISTS usage_v1_key ON usage_v1(job)")
     db.execute("CREATE TABLE IF NOT EXISTS usage_minutes(machine TEXT,t INTEGER,utils TEXT NOT NULL,PRIMARY KEY(machine,t))")
     db.execute("CREATE INDEX IF NOT EXISTS usage_minutes_end ON usage_minutes(t)")
@@ -48,43 +49,65 @@ def meter_range(db, machine, start, end, devices):
     return measured(((t, json.loads(utils)) for t, utils in points), start, end, devices)
 
 
+def pending_minutes(points, previous, cutoff, now):
+    pending = {}
+    for point in points:
+        t = point["t"]
+        if not cutoff - 60 < t <= now - 60:
+            continue
+        utils = {key: gpu["util"] for key, gpu in point["gpus"].items()
+                 if gpu["util"] is not None and 0 <= gpu["util"] <= 100}
+        missing = utils.keys() - previous.get(t, ())
+        if missing:
+            minute = pending.setdefault(t, {})
+            for key in missing:
+                minute.setdefault(key, utils[key])
+    return pending
+
+
 def insert_minutes(db, snapshots):
-    added = {}
+    added, amended = {}, {}
     for machine, points in snapshots.items():
         if not points:
             continue
+        existing = {t for t, in db.execute("SELECT t FROM usage_minutes WHERE machine=? "
+                    "AND t IN (SELECT value FROM json_each(?))", (machine, json.dumps(list(points))))}
         times = db.execute("INSERT INTO usage_minutes(machine,t,utils) "
                            "SELECT ?,CAST(key AS INTEGER),value FROM json_each(?) WHERE true "
-                           "ON CONFLICT(machine,t) DO NOTHING RETURNING t", (machine, json.dumps(points)))
-        added[machine] = sorted(t for t, in times)
-    return added
+                           "ON CONFLICT(machine,t) DO UPDATE SET utils=json_patch(excluded.utils,usage_minutes.utils) "
+                           "WHERE EXISTS(SELECT 1 FROM json_each(excluded.utils) e WHERE "
+                           "NOT EXISTS(SELECT 1 FROM json_each(usage_minutes.utils) u WHERE u.key=e.key)) RETURNING t",
+                           (machine, json.dumps(points)))
+        changed = sorted(t for t, in times)
+        added[machine] = [t for t in changed if t not in existing]
+        amended[machine] = [t for t in changed if t in existing]
+    return added, amended
 
 
-def account(reg, jobs, now):
+def overlap_times(values, start, end):
+    return values[bisect_right(values, start - 60):bisect_left(values, end)]
+
+
+def account(reg, jobs, now, numerical_cursor):
     cutoff = now - reg.config["usage_retention_days"] * 86400
-    current = {f'{j["source"]}:{j["id"]}': j for j in jobs if j.get("id") and
+    current = {f'{j["source"]}:{j.get("_meter_id") or j["id"]}': j for j in jobs if j.get("id") and
                (j.get("requests") or {}).get("gpus", 0) and (j["state"] in ACTIVE or j.get("finished_at"))}
-    # Copy each changed machine series once outside the database writer lock. Persist the first
-    # closed observation for each minute. A late observation for a previously absent minute is accepted.
+    # Freeze the first closed observation of each GPU. New evidence for a missing
+    # card or minute is still accepted. Gather history outside the database writer lock.
     with reg.lock:
         stamps = {machine: (reg.history_generation[machine], int(now // 60)) for machine in reg.history}
-    snapshots = {}
-    for machine, stamp in stamps.items():
-        if reg.meter_stamps.get(machine) == stamp:
-            continue
-        previous = reg.meter_times.get(machine, set())
-        snapshots[machine] = {
-            p["t"]: {k: g["util"] for k, g in p["gpus"].items() if g["util"] is not None and 0 <= g["util"] <= 100}
-            for p in reg.series(machine) if cutoff - 60 < p["t"] <= now - 60 and p["t"] not in previous}
+    snapshots = {machine: pending_minutes(reg.series(machine), reg.meter_devices.get(machine, {}), cutoff, now)
+                 for machine, stamp in stamps.items() if reg.meter_stamps.get(machine) != stamp}
 
     with closing(reg._db()) as db:
         db.execute("BEGIN IMMEDIATE")
         for table, column in (("usage", "end"), ("usage_v1", "end"), ("usage_minutes", "t")):
             db.execute(f"DELETE FROM {table} WHERE {column} < ?", (cutoff - (60 if table == "usage_minutes" else 0),))
-        added = insert_minutes(db, snapshots)
+        added, amended = insert_minutes(db, snapshots)
         stored = {r["job"]: r for r in db.execute("SELECT * FROM usage WHERE job IN (SELECT value FROM json_each(?))",
                                                   (json.dumps(list(current)),))}
         for machine, times in added.items():
+            times = sorted(times + amended[machine])
             if times:
                 for row in db.execute("SELECT * FROM usage WHERE machine=? AND start < ? AND end > ?",
                                       (machine, times[-1] + 60, times[0])):
@@ -114,9 +137,9 @@ def account(reg, jobs, now):
                 continue
             if encoded is None:
                 encoded = json.dumps([index] if index is not None else [])
-            times = added.get(machine, ())
-            matches = times[bisect_right(times, start - 60):bisect_left(times, end)]
-            same = row and all(row[k] == v for k, v in (("devices", encoded), ("machine", machine), ("start", start)))
+            matches = overlap_times(added.get(machine, ()), start, end)
+            corrected = overlap_times(amended.get(machine, ()), start, end)
+            same = row and not corrected and all(row[k] == v for k, v in (("devices", encoded), ("machine", machine), ("start", start)))
             if same and row["end"] == end and not matches and row["workspace"] == workspace and row["kind"] == kind and row["terminal"] == terminal and row["gpus"] == count:
                 continue
             devices = json.loads(encoded)
@@ -131,8 +154,16 @@ def account(reg, jobs, now):
             updates.append((key, kind, workspace, machine, index, count, start, end, sampled, busy, idle, end, encoded, terminal))
         db.executemany("INSERT OR REPLACE INTO usage(job,kind,workspace,machine,gpu_index,gpus,start,end,sampled_s,busy_s,"
                        "idle_s,sampled_until,devices,terminal) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", updates)
+        if numerical_cursor is not None and numerical_cursor[0] != numerical_cursor[1]:
+            before, after = numerical_cursor
+            db.execute("INSERT INTO usage_cursor VALUES('numerical',?) ON CONFLICT(source) DO UPDATE SET "
+                       "sequence=excluded.sequence WHERE usage_cursor.sequence= ? OR usage_cursor.sequence < excluded.sequence",
+                       (after, before))
         db.execute("COMMIT")
     oldest = now - (reg.config["history_minutes"] + 1) * 60
     for machine, points in snapshots.items():
         reg.meter_stamps[machine] = stamps[machine]
-        reg.meter_times[machine] = {t for t in reg.meter_times.get(machine, set()).union(points) if t >= oldest}
+        known = {t: devices for t, devices in reg.meter_devices.get(machine, {}).items() if t >= oldest}
+        for t, utils in points.items():
+            known[t] = known.get(t, set()).union(utils)
+        reg.meter_devices[machine] = known
