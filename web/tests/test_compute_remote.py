@@ -58,6 +58,64 @@ class RemoteStudyTest(unittest.TestCase):
     def state(self, run_id):
         return study_runs.status(study_runs.run_folder(self.root, run_id))
 
+    def test_machine_assignments_recover_old_records_and_recheck_native_ownership(self):
+        second_key, second_id = self.join("Second", "0.2.0")
+        identity = self.launch(self.id)["id"]
+        folder = study_runs.run_folder(self.root, identity)
+        marker = study_runs._assignment_path(folder, self.id)
+        shutil.rmtree(marker.parent.parent)  # Native runs restored from an older release.
+        self.assertEqual(self.beat(self.key)["jobs"], [identity])
+        self.assertTrue(marker.is_file())
+        with patch.object(study_runs, "_read", wraps=study_runs._read) as read:
+            self.assertEqual(self.beat(second_key)["jobs"], [])
+            self.assertEqual(read.call_count, 0)
+        study_runs._mark_assignment(folder, second_id)
+        self.assertEqual(self.beat(second_key)["jobs"], [])
+        self.assertFalse(study_runs._assignment_path(folder, second_id).exists())
+        marker.unlink()
+        study_runs.dispatch(self.root)
+        self.assertEqual(self.beat(self.key)["jobs"], [identity])
+        study_runs.cancel(self.root, "lab", identity)
+        self.assertFalse(marker.exists())
+        study_runs._mark_assignment(folder, self.id)  # Exit after the terminal native write, before unlink.
+        self.assertEqual(self.beat(self.key)["jobs"], [])
+        self.assertFalse(marker.exists())
+
+    def test_heartbeat_preserves_in_flight_marker_and_prunes_it_after_writer_exit(self):
+        identity = "study-run-" + "1" * 32
+        folder = study_runs.run_folder(self.root, identity)
+        folder.mkdir()
+        study_runs.write_json(folder / "job.json", {"id": identity, "state": "waiting"})
+        # Hold the production launch lock through the gap between index and native publication.
+        command = """
+from pathlib import Path
+import json, os, sys
+from dozo.robot_learning.evaluation import study_runs
+root, identity, machine = json.loads(sys.stdin.readline())
+with study_runs._launch_lock(Path(root)):
+    study_runs._mark_assignment(study_runs.run_folder(root, identity), machine)
+    print('published', flush=True)
+    sys.stdin.readline()
+    os._exit(75)
+"""
+        marker = study_runs._assignment_path(folder, self.id)
+        with subprocess.Popen([sys.executable, "-c", command], cwd=TESTS.parent, text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+            try:
+                child.stdin.write(json.dumps([str(self.root), identity, self.id]) + "\n")
+                child.stdin.flush()
+                self.assertEqual(child.stdout.readline().strip(), "published")
+                self.assertEqual(self.beat(self.key)["jobs"], [])
+                self.assertTrue(marker.is_file())
+                child.stdin.write("exit\n")
+                child.stdin.flush()
+                self.assertEqual(child.wait(timeout=5), 75)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+        self.assertEqual(self.beat(self.key)["jobs"], [])
+        self.assertFalse(marker.exists())
+
     def test_pilot_and_confirmation_run_on_the_machine(self):
         job = self.launch(self.id, flips=30)
         self.assertEqual((job["state"], job["remote"]["machine"]), ("queued", self.id))

@@ -88,7 +88,16 @@ def _phase_title(job):
 
 def _save(folder, job):
     """Write a run's record. A run that ends outside a sweep is announced once; its sweep announces the others."""
+    machine = (job.get("remote") or {}).get("machine")
+    if machine and job["state"] == "queued":
+        # Publish the hint first. A crash can leave an extra candidate, never a hidden assignment.
+        _mark_assignment(folder, machine)
     write_json(folder / "job.json", job)
+    if machine and job["state"] in ENDED:
+        try:
+            _assignment_path(folder, machine).unlink(missing_ok=True)
+        except OSError:
+            pass  # The native terminal record is authoritative; heartbeat will retry cleanup.
     if job["state"] not in ENDED or job.get("sweep"):
         return
     # An older record can lack the study's title or entry; the run ID always names it.
@@ -648,7 +657,10 @@ def dispatch(root, placer=None):
         _settle_sweeps(root, stop_only=True)  # A sweep past its failure limit starts nothing more.
         waiting = []
         standalone, sweep_counts = Counter(), Counter()
-        for _, row in _run_records(root):
+        for source, row in _run_records(root):
+            # Older native writers and a restored run directory may predate the assignment index.
+            if row["state"] in ACTIVE and (row.get("remote") or {}).get("machine"):
+                _mark_assignment(source, row["remote"]["machine"])
             if row["state"] == WAITING:
                 waiting.append(row)
             elif row["state"] in ACTIVE:
@@ -752,12 +764,12 @@ def _close(folder, job, returncode):
 # progress and log, uploads every file it produced with its digest and states the exit status. The
 # gateway then closes it with the same report validation and file pinning as a local run.
 
-def _remote_liveness(folder):
+def _remote_liveness(folder, machine=None):
     with (folder / "remote.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         job = _read(folder)
         remote, now = job.get("remote") or {}, time.time()
-        if job["state"] not in ACTIVE:
+        if job["state"] not in ACTIVE or (machine is not None and remote.get("machine") != machine):
             return job
         if job["state"] == "running" and remote.get("delivery_claim"):
             # An offline worker may already hold finished results. Keep its slot until it
@@ -793,19 +805,82 @@ def _owned(root, machine, identity):
     return folder, job
 
 
+def _assignment_path(folder, machine):
+    # Opaque registry IDs and legacy names must never become filesystem path components.
+    digest = hashlib.sha256(machine.encode()).hexdigest()
+    return folder.parent.parent / "machine-assignments-v1" / digest / folder.name
+
+
+def _index_directory(path):
+    try:
+        path.mkdir()
+    except FileExistsError:
+        return
+    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _mark_assignment(folder, machine):
+    path = _assignment_path(folder, machine)
+    if not path.is_file():
+        _index_directory(path.parent.parent)
+        _index_directory(path.parent)
+        write_json(path, {})
+
+
+def _initialize_assignments(root):
+    base = directory(root).parent / "machine-assignments-v1"
+    ready = base / "initialized"
+    if not ready.is_file():
+        with _launch_lock(root):
+            if not ready.is_file():
+                _index_directory(base)
+                for folder, job in _run_records(root):
+                    machine = (job.get("remote") or {}).get("machine")
+                    if machine and job["state"] in ACTIVE:
+                        _mark_assignment(folder, machine)
+                write_json(ready, {"version": 1})
+    return base
+
+
+def _discard_stale_assignment(folder, machine, marker):
+    # A queued writer publishes the hint while holding launch.lock. Do not drop its in-flight hint.
+    with (folder.parent / "launch.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        try:
+            job = _read(folder)
+        except FileNotFoundError:
+            marker.unlink(missing_ok=True)
+            return
+        if job["state"] not in ACTIVE or (job.get("remote") or {}).get("machine") != machine:
+            marker.unlink(missing_ok=True)
+
+
 def remote_assignments(root, machine):
-    """Queued runs placed on this machine that its agent has not started."""
-    folder = directory(root)
+    """Read this machine's candidates; the native run, deadline, cancellation and owner remain authoritative."""
+    base = _initialize_assignments(root) / hashlib.sha256(machine.encode()).hexdigest()
     out = []
-    for path in sorted(folder.glob("study-run-*/job.json")) if plain_directory(folder) else []:
-        if not RUN_ID.fullmatch(path.parent.name) or path.parent.is_symlink():
+    for marker in sorted(base.glob("study-run-*")):
+        if not RUN_ID.fullmatch(marker.name):
             continue
         try:
-            job = status(path.parent)
-        except (OSError, ValueError, KeyError):
+            folder = run_folder(root, marker.name)
+            if not regular(folder / "job.json"):
+                _discard_stale_assignment(folder, machine, marker)
+                continue
+            job = _remote_liveness(folder, machine)
+            if (job.get("remote") or {}).get("machine") != machine or job["state"] not in ACTIVE:
+                _discard_stale_assignment(folder, machine, marker)
+            elif job["state"] == "queued" and not (folder / "cancel").exists():
+                out.append(job["id"])
+        except (OSError, ValueError, KeyError, IntegrityError):
             continue
-        if job["state"] == "queued" and (job.get("remote") or {}).get("machine") == machine and not (path.parent / "cancel").exists():
-            out.append(job["id"])
     return out
 
 
