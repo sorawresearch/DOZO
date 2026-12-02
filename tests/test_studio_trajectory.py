@@ -29,5 +29,16 @@ class StudioTrajectoryTests(unittest.TestCase):
                 self.assertEqual(track.count, 261)
                 for index in [260, 130, 131, 0, 259]:
                     self.assertEqual(track.row(index), {"t": index})
+                self.assertFalse(track.refresh())
+                self.assertEqual(track.next_index, 260)
+                new = path.with_suffix(".new")
+                new.write_bytes(b'{"t":701}\n')
+                new.replace(path)
+                self.assertTrue(track.refresh())
+                self.assertEqual(track.count, 1)
+                self.assertEqual(track.row(0), {"t": 701})
+                path.write_bytes(b'{"t":2}\n')
+                self.assertTrue(track.refresh())
+                self.assertEqual(track.row(0), {"t": 2})
             finally:
                 track.close()

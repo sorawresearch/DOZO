@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import select
+import signal
 import socket
 import subprocess
 import sys
@@ -10,6 +11,10 @@ from site_config import read_site, site
 
 
 def main():
+    def stop(*_):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, stop)
     credentials = os.environ.get("CREDENTIALS_DIRECTORY")
     profile = read_site(Path(credentials) / "site.json") if credentials else site()
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
@@ -19,8 +24,19 @@ def main():
         fd = listener.fileno()
         while True:
             select.select([listener], [], [])
-            subprocess.run([sys.executable, "-u", Path(__file__).with_name("studio.py")],
-                           env={**os.environ, "DOZO_STUDIO_SOCKET_FD": str(fd)}, pass_fds=(fd,), check=True)
+            with subprocess.Popen([sys.executable, "-u", Path(__file__).with_name("studio.py")],
+                                  env={**os.environ, "DOZO_STUDIO_SOCKET_FD": str(fd)}, pass_fds=(fd,)) as child:
+                try:
+                    code = child.wait()
+                finally:
+                    if child.poll() is None:
+                        child.terminate()
+                        try:
+                            child.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            child.kill()
+                if code:
+                    raise SystemExit(code)
 
 
 if __name__ == "__main__":

@@ -74,18 +74,37 @@ class Trajectory:
     """Index complete rows with one on-disk offset per block; read poses on demand."""
 
     def __init__(self, path):
+        self.path = path
         self.stream = path.open("rb")
         self.offsets = tempfile.TemporaryFile()
         self.count = self.end = 0
         self.next_index = None
+        self.stamp = None
+        self.opened = os.fstat(self.stream.fileno())
 
     def refresh(self):
+        current = self.path.stat()
+        stamp = (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns)
+        if stamp == self.stamp:
+            return False
+        reset = not os.path.samestat(self.opened, current) or (
+            self.stamp is not None and current.st_size <= self.stamp[2])
+        if reset:
+            replacement = self.path.open("rb")
+            self.stream.close()
+            self.stream = replacement
+            self.opened = os.fstat(self.stream.fileno())
+            stamp = (self.opened.st_dev, self.opened.st_ino, self.opened.st_size, self.opened.st_mtime_ns)
+            self.offsets.seek(0)
+            self.offsets.truncate()
+            self.count = self.end = 0
+        self.stamp = stamp
         self.stream.seek(self.end)
         self.next_index = None
         while True:
             line = self.stream.readline()
             if not line.endswith(b"\n"):
-                return
+                return reset
             if self.count % 128 == 0:
                 self.offsets.seek(0, 2)
                 self.offsets.write(struct.pack("<Q", self.end))
@@ -155,7 +174,15 @@ def main():
                             viewer.set_model(mj.MjModel.from_xml_string("<mujoco/>"))
                             viewer.sync()
                     if trajectory:
-                        trajectory.refresh()
+                        try:
+                            if trajectory.refresh():
+                                last_index = None
+                                replay_start = 0.0
+                        except FileNotFoundError:
+                            trajectory.close()
+                            trajectory = run_id = model = data = last_index = None
+                            viewer.set_model(mj.MjModel.from_xml_string("<mujoco/>"))
+                            viewer.sync()
                 if trajectory and trajectory.count:
                     if state.get("state") == "complete":
                         if not replay_start:
