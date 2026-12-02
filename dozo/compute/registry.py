@@ -18,6 +18,7 @@ import sqlite3
 import threading
 import time
 
+from . import usage as gpu_usage
 from dozo.core.paths import CONFIG_DIR
 from dozo.core.records import write_json
 
@@ -41,7 +42,6 @@ NAME = re.compile(r"[^\x00-\x1f]{1,48}\Z")
 PROFILE = CONFIG_DIR / "project/compute.json"
 EDITABLE = ("night_window", "scheduled")  # Placement rules an administrator may change from the Compute page.
 PLACED = ("studies",)  # Kinds of work DOZO places on registered machines itself.
-IDLE_UTIL = 5  # A held GPU below this utilization, in percent, counts as held but idle.
 
 
 class Conflict(ValueError):
@@ -215,8 +215,11 @@ class Registry:
         settings(root)
         self.lock = threading.Lock()
         self.live, self.history, self.persisted = {}, {}, {}
+        self.account_lock = threading.Lock()
+        self.history_generation, self.meter_stamps, self.meter_times = {}, {}, {}
         with closing(self._db()) as db:
             db.executescript(SCHEMA)
+            gpu_usage.initialize(db)
 
     @property
     def config(self):
@@ -317,7 +320,10 @@ class Registry:
     def record(self, machine, sample):
         with self.lock:
             self.live[machine] = sample
-            self.history.setdefault(machine, History(self.config["history_minutes"])).add(sample)
+            if machine not in self.history:
+                self.history[machine] = History(self.config["history_minutes"])
+            self.history[machine].add(sample)
+            self.history_generation[machine] = self.history_generation.get(machine, 0) + 1
 
     def latest(self, machine):
         with self.lock:
@@ -363,46 +369,26 @@ class Registry:
         time it was seen running. Each closed minute of machine history adds to the run's sampled, busy
         and idle seconds once; a run whose GPU index is not reported uses the busiest GPU of its machine.
         """
-        now = time.time() if now is None else now
-        series = {}
-        with closing(self._db()) as db:
-            db.execute("BEGIN IMMEDIATE")
-            db.execute("DELETE FROM usage WHERE end < ?", (now - self.config["usage_retention_days"] * 86400,))
-            for j in jobs:
-                running = j["state"] in ("running", "starting")
-                gpus = int((j.get("requests") or {}).get("gpus") or 0)
-                if not j.get("id") or gpus < 1 or not running and not j.get("finished_at"):
-                    continue
-                key = f'{j["source"]}:{j["id"]}'
-                row = db.execute("SELECT start,sampled_until FROM usage WHERE job=?", (key,)).fetchone()
-                start = j.get("started_at") or (row["start"] if row else now if running else None)
-                if start is None:
-                    continue
-                end = max(start, now if running else j["finished_at"])
-                index = j.get("gpu_index")
-                points = series.setdefault(j["machine"], self.series(j["machine"]))
-                sampled = busy = idle = 0.0
-                until = row["sampled_until"] if row else 0
-                for p in points:
-                    if not (until < p["t"] and start - 60 < p["t"] <= end and p["t"] + 60 <= now):
-                        continue
-                    utils = [g["util"] for k, g in p["gpus"].items() if g["util"] is not None and (index is None or k == str(index))]
-                    if utils:
-                        util = max(utils)
-                        sampled, busy, idle = sampled + 60 * gpus, busy + util / 100 * 60 * gpus, idle + (60 * gpus if util < IDLE_UTIL else 0)
-                    until = p["t"]
-                db.execute("INSERT INTO usage(job,kind,workspace,machine,gpu_index,gpus,start,end,sampled_s,busy_s,idle_s,sampled_until) "
-                           "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(job) DO UPDATE SET kind=excluded.kind, workspace=excluded.workspace, "
-                           "machine=excluded.machine, gpu_index=excluded.gpu_index, gpus=excluded.gpus, start=excluded.start, end=excluded.end, "
-                           "sampled_s=sampled_s+excluded.sampled_s, busy_s=busy_s+excluded.busy_s, idle_s=idle_s+excluded.idle_s, "
-                           "sampled_until=excluded.sampled_until",
-                           (key, j["kind"], j.get("workspace"), j["machine"], index, gpus, start, end, sampled, busy, idle, until))
-            db.execute("COMMIT")
+        with self.account_lock:
+            gpu_usage.account(self, jobs, time.time() if now is None else now)
 
-    def usage(self, since, workspace=None):
+    def usage(self, since, workspace=None, until=None):
         """Ledger rows that overlap `since`..now; with a workspace, only that workspace's rows."""
-        query, args = "SELECT * FROM usage WHERE end > ?", [since]
+        query, args = "SELECT usage.*,EXISTS(SELECT 1 FROM usage_v1 v WHERE v.job=usage.job) AS legacy_record FROM usage WHERE end > ?", [since]
         if workspace is not None:
             query, args = query + " AND workspace = ?", [since, workspace]
         with closing(self._db()) as db:
-            return [dict(r) for r in db.execute(query + " ORDER BY start", args)]
+            db.execute("BEGIN")
+            if until is not None:
+                query += " AND start < ?"
+                args.append(until)
+            rows = [dict(r) for r in db.execute(query + " ORDER BY start", args)]
+            if until is not None:
+                for row in rows:
+                    if row["devices"] is None:
+                        row["sampled_s"] = row["busy_s"] = row["idle_s"] = 0
+                    elif row["start"] < since or row["end"] > until:
+                        start, end = max(row["start"], since), min(row["end"], until)
+                        row["sampled_s"], row["busy_s"], row["idle_s"] = gpu_usage.meter_range(
+                            db, row["machine"], start, end, json.loads(row["devices"]))
+            return rows

@@ -59,10 +59,11 @@ Compute 页顶部的 **Hold new jobs** 会让所有已注册机器停止接收�
 
 1. **GPU-hours per day by workspace** 按工作区堆叠每天的小时数，周末带底色。跨越午夜的运行分别计入两天。
 2. **Utilization while held** 是被占用 GPU 在采样分钟内的平均利用率，来自机器的分钟级历史。运行未报告 GPU 编号时，取所在机器上最忙的 GPU。**Held but idle** 统计利用率低于 5% 的占用时长。网关停止期间没有采样，只计入占用时长。
-3. **By workspace and machine** 按工作区和机器拆分小时数。**No workspace** 是没有工作区的工作，例如实验室训练队列。
+   每个已结束的采样分钟按与运行时间的实际交集计入，多卡任务分别使用各已分配 GPU 的实测值。缺测保留为未知。旧版整分钟累计值单独留档，有原始遥测的区间才参与利用率计算。
+3. **By workspace and machine** 按工作区和机器拆分小时数。**No workspace** 是没有工作区的工作，例如尚未分配归属的历史作业。
 4. **Export CSV** 下载每天、每个工作区、每台机器一行的数据：`date`、`workspace`、`machine`、`machine_name`、`gpu_hours`。
 
-成员只能看到当前工作区的用量，平台管理员可以看到所有工作区。网关每分钟以及读取 **Usage** 时，按每个运行的开始和结束时间记账。没有报告开始时间的运行（例如实验室队列中的训练任务）从网关第一次看到它运行的那一分钟开始计算。在 DOZO 之外启动的 GPU 工作和仅用 CPU 的运行不计入。账本保存在 `var/dozo/compute/registry.sqlite3`，保留 `usage_retention_days` 天，网关重启后仍在。
+成员只能看到当前工作区的用量，平台管理员可以看到所有工作区。网关每分钟按运行的起止时间记账，打开 **Usage** 即可读取最近一次结算。没有报告开始时间的运行（例如实验室队列中的训练任务）从网关第一次看到它运行的那一分钟开始计算。在 DOZO 之外启动的 GPU 工作和仅用 CPU 的运行不计入。账本保存在 `var/dozo/compute/registry.sqlite3`，保留 `usage_retention_days` 天，网关重启后仍在。
 
 ## 修改分配规则
 

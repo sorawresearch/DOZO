@@ -160,7 +160,7 @@ def jobs(root, config):
                         "state": "running" if item["state"] in vla_runs.ACTIVE else item["state"], "created_at": item.get("created_at"),
                         "started_at": item.get("started_at"), "finished_at": item.get("updated_at") if item["state"] not in vla_runs.ACTIVE else None,
                         "progress": None, "requests": {"gpus": max(1, len(indices)), "note": None}, "machine": LOCAL,
-                        "gpu_index": indices[0] if indices else None, "href": f"?view=runs&job={item['id']}#training"})
+                        "gpu_indices": indices, "gpu_index": indices[0] if indices else None, "href": f"?view=runs&job={item['id']}#training"})
     try:
         from dozo.training.queue import TrainingQueue
         for row in TrainingQueue(root).compute_jobs(time.time() - hours * 3600):
@@ -399,15 +399,18 @@ def usage_report(reg, days, workspace=None, now=None):
     bounds = [time.mktime(d.timetuple()) for d in dates] + [now]
     names = {LOCAL: "Simulation Computer", **{m["id"]: m["name"] for m in reg.machines()}}
     cells, sampled, busy, idle = {}, 0.0, 0.0, 0.0
-    for r in reg.usage(bounds[0], workspace):
+    legacy = 0
+    for r in reg.usage(bounds[0], workspace, until=now):
+        held_s = (min(r["end"], now) - max(r["start"], bounds[0])) * r["gpus"]
+        legacy += int(r["legacy_record"] and r["sampled_s"] < held_s)
         for i in range(days):
             overlap = min(r["end"], bounds[i + 1]) - max(r["start"], bounds[i])
             if overlap > 0:
                 key = (i, r["workspace"] or "", r["machine"])
                 cells[key] = cells.get(key, 0) + overlap * r["gpus"] / 3600
-        span = r["end"] - r["start"]
-        share = max(0, min(r["end"], now) - max(r["start"], bounds[0])) / span if span > 0 else 0
-        sampled, busy, idle = sampled + r["sampled_s"] * share, busy + r["busy_s"] * share, idle + r["idle_s"] * share
+        sampled += r["sampled_s"]
+        busy += r["busy_s"]
+        idle += r["idle_s"]
     total, by_machine = Counter(), Counter()
     for (_, ws, m), h in cells.items():
         total[ws, m] += h
@@ -420,7 +423,7 @@ def usage_report(reg, days, workspace=None, now=None):
                       "hours": {ws: round(sum(h for (i, w, _), h in cells.items() if i == n and w == ws), 2) for ws in workspaces}}
                      for n, d in enumerate(dates)],
             "cells": [{"workspace": ws, "machine": m, "hours": round(h, 2)} for (ws, m), h in sorted(total.items())],
-            "total_hours": round(sum(by_machine.values()), 2), "sampled_hours": round(sampled / 3600, 2),
+            "total_hours": round(sum(by_machine.values()), 2), "sampled_hours": round(sampled / 3600, 2), "legacy_unverified_jobs": legacy,
             "busy_percent": round(100 * busy / sampled, 1) if sampled else None, "idle_hours": round(idle / 3600, 2),
             "daily": [{"date": dates[i].isoformat(), "workspace": ws, "machine": m, "machine_name": names.get(m, m), "hours": round(h, 3)}
                       for (i, ws, m), h in sorted(cells.items())]}
@@ -471,7 +474,6 @@ def serve(h, path, actor):
             days = query.get("days", ["14"])[0]
             if days not in [str(d) for d in USAGE_DAYS]:
                 raise ValueError("Show 7, 14 or 30 days of usage.")
-            reg.account(jobs(h.server.launch_root, reg.config))
             report = usage_report(reg, int(days), None if admin else current["workspace"])
             if query.get("format") == ["csv"]:
                 data = _csv(report)

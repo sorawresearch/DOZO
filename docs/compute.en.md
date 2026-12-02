@@ -59,10 +59,11 @@ On a machine's page, **Health** checks that the machine reports, that its agent 
 
 1. **GPU-hours per day by workspace** stacks each day's hours by workspace. Weekends are shaded. A run held over midnight counts on both days.
 2. **Utilization while held** is the mean GPU utilization of the held GPU, from the machine's per-minute history, over the minutes it was sampled. When a run does not report its GPU index, the busiest GPU of its machine is used. **Held but idle** counts held GPU time below 5% utilization. Minutes while the gateway was stopped have no samples and count only as held time.
-3. **By workspace and machine** splits the hours by workspace and machine. **No workspace** is work without a workspace, such as the lab training queue.
+   Each closed minute contributes only its overlap with the run. On multiple assigned cards each observed GPU contributes its own reading. Missing readings stay unknown. The ledger retains historical whole-minute totals separately and omits them from sampled utilization until there is source telemetry.
+3. **By workspace and machine** splits the hours by workspace and machine. **No workspace** is work without a workspace, such as an unassigned legacy job.
 4. **Export CSV** downloads one row per day, workspace and machine: `date`, `workspace`, `machine`, `machine_name`, `gpu_hours`.
 
-A member sees the usage of the active workspace only. A platform administrator sees every workspace. The gateway accounts each run from its start and end once a minute, and when **Usage** is read. A run without a reported start, such as a lab queue training job, counts from the first minute the gateway saw it running. GPU work started outside DOZO and CPU-only runs are not counted. The ledger is kept in `var/dozo/compute/registry.sqlite3` for `usage_retention_days`, so it survives restarts.
+A member sees the usage of the active workspace only. A platform administrator sees every workspace. The gateway accounts each run from its start and end once a minute. Opening **Usage** reads the latest committed ledger. A run without a reported start, such as a lab queue training job, counts from the first minute the gateway saw it running. GPU work started outside DOZO and CPU-only runs are not counted. The ledger is kept in `var/dozo/compute/registry.sqlite3` for `usage_retention_days`, so it survives restarts.
 
 ## Change placement rules
 
