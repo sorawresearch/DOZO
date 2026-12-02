@@ -441,6 +441,12 @@ class TrainingTests(unittest.TestCase):
                 job = self.queue.enqueue(version, epochs=1)
                 wait_for(lambda: self.queue.get(job["id"])["state"] == "completed")
                 wait_for(parked)
+                children = Path(f"/proc/{proc.pid}/task/{proc.pid}/children")
+                if children.is_file():
+                    self.assertFalse(children.read_text().split())
+                else:
+                    parents = subprocess.check_output(["ps", "-axo", "ppid="], text=True).split()
+                    self.assertNotIn(str(proc.pid), parents, "idle service retained a child process")
         finally:
             proc.terminate()
             proc.wait(timeout=10)

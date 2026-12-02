@@ -4,10 +4,10 @@ from __future__ import annotations
 import argparse
 from contextlib import ExitStack
 import subprocess
-import multiprocessing
 import os
 from pathlib import Path
 import signal
+import sys
 import time
 import uuid
 
@@ -164,21 +164,29 @@ def run_once(queue, owner, should_stop=None):
         return True
 
 
-def consume(root, stop, expected_revision, owner):
+def shutdown_requested():
+    stopping = False
+
     def request_stop(*_):
-        stop.value = 1
+        nonlocal stopping
+        stopping = True
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
+    return lambda: stopping
+
+
+def consume(root, expected_revision, owner):
+    stopping = shutdown_requested()
     queue = TrainingQueue(root)
     if queue.config.revision != expected_revision:
         raise ConfigChanged("Research settings changed during worker startup")
     progressed = False
     try:
         queue.heartbeat(owner)
-        while not stop.value and run_once(queue, owner, lambda: bool(stop.value)):
+        while not stopping() and run_once(queue, owner, stopping):
             progressed = True
-        if not progressed and not stop.value:
+        if not progressed and not stopping():
             raise SystemExit(os.EX_TEMPFAIL)  # A competing worker or GPU holder got there first.
     finally:
         queue.disconnect(owner)
@@ -187,31 +195,23 @@ def consume(root, stop, expected_revision, owner):
 def supervise(queue, slots):
     config = queue.config
     interval = config.training.heartbeat_seconds
-    ctx = multiprocessing.get_context("spawn")
-    stop = ctx.Value("b", 0, lock=False)
+    stopping = shutdown_requested()
     prefix = f"cpu-{os.getpid()}-{uuid.uuid4().hex[:8]}"
     owners = [f"{prefix}-{i}" for i in range(slots)]
     children = {}
     retry_after = {}
 
-    def request_stop(*_):
-        stop.value = 1
-
-    signal.signal(signal.SIGTERM, request_stop)
-    signal.signal(signal.SIGINT, request_stop)
     try:
         # A persistent reader observes committed changes even when the writer is a
         # different gateway. A timed recheck also finds expired leases after a crash.
         with queue._db() as monitor:
             generation, next_heartbeat = None, 0
-            while not stop.value:
+            while not stopping():
                 now = time.monotonic()
-                ended = [owner for owner, proc in children.items() if not proc.is_alive()]
+                ended = [owner for owner, proc in children.items() if proc.poll() is not None]
                 for owner in ended:
                     proc = children.pop(owner)
-                    proc.join()
-                    code = proc.exitcode
-                    proc.close()
+                    code = proc.returncode
                     if code not in (0, os.EX_TEMPFAIL):
                         raise RuntimeError("Training worker exited unexpectedly")
                     retry_after[owner] = now + interval if code else now
@@ -232,22 +232,22 @@ def supervise(queue, slots):
                             break
                         if retry_after.get(owner, 0) > now and "CPU" not in pending:
                             continue
-                        proc = ctx.Process(target=consume, args=(queue.root, stop, config.revision, owner))
-                        proc.start()
-                        children[owner] = proc
+                        children[owner] = subprocess.Popen(
+                            [sys.executable, "-m", "dozo.training.worker", "--root", queue.root,
+                             "--execute-slot", owner, config.revision], cwd=PACKAGE_ROOT)
                         pending.pop()
                 generation = current
                 time.sleep(config.training.idle_seconds)
     finally:
-        stop.value = 1
         deadline = time.monotonic() + config.training.shutdown_grace_seconds
         for proc in children.values():
-            proc.join(timeout=max(0, deadline - time.monotonic()))
+            proc.terminate()
         for proc in children.values():
-            if proc.is_alive():
+            try:
+                proc.wait(timeout=max(0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
                 proc.kill()
-            proc.join()
-            proc.close()
+                proc.wait()
         for owner in owners:
             queue.disconnect(owner)
 
@@ -259,7 +259,11 @@ def main():
     parser.add_argument("--workers", type=int, default=config.training.workers, choices=range(1, config.training.workers + 1))
     parser.add_argument("--cuda-job", help="Run this claimed numerical fine-tune in the CUDA interpreter")
     parser.add_argument("--owner", help="Queue lease owner of the CUDA job")
+    parser.add_argument("--execute-slot", nargs=2, metavar=("OWNER", "REVISION"), help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.execute_slot:
+        owner, revision = args.execute_slot
+        return consume(args.root, revision, owner)
     if args.cuda_job or args.owner:
         if not (args.cuda_job and args.owner):
             parser.error("--cuda-job and --owner must be provided together")
