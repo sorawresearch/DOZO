@@ -25,6 +25,23 @@ class WorkspaceTemplates(unittest.TestCase):
             serve_scenes(req, path, writing=body is not None)
         return req
 
+    def test_copy_optional_example_before_a_model_is_installed(self):
+        from simulation_catalog import get_catalog
+        from simulation_profile import configured_catalog
+        path = "/api/scenes/templates"
+        who = actor()
+        with configured_catalog(default=None,models=()):
+            example = dict(preset="workcell",task="d455_reconstruction",method="visual-target",model=None)
+            request = dict(name="Camera observation",expected=None,example=example,catalog_revision=get_catalog()["revision"])
+            self.assertEqual(self.call(who,path,dict(request,catalog_revision="stale")).status,409)
+            self.assertEqual(self.call(who,path,dict(request,example=dict(example,seed=3))).status,400)
+            saved = self.call(who,path,request)
+            self.assertEqual(saved.status,201,saved.body)
+            revision = saved.body["revision"]
+            self.assertEqual(self.call(who,path+"/"+revision).body,{"example":example})
+            self.assertEqual(self.call(actor("bob","beta"),path+"/"+revision).status,404)
+            self.assertEqual(self.call(who,"/api/scenes/runs",dict(template_revision=revision)).status,400)
+
     def test_compose_update_launch_original_across_workspaces(self):
         alice, bob, viewer = actor(), actor("bob", "beta"), actor("v", role="viewer")
         path = "/api/scenes/templates"
@@ -38,6 +55,8 @@ class WorkspaceTemplates(unittest.TestCase):
         original = self.call(alice, path, body).body["revision"]
         self.assertEqual(self.call(alice, path, body).status, 409)
         self.assertEqual(self.call(alice, path, dict(body, expected=original, goal=dict(body["goal"], object="ghost"))).status, 400)
+        self.assertEqual(self.call(viewer, path+"/"+original).body, {"inputs":body["inputs"], "goal":body["goal"]})
+        self.assertEqual(self.call(bob, path+"/"+original).status, 404)
         latest = self.call(alice, path, dict(body, expected=original, goal=None)).body["revision"]
         self.assertNotEqual(original, latest)
         self.assertEqual(self.call(bob, path).body, {"templates": {}})

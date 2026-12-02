@@ -270,6 +270,13 @@ try {
   const method = page.getByLabel("Method", { exact: true });
   const model = page.getByLabel("Model", { exact: true });
   await choose(method, "open-jaw");
+  await page.getByLabel("Example template name").fill("Workspace control");
+  await page.getByLabel("Template seed").fill("27");
+  await page.getByRole("button",{name:"Save example template"}).click();
+  await page.getByText("Example template saved.",{exact:true}).waitFor();
+  await page.getByLabel("Saved task template").selectOption({label:"Workspace control"});
+  await page.getByRole("button",{name:"Open saved example"}).click();
+  assert.equal(await page.getByLabel("Template seed").inputValue(),"27");
   await choose(model, "fixture-alternate-vision");
   assert.deepEqual(
     (await choices(task)).map((item) => item.value),

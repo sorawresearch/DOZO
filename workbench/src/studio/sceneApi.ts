@@ -88,6 +88,10 @@ export type GraspMetrics = {
   table_contact_steps?: number;
   hold_seconds?: number;
 };
+export type TaskTemplate = {
+  inputs: {scene_id: string; engine: Engine; mode: SceneRun["mode"]; robot_id?: string; task_id?: string; target_id?: string; checkpoint_id?: string};
+  goal: {object: string; axis: string; min_m:number; max_m:number} | null;
+};
 export type SceneRun = {
   template_revision?: string;
   goal_result?: { passed: boolean; position_m: number };
@@ -233,7 +237,7 @@ export function rememberOnlineLibrary(open: boolean, search?: AssetSearch) {
 export function rememberStudio(scene?: string, run?: string) {
   const url = new URL(location.href);
   if (url.searchParams.get("scene") !== (scene || null)) {
-    for (const key of ["worldExperiment", "world", "transfer", "transferTab", "sceneTask", "sceneMode", "sceneFamily", "sceneWorld", "sceneRobot", "sceneTarget"])
+    for (const key of ["templateRevision", "templateName", "worldExperiment", "world", "transfer", "transferTab", "sceneTask", "sceneMode", "sceneFamily", "sceneWorld", "sceneRobot", "sceneTarget"])
       url.searchParams.delete(key);
   }
   for (const [key, value] of [

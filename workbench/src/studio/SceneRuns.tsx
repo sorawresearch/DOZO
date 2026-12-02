@@ -23,6 +23,7 @@ import {
   type GraspMetrics,
   type SceneObject,
   type SceneRun,
+  type TaskTemplate,
 } from "./sceneApi";
 
 // Source: design/prototype/SceneSim.dc.html.
@@ -159,28 +160,45 @@ export function SceneRuns({
   const [lower, setLower] = useState("");
   const [upper, setUpper] = useState("");
   const templates = usePoll<{templates: Record<string,string>}>(sceneId ? sceneApi + "/templates" : null, site.ui.catalog_poll_ms, revision);
+  const linkedRevision = context.get("scene") === sceneId ? context.get("templateRevision") : null;
+  const linkedName = context.get("templateName") ?? "";
+  const [loaded, setLoaded] = useState<{name:string;revision:string} | null>(null);
+  const [opening, setOpening] = useState(Boolean(linkedRevision));
+  useEffect(() => {
+    if (!linkedRevision) return;
+    const ctrl = new AbortController();
+    setOpening(true);
+    sceneRequest<TaskTemplate>(sceneApi + "/templates/" + encodeURIComponent(linkedRevision), undefined, undefined, ctrl.signal)
+      .then(({inputs, goal}) => {
+        if (ctrl.signal.aborted) return;
+        if (inputs.scene_id !== sceneId) throw Error("The template belongs to a different scene.");
+        setEngine(inputs.engine); setMode(inputs.mode); setTask(inputs.task_id ?? sweepTask);
+        setRobot(inputs.robot_id ?? ""); setTarget(inputs.target_id ?? ""); setModel(inputs.checkpoint_id ?? "");
+        nameTemplate(linkedName); setLoaded({name:linkedName,revision:linkedRevision});
+        setGoalObject(goal?.object ?? ""); setAxis(goal?.axis ?? "z");
+        setLower(goal ? String(goal.min_m) : ""); setUpper(goal ? String(goal.max_m) : "");
+        setOpening(false);
+      }).catch(e => { if (!ctrl.signal.aborted) { fail(String(e)); setOpening(false); } });
+    return () => ctrl.abort();
+  }, [linkedRevision, linkedName, sceneId]);
   const inputs = {
-          scene_id: sceneId,
-          engine: activeEngine,
-          mode: currentMode,
-          ...(currentMode !== "preview" && { robot_id: activeRobot }),
-          ...(currentMode !== "preview" && activeTask !== sweepTask && {task_id: activeTask, target_id: activeTarget}),
-          ...(usesFamily && {family_id: family, world_id: world}),
-          ...(usesFamily && currentMode === "policy" && stationBudget && {station_budget: true}),
-          ...(usesFamily && currentMode === "policy" && sealed && {sealed_evaluation: true}),
-          ...(currentMode === "policy" &&
-            checkpoint && {
-              checkpoint_id: checkpoint.id,
-              checkpoint_digest: checkpoint.digest,
-            }),
-        };
+    scene_id: sceneId, engine: activeEngine, mode: currentMode,
+    ...(currentMode !== "preview" && {robot_id: activeRobot, task_id: activeTask}),
+    ...(currentMode !== "preview" && activeTask === graspTask && {target_id: activeTarget}),
+    ...(usesFamily && {family_id: family, world_id: world}),
+    ...(usesFamily && currentMode === "policy" && stationBudget && {station_budget: true}),
+    ...(usesFamily && currentMode === "policy" && sealed && {sealed_evaluation: true}),
+    ...(currentMode === "policy" && checkpoint && {checkpoint_id: checkpoint.id, checkpoint_digest: checkpoint.digest}),
+  };
   async function saveTemplate() {
     setBusy("save"); fail("");
     try {
-      await sceneRequest(sceneApi + "/templates", catalog.revision, {
-        name: templateName.trim(), expected: templates.data?.templates[templateName.trim()] ?? null, inputs,
+      const name = templateName.trim();
+      const saved = await sceneRequest<{revision:string}>(sceneApi + "/templates", catalog.revision, {
+        name, expected: loaded?.name === name ? loaded.revision : templates.data?.templates[name] ?? null, inputs,
         goal: currentMode === "preview" && goalObject ? {object: goalObject, axis, min_m: Number(lower), max_m: Number(upper)} : null,
       });
+      setLoaded({name,revision:saved.revision});
       refresh(v => v + 1);
     } catch (e) { fail(String(e)); } finally { setBusy(""); }
   }
@@ -384,7 +402,7 @@ export function SceneRuns({
               <Icon name={busy === "run" ? "running" : "play"} />
               {currentMode === "policy" ? "Run policy test" : currentMode === "control" ? "Run open-jaw control" : "Run simulation"}
             </button>
-            {!usesFamily && <details><summary>Save as a workspace task template</summary>
+            {!usesFamily && <details open={linkedRevision ? true : undefined}><summary>Save as a workspace task template</summary>
               <label className="field">Template name<input value={templateName} maxLength={80} onChange={e => nameTemplate(e.target.value)} /></label>
               {currentMode === "preview" && <label className="field">Evaluate final position
                 <select value={goalObject} onChange={e => setGoalObject(e.target.value)}>
@@ -395,7 +413,7 @@ export function SceneRuns({
                 {["x","y","z"].map(a => <option key={a}>{a}</option>)}</select></label>
                 <label>Minimum (m) <input type="number" step="any" value={lower} onChange={e => setLower(e.target.value)} /></label>
                 <label>Maximum (m) <input type="number" step="any" value={upper} onChange={e => setUpper(e.target.value)} /></label></>}
-              <button className="btn" disabled={locked || !templates.data || !!templates.error || !templateName.trim() ||
+              <button className="btn" disabled={opening || locked || !templates.data || !!templates.error || !templateName.trim() ||
                 (currentMode === "preview" && !!goalObject && (!lower || !upper))} onClick={saveTemplate}>
                 {templates.data?.templates[templateName.trim()] ? "Save new revision" : "Save template"}</button>
               {templates.data?.templates[templateName.trim()] && <p>Saved revision <code>{templates.data.templates[templateName.trim()].slice(0,12)}</code>. Launch it from Simulation.</p>}

@@ -175,6 +175,8 @@ def authorize(handler, path, principal, workspace_id):
         return handler.command in ("GET", "HEAD", "POST")
     if path == "/api/research/workspace-defaults":
         return handler.command in ("GET", "HEAD", "PUT")
+    if not write and re.fullmatch(r"/api/scenes/templates/[0-9a-f]{64}", path):
+        return True
     if path == "/api/scenes/templates":
         return handler.command in ("GET", "HEAD", "POST")
     if path.startswith("/api/studies/"):

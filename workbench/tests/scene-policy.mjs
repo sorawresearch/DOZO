@@ -195,6 +195,7 @@ export async function scenePolicyWorkflow(browser, origin, sceneUrl) {
       engine: "mujoco",
       mode: "policy",
       robot_id: "roarm-m3-1",
+      task_id: "roarm.sweep-left-return.v1",
       checkpoint_id: fit,
       checkpoint_digest: policy.checkpoint_digest,
     });

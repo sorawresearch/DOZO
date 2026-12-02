@@ -101,13 +101,30 @@ def serve_scenes(handler, path, writing=False):
             store.check_revision(revision)
             body = read_body(handler, store.limits['request_bytes'])
             dependencies(handler, path, body)
-        if path == BASE + '/templates' or (writing and path == BASE + '/runs' and 'template_revision' in body):
+        template_detail = re.fullmatch(BASE + r"/templates/([0-9a-f]{64})", path)
+        if (template_detail and not writing) or path == BASE + '/templates' or (writing and path == BASE + '/runs' and 'template_revision' in body):
             from dozo.scenes.templates import compose
             scope = getattr(handler, "resource_scope", None)
             versions = WorkspaceSettings(handler.server.launch_root, scope.workspace if scope else "legacy")
+            if template_detail:
+                try:
+                    saved = versions.get("simulation", template_detail[1])
+                except KeyError:
+                    return handler.json_reply(404, {"error": "Unknown workspace template."})
+                if "example" in saved:
+                    return handler.json_reply(200, {"example": saved["example"]})
+                dependencies(handler, BASE + "/runs", saved["inputs"])
+                return handler.json_reply(200, {"inputs": saved["inputs"], "goal": saved["goal"]})
             if path.endswith("/templates"):
                 if not writing:
                     return handler.json_reply(200, {"templates": versions.heads("simulation")})
+                if set(body) == {"name", "expected", "example", "catalog_revision"}:
+                    from simulation_catalog import compose_example, get_catalog
+                    if body["catalog_revision"] != get_catalog()["revision"]:
+                        raise ConfigChanged("The example catalog changed. Review the available choices.")
+                    value = compose_example(body["example"])
+                    revision = versions.save("simulation", body["name"], value, body["expected"])
+                    return handler.json_reply(201, {"revision": revision})
                 if set(body) != {"name", "expected", "inputs", "goal"} or not isinstance(body["inputs"], dict):
                     raise ValueError("Supply a template name, previous revision, run inputs and optional position goal.")
                 dependencies(handler, BASE + "/runs", body["inputs"])
@@ -123,6 +140,8 @@ def serve_scenes(handler, path, writing=False):
                 saved = versions.get("simulation", revision)
             except KeyError:
                 return handler.json_reply(404, {"error": "Unknown workspace template."})
+            if "example" in saved:
+                raise ValueError("Launch a built-in example through the Simulation launcher.")
             body = {**saved["inputs"], **{k:v for k,v in body.items() if k == "request_id"}}
             dependencies(handler, BASE + "/runs", body)
             from scene_run_api import serve_scene_runs

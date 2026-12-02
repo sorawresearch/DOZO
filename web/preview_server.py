@@ -396,12 +396,30 @@ class Handler(SimpleHTTPRequestHandler):
             if revision != get_catalog()["revision"]:
                 return self.json_reply(409 if revision else 428, {"error": "Reload the simulation catalog and review the current settings."})
             body = json.loads(self.rfile.read(int(length)))
-            if not isinstance(body, dict) or body.keys() - {"preset", "task", "method", "model"}:
-                raise ValueError("Unknown launch parameter")
-            preset = body['preset']
-            task = resolve_task(preset, body.get('task'))
-            model = body.get('model')
-            plan = launch_plan(preset, task, body.get('method'), model)
+            if isinstance(body, dict) and set(body) == {"template_revision"}:
+                from dozo.core.workspace_settings import WorkspaceSettings
+                from dozo.data.integrity import IntegrityError
+                from simulation_catalog import saved_example_plan
+                ctx = getattr(self, "resource_scope", None)
+                versions = WorkspaceSettings(root, ctx.workspace if ctx else "legacy")
+                template_revision = body["template_revision"]
+                if not isinstance(template_revision, str) or not re.fullmatch("[0-9a-f]{64}", template_revision):
+                    raise ValueError("Invalid example revision")
+                try:
+                    saved = versions.get("simulation", template_revision)
+                except KeyError:
+                    return self.json_reply(404, {"error":"Unknown workspace template."})
+                except IntegrityError as exc:
+                    return self.json_reply(409, {"error":str(exc)})
+                plan = saved_example_plan(saved, template_revision)
+                preset, task, model = plan["preset"], plan["task"], plan["requested_model"]
+            else:
+                if not isinstance(body, dict) or body.keys() - {"preset", "task", "method", "model"}:
+                    raise ValueError("Unknown launch parameter")
+                preset = body['preset']
+                task = resolve_task(preset, body.get('task'))
+                model = body.get('model')
+                plan = launch_plan(preset, task, body.get('method'), model)
             method = plan['method']
         except ModelConfigurationError as exc:
             return self.json_reply(400, {'error': str(exc)})
@@ -436,7 +454,9 @@ class Handler(SimpleHTTPRequestHandler):
                 log = stack.enter_context(log_path.open('x'))
                 run = dict(id=run_id, preset=preset, task=task, method_id=method['id'],
                            method=method['label'], requested_model=model, model=plan['protocol']['model'], state='starting', log=str(log_path))
-                run.update(catalog_revision=revision, launch_digest=digest(plan))
+                run.update(catalog_revision=plan["catalog_revision"], launch_digest=digest(plan))
+                if "template_revision" in plan:
+                    run["template_revision"] = plan["template_revision"]
                 with (logs / (run_id + '.launch.json')).open('x') as pin:
                     json.dump(plan, pin, allow_nan=False)
                     pin.flush()

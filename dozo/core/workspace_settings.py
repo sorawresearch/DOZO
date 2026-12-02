@@ -28,11 +28,15 @@ class WorkspaceSettings:
         return db
 
     def heads(self, kind):
+        if not self.path.exists():
+            return {}
         with closing(self.connect()) as db:
             return dict(db.execute("SELECT name,revision FROM heads WHERE workspace=? AND kind=? ORDER BY name",
                                    (self.workspace, kind)))
 
     def get(self, kind, revision):
+        if not self.path.exists():
+            raise KeyError("Unknown settings revision")
         with closing(self.connect()) as db:
             row = db.execute("SELECT name,value FROM versions WHERE workspace=? AND kind=? AND revision=?",
                              (self.workspace, kind, revision)).fetchone()
