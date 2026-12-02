@@ -153,7 +153,15 @@ class ArenaHttpTest(unittest.TestCase):
         declined = connection.getresponse()
         self.assertIsNone(declined.getheader("Content-Encoding"))
         self.assertEqual(declined.read(), identity)
-        connection.request("GET", "/api/arena", headers={"If-None-Match": tag, "Accept-Encoding": "gzip"})
+        connection.request("GET", "/api/arena", headers={"Accept-Encoding": "identity;q=1, gzip;q=0.5"})
+        preferred = connection.getresponse()
+        self.assertIsNone(preferred.getheader("Content-Encoding"))
+        self.assertEqual(preferred.read(), identity)
+        connection.request("GET", "/api/arena", headers={"Accept-Encoding": "*;q=0"})
+        unavailable = connection.getresponse()
+        self.assertEqual((unavailable.status, unavailable.read()), (406, b""))
+        connection.request("GET", "/api/arena", headers={"If-None-Match": '"other", ' + tag.removeprefix("W/"),
+                                                        "Accept-Encoding": "gzip"})
         fresh = connection.getresponse()
         self.assertEqual((fresh.status, fresh.getheader("Vary"), fresh.read()), (304, "Accept-Encoding", b""))
         # The production gateway enforces its own cache policy after the file handler.

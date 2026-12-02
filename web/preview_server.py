@@ -26,7 +26,7 @@ load_project()
 HARDWARE_PACKAGE_MEDIA = re.compile(r"/api/hardware/library/packages/[a-f0-9]{64}/files/.+\Z")
 SCENE_PREVIEW_MEDIA = re.compile(r"/api/scenes/(?:asset-(?:material|mesh|thumbnail)|(?:scene-[0-9a-f]{64}/)?assets/[a-z][a-z0-9_-]{0,63}/thumbnail)\Z")
 
-def accepts_gzip(header):
+def arena_encoding(header, size):
     weights = {}
     for offer in header.lower().split(","):
         coding, *params = offer.strip().split(";")
@@ -39,7 +39,11 @@ def accepts_gzip(header):
                 except ValueError:
                     quality = 0.0
         weights[coding.strip()] = quality if 0 <= quality <= 1 else 0
-    return weights.get("gzip", weights.get("*", 0)) > 0
+    gzip_weight = weights.get("gzip", weights.get("*", 0))
+    identity_weight = weights.get("identity", 0 if weights.get("*") == 0 else 1)
+    if gzip_weight and (not identity_weight or size >= 4096 and gzip_weight >= weights.get("identity", 0)):
+        return "gzip"
+    return "identity" if identity_weight else None
 
 
 def publish_submission(logs, run):
@@ -226,11 +230,27 @@ class Handler(SimpleHTTPRequestHandler):
             payload = json.dumps(data).encode()
             tag = '"' + hashlib.sha256(payload).hexdigest() + '"'
         negotiates = path == "/api/arena" and status == 200 and self.command in ("GET", "HEAD")
+        encoding = None
+        if negotiates:
+            if payload is None:
+                payload = json.dumps(data).encode()
+            encoding = arena_encoding(self.headers.get("Accept-Encoding", ""), len(payload))
+            if not encoding:
+                self.send_response(406)
+                self.send_header("Vary", "Accept-Encoding")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
         if negotiates and tag:
             # Both encodings represent the same authorized document. Weak validation avoids
             # compressing a body on conditional reads and permits byte differences between encoders.
             tag = "W/" + tag if not tag.startswith("W/") else tag
-        if tag and self.headers.get("If-None-Match") == tag:
+        validators = self.headers.get("If-None-Match", "")
+        matches = validators == tag
+        if negotiates and tag:
+            matches = any(v.strip().removeprefix("W/") in ("*", tag.removeprefix("W/"))
+                          for v in validators.split(","))
+        if tag and matches:
             self.send_response(304)
             if negotiates:
                 self.send_header("Vary", "Accept-Encoding")
@@ -239,7 +259,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if payload is None:
             payload = json.dumps(data).encode()
-        compressed = negotiates and len(payload) >= 4096 and accepts_gzip(self.headers.get("Accept-Encoding", ""))
+        compressed = encoding == "gzip"
         if compressed:
             payload = gzip.compress(payload, compresslevel=4, mtime=0)
         self.send_response(status)
