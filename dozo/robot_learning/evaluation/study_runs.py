@@ -88,16 +88,20 @@ def _phase_title(job):
 
 def _save(folder, job):
     """Write a run's record. A run that ends outside a sweep is announced once; its sweep announces the others."""
+    live = folder.parent.parent / "live-runs-v1" / folder.name
+    if job["state"] in ACTIVE or job["state"] == WAITING:
+        _mark_candidate(live)
     machine = (job.get("remote") or {}).get("machine")
     if machine and job["state"] == "queued":
         # Publish the hint first. A crash can leave an extra candidate, never a hidden assignment.
         _mark_assignment(folder, machine)
     write_json(folder / "job.json", job)
-    if machine and job["state"] in ENDED:
-        try:
-            _assignment_path(folder, machine).unlink(missing_ok=True)
-        except OSError:
-            pass  # The native terminal record is authoritative; heartbeat will retry cleanup.
+    if job["state"] in ENDED:
+        for marker in (live, _assignment_path(folder, machine)) if machine else (live,):
+            try:
+                marker.unlink(missing_ok=True)
+            except OSError:
+                pass  # A committed terminal state is authoritative; readers retry cleanup.
     if job["state"] not in ENDED or job.get("sweep"):
         return
     # An older record can lack the study's title or entry; the run ID always names it.
@@ -363,7 +367,7 @@ def _create(root, workspace, actor, entry, limits, revision, phase, params, pare
            "run_timeout_s": limits["run_timeout_s"], "artifact_sha256": None}
     write_json(target / "request.json", {"study_id": entry["id"], "phase": phase, "params": params,
                                          "parents": parent_folders, "seed_note": SEED_NOTE})
-    write_json(target / "job.json", job)
+    _save(target, job)
     return target, job
 
 
@@ -446,7 +450,9 @@ def _launch_lock(root):
 
 
 def _standalone_active(root, workspace, study_id):
-    return [row for row in runs(root, workspace, study_id) if row["state"] in ACTIVE and not row.get("sweep")]
+    return sum(1 for _, row in _live_records(root)
+               if row["workspace"] == workspace and row["study_id"] == study_id
+               and row["state"] in ACTIVE and not row.get("sweep"))
 
 
 def launch(root, workspace, actor, body, place=None, *, request_revision=None):
@@ -471,7 +477,7 @@ def _launch(root, workspace, actor, body, place, identity):
     queue = body.get("queue", False)
     with _launch_lock(root):
         parents, parent_folders = _parents(root, workspace, entry, chosen)
-        busy = len(_standalone_active(root, workspace, entry["id"])) >= limits["max_active_runs_per_study"]
+        busy = _standalone_active(root, workspace, entry["id"]) >= limits["max_active_runs_per_study"]
         if busy and not queue:
             raise ConfigChanged("This study already has an active run in the workspace. Wait for it, cancel it, or queue this run.")
         folder, job = _create(root, workspace, actor, entry, limits, revision, phase, params, parents, parent_folders, placement, identity=identity)
@@ -636,18 +642,12 @@ def _end_sweep(root, sweep, state, message, stop_running=False):
             job = status(folder)
         except (OSError, ValueError, KeyError):
             continue
-        if job["state"] == WAITING:
-            job.update(state="cancelled", reason="cancelled", finished_at=time.time(), message=message)
-            _save(folder, job)
-        elif stop_running and job["state"] in ACTIVE:
-            (folder / "cancel").touch()
-            if job["state"] == "queued" and job.get("remote"):
-                job.update(state="cancelled", reason="cancelled", finished_at=time.time(), message=message)
-                _save(folder, job)
+        if job["state"] == WAITING or stop_running and job["state"] in ACTIVE:
+            _cancel_run(folder, job, message)
     sweep.update(state=state, message=message, ended_at=time.time())
 
 
-def dispatch(root, placer=None):
+def dispatch(root, placer=None, *, reconcile=False):
     """Start waiting runs, oldest first, while their sweep or study has room. Returns the started run IDs.
 
     `placer(workspace)` returns that workspace's `place(entry, choice)`, or None without registered machines.
@@ -657,7 +657,7 @@ def dispatch(root, placer=None):
         _settle_sweeps(root, stop_only=True)  # A sweep past its failure limit starts nothing more.
         waiting = []
         standalone, sweep_counts = Counter(), Counter()
-        for source, row in _run_records(root):
+        for source, row in _live_records(root, reconcile=reconcile):
             # Older native writers and a restored run directory may predate the assignment index.
             if row["state"] in ACTIVE and (row.get("remote") or {}).get("machine"):
                 _mark_assignment(source, row["remote"]["machine"])
@@ -723,7 +723,12 @@ def _state(root, run_id):
 
 
 def cancel(root, workspace, identity):
-    folder, job = get(root, workspace, identity)
+    with _launch_lock(root):
+        folder, job = get(root, workspace, identity)
+        return _cancel_run(folder, job, "Cancelled before the recipe started.")
+
+
+def _cancel_run(folder, job, message):
     if job["state"] in ACTIVE:
         (folder / "cancel").touch()
     if job["state"] == WAITING or job["state"] == "queued" and job.get("remote"):
@@ -732,7 +737,7 @@ def cancel(root, workspace, identity):
             fcntl.flock(lock, fcntl.LOCK_EX)
             job = _read(folder)
             if job["state"] in ("queued", WAITING):
-                job.update(state="cancelled", reason="cancelled", finished_at=time.time(), message="Cancelled before the recipe started.")
+                job.update(state="cancelled", reason="cancelled", finished_at=time.time(), message=message)
                 _save(folder, job)
     return job
 
@@ -823,12 +828,50 @@ def _index_directory(path):
         os.close(fd)
 
 
+def _mark_candidate(path):
+    if not path.is_file():
+        _index_directory(path.parent)
+        write_json(path, {})
+
+
 def _mark_assignment(folder, machine):
     path = _assignment_path(folder, machine)
     if not path.is_file():
         _index_directory(path.parent.parent)
-        _index_directory(path.parent)
-        write_json(path, {})
+        _mark_candidate(path)
+
+
+def _live_records(root, *, reconcile=False):
+    """Under the launch lock, repair from native records once and then verify only live candidates."""
+    base = directory(root).parent / "live-runs-v1"
+    ready = base / "initialized"
+    if reconcile or not ready.is_file():
+        _index_directory(base)
+        for folder, job in _run_records(root):
+            marker = base / folder.name
+            if job["state"] == WAITING or job["state"] in ACTIVE:
+                _mark_candidate(marker)
+                yield folder, job
+            elif marker.exists():
+                marker.unlink(missing_ok=True)
+        if not ready.is_file():
+            write_json(ready, {"version": 1})
+        return
+    for marker in base.glob("study-run-*"):
+        if not RUN_ID.fullmatch(marker.name):
+            continue
+        try:
+            folder = run_folder(root, marker.name)
+            job = status(folder)
+        except FileNotFoundError:
+            marker.unlink(missing_ok=True)
+            continue
+        except (OSError, ValueError, KeyError, IntegrityError):
+            continue
+        if job["state"] == WAITING or job["state"] in ACTIVE:
+            yield folder, job
+        else:
+            marker.unlink(missing_ok=True)
 
 
 def _initialize_assignments(root):

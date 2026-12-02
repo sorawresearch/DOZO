@@ -1,4 +1,5 @@
 """Run the fixture study through admission, supervision, cancellation and parent verification."""
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import json
 import os
@@ -70,6 +71,23 @@ class StudyRunTests(unittest.TestCase):
               patch.object(study_runs, "_start", side_effect=started)):
             self.assertEqual(study_runs.dispatch(self.root), [rows[0]["id"], rows[2]["id"]])
             self.assertEqual(read.call_count, len(rows))
+
+    def test_two_dispatchers_share_one_claim_and_recover_a_missing_live_marker(self):
+        opts = {"study_id": "coin-flip", "phase": "pilot", "queue": True}
+        with patch.object(study_runs, "_start", side_effect=ConfigChanged("held")):
+            first = study_runs.launch(self.root, "alpha", "alice", opts)
+            second = study_runs.launch(self.root, "alpha", "alice", opts)
+        self.assertEqual(first["state"], "waiting")
+        study_runs.cancel(self.root, "alpha", second["id"])
+        live = study_runs.directory(self.root).parent / "live-runs-v1" / first["id"]
+        live.unlink()  # Operator restored native files without the index entry.
+        self.assertEqual(study_runs.dispatch(self.root), [])
+        with ThreadPoolExecutor(2) as callers:
+            decisions = list(callers.map(lambda _: study_runs.dispatch(self.root, reconcile=True), (0, 1)))
+        self.assertEqual([identity for batch in decisions for identity in batch], [first["id"]])
+        self.assertEqual(self.wait(first)["state"], "completed")
+        self.assertFalse(live.exists())
+        self.assertEqual(self.wait(second)["state"], "cancelled")
 
     def test_pilot_then_confirm_pins_artifacts_and_parent(self):
         queued = self.launch(seed=11, flips=20)
