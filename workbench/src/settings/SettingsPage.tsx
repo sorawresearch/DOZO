@@ -230,6 +230,11 @@ function Devices({ operator, children, participation, busy }: { operator?: boole
     {mayObserve && error && <Banner tone="warn">Workcell monitor unavailable. Calibration details may be out of date.</Banner>}
     {mayObserve && <DeviceParticipationSettings state={participation} busy={busy} measured={id => device(id).state}/>}
     <Row title={siteLabels.research}><span className="label">Platform host</span><code>{site.research.host}:{site.research.port}</code>{status("research")}</Row>
+    {site.research_components && ([
+      ["studio", "MuJoCo Studio"], ["usd", "USD / OpenCV"], ["assistant", "Assistant runtime"], ["astra", "Astra world tools"],
+    ] as const).map(([key, name]) => <Row key={key} title={name}>
+      <span>{site.research_components?.[key] ? "Enabled" : "Disabled"}</span>
+    </Row>)}
     {children}
     <Row title="Shared research settings"><StatusBadge status={operator === undefined ? "queued" : operator ? "online" : "readonly"}
       label={operator === undefined ? "Unknown" : operator ? "Administrator" : "Read-only"} /></Row>

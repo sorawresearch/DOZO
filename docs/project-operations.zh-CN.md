@@ -24,6 +24,15 @@ python3 scripts/deploy_project.py simulation --deploy
 ```
 
 
+全新研究主机默认启用四项可选组件。以远程作业调度为主的站点可以在预检和发布时选择 `core`。全新轻量站点运行 HTTPS 网关和 CPU 训练服务，开发机仍需构建工作台，目标机仍需安装核心研究依赖。
+
+```bash
+python3 scripts/deploy_project.py simulation --preflight --research-components core
+python3 scripts/deploy_project.py simulation --deploy --research-components core
+```
+
+`full` 启用全部组件，也可用逗号组合 `studio`（MuJoCo 和 Studio 监听服务）、`usd`（OpenUSD 和 OpenCV）、`assistant`（Node 助手）及 `astra`（锁定版本的世界工具）。每次显式选择都替换上一组选项。省略该参数时沿用已发布的选择，尚无组件记录的旧安装按完整版处理。例如 `--research-components studio,usd` 启用这两项。升级保留既有环境、数据和账户。候选版本安装并检查所选组件，通过后切换服务；验收失败时恢复原服务集合。在 **Settings → Devices & access** 可查看已发布的启用状态。
+
 研究主机默认要求 GPU 空闲。若另一项目正在独立运行 Python GPU 任务，可以显式指定其物理目录。检查预检返回的 `gpu_processes.exempt`（已确认的外部进程）、`gpu_processes.blocking`（阻止发布的进程）和 `pending_work`，然后在同一命令中把 `--preflight` 替换为 `--deploy`。每个获准继续运行的进程，其工作目录和 Python 入口脚本均须位于指定项目内。归属不明的进程、运行中的 DOZO 作业、DOZO 服务占用的 GPU 或未释放的 DOZO 租约仍会阻止发布。外部任务继续运行。
 
 ```bash

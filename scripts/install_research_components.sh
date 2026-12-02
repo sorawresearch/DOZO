@@ -6,6 +6,16 @@ physical=$2
 mode=${3:-install}
 [[ "$mode" == install || "$mode" == check ]] || exit 2
 cd "$candidate"
+# The protected candidate carries the same selection during installation and later verification.
+selected=$(/usr/bin/python3 -B - "$candidate" <<'PYTHON'
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(sys.argv[1]) / "runtime"))
+from dozo.core.research_components import installed
+print(",".join(installed(sys.argv[1])))
+PYTHON
+)
+has_component() { [[ ",$selected," == *",$1,"* ]]; }
 export PYTHONDONTWRITEBYTECODE=1 UV_NO_CONFIG=1 UV_NO_PROGRESS=1
 python=$candidate/runtime/.venv/bin/python
 system_python=/usr/bin/python3  # Runs the release's stdlib-only maintenance scripts; never hosts an environment.
@@ -80,44 +90,52 @@ PY
   mv -T -- "$fresh" "$envdir"
   if [[ -e "$fresh.previous" || -L "$fresh.previous" ]]; then rm -rf -- "$fresh.previous"; fi
 }
-install_locked_env .mujoco-venv "$host_python" "$candidate/mujoco/requirements.lock.txt" 'import sys; sys.path.insert(0, "mujoco"); import studio; assert studio.mj.MjModel.from_xml_string("<mujoco/>").nq == 0'
-install_locked_env tools/scene-usd "$host_python" "$candidate/runtime/dozo/scenes/requirements.lock.txt" 'from pxr import Usd; import PIL, numpy, cv2; assert hasattr(cv2.aruco, "CharucoDetector")'
+if has_component studio; then
+  install_locked_env .mujoco-venv "$host_python" "$candidate/mujoco/requirements.lock.txt" 'import sys; sys.path.insert(0, "mujoco"); import studio; assert studio.mj.MjModel.from_xml_string("<mujoco/>").nq == 0'
+fi
+if has_component usd; then
+  install_locked_env tools/scene-usd "$host_python" "$candidate/runtime/dozo/scenes/requirements.lock.txt" 'from pxr import Usd; import PIL, numpy, cv2; assert hasattr(cv2.aruco, "CharucoDetector")'
+fi
 
 node_supported() {
   local version
   version=$("$1" --version) || return 1
   "$system_python" "$candidate/runtime/dozo/assistant/node_version.py" "$candidate/configs/assistant/assistant.json" "$version"
 }
-node=
-for executable in "$candidate/bin/node" "$(command -v node || true)"; do
-  if [[ -x "$executable" ]] && node_supported "$executable"; then
-    node=$executable; break
-  fi
-done
-if [[ "$mode" == check ]]; then
-  [[ "$node" == "$candidate/bin/node" ]] || exit 1
-elif [[ -z "$node" ]]; then
-  # Download the exact standalone Node binary and check the publisher's SHA-256 list.
-  version=v22.23.1
-  archive="node-$version-linux-x64.tar.xz"
-  download=$(mktemp -d)
-  trap 'rm -rf -- "$download"' EXIT
-  for name in SHASUMS256.txt "$archive"; do
-    curl --fail --silent --show-error --location --proto '=https' "https://nodejs.org/dist/$version/$name" -o "$download/$name"
+install_assistant() {
+  node=
+  for executable in "$candidate/bin/node" "$(command -v node || true)"; do
+    if [[ -x "$executable" ]] && node_supported "$executable"; then
+      node=$executable; break
+    fi
   done
-  (cd "$download" && awk -v file="$archive" '$2 == file { print; found=1 } END { exit !found }' SHASUMS256.txt | sha256sum -c -)
-  tar -xOJf "$download/$archive" "node-$version-linux-x64/bin/node" > "$download/node"
-  install -m 755 "$download/node" "$candidate/bin/.dozo-node-new"
-  mv -Tf -- "$candidate/bin/.dozo-node-new" "$candidate/bin/node"
-elif [[ "$node" != "$candidate/bin/node" ]]; then
-  ln -s -- "$node" "$candidate/bin/.dozo-node-new"
-  mv -Tf -- "$candidate/bin/.dozo-node-new" "$candidate/bin/node"
-fi
-node_supported "$candidate/bin/node"
-"$candidate/bin/node" --check "$candidate/runtime/dozo/assistant/runtime/dist/ra-worker.mjs"
+  if [[ "$mode" == check ]]; then
+    [[ "$node" == "$candidate/bin/node" ]] || exit 1
+  elif [[ -z "$node" ]]; then
+    # Download the exact standalone Node binary and check the publisher's SHA-256 list.
+    version=v22.23.1
+    archive="node-$version-linux-x64.tar.xz"
+    download=$(mktemp -d)
+    trap 'rm -rf -- "$download"' EXIT
+    for name in SHASUMS256.txt "$archive"; do
+      curl --fail --silent --show-error --location --proto '=https' "https://nodejs.org/dist/$version/$name" -o "$download/$name"
+    done
+    (cd "$download" && awk -v file="$archive" '$2 == file { print; found=1 } END { exit !found }' SHASUMS256.txt | sha256sum -c -)
+    tar -xOJf "$download/$archive" "node-$version-linux-x64/bin/node" > "$download/node"
+    install -m 755 "$download/node" "$candidate/bin/.dozo-node-new"
+    mv -Tf -- "$candidate/bin/.dozo-node-new" "$candidate/bin/node"
+  elif [[ "$node" != "$candidate/bin/node" ]]; then
+    ln -s -- "$node" "$candidate/bin/.dozo-node-new"
+    mv -Tf -- "$candidate/bin/.dozo-node-new" "$candidate/bin/node"
+  fi
+  node_supported "$candidate/bin/node"
+  "$candidate/bin/node" --check "$candidate/runtime/dozo/assistant/runtime/dist/ra-worker.mjs"
+}
+if has_component assistant; then install_assistant; fi
 
 # Upstream packages and their reviewed Git tree are shared across release candidates.
 # A successful check reuses the existing installation and performs no network fetch.
+if ! has_component astra; then exit 0; fi
 if [[ "$mode" == install ]]; then
   PYTHONPATH="$candidate/runtime" "$python" -m dozo.scenes.astra install
 else

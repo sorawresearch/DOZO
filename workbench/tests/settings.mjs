@@ -26,6 +26,13 @@ try {
   await page.goto(workspace);
   await page.getByLabel("Scene name",{exact:true}).fill("Retain this draft");
   await show(page);
+  await button(page,"Devices & access").click();
+  for (const [name, state] of [["MuJoCo Studio","Disabled"],["USD / OpenCV","Enabled"],
+                               ["Assistant runtime","Disabled"],["Astra world tools","Disabled"]]) {
+    const row = dialog(page).locator(".settings-row").filter({has:page.getByText(name,{exact:true})});
+    await row.getByText(state,{exact:true}).waitFor();
+  }
+  await button(page,"Preferences").click();
   await dialog(page).getByRole("button",{name:"Paper",exact:true}).click();
   assert.equal(await page.locator("html").getAttribute("data-theme"),"ink");
   await page.keyboard.press("Escape");

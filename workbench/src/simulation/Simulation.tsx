@@ -221,6 +221,7 @@ function RunFiles({ run }: { run: Run }) {
 
 function StudioNote({ run }: { run: Run }) {
   if (run.preset !== "mujoco") return null;
+  if (site.research_components?.studio === false) return <p>MuJoCo Studio is disabled on this research host.</p>;
   const studioAddress = `127.0.0.1:${site.studio_port}`;
   return (
     <details className="run-details">

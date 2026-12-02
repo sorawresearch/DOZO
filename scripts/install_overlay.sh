@@ -63,6 +63,7 @@ case "$role" in
     mkdir -p "$target/deploy/plugins/radial-step"
     cp -p "$repo/examples/adapters/radial-step/"{pyproject.toml,setup.cfg,LICENSE,dozo_radial_step.py} "$target/deploy/plugins/radial-step/"
     cp -p "$repo/scripts/"{install_bundled_adapter,provision_gateway_tls,deploy_project,research_backup,research_release_health,research_deploy}.py "$target/deploy/"
+    cp -p "$repo/dozo/core/research_components.py" "$target/deploy/"
     cp -p "$repo/scripts/install_research_components.sh" "$target/deploy/"
     cp -p "$repo/dozo/scenes/requirements.lock.txt" "$target/runtime/dozo/scenes/"
     cp -p "$repo/web/site_config.py" "$target/deploy/"

@@ -53,6 +53,7 @@ def run_inspector(command, timeout, abandoned):
 
 
 def build(store, card, directory, output, abandoned=None, materials=False):
+    python = store.inspector_python
     source, limits = card['source'], store.limits
     installed = store.cache / package_key(source)
     manifest = read_install(installed)
@@ -65,7 +66,6 @@ def build(store, card, directory, output, abandoned=None, materials=False):
     layers = layer_files(specs)
     if source['entrypoint'] not in layers or sum(s[0] for s in layers.values()) > limits['max_preview_usd_bytes']:
         raise ValueError("USD layers exceed the preview limit or the root layer is missing.")
-    python = store.root / store.config['inspector_python']
     if not python.is_file():
         raise RuntimeError("The OpenUSD preview environment is unavailable.")
     package = directory / 'package'

@@ -17,6 +17,7 @@ import threading
 import time
 
 from dozo.core.paths import CONFIG_DIR, PACKAGE_ROOT
+from dozo.core.research_components import installed as installed_components
 
 from . import conversations, pi_messages, store, tools
 from .node_version import minimum_node, node_supported
@@ -170,6 +171,9 @@ def _runtime():
     """
     config = store.profile()["worker"]
     minimum = minimum_node(config)
+    if "assistant" not in installed_components(CONFIG_DIR.parent):
+        return None, {"ready": False, "node_version": None, "minimum_node_version": ".".join(map(str, minimum)),
+                      "message": "The research assistant runtime is disabled on this host."}
     node = shutil.which(os.environ.get("DOZO_RA_NODE", config["node"]))
     version = None
     if node:
@@ -709,6 +713,8 @@ def start(caller, sid, team, personal, place, text, context, key):
         has ``tasks_at_once`` live turns on the same root and workspace.
         KeyError: The session file does not exist.
     """
+    if "assistant" not in installed_components(caller.root):
+        raise RuntimeError("The research assistant runtime is disabled on this host.")
     with _live_lock:
         if sid in _live and _live[sid].is_alive():
             raise RuntimeError("This conversation is already working. Wait for it or stop it.")

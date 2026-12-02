@@ -313,6 +313,9 @@ def serve_build(handler, url, directory):
         from site_config import public_site
         role = "research" if getattr(handler.server, "launch_root", None) is not None else "workcell"
         profile = public_site(role)
+        if role == "research":
+            from dozo.core.research_components import flags, installed
+            profile["research_components"] = flags(installed(handler.server.launch_root))
         profile["gateway"] = bool(getattr(handler.server, "gateway_role", None))
         body = ("window.dozoSite=" + json.dumps(profile, separators=(",", ":")) + ";").encode()
         handler.send_response(200)
