@@ -187,7 +187,8 @@ export function TrainingForm({
     fail("");
     try {
       const numericalBody = {
-        version_id: version, recipe, workspace_revision: config.workspace_revision ?? null,
+        version_id: version, workspace_revision: config.workspace_revision ?? null,
+        ...(recipe !== (mode === "fine-tune" ? selectedParent?.recipe : config.training.default_recipe) && {recipe}),
         ...(epochValue !== config.training.default_epochs && {epochs: epochValue}),
         ...(rateValue !== (mode === "fine-tune" ? config.training.finetune_learning_rate : config.training.default_learning_rate) &&
           {learning_rate: rateValue}),
