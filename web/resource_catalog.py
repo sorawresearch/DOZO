@@ -199,6 +199,18 @@ class ResourceCatalog:
                                     "AND p.id=resources.id) AS publication_state FROM resources" + suffix, bindings)
             }
 
+    def job_grants(self, keys):
+        """Resolve just the native jobs in this snapshot, including archive/publication state."""
+        if not keys:
+            return {}
+        self.reconcile_publications()
+        with self.db() as db:
+            rows = db.execute("SELECT r.*,p.state AS publication_state FROM json_each(?) k "
+                              "JOIN resources r ON r.kind=json_extract(k.value,'$[0]') "
+                              "AND r.id=json_extract(k.value,'$[1]') LEFT JOIN pending_resources p USING(kind,id)",
+                              (json.dumps(sorted(keys)),))
+            return {(r["kind"], r["id"]): self._grant(r) for r in rows}
+
     def entry(self, kind, identity):
         self.reconcile_publications(kind, identity)
         with self.db() as db:

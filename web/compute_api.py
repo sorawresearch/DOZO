@@ -36,6 +36,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from auth_routes import session_token
 from json_request import request_body
+from resource_catalog import ResourceCatalog
 from dozo.compute import agent
 from dozo.compute.registry import EDITABLE, LOCAL, PLACED, Conflict, Registry, save_settings
 from dozo.core.paths import CONFIG_DIR, PACKAGE_ROOT
@@ -154,16 +155,15 @@ def jobs(root, config):
                 continue
             indices = item.get("gpu_indices") or ([item["gpu_index"]] if item.get("gpu_index") is not None else [])
             out.append({"id": item["id"], "source": "vla", "kind": "Benchmark" if item.get("kind") == "benchmark" else "Training",
-                        "title": item.get("label") or item["id"], "workspace": item.get("workspace"), "owner": item.get("owner"),
+                        "title": item.get("label") or item["id"], "_parent": item.get("parent_id") if item.get("kind") == "benchmark" else None,
+                        "workspace": None, "owner": None,
                         "state": "running" if item["state"] in vla_runs.ACTIVE else item["state"], "created_at": item.get("created_at"),
                         "started_at": item.get("started_at"), "finished_at": item.get("updated_at") if item["state"] not in vla_runs.ACTIVE else None,
                         "progress": None, "requests": {"gpus": max(1, len(indices)), "note": None}, "machine": LOCAL,
                         "gpu_index": indices[0] if indices else None, "href": f"?view=runs&job={item['id']}#training"})
     try:
         from dozo.training.queue import TrainingQueue
-        for row in TrainingQueue(root).jobs(limit=50):
-            if row["state"] not in ("queued", "running") and not _recent(row.get("updated_at"), hours):
-                continue
+        for row in TrainingQueue(root).compute_jobs(time.time() - hours * 3600):
             out.append({"id": row["id"], "source": "training", "kind": "Training", "title": f'Train {row.get("recipe") or "model"} · {row["epochs"]} epochs',
                         "workspace": None, "owner": None, "state": row["state"], "created_at": row["created_at"], "started_at": None,
                         "finished_at": row.get("updated_at") if row["state"] not in ("queued", "running") else None,
@@ -184,8 +184,22 @@ def jobs(root, config):
                         "requests": {"gpus": 1, "note": "exclusive GPU lease"}, "machine": LOCAL, "gpu_index": None, "href": "#runs"})
     except (OSError, ValueError, KeyError, ImportError):
         pass
+    native = [(j, "run" if j["source"] == "simulation" else j["source"])
+              for j in out if j["source"] in ("training", "vla", "simulation") and j.get("id")]
+    if native:
+        keys = {(kind, j["id"]) for j, kind in native}
+        keys.update(("vla", j["_parent"]) for j, _ in native if j.get("_parent"))
+        grants = ResourceCatalog(root).job_grants(keys)
+        for j, kind in native:
+            grant = grants.get((kind, j["id"])) or {}
+            parent_id = j.pop("_parent", None)
+            parent = grants.get(("vla", parent_id)) or {}
+            j.update(workspace=grant.get("workspace"), owner=grant.get("owner"),
+                     _restricted=bool(grant.get("archived") or j["kind"] == "Benchmark" and
+                                      (not parent_id or parent.get("archived") or
+                                       parent.get("workspace") != grant.get("workspace"))))
     order = {"running": 0, "starting": 0, "queued": 1}
-    out.sort(key=lambda j: (order.get(j["state"], 2), -(j.get("created_at") or 0)))
+    out.sort(key=lambda j: (order.get(j["state"], 2), -(j.get("created_at") or 0), j["source"], j.get("id") or ""))
     position = 0
     for j in out:
         if j["state"] == "queued":
@@ -326,25 +340,42 @@ def bundle(root, module):
 
 def redact(rows, actor):
     """Another workspace's job shows its kind, state and the resources it holds, not its name or owner."""
-    if actor.get("admin"):
-        return rows
-    mine = actor.get("workspace")
-    return [j if j.get("workspace") in (None, mine) else {**j, "title": "Job in another workspace", "owner": None, "id": None, "href": None, "workspace": "other"}
-            for j in rows]
+    projected = []
+    for job in rows:
+        workspace = job.get("workspace")
+        visible = (bool(actor.get("admin")) or workspace == actor.get("workspace")) if workspace else (
+            actor.get("admin") and actor.get("workspace") == "legacy")
+        if visible and not job.get("_restricted") and job.get("id"):
+            projected.append({k: v for k, v in job.items() if not k.startswith("_")})
+        else:
+            projected.append({**{k: job.get(k) for k in ("kind", "source", "state", "machine", "gpu_index")},
+                              "title": "Job in another workspace", "workspace": "other", "owner": None, "id": None,
+                              "href": None, "progress": None, "created_at": None, "started_at": None, "finished_at": None,
+                              "requests": {"gpus": job["requests"]["gpus"], "note": None}})
+    return projected
 
 
-def attach_processes(machine_rows, job_rows):
-    """Name the local GPU processes that belong to a known job, by the run ID in their command line."""
+def attach_processes(machine_rows, job_rows, admin=False):
+    """Project each process into this response without modifying shared telemetry."""
     ids = [j["id"] for j in job_rows if j["state"] in ("running", "starting") and j.get("id")]
-    for m in machine_rows:
-        if m["id"] != LOCAL or not m["sample"]:
+    for machine in machine_rows:
+        sample = machine["sample"]
+        if not sample:
             continue
-        for p in m["sample"]["processes"]:
-            try:
-                cmd = Path(f"/proc/{p['pid']}/cmdline").read_bytes().decode(errors="replace")
-            except OSError:
-                continue
-            p["job"] = next((i for i in ids if i in cmd), None)
+        processes = []
+        for process in sample["processes"]:
+            job = None
+            if machine["id"] == LOCAL and ids:
+                try:
+                    cmd = Path(f"/proc/{process['pid']}/cmdline").read_bytes().decode(errors="replace")
+                    job = next((i for i in ids if i in cmd), None)
+                except OSError:
+                    pass
+            p = {**process, "job": job}
+            if not admin and job is None:
+                p.update(label=None, name=None)
+            processes.append(p)
+        machine["sample"] = {**sample, "processes": processes}
 
 
 USAGE_DAYS = (7, 14, 30)
@@ -411,16 +442,18 @@ def _principal(h):
 def serve(h, path, actor):
     reg = registry(h.server)
     try:
-        current = _principal(h)
+        current = actor if h.command in ("GET", "HEAD") else _principal(h)
+        if not current.get("workspace") and not current.get("admin"):
+            raise PermissionError("Sign in with a workspace to see compute.")
         if current["user"] != actor["user"]:
             raise PermissionError("Sign in again.")
         admin = bool(current.get("admin"))
         if path == "/api/compute/state" and h.command in ("GET", "HEAD"):
             rows, config = machines(reg, admin), reg.config
-            job_rows = jobs(h.server.launch_root, config)
-            attach_processes(rows, job_rows)
+            job_rows = redact(jobs(h.server.launch_root, config), current)
+            attach_processes(rows, job_rows, admin)
             authority, moment = gateway_ca(h.server.launch_root), time.localtime()
-            return h.json_reply(200, {"machines": rows, "jobs": redact(job_rows, current), "can_manage": admin, "now": time.time(), "hold": reg.hold(),
+            return h.json_reply(200, {"machines": rows, "jobs": job_rows, "can_manage": admin, "now": time.time(), "hold": reg.hold(),
                                       "clock": {"weekday": moment.tm_wday, "hour": moment.tm_hour, "minute": moment.tm_min},
                                       "ca_fingerprint": authority["fingerprint"] if authority else None,
                                       "config": {**{k: config[k] for k in ("heartbeat_s", "offline_after_s", "join_code_ttl_s", "kinds", "accepts",

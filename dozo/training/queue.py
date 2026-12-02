@@ -54,7 +54,7 @@ def _encode(data):
 class TrainingQueue:
     """One SQLite DB per deployment; no queue state lives in an HTTP process."""
 
-    schema_version = 7
+    schema_version = 8
 
     def __init__(self, root, config=None):
         self.config = config or research_config()
@@ -136,7 +136,10 @@ class TrainingQueue:
                                 NEW.state,NEW.attempts,NEW.epoch,NEW.updated_at,
                                 COALESCE(NEW.worker_id,OLD.worker_id),NEW.error);
                             END""")
-                        db.execute("PRAGMA user_version=7")
+                    if schema_version < 8:
+                        db.execute("CREATE INDEX IF NOT EXISTS recent_terminal ON jobs(updated_at DESC,id) "
+                                   "WHERE state NOT IN ('queued','running')")
+                        db.execute("PRAGMA user_version=8")
 
     @contextmanager
     def _db(self, write=False):
@@ -304,6 +307,16 @@ class TrainingQueue:
             raise ValueError("Invalid training job limit")
         with self._db() as db:
             return self._jobs(db, limit)
+
+    def compute_jobs(self, since, recent_limit=50):
+        """All active occupancy plus bounded recent completions, in one consistent read."""
+        with self._db() as db:
+            db.execute("BEGIN")
+            active = db.execute(f"SELECT {PUBLIC_JOB} FROM jobs WHERE state IN ('queued','running') "
+                                "ORDER BY created_at DESC,id").fetchall()
+            recent = db.execute(f"SELECT {PUBLIC_JOB} FROM jobs WHERE state NOT IN ('queued','running') "
+                                "AND updated_at >= ? ORDER BY updated_at DESC,id LIMIT ?", (since, recent_limit))
+            return [self._job(row) for row in (*active, *recent)]
 
     def _jobs(self, db, limit, clause="", bindings=()):
         return [self._job(r) for r in db.execute(
