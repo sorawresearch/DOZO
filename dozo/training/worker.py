@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import subprocess
 import os
 from pathlib import Path
+import select
 import signal
 import sys
 import time
@@ -192,6 +193,52 @@ def consume(root, expected_revision, owner):
         queue.disconnect(owner)
 
 
+def _file_event_wait(path, handles):
+    if hasattr(select, "kqueue"):
+        marker = handles.enter_context(path.open("rb"))
+        events = select.kqueue()
+        handles.callback(events.close)
+        change = select.kevent(marker.fileno(), filter=select.KQ_FILTER_VNODE,
+                               flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR, fflags=select.KQ_NOTE_ATTRIB)
+        events.control([change], 0, 0)
+        return lambda timeout: events.control(None, 1, timeout)
+    if sys.platform.startswith("linux"):
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        fd = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+        if fd < 0:
+            raise OSError(ctypes.get_errno(), "inotify_init1")
+        handles.callback(os.close, fd)
+        if libc.inotify_add_watch(fd, os.fsencode(path), 0x00000004) < 0:  # IN_ATTRIB from utime
+            raise OSError(ctypes.get_errno(), "inotify_add_watch")
+        events = select.poll()
+        events.register(fd, select.POLLIN)
+        def wait(timeout):
+            if events.poll(max(1, int(timeout * 1000 + 0.999))):
+                os.read(fd, 4096)
+        return wait
+    return time.sleep
+
+
+@contextmanager
+def demand_wait(path):
+    with ExitStack() as handles:
+        try:
+            wait = _file_event_wait(path, handles)
+        except (OSError, AttributeError, ValueError):
+            handles.close()
+            wait = time.sleep
+        def until_change(timeout):
+            nonlocal wait
+            try:
+                wait(timeout)
+            except (OSError, ValueError):
+                handles.close()
+                wait = time.sleep
+                wait(timeout)
+        yield until_change
+
+
 def supervise(queue, slots):
     config = queue.config
     interval = config.training.heartbeat_seconds
@@ -204,7 +251,7 @@ def supervise(queue, slots):
     try:
         # A persistent reader observes committed changes even when the writer is a
         # different gateway. A timed recheck also finds expired leases after a crash.
-        with queue._db() as monitor:
+        with demand_wait(queue.lock_path) as wait, queue._db() as monitor:
             generation, next_heartbeat = None, 0
             while not stopping():
                 now = time.monotonic()
@@ -237,7 +284,7 @@ def supervise(queue, slots):
                              "--execute-slot", owner, config.revision], cwd=PACKAGE_ROOT)
                         pending.pop()
                 generation = current
-                time.sleep(config.training.idle_seconds)
+                wait(config.training.idle_seconds)
     finally:
         deadline = time.monotonic() + config.training.shutdown_grace_seconds
         for proc in children.values():

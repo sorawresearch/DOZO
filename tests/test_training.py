@@ -26,6 +26,23 @@ from dozo.training.worker import run_once
 from numerical_gpu_fixture import gpu_double
 
 
+def _supervise_with_long_fallback(root, ready):
+    from dozo.training import worker
+    original = worker._file_event_wait
+    def explicitly_wait(path, handles):
+        native = original(path, handles)
+        def long_wait(interval):
+            ready.touch()
+            native(30)
+        return long_wait
+    with patch.object(worker, "_file_event_wait", explicitly_wait):
+        worker.supervise(TrainingQueue(root), 2)
+
+
+def _submit_from_gateway(root, version, receipt):
+    receipt.write_text(TrainingQueue(root).enqueue(version, epochs=1)["id"])
+
+
 class TrainingTests(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
@@ -424,6 +441,79 @@ class TrainingTests(unittest.TestCase):
                 os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait(timeout=3)
 
+    def test_notifications_follow_commit_and_skip_failed_or_duplicate_writes(self):
+        from dozo.training import worker
+        version = self.version()
+        states = []
+        # An independent connection sees the committed state when the hint is sent.
+        def observed():
+            with self.queue._db() as db:
+                states.append(tuple(r[0] for r in db.execute("SELECT state FROM jobs")))
+        with patch.object(self.queue, "_signal_demand", side_effect=observed):
+            job = self.queue.enqueue(version, request_id="one", epochs=1)
+            self.queue.enqueue(version, request_id="one", epochs=1)
+            def rollback(_):
+                raise RuntimeError("caller rejected publication")
+            with self.assertRaises(RuntimeError):
+                self.queue.enqueue(version, on_create=rollback)
+            self.queue.cancel(job["id"])
+            self.queue.retry(job["id"])
+            self.queue.claim("local-owner")
+            self.queue.disconnect("local-owner")
+        self.assertEqual(states, [("queued",)] * 3)
+        with (patch.object(worker, "_file_event_wait", side_effect=OSError("listener unavailable")),
+              patch.object(worker.time, "sleep") as sleep, worker.demand_wait(self.queue.lock_path) as wait):
+            wait(0.25)
+            sleep.assert_called_once_with(0.25)
+
+    def test_two_gateway_processes_wake_a_parked_supervisor_before_its_fallback(self):
+        from contextlib import ExitStack
+        import multiprocessing
+        import stat
+        from dozo.training import worker
+        try:
+            with ExitStack() as handles:
+                if worker._file_event_wait(self.queue.lock_path, handles) is time.sleep:
+                    self.skipTest("Native filesystem events unavailable")
+        except (OSError, AttributeError):
+            self.skipTest("Native filesystem events unavailable")
+        ctx = multiprocessing.get_context("spawn")
+        version = self.version()
+        ready = self.root / "supervisor-waiting"
+        supervisor = ctx.Process(target=_supervise_with_long_fallback, args=(self.root, ready))
+        supervisor.start()
+        writers = []
+        try:
+            end = time.monotonic() + 10
+            while not ready.exists() and time.monotonic() < end:
+                time.sleep(.02)
+            self.assertTrue(ready.is_file())
+            receipts = [self.root / f"receipt-{i}" for i in range(2)]
+            for receipt in receipts:
+                process = ctx.Process(target=_submit_from_gateway, args=(self.root, version, receipt))
+                process.start()
+                writers.append(process)
+            for process in writers:
+                process.join(10)
+                self.assertEqual(process.exitcode, 0)
+            ids = [p.read_text() for p in receipts]
+            end = time.monotonic() + 8
+            while time.monotonic() < end and not all(self.queue.get(i)["state"] == "completed" for i in ids):
+                time.sleep(.02)
+            self.assertEqual([self.queue.get(i)["state"] for i in ids], ["completed", "completed"])
+            self.assertTrue(all(stat.S_ISREG(p.lstat().st_mode) for p in self.queue.path.parent.iterdir() if not p.is_dir()))
+        finally:
+            for process in writers:
+                if process.is_alive():
+                    process.terminate()
+                    process.join(5)
+            supervisor.terminate()
+            os.utime(self.queue.lock_path)
+            supervisor.join(5)
+            if supervisor.is_alive():
+                supervisor.kill()
+                supervisor.join(5)
+
     def test_idle_supervisor_wakes_executor_for_new_job_and_reclaims_it(self):
         version = self.version()
         proc = subprocess.Popen([sys.executable, "-m", "dozo.training.worker",
@@ -437,8 +527,10 @@ class TrainingTests(unittest.TestCase):
             def parked():
                 return [row["pid"] for row in self.queue.health()["workers"]] == [proc.pid]
             wait_for(parked)
-            for _ in range(2):
-                job = self.queue.enqueue(version, epochs=1)
+            for notify in (self.queue._signal_demand, lambda: None):
+                # A legacy writer or a missing hint still wakes through SQLite data_version.
+                with patch.object(self.queue, "_signal_demand", notify):
+                    job = self.queue.enqueue(version, epochs=1)
                 wait_for(lambda: self.queue.get(job["id"])["state"] == "completed")
                 wait_for(parked)
                 children = Path(f"/proc/{proc.pid}/task/{proc.pid}/children")

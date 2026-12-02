@@ -60,13 +60,14 @@ class TrainingQueue:
         self.config = config or research_config()
         self.root = Path(root)
         self.path = self.root / "var/dozo/training/queue.sqlite3"
+        self.lock_path = self.path.with_suffix(".lock")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         # Polls only read a schema stamp. Serialize the first-ever open: switching
         # an empty SQLite file to WAL can otherwise race another new worker.
         with self._db() as db:
             created = db.execute("PRAGMA user_version").fetchone()[0]
         if created != self.schema_version:
-            with self.path.with_suffix(".lock").open("a") as lock:
+            with self.lock_path.open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 with self._db() as db:
                     db.execute("PRAGMA journal_mode=WAL")
@@ -154,6 +155,13 @@ class TrainingQueue:
                 db.commit()
         finally:
             db.close()  # rolls back uncommitted changes
+
+    def _signal_demand(self):
+        # A hint on the existing regular schema lock; never change SQLite/WAL timestamps.
+        try:
+            os.utime(self.lock_path, None, follow_symlinks=False)
+        except (OSError, NotImplementedError):
+            pass  # Committed demand is independently discovered via SQLite data_version.
 
     def _check_recorded_settings(self, row):
         if row["config_revision"] is not None:
@@ -299,7 +307,9 @@ class TrainingQueue:
             row = db.execute(f"SELECT {PUBLIC_JOB},augmentation_snapshot FROM jobs WHERE id=?", (job_id,)).fetchone()
             if on_create is not None:
                 on_create(job_id)
-            return self._job(row, with_augmentation=True)
+            submitted = self._job(row, with_augmentation=True)
+        self._signal_demand()
+        return submitted
 
     def jobs(self, limit=None):
         limit = self.config.training.jobs_per_page if limit is None else limit
@@ -566,7 +576,10 @@ class TrainingQueue:
                 db.execute("""UPDATE jobs SET state=?,updated_at=?,worker_id=NULL,lease_until=NULL,error=NULL,
                               compute_device=CASE WHEN ?='queued' AND parent_job_id IS NOT NULL THEN 'CUDA' ELSE compute_device END
                               WHERE id=?""", (new_state, time.time(), new_state, job_id))
-            return self._job(db.execute(f"SELECT {PUBLIC_JOB} FROM jobs WHERE id=?", (job_id,)).fetchone())
+            job = self._job(db.execute(f"SELECT {PUBLIC_JOB} FROM jobs WHERE id=?", (job_id,)).fetchone())
+        if new_state == "queued" and row[0] != new_state:
+            self._signal_demand()
+        return job
 
     def retry(self, job_id):
         return self._transition(job_id, ("failed", "cancelled"), "queued")
@@ -616,9 +629,11 @@ class TrainingQueue:
         with self._db(write=True) as db:
             # Graceful shutdown releases work immediately. A hard kill still
             # follows the expired-lease path in claim(). Both keep saved epochs.
-            db.execute("""UPDATE jobs SET state='queued',worker_id=NULL,lease_until=NULL,updated_at=?
-                WHERE worker_id=? AND state='running'""", (time.time(), owner))
+            released = db.execute("""UPDATE jobs SET state='queued',worker_id=NULL,lease_until=NULL,updated_at=?
+                WHERE worker_id=? AND state='running'""", (time.time(), owner)).rowcount
             db.execute("DELETE FROM workers WHERE worker_id=?", (owner,))
+        if released:
+            self._signal_demand()
 
     def pending_cuda(self):
         with self._db() as db:
