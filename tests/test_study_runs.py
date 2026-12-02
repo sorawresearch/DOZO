@@ -72,6 +72,47 @@ class StudyRunTests(unittest.TestCase):
             self.assertEqual(study_runs.dispatch(self.root), [rows[0]["id"], rows[2]["id"]])
             self.assertEqual(read.call_count, len(rows))
 
+    def test_sweep_limit_is_checked_before_expanding_parameter_combinations(self):
+        class SinglePass(list):
+            visits = 0
+
+            def __iter__(self):
+                self.visits += 1
+                if self.visits > 1:
+                    raise AssertionError("oversized sweep expanded after validating its input values")
+                return super().__iter__()
+
+        vary = {name: SinglePass(range(256)) for name in ("flips", "seed", "bias")}
+        with self.assertRaisesRegex(ValueError, "would start 16777216"):
+            study_runs.create_sweep(self.root, "alpha", "alice", {"study_id": "coin-flip", "phase": "pilot", "vary": vary})
+        self.assertFalse(study_runs.directory(self.root).exists())
+
+    def test_sweep_index_recovers_old_paused_sweep_and_drops_stale_or_unpublished_candidates(self):
+        sweeps = study_runs.sweep_directory(self.root)
+        sweeps.mkdir(parents=True)
+        ended = "study-sweep-" + "0" * 32
+        paused = "study-sweep-" + "1" * 32
+        missing = "study-sweep-" + "2" * 32
+        run = "study-run-" + "7" * 32
+        path = study_runs.run_folder(self.root, run)
+        path.mkdir(parents=True)
+        write_json(path / "job.json", dict(id=run, sweep=paused, state="waiting", created_at=1))
+        write_json(sweeps / (ended + ".json"), {"state": "completed"})
+        write_json(sweeps / (paused + ".json"), {"id": paused, "state": "paused", "runs": [run], "stop_after_failures": 0})
+        self.assertEqual(study_runs.dispatch(self.root), [])
+        index = sweeps.parent / "live-sweeps-v1"
+        self.assertEqual({p.name for p in index.iterdir()}, {"initialized", paused})
+        with patch.object(study_runs, "_read_sweep", wraps=study_runs._read_sweep) as read:
+            self.assertEqual(study_runs.dispatch(self.root), [])
+            self.assertEqual([args.args[1] for args in read.call_args_list], [paused])
+        (index / paused).unlink()
+        self.assertEqual(study_runs.dispatch(self.root, reconcile=True), [])
+        self.assertTrue((index / paused).is_file())
+        write_json(index / ended, {})  # Restore interrupted after terminal publication.
+        write_json(index / missing, {})  # Candidate written, sweep publication interrupted.
+        self.assertEqual(study_runs.dispatch(self.root), [])
+        self.assertEqual({p.name for p in index.iterdir()}, {"initialized", paused})
+
     def test_two_dispatchers_share_one_claim_and_recover_a_missing_live_marker(self):
         opts = {"study_id": "coin-flip", "phase": "pilot", "queue": True}
         with patch.object(study_runs, "_start", side_effect=ConfigChanged("held")):

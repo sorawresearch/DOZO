@@ -14,6 +14,7 @@ from contextlib import ExitStack, contextmanager
 import fcntl
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -117,9 +118,16 @@ def _save(folder, job):
 
 def _save_sweep(root, path, sweep):
     """Write a sweep. A sweep that just ended is announced once with how its runs ended."""
+    marker = path.parent.parent / "live-sweeps-v1" / path.stem
+    if sweep["state"] in ("running", "paused"):
+        _mark_candidate(marker)
     write_json(path, sweep)
     if sweep["state"] not in ("completed", "stopped", "cancelled"):
         return
+    try:
+        marker.unlink(missing_ok=True)
+    except OSError:
+        pass  # A later dispatch will recheck the native terminal state and retry.
     jobs = []
     for run_id in sweep["runs"]:
         try:
@@ -570,11 +578,12 @@ def create_sweep(root, workspace, actor, body, place=None):
         raise ValueError("Give each varied parameter a list of distinct values.")
     if type(parallel) is not int or not 1 <= parallel <= 16 or type(stop) is not int or not 0 <= stop <= limits["max_sweep_runs"]:
         raise ValueError("Runs at once is 1 to 16; stop after 0 (never) or more failures.")
+    count = math.prod(len(values) for values in vary.values())
+    if count > limits["max_sweep_runs"]:
+        raise ValueError(f"A sweep starts at most {limits['max_sweep_runs']} runs; this one would start {count}.")
     combos = [{}]
     for name, values in vary.items():
         combos = [{**c, name: v} for c in combos for v in values]
-    if len(combos) > limits["max_sweep_runs"]:
-        raise ValueError(f"A sweep starts at most {limits['max_sweep_runs']} runs; this one would start {len(combos)}.")
     fixed = body.get("params", {})
     if not isinstance(fixed, dict) or set(fixed) & set(vary):
         raise ValueError("A parameter is either fixed or varied.")
@@ -592,7 +601,7 @@ def create_sweep(root, workspace, actor, body, place=None):
                  "stop_after_failures": stop, "state": "running", "created_at": time.time(), "runs": ids,
                  "message": None}
         sweep_directory(root).mkdir(parents=True, exist_ok=True)
-        write_json(_sweep_path(root, identity), sweep)
+        _save_sweep(root, _sweep_path(root, identity), sweep)
     dispatch(root, lambda _workspace: place)
     return sweep_detail(root, workspace, identity)
 
@@ -667,7 +676,10 @@ def dispatch(root, placer=None, *, reconcile=False, stop=None):
     with _launch_lock(root, stop) as locked:
         if not locked:
             return started
-        _settle_sweeps(root, stop_only=True)  # A sweep past its failure limit starts nothing more.
+        active_sweeps = _live_sweeps(root, reconcile, stop)
+        if stop is not None and stop.is_set():
+            return started
+        _settle_sweeps(root, active_sweeps, stop_only=True)  # Apply the failure limit before new starts.
         waiting = []
         standalone, sweep_counts = Counter(), Counter()
         for source, row in _live_records(root, reconcile=reconcile, stop=stop):
@@ -683,16 +695,13 @@ def dispatch(root, placer=None, *, reconcile=False, stop=None):
                     standalone[row["workspace"], row["study_id"]] += 1
         waiting.sort(key=lambda row: (row["created_at"], row.get("position") or 0))
         limits = study_registry.registry()[1]
-        cache = {}
         for job in waiting:
             if stop is not None and stop.is_set():
                 return started
             folder, sweep_id = run_folder(root, job["id"]), job.get("sweep")
             if sweep_id:
-                if sweep_id not in cache:
-                    cache[sweep_id] = _read_sweep(root, sweep_id)
-                sweep = cache[sweep_id]
-                if sweep["state"] != "running" or sweep_counts[sweep_id] >= sweep["max_parallel"]:
+                sweep = active_sweeps.get(sweep_id)
+                if not sweep or sweep["state"] != "running" or sweep_counts[sweep_id] >= sweep["max_parallel"]:
                     continue
             elif standalone[job["workspace"], job["study_id"]] >= limits["max_active_runs_per_study"]:
                 continue
@@ -708,16 +717,50 @@ def dispatch(root, placer=None, *, reconcile=False, stop=None):
                 if job.get("message") != f"Waiting: {error}":
                     job["message"] = f"Waiting: {error}"
                     _save(folder, job)
-        _settle_sweeps(root)
+        if stop is None or not stop.is_set():
+            _settle_sweeps(root, active_sweeps)
     return started
 
 
-def _settle_sweeps(root, stop_only=False):
-    """End sweeps whose runs have all ended, or that reached their failure limit. The caller holds the launch lock."""
+def _live_sweeps(root, reconcile, stop):
+    """Read each current sweep once under launch.lock. Periodically recover legacy and restored files."""
     folder = sweep_directory(root)
-    for path in sorted(folder.glob("study-sweep-*.json")) if folder.is_dir() else []:
-        sweep = json.loads(path.read_bytes())
-        if sweep["state"] not in ("running", "paused"):
+    base = folder.parent / "live-sweeps-v1"
+    ready = base / "initialized"
+    rebuild = reconcile or not ready.is_file()
+    if rebuild:
+        _index_directory(base)
+    files = folder.glob("study-sweep-*.json") if rebuild else base.glob("study-sweep-*")
+    active = {}
+    for file in files:
+        if stop is not None and stop.is_set():
+            return active
+        identity = file.stem if rebuild else file.name
+        if not SWEEP_ID.fullmatch(identity):
+            continue
+        marker = base / identity
+        try:
+            sweep = _read_sweep(root, identity)
+        except KeyError:
+            marker.unlink(missing_ok=True)
+            continue
+        except (OSError, ValueError):
+            continue
+        if sweep.get("state") in ("running", "paused"):
+            if rebuild:
+                _mark_candidate(marker)
+            active[identity] = sweep
+        elif not rebuild or marker.exists():
+            marker.unlink(missing_ok=True)
+    if rebuild and not ready.is_file():
+        write_json(ready, {"version": 1})
+    return active
+
+
+def _settle_sweeps(root, active, stop_only=False):
+    """Settle active sweeps under launch.lock, reusing the sweep records from this dispatch."""
+    for identity, sweep in active.items():
+        if sweep["state"] not in ("running", "paused") or stop_only and not sweep["stop_after_failures"]:
             continue
         states = [_state(root, r) for r in sweep["runs"]]
         failed = states.count("failed")
@@ -727,7 +770,7 @@ def _settle_sweeps(root, stop_only=False):
             sweep.update(state="completed", ended_at=time.time())
         else:
             continue
-        _save_sweep(root, path, sweep)
+        _save_sweep(root, _sweep_path(root, identity), sweep)
 
 
 def _state(root, run_id):
