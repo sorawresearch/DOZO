@@ -27,6 +27,8 @@ def serve_scene_runs(handler,path,writing=False,body=None,template=None):
                                                         not body.get("family_id") or not body.get("world_id"))):
                 raise ValueError("Only a world-bound policy run can be prospectively sealed.")
             if "family_id" in body or "world_id" in body:
+                if body.get("mode") == "adapter":
+                    raise ValueError("Workspace adapter tasks run on an authored scene.")
                 from dozo.scenes.worlds import WorldStore, selected_scene
                 from dozo.scenes.world_camera import camera_spec
                 from dozo.scenes import SceneStore

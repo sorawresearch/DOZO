@@ -1,9 +1,10 @@
 """Scientific I/O contracts between registered vector adapters and an authored MuJoCo scene."""
+import json
 import math
 import re
 
 from dozo.core.research_config import ConfigChanged
-from dozo.data.integrity import IntegrityError
+from dozo.data.integrity import IntegrityError, digest_json
 from dozo.integrations import adapters, catalog
 
 JOINTS = ["link1", "link2", "link3", "link4", "link5", "gripper_link"]
@@ -84,16 +85,46 @@ def pin(root, workspace, selection, scene):
     return result
 
 
-def observation(pin, backend, state, robot_id, object_id):
+def prepare_pin(pin):
+    manifest = pin["manifest"]
+    if digest_json(manifest) != pin["digest"]:
+        raise IntegrityError("Pinned adapter manifest failed its digest check.")
+    return adapters.prepare(manifest, pin["runtime_release"])
+
+
+def observation(pin, state, robot_id, object_id):
     name = next(iter(pin["manifest"]["inputs"]))
     if name == "joints":
         return state["joints_rad"][robot_id]
     if name == "object":
         return state["body_centers_m"][object_id]
-    return backend.tcp()[:3, 3].tolist()
+    return state["tcp_world_m"]
 
 
 def verdict(score, threshold):
     if type(score) not in (float, int) or not math.isfinite(score):
         raise ValueError("The adapter returned a nonfinite score.")
     return dict(score=score, pass_at=threshold, passed=score >= threshold)
+
+def verify(folder, plan, report):
+    pair = plan["adapter_pair"]
+    state = report["object_state_initial"]
+    limits = report["joint_bounds_rad"]
+    if len(limits) != 6 or not all(math.isfinite(lo) and math.isfinite(hi) and lo <= hi for lo, hi in limits):
+        raise IntegrityError("Invalid native joint limits.")
+    with (folder / "trace.jsonl").open() as trace:
+        for step in range(pair["steps"]):
+            row = json.loads(trace.readline())
+            expected = observation(pair["controller"], state, plan["robot_id"], pair.get("object_id"))
+            requested = row["requested_joints_rad"]
+            if (row["frame"] != step or row["observation"] != expected or len(requested) != 6
+                    or not all(math.isfinite(x) for x in requested)
+                    or row["target_joints_rad"] != [max(lo, min(hi, x)) for x, (lo, hi) in zip(requested, limits)]):
+                raise IntegrityError("Controller trace differs from measured state or native limits.")
+            state = row["state"]
+        if trace.readline():
+            raise IntegrityError("Unexpected additional adapter intervals.")
+    if (state != report["object_state_final"] or report["frames"] != pair["steps"]
+            or report["terminal_observation"] != observation(pair["scorer"], state, plan["robot_id"], pair.get("object_id"))
+            or report["result"] != verdict(report["result"]["score"], pair["pass_at"])):
+        raise IntegrityError("Scorer evidence differs from the terminal state or threshold.")

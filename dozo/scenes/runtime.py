@@ -148,12 +148,18 @@ def list_runs(root, include=None):
     return sorted(rows,key=lambda job:job['created_at'],reverse=True)
 
 
-def plan_run(root,body,source=CONFIG):
+def plan_run(root,body,source=CONFIG,*,workspace="legacy"):
     from dozo.scenes import SceneStore
-    if not isinstance(body,dict) or not {'scene_id','engine','mode'} <= set(body) <= {'scene_id','engine','mode','robot_id','checkpoint_id','checkpoint_digest','task_id','target_id','station_budget'}:
+    if not isinstance(body,dict) or not {'scene_id','engine','mode'} <= set(body) <= {'scene_id','engine','mode','robot_id','checkpoint_id','checkpoint_digest','task_id','target_id','station_budget','adapter_pair'}:
         raise ValueError('Choose a saved scene, native engine and run mode')
-    if body['engine'] not in ('isaac','mujoco') or body['mode'] not in ('preview','demonstrate','policy','control'):
+    if body['engine'] not in ('isaac','mujoco') or body['mode'] not in ('preview','demonstrate','policy','control','adapter'):
         raise ValueError('Unknown native engine or mode')
+    adapter_run = body['mode'] == 'adapter'
+    if adapter_run and (body['engine'] != 'mujoco' or
+            set(body) != {'scene_id','mode','engine','robot_id','adapter_pair'} or not body['robot_id']):
+        raise ValueError("Select MuJoCo, a placed robot and a controller/scorer pair.")
+    if not adapter_run and 'adapter_pair' in body:
+        raise ValueError("A controller/scorer pair requires an adapter run.")
     checkpoint_fields = {'checkpoint_id','checkpoint_digest'} & body.keys()
     if body['mode'] == 'policy':
         if (len(checkpoint_fields)!=2 or not isinstance(body['checkpoint_id'], str)
@@ -253,7 +259,11 @@ def plan_run(root,body,source=CONFIG):
             raise ValueError('Invalid closed-loop policy configuration.')
     from .reconstruction_mesh import geometry
     optics = {key:geometry(store, scene, key) for key in scene.get('reconstructed', {})}
-    return {'schema_version':1,**({'reconstructed_meshes':optics} if optics else {}),'scene':scene,'engine':body['engine'],'mode':body['mode'],'robot_id':selected,
+    binding = {}
+    if adapter_run:
+        from .adapter_binding import pin
+        binding["adapter_pair"] = pin(root, workspace, body["adapter_pair"], scene)
+    return {'schema_version':1,**binding,**({'reconstructed_meshes':optics} if optics else {}),'scene':scene,'engine':body['engine'],'mode':body['mode'],'robot_id':selected,
             'settings':settings,'grasp':grasp,'usd_files':files, **({'target_id':target_id} if target_id is not None else {})}
 
 
@@ -267,16 +277,18 @@ def launch(root,body,gpu_status,*,on_create=None,sealed_store=None, world_bindin
         fingerprint.append(template[0])
     return submit(root, "scene-run-", workspace, actor, key, fingerprint,
                   lambda i: run_folder(root, i), status,
-                  lambda i: _launch(root, body, gpu_status, on_create, sealed_store, world_binding, capture_camera, i, development_store, template))
+                  lambda i: _launch(root, body, gpu_status, on_create, sealed_store, world_binding, capture_camera, i, development_store, template, workspace))
 
 
-def _launch(root,body,gpu_status,on_create,sealed_store,world_binding,capture_camera,identity,development_store=None,template=None):
+def _launch(root,body,gpu_status,on_create,sealed_store,world_binding,capture_camera,identity,development_store=None,template=None,workspace="legacy"):
     choice = body.pop("matrix_cell", None)
     if choice is not None and sealed_store is None:
         raise ValueError("Matrix cells require a prospectively sealed world-bound run.")
-    plan=plan_run(root,body)
+    plan=plan_run(root,body,workspace=workspace)
     if template:
         revision, saved = template
+        if plan.get("adapter_pair") != saved.get("adapter_pair"):
+            raise ConfigChanged("The registered adapters differ from the saved task template.")
         plan.update(template_revision=revision, settings=saved["settings"], grasp=saved["grasp"])
         if saved["goal"] is not None:
             plan["position_goal"] = saved["goal"]
@@ -432,6 +444,10 @@ def finish(folder,plan):
         if check.returncode:
             raise IntegrityError('Invalid policy archive or replay: '+check.stderr.strip()[-1600:])
         return None
+    if plan['mode']=='adapter':
+        from .adapter_binding import verify
+        verify(folder, plan, report)
+        return None
     if plan['mode']=='control':
         from .grasp_evidence import verify_control
         try:
@@ -506,6 +522,8 @@ def worker(root,identity,leases):
             raise IntegrityError('Saved scene plan changed during execution.')
         demo=finish(folder,plan)
         sealed=sealed_outputs(folder,job['engine'])
+        if plan['mode']=='adapter':
+            job['adapter_result'] = read(folder/'report.json')['result']
         if "position_goal" in plan:
             from .templates import evaluate
             job["goal_result"] = evaluate(plan["position_goal"], read(folder/"report.json")["object_state_final"])

@@ -128,7 +128,7 @@ def serve_scenes(handler, path, writing=False):
                 if set(body) != {"name", "expected", "inputs", "goal"} or not isinstance(body["inputs"], dict):
                     raise ValueError("Supply a template name, previous revision, run inputs and optional position goal.")
                 dependencies(handler, BASE + "/runs", body["inputs"])
-                value = compose(handler.server.launch_root, body["inputs"], body["goal"])
+                value = compose(handler.server.launch_root, body["inputs"], body["goal"], workspace=versions.workspace)
                 revision = versions.save("simulation", body["name"], value, body["expected"])
                 return handler.json_reply(201, {"revision": revision})
             if body.keys() - {"template_revision", "request_id"}:

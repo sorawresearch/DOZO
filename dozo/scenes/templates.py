@@ -4,12 +4,12 @@ import math
 from .runtime import plan_run
 
 
-def compose(root, inputs, goal):
+def compose(root, inputs, goal, *, workspace="legacy"):
     if "station_budget" in inputs:
         raise ValueError("Use the world transfer workflow for station budgets.")
-    plan = plan_run(root, inputs)
+    plan = plan_run(root, inputs, workspace=workspace)
     inputs = dict(inputs)
-    if inputs["mode"] != "preview":
+    if inputs["mode"] not in ("preview", "adapter"):
         inputs.update(robot_id=plan["robot_id"], task_id=plan["settings"]["task_id"])
         if plan.get("target_id") is not None:
             inputs["target_id"] = plan["target_id"]
@@ -21,7 +21,8 @@ def compose(root, inputs, goal):
                 or not all(type(goal[k]) in (float, int) and math.isfinite(goal[k]) for k in ("min_m", "max_m"))
                 or goal["min_m"] > goal["max_m"]):
             raise ValueError("Choose a dynamic box, axis and finite ordered bounds in metres for a physics preview.")
-    return dict(inputs=inputs, settings=plan["settings"], grasp=plan["grasp"], goal=goal)
+    return dict(inputs=inputs, settings=plan["settings"], grasp=plan["grasp"], goal=goal,
+                **({"adapter_pair": plan["adapter_pair"]} if "adapter_pair" in plan else {}))
 
 
 def evaluate(goal, state):
