@@ -514,34 +514,52 @@ class TrainingTests(unittest.TestCase):
                 supervisor.kill()
                 supervisor.join(5)
 
-    def test_idle_supervisor_wakes_executor_for_new_job_and_reclaims_it(self):
+    def test_adjacent_jobs_reuse_cpu_pid_then_reclaim_it_and_restart(self):
         version = self.version()
         proc = subprocess.Popen([sys.executable, "-m", "dozo.training.worker",
                                  "--workers", "1", "--root", str(self.root)])
         def wait_for(predicate):
-            until = time.monotonic() + 10
-            while not predicate() and time.monotonic() < until:
-                time.sleep(0.05)
+            deadline = time.monotonic() + 10
+            while not predicate() and time.monotonic() < deadline:
+                time.sleep(.03)
             self.assertTrue(predicate())
+        def parked():
+            return [row["pid"] for row in self.queue.health()["workers"]] == [proc.pid]
+        def submit(notify):
+            with patch.object(self.queue, "_signal_demand", notify):
+                job = self.queue.enqueue(version, epochs=1)
+            wait_for(lambda: self.queue.get(job["id"])["state"] == "completed")
+            worker, = self.queue.health()["workers"]
+            self.assertIsNone(worker["job_id"])
+            self.assertNotEqual(worker["pid"], proc.pid)
+            return worker["pid"]
         try:
-            def parked():
-                return [row["pid"] for row in self.queue.health()["workers"]] == [proc.pid]
             wait_for(parked)
-            for notify in (self.queue._signal_demand, lambda: None):
-                # A legacy writer or a missing hint still wakes through SQLite data_version.
-                with patch.object(self.queue, "_signal_demand", notify):
-                    job = self.queue.enqueue(version, epochs=1)
-                wait_for(lambda: self.queue.get(job["id"])["state"] == "completed")
-                wait_for(parked)
-                children = Path(f"/proc/{proc.pid}/task/{proc.pid}/children")
-                if children.is_file():
-                    self.assertFalse(children.read_text().split())
-                else:
-                    parents = subprocess.check_output(["ps", "-axo", "ppid="], text=True).split()
-                    self.assertNotIn(str(proc.pid), parents, "idle service retained a child process")
+            first = submit(self.queue._signal_demand)
+            time.sleep(.15)
+            self.assertEqual(submit(self.queue._signal_demand), first)
+            wait_for(parked)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(first, 0)
+            # A fresh child must still start when a legacy writer omits the native hint.
+            self.assertNotEqual(submit(lambda: None), first)
         finally:
             proc.terminate()
-            proc.wait(timeout=10)
+            proc.wait(timeout=8)
+
+    def test_empty_executor_probe_is_read_only_and_busy_gpu_still_backs_off(self):
+        from unittest.mock import Mock
+        from dozo.training import worker
+        with patch.object(self.queue, "_db", wraps=self.queue._db) as connection:
+            self.assertEqual(worker._run_one(self.queue, "parked"), "empty")
+            self.assertTrue(all(not call.kwargs.get("write") for call in connection.call_args_list))
+        with (patch.object(worker, "TrainingQueue", return_value=self.queue),
+              patch.object(worker, "shutdown_requested", return_value=lambda: False),
+              patch.object(worker, "_run_one", side_effect=["completed_cpu", "busy"]),
+              patch.object(worker, "_file_event_wait", return_value=Mock(side_effect=AssertionError("waited for busy GPU"))),
+              self.assertRaises(SystemExit) as backoff):
+            worker.consume(self.root, self.queue.config.revision, "parked")
+        self.assertEqual(backoff.exception.code, os.EX_TEMPFAIL)
 
     def test_worker_service_stops_after_two_processes_heartbeat(self):
         self.check_worker_shutdown(whole_group=False)

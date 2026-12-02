@@ -76,7 +76,8 @@ def train_claim(queue, owner, job, should_stop=None):
                        "validation_samples": manifest["splits"]["validation"]}
             queue.save_epoch(owner, job, metrics, model_state, shards)
     except WorkerStopping:
-        return  # Last complete epoch is already durable; the service can release its claim.
+        return False  # Last complete epoch is durable; the service releases the claim.
+    return True
 
 
 class WorkerStopping(Exception):
@@ -139,10 +140,9 @@ def pending_devices(queue, limit):
                OR (state='running' AND lease_until<?) LIMIT ?""", (time.time(), limit))]
 
 
-def run_once(queue, owner, should_stop=None):
-    """Claim an eligible job; CPU workers never run a CUDA optimizer locally."""
+def _run_one(queue, owner, should_stop=None):
     if not pending_devices(queue, 1):
-        return False
+        return "empty"
     with ExitStack() as stack:
         reservation = cuda_reservation(queue, stack)
         job = queue.claim(owner, device="CUDA", identity=reservation[1]) if reservation else None
@@ -150,19 +150,24 @@ def run_once(queue, owner, should_stop=None):
             stack.close()
             job = queue.claim(owner)
         if not job:
-            return False
+            return "busy"
         try:
             if job["compute_device"] == "CUDA":
                 run_cuda_claim(queue, owner, job, reservation[0], should_stop)
-            else:
-                train_claim(queue, owner, job, should_stop)
+            elif train_claim(queue, owner, job, should_stop):
+                return "completed_cpu"
         except (ConfigChanged, ConfigError):
             raise
         except LeaseLost:
             pass
         except Exception as exc:
             queue.fail(owner, job["id"], exc)
-        return True
+        return "handled"
+
+
+def run_once(queue, owner, should_stop=None):
+    """Report whether a job was claimed, including failed or cancelled attempts."""
+    return _run_one(queue, owner, should_stop) in ("completed_cpu", "handled")
 
 
 def shutdown_requested():
@@ -183,12 +188,24 @@ def consume(root, expected_revision, owner):
     if queue.config.revision != expected_revision:
         raise ConfigChanged("Research settings changed during worker startup")
     progressed = False
+    warm_until = 0
     try:
-        queue.heartbeat(owner)
-        while not stopping() and run_once(queue, owner, stopping):
-            progressed = True
+        with demand_wait(queue.lock_path) as wait:
+            queue.heartbeat(owner)
+            while not stopping():
+                outcome = _run_one(queue, owner, stopping)
+                if outcome == "busy":
+                    raise SystemExit(os.EX_TEMPFAIL)  # A competing slot or GPU holder won.
+                if outcome == "empty":
+                    remaining = warm_until - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    wait(min(remaining, queue.config.training.idle_seconds))
+                    continue
+                progressed = True
+                warm_until = time.monotonic() + queue.config.training.heartbeat_seconds if outcome == "completed_cpu" else 0
         if not progressed and not stopping():
-            raise SystemExit(os.EX_TEMPFAIL)  # A competing worker or GPU holder got there first.
+            raise SystemExit(os.EX_TEMPFAIL)
     finally:
         queue.disconnect(owner)
 

@@ -687,6 +687,9 @@ class TrainingQueue:
             if changed.rowcount != 1:
                 raise LeaseLost(job["id"])
             db.execute("INSERT INTO epochs VALUES(?,?,?)", (job["id"], epoch, _encode(metrics)))
+            if done:
+                db.execute("UPDATE workers SET job_id=NULL,seen_at=? WHERE worker_id=? AND job_id=?",
+                           (now, owner, job["id"]))
 
     def fail(self, owner, job_id, error):
         with self._db(write=True) as db:
