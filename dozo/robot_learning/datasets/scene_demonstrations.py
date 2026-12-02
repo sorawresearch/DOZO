@@ -202,6 +202,8 @@ class SceneDemonstrations:
                             offsets[frame] = indexed.tell()
                             _consume_bytes(rgb, frame_bytes, chunk, indexed)
                             position = start + frame_bytes
+                        # A one-frame sample may end before EOF. Finish the member to check its ZIP CRC.
+                        _consume_bytes(rgb, shape[0] * frame_bytes - position, chunk)
                     indexed.flush()
                     self._indices[filename] = identity, indexed, shape, offsets, needed
                     self._index_bytes += needed

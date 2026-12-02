@@ -173,6 +173,30 @@ class SceneTrainingTest(unittest.TestCase):
                 self.assertEqual(checked.call_count, visits)
                 self.assertLessEqual(reader._index_bytes, limit)
 
+    def test_one_selected_frame_checks_the_complete_zip_member(self):
+        import struct
+        from zipfile import BadZipFile, ZipFile
+        episode = self.manifest["episodes"][0]
+        path = self.source / episode["file"]
+        pixels = np.zeros((4, 128, 128, 3), dtype=np.uint8)
+        actions = np.ones((4, 7), dtype=np.float32)
+        np.savez(path, rgb=pixels, action=actions)
+        with ZipFile(path) as archive:
+            member = archive.getinfo("rgb.npy")
+        with path.open("r+b") as stream:
+            stream.seek(member.header_offset + 26)
+            name, extra = struct.unpack("<HH", stream.read(4))
+            stream.seek(member.header_offset + 30 + name + extra + member.file_size - 1)
+            stream.write(b"\xfe")
+        episode["sha256"] = file_digest(path)
+        self.publish()
+        cfg = {**catalog()[1]["openvla-scene-lora"], "train_frames_per_episode": 1,
+               "scene_input": pin_scene_recording(self.root, self.run_id, self.inputs)}
+        reader = openvla_dataset(cfg, self.job)
+        with self.assertRaises(BadZipFile):
+            reader.read(reader.samples("train")[0])
+        self.assertFalse(reader._indices)
+
     def test_training_rejects_labels_that_disagree_with_the_trace_digest(self):
         self.manifest["episodes"][0]["action_sha256"] = "0" * 64
         self.publish()
