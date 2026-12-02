@@ -223,23 +223,27 @@ def validated(manifest, expected_release=None):
     return runtime
 
 
-def predict(manifest, release, inputs):
-    """One sample enters and leaves the same tagged coordinate frames declared in the manifest."""
+def prepare(manifest, release):
+    """Check the manifest once. Each call still validates the sample and the plugin output."""
     runtime = validated(manifest, expected_release=release)
     name, spec = next(iter(manifest["inputs"].items()))
-    keys(inputs, (name,), "Inference inputs")
-    state = vector(inputs[name], spec["shape"][0], name)
-    with np.errstate(over="raise", invalid="raise", divide="raise"):
-        try:
-            result = runtime.implementation.predict(manifest["parameters"], state)
-        except FloatingPointError as error:
-            raise ValueError("Inference overflowed or produced an undefined value.") from error
-    name, expected = next(iter(manifest["outputs"].items()))
-    if (
-        not isinstance(result, np.ndarray)
-        or result.dtype != np.float32
-        or list(result.shape) != expected["shape"]
-        or not np.isfinite(result).all()
-    ):
-        raise ValueError("Runtime output violates its finite float32 tensor contract.")
-    return {name: result.tolist()}
+    output, expected = next(iter(manifest["outputs"].items()))
+
+    def sample(inputs):
+        keys(inputs, (name,), "Inference inputs")
+        state = vector(inputs[name], spec["shape"][0], name)
+        with np.errstate(over="raise", invalid="raise", divide="raise"):
+            try:
+                result = runtime.implementation.predict(manifest["parameters"], state)
+            except FloatingPointError as error:
+                raise ValueError("Inference overflowed or produced an undefined value.") from error
+        if (not isinstance(result, np.ndarray) or result.dtype != np.float32
+                or list(result.shape) != expected["shape"] or not np.isfinite(result).all()):
+            raise ValueError("Runtime output violates its finite float32 tensor contract.")
+        return {output: result.tolist()}
+
+    return sample
+
+
+def predict(manifest, release, inputs):
+    return prepare(manifest, release)(inputs)

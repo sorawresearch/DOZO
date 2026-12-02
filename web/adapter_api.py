@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from functools import lru_cache
+from urllib.parse import urlsplit
 import json
 import logging
 import re
@@ -49,6 +50,10 @@ def serve(h, path, actor):
     if not access["workspace_view"]:
         return h.json_reply(403, {"error": "Select an authorized workspace."})
     try:
+        if read and path == BASE and urlsplit(h.path).query == "view=scene":
+            from dozo.scenes.adapter_binding import choices
+            with authorized(h, actor, "workspace_view"):
+                return h.json_reply(200, {"adapters": choices(root, workspace)})
         limits, _ = adapters.profile()
         if read and not action:
             with authorized(h, actor, "workspace_view"), catalog.store(root) as db:

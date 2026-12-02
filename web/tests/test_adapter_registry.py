@@ -37,6 +37,22 @@ class RegistryTests(unittest.TestCase):
         )
         return status, json.loads(raw)
 
+    def test_scene_choices_require_registered_compatible_active_versions(self):
+        from dozo.scenes.adapter_binding import JOINT_SPEC, OUTPUTS
+        controller = {**copy.deepcopy(SAMPLE), "inputs": {"joints": JOINT_SPEC}, "outputs": OUTPUTS["controller"]}
+        controller["parameters"]["layers"] = [
+            {"weights": np.eye(6).tolist(), "bias": [0] * 6, "activation": "identity"}]
+        self.assertEqual(self.api("?view=scene")[1], {"adapters": []})
+        entry = self.api("", "POST", controller)[1]["entry"]
+        choice, = self.api("?view=scene")[1]["adapters"]
+        self.assertEqual((choice["digest"], choice["role"], choice["observation"]),
+                         (entry["digest"], "controller", "joints"))
+        other = {**controller, "id": "other", "inputs": {"joints": {**JOINT_SPEC, "frame": "world"}}}
+        self.assertEqual(self.api("", "POST", other)[0], 201)
+        self.assertEqual(self.api("?view=scene")[1]["adapters"], [choice])
+        self.assertEqual(self.api(RESOURCE + "/archive", "POST", {})[0], 200)
+        self.assertEqual(self.api("?view=scene")[1], {"adapters": []})
+
     def test_lifecycle_and_semantic_integrity(self):
         self.assertEqual(self.api(token="")[0], 401)
         status, inventory = self.api()
