@@ -11,7 +11,7 @@ Create a private `configs/project/site.local.json` with the setup tool. See `pyt
 | Simulation | The [simulation catalog](../configs/simulation/workbench.json) declares supported engine/task/method combinations and allowed model choices. |
 | Research assistant | The [assistant profile](../configs/assistant/assistant.json) accepts integer `schema_version` 1. Set the supported stable Node floor with `worker.minimum_node_version` (major.minor.patch, default `22.19.0`, for example `22.23.1`). A site can raise the minimum above the bundled Pi SDK’s floor. An incompatible interpreter makes the worker unavailable. New workspaces use the profile defaults. Each settings save submits the complete values and revision for each changed scope. |
 
-The numerical training service advertises ready execution slots. Idle slots share the supervisor PID. It observes committed SQLite changes at the configured idle interval, starts executors when jobs arrive, and reclaims them when the queue drains.
+The numerical training service advertises ready execution slots. Idle slots share the supervisor PID. A local queue submission wakes the supervisor after the SQLite commit. The configured idle interval also bounds how long it waits before checking for changes when a notification is unavailable. It starts executors for eligible work and reclaims them when the queue drains.
 
 
 ## What the browser remembers
