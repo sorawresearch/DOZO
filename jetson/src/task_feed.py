@@ -178,6 +178,7 @@ def _refresh_index(db, directory):
     db.execute("""CREATE TABLE IF NOT EXISTS tasks(name TEXT PRIMARY KEY, mtime INTEGER, ctime INTEGER, id TEXT,
                terminal INTEGER, updated REAL, pair INTEGER)""")
     db.execute("CREATE INDEX IF NOT EXISTS task_recency ON tasks(mtime DESC)")
+    db.execute("CREATE INDEX IF NOT EXISTS task_active ON tasks(updated) WHERE terminal=0")
     db.execute("CREATE INDEX IF NOT EXISTS task_pairs ON tasks(pair, mtime DESC)")
     stamp = directory.stat().st_mtime_ns
     last = db.execute("SELECT stamp,refreshed FROM scan").fetchone()
@@ -200,7 +201,7 @@ def _refresh_index(db, directory):
 
 def _visible_runs(db, directory, now):
     cutoff = now - 240
-    active = db.execute("SELECT name FROM tasks WHERE terminal=0 AND updated>? ORDER BY mtime DESC", (cutoff,))
+    active = db.execute("SELECT name FROM tasks INDEXED BY task_active WHERE terminal=0 AND updated>? ORDER BY mtime DESC", (cutoff,))
     recent = db.execute("SELECT name FROM tasks WHERE terminal=1 OR updated<=? ORDER BY mtime DESC LIMIT 4", (cutoff,))
     names = [name for rows in (active, recent) for (name,) in rows]
     pairs = db.execute("SELECT name,id FROM tasks WHERE pair=1 ORDER BY mtime DESC")

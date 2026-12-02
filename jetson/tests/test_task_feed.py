@@ -83,6 +83,11 @@ class TaskFeedTests(unittest.TestCase):
                 os.utime(path, (now+i, now+i))
             expected = task_feed._catalogless_runs(root, now)
             self.assertEqual(runs(root, now), expected)
+            import sqlite3
+            from contextlib import closing
+            with closing(sqlite3.connect(root / ".feed-index/tasks.sqlite")) as db:
+                columns = db.execute("SELECT sql FROM sqlite_master WHERE name='task_active'").fetchone()
+                self.assertIn("WHERE terminal=0", columns[0])
             with patch.object(task_feed, "read", wraps=task_feed.read) as decoded:
                 self.assertEqual(runs(root, now), expected)
                 self.assertEqual(decoded.call_count, len(expected))
