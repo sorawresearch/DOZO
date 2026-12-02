@@ -16,6 +16,7 @@ from resource_catalog import (
     display_name,
     limits,
     native_inventory,
+    sql_inventory_page,
 )
 
 KINDS = {"run", "scene", "scene-run", "dataset", "training", "vla", "file"}
@@ -455,22 +456,47 @@ def managed_rows(ctx, kinds, workspace=None, owner=None, search=""):
         ):
             continue
         archived = bool(grant and grant["archived"])
-        actions = []
-        if ctx.admin or ctx.editor and row["kind"] == "file":
-            actions.append("restore" if archived else "archive")
-            if row["kind"] == "file" and not archived:
-                actions.append("rename")
-        if ctx.admin:
-            actions.append("assign")
-            if row["kind"] == "file" and archived:
-                actions.append("purge")
-        yield {
-            **row,
-            "owner": actor,
-            "workspace": None if current == "legacy" else current,
-            "state": "archived" if archived else "active",
-            "actions": actions,
-        }
+        if not (grant and grant.get("publication")):
+            yield managed_item(ctx, row, current, actor, archived)
+
+
+def managed_item(ctx, row, current, actor, archived):
+    actions = []
+    if ctx.admin or ctx.editor and row["kind"] == "file":
+        actions.append("restore" if archived else "archive")
+        if row["kind"] == "file" and not archived:
+            actions.append("rename")
+    if ctx.admin:
+        actions.append("assign")
+        if row["kind"] == "file" and archived:
+            actions.append("purge")
+    return {
+        **row,
+        "owner": actor,
+        "workspace": None if current == "legacy" else current,
+        "state": "archived" if archived else "active",
+        "actions": actions,
+    }
+
+
+def managed_page(ctx, kinds, workspace, owner, search, offset, limit):
+    page, total = [], 0
+    for kind in sorted(kinds):
+        start = max(0, offset - total)
+        remaining = limit - len(page)
+        if kind in ("dataset", "training", "file"):
+            ctx.catalog.reconcile_publications(kind, workspace=workspace if ctx.admin else ctx.workspace)
+            count, native = sql_inventory_page(ctx.catalog, kind, workspace if ctx.admin else ctx.workspace,
+                                               owner, search, start, remaining)
+            page.extend(managed_item(ctx, *row) for row in native)
+        else:
+            # File-backed native stores have no sortable name index.
+            rows = sorted(managed_rows(ctx, {kind}, workspace, owner, search),
+                          key=lambda r: (r["name"].casefold(), r["id"]))
+            count = len(rows)
+            page.extend(rows[start:start + remaining])
+        total += count
+    return page, total
 
 
 @lru_cache(maxsize=1)
@@ -502,22 +528,12 @@ def serve_management(handler, path, principal, workspace_id):
                 raise ValueError("Invalid resource filter.")
             if args.get("workspace") and not ctx.admin and args["workspace"] != ctx.workspace:
                 raise ScopeDenied("Workspace unavailable.")
-            rows = list(
-                managed_rows(
-                    ctx, kinds, args.get("workspace"), args.get("owner"), args.get("q", "").casefold()
-                )
-            )
-            rows.sort(key=lambda r: (r["kind"], r["name"].casefold(), r["id"]))
-            stop = offset + limits()["inventory_page_size"]
-            return handler.json_reply(
-                200,
-                {
-                    "resources": rows[offset:stop],
-                    "total": len(rows),
-                    "truncated": stop < len(rows),
-                    "next_offset": stop if stop < len(rows) else None,
-                },
-            )
+            size = limits()["inventory_page_size"]
+            rows, total = managed_page(ctx, kinds, args.get("workspace"), args.get("owner"),
+                                       args.get("q", "").casefold(), offset, size)
+            stop = offset + size
+            return handler.json_reply(200, {"resources": rows, "total": total, "truncated": stop < total,
+                                            "next_offset": stop if stop < total else None})
         file = re.fullmatch(r"/api/access/files/(file-[a-f0-9]{32})", path)
         if file and read:
             name, size, content = ctx.catalog.download(

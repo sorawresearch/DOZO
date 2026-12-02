@@ -299,7 +299,7 @@ class DatasetStore:
             raise KeyError(version_id)
         return self._manifest(row)
 
-    def list(self, include=None):
+    def list(self, include=None, *, ids=None):
         """List lightweight summaries. Size is independent of the number of training samples."""
         if not self.database.exists():
             return []
@@ -317,11 +317,17 @@ class DatasetStore:
             db.execute("BEGIN")
             columns = "v.id,v.name,v.version,v.digest,v.summary"
             query = f"SELECT {columns},s.seal FROM versions v LEFT JOIN version_summary_seals s ON s.id=v.id" if cached else f"SELECT {columns},NULL FROM versions v"
+            clauses, bindings = [], []
+            if ids is not None:
+                clauses.append("v.id IN (SELECT value FROM json_each(?))")
+                bindings.append(json.dumps(list(ids)))
             if include is not None:
                 db.create_function("dataset_visible", 1, include)
-                query += " WHERE dataset_visible(v.id)"
+                clauses.append("dataset_visible(v.id)")
+            if clauses:
+                query += " WHERE " + " AND ".join(clauses)
             summaries, verified = [], []
-            for row in db.execute(query + " ORDER BY v.rowid DESC"):
+            for row in db.execute(query + " ORDER BY v.rowid DESC", bindings):
                 seal = digest_json(row[:5])
                 if row[5] == seal:
                     summary = json.loads(row[4])

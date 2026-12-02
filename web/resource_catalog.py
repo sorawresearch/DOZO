@@ -105,6 +105,7 @@ class ResourceCatalog:
             db.execute("""CREATE TABLE IF NOT EXISTS pending_resources(
                 kind TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'preparing', PRIMARY KEY(kind,id))""")
             db.execute("CREATE INDEX IF NOT EXISTS resource_workspace ON resources(workspace,kind)")
+            db.execute("CREATE INDEX IF NOT EXISTS pending_state ON pending_resources(state,kind,id)")
             db.execute("""CREATE TABLE IF NOT EXISTS files(
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, size INTEGER NOT NULL, content BLOB NOT NULL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, at REAL NOT NULL, actor TEXT NOT NULL,
@@ -360,6 +361,54 @@ def item(kind, identity, name, *, bytes_=None, workspace=None, owner=None, state
     )
 
 
+def sql_inventory_page(catalog, kind, workspace, owner, search, offset, limit):
+    """Count authorized native records, sort by display name and fetch only this kind's page."""
+    table, name, size = {
+        "file": ("files", "n.name", "n.size"),
+        "training": ("jobs", "n.recipe", "NULL"),
+        # Scoped dataset version keys encode [workspace, display name]; legacy keys are plain names.
+        "dataset": ("versions", "CASE WHEN substr(n.name,1,1)=char(10) THEN json_extract(n.name,'$[1]') ELSE n.name END", "NULL"),
+    }[kind]
+    path = {"file": catalog.file, "training": catalog.root / "var/dozo/training/queue.sqlite3",
+            "dataset": catalog.root / "var/dozo/datasets/catalog.sqlite3"}[kind]
+    if not path.is_file():
+        return 0, []
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        acl = "main"
+        if path != catalog.file:
+            db.execute("ATTACH DATABASE ? AS acl", (catalog.file.resolve().as_uri() + "?mode=ro",))
+            acl = "acl"
+        db.execute("BEGIN")
+        if not db.execute("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            return 0, []
+        db.create_function("casefold", 1, str.casefold)
+        sql = (f" FROM main.{table} n LEFT JOIN {acl}.resources r ON r.id=n.id AND r.kind=? "
+               f"WHERE NOT EXISTS(SELECT 1 FROM {acl}.pending_resources p WHERE p.kind=? AND p.id=n.id)")
+        args = [kind, kind]
+        if workspace:
+            sql += " AND " + ("COALESCE(r.workspace,'legacy')=?" if workspace == "legacy" else "r.workspace=?")
+            args.append(workspace)
+        if owner:
+            sql += " AND r.owner=?"
+            args.append(owner)
+        if search:
+            sql += f" AND instr(casefold(n.id || ' ' || ({name})),?)>0"
+            args.append(search)
+        total, = db.execute("SELECT count(*)" + sql, args).fetchone()
+        rows = []
+        if limit and total > offset:
+            query = f"SELECT n.id,{name}, {size},r.workspace,r.owner,coalesce(r.archived,0)" + sql
+            for key, title, bytes_, ws, who, archived in db.execute(
+                    query + f" ORDER BY casefold({name}),n.id LIMIT ? OFFSET ?", (*args, limit, offset)):
+                rows.append((item(kind, key, title, bytes_=bytes_), ws or "legacy", who, bool(archived)))
+    if kind == "dataset" and rows:
+        from dozo.data import DatasetStore
+        summaries = {r["id"]: r for r in DatasetStore(catalog.root).list(ids=[r["id"] for r, *_ in rows])}
+        if any(summaries.get(r["id"], {}).get("name") != r["name"] for r, *_ in rows):
+            raise ValueError("Dataset directory changed or its sealed name does not match. Reload the inventory.")
+    return total, rows
+
+
 def native_inventory(catalog, kinds, selected=None, *, visible_vla_parent=None):
     """Use the exact native indices the experiment pages and workers write; include archived CLI runs."""
     root = catalog.root
@@ -432,18 +481,7 @@ def native_inventory(catalog, kinds, selected=None, *, visible_vla_parent=None):
         from dozo.data import DatasetStore
 
         store = DatasetStore(root)
-        if selected is None:
-            rows = store.list()
-        else:
-            # Failed native creation can leave a reservation without a published record.
-            def published():
-                for key in selected["dataset"]:
-                    try:
-                        yield store.get(key)
-                    except KeyError:
-                        continue
-
-            rows = published()
+        rows = store.list(ids=None if selected is None else selected["dataset"])
         for row in rows:
             yield item("dataset", row["id"], row["name"])
     if "training" in kinds:
