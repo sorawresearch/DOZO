@@ -55,6 +55,8 @@ export function WorkspaceTemplates({operator, catalogRevision, refresh, editExam
       </select></label>}
     {revision && scene && !detail.error && <>
       <p>{scene.inputs.engine} · {scene.inputs.mode}
+        {scene.inputs.adapter_pair && <> · Controller {scene.inputs.adapter_pair.controller.id} v{scene.inputs.adapter_pair.controller.version}
+          {" · "}Scorer {scene.inputs.adapter_pair.scorer.id} v{scene.inputs.adapter_pair.scorer.version}</>}
         {scene.goal && <> · {scene.goal.object}, {scene.goal.axis.toUpperCase()} between {scene.goal.min_m} and {scene.goal.max_m} m</>}</p>
       <a className="btn" href={editUrl.href}>Open saved composition</a>
       <button className="btn" disabled={busy || !operator || !!catalog.error} onClick={run}>Run saved task</button></>}

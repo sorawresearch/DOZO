@@ -1,6 +1,6 @@
 # 登记并测试推理适配器
 
-DOZO 的接入登记表可在研究主机上运行单条数值样本。可以先验证导出的模型权重或算法输出，再接入训练、仿真或真机执行链路。每个版本记录输入输出定义、运行时版本、创建人、创建时间和清单 SHA-256。[可运行的清单](../configs/integrations/cartesian-gain.json)
+工作区登记的适配器可以运行离线数值推理，也可以按输入输出约定接入 MuJoCo 场景。编辑者分别登记控制器和评分器，在 Scene Studio 中为每项任务选择两个版本。每个版本记录输入输出定义、运行时版本、创建人、创建时间和清单 SHA-256。[可运行的清单](../configs/integrations/cartesian-gain.json)
 
 ## 登记第一个版本
 
@@ -104,7 +104,36 @@ python -m pip wheel --no-deps --no-build-isolation \
 | POST `/{id}/{version}/archive` 或 `/restore` | 发送 `{}`。归档保留版本信息和参数，恢复后即可重新运行。 |
 | POST `/{id}/{version}/delete` | 管理员针对已归档版本提交 `{"digest":"<full manifest SHA-256>"}` 确认永久删除。 |
 
-接入训练或仿真时还需实现相应的连接器。请逐项核对观测来源、动作顺序、控制频率、单位换算、坐标变换及任务评测准则。[训练配方登记表](../dozo/training/recipes.py) · [仿真模块](../dozo/simulation)
+## 在工作区组合 MuJoCo 任务
+
+1. 在 **Integrations → Registered adapters → Register adapter** 分别登记 **Affine base-joint servo** 和 **TCP height score**。两者都使用内置的 NumPy 运行时。修改清单里的 ID、名称和参数即可登记自己的版本。新工作区的已登记列表为空。[控制器清单](../configs/integrations/servo-affine.json) · [评分器清单](../configs/integrations/tcp-height-score.json)
+2. 打开 **Simulation → Scene editor**，放置一台 RoArm-M3 并保存场景。在 **Scene simulation** 选 **MuJoCo → Adapters**，分别选择受控机器人、控制器和终态评分器。使用物体位置输入时，再选一个已放置的动态方块。
+3. 设置 **Control intervals**（1–256）和 **Passing score**。点击 **Run simulation** 立即执行，或通过 **Save as a workspace task template** 固定本次组合。可从 **Simulation** 打开或运行保存的版本。运行详情显示终态得分，可下载物理报告、计划和轨迹。
+
+`mujoco-vector-v1` 约定每个适配器读取一个具名的有限 float32 向量。首个控制输入来自原生仿真稳定后的状态，此后每个控制周期使用上个周期结束时的实测状态。终态评分器在最后一个周期结束后调用一次。每个周期执行 `physics_hz / fps` 个物理步。控制器和评分器可分别选用不同的观测。
+
+| 张量 | 分量顺序 | 单位和坐标系 |
+| --- | --- | --- |
+| 输入 `joints`、输出 `targets` | `link1, link2, link3, link4, link5, gripper_link` | 六个关节角，弧度，`robot_joint`。控制器输出绝对关节目标。 |
+| 输入 `tcp` 或 `object` | `x, y, z` | 三个分量，米，`world`。分别代表所选机器人的工具中心点或所选动态方块的中心。 |
+| 输出 `score` | `score` | 无量纲标量，单位 `1`，坐标系标记 `task`。终态得分大于等于阈值即通过。 |
+
+例如，仿射控制器在每个周期消除底座角度与 0.30 rad 之间一半的误差。高度评分器将工具中心点的世界系高度除以一米，阈值 0.25 即要求终态高度达到 0.25 m。逐周期轨迹保存控制器的观测、请求的目标、按原生关节限位裁剪后实际下发的目标，以及随后的实测状态。
+
+### 接入独立 Python 控制器或评分器
+
+将实现打包成 wheel，在 `dozo.inference.v1` 下为每个运行时声明一个入口。[独立示例包](../examples/adapters/joint-task) 导出 `joint_servo_v1` 和 `joint_accuracy_v1`。用 `python -m pip wheel --no-deps ./examples/adapters/joint-task` 构建。站点管理员将同一份已审查的 wheel 装入研究服务的 `runtime/.venv` 和仿真工作进程的 `.mujoco-venv`，在站点适配器配置的 `enabled_plugins` 中追加下列两项，再重启研究服务。保存 wheel 和 SHA-256 供复现。插件在原生仿真工作进程中执行，随本次运行结束退出。[适配器配置](../configs/project/adapter-registry.json)
+
+```json
+[
+  {"id":"joint_servo_v1","distribution":"dozo-example-joint-task","version":"1.0.0"},
+  {"id":"joint_accuracy_v1","distribution":"dozo-example-joint-task","version":"1.0.0"}
+]
+```
+
+工作区编辑者随后可登记任一示例清单或自己的兼容清单。使用 **Bounded base-joint servo** 和 **Terminal base-joint accuracy** 时，可设置 48 个周期、通过阈值 0.8。得分为 `1 − abs(实测底座角度 − 目标角度) / 误差尺度`。[控制器清单](../configs/integrations/joint-servo.json) · [评分器清单](../configs/integrations/joint-accuracy.json)
+
+登录后，`GET /api/integrations/adapters?view=scene` 返回当前工作区可选的版本。通过 `POST /api/scenes/runs` 启动时，传入 `mode: "adapter"`、`engine: "mujoco"`、已保存的 `scene_id`、场景中的 `robot_id` 以及 `adapter_pair`。组合包含 `controller` 和 `scorer`（各有 `id`、`version`、`digest`）、`steps`、`pass_at`；使用物体观测时还需 `object_id`。模板和运行计划保存精确清单与运行时版本。登记新版本后仍可重放原组合。已归档的版本须先恢复，重跑时须安装原运行时。已完成的实验记录继续在原工作区可读。
 
 ## 试跑自定义三维算法
 

@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { choose, selectedValue } from "./controls.mjs";
 
 export async function workspaceAdapterForm(page, origin) {
   const button = name => page.getByRole("button", {name, exact:true});
   await button("Registered adapters").click();
   const pins = {};
-  for (const [name,width] of [["joint-servo",6],["joint-accuracy",1]]) {
-    const manifest = JSON.parse(readFileSync(new URL("../../configs/integrations/"+name+".json",import.meta.url)));
-    manifest.adapter = "dense_numpy_v1";
-    manifest.parameters = {layers:[{weights:Array.from({length:width},()=>Array(6).fill(0)),bias:Array(width).fill(0),activation:"identity"}]};
+  for (const name of ["servo-affine","tcp-height-score"]) {
     await button("Register adapter").click();
-    await page.getByLabel("Adapter manifest (JSON)").fill(JSON.stringify(manifest));
+    await choose(page.getByLabel("Manifest template"), name);
     const response = page.waitForResponse(r => r.url().endsWith("/api/integrations/adapters") && r.request().method() === "POST");
     await button("Register version").click();
     const saved = await response;
@@ -30,8 +26,8 @@ export async function workspaceAdapterForm(page, origin) {
   assert.equal(registryReads,0);
   await button("Adapters").click();
   assert.equal(await button("Run simulation").isDisabled(),true);
-  await choose(page.getByLabel("Controller",{exact:true}),pins["joint-servo"]);
-  await choose(page.getByLabel("Terminal scorer",{exact:true}),pins["joint-accuracy"]);
+  await choose(page.getByLabel("Controller",{exact:true}),pins["servo-affine"]);
+  await choose(page.getByLabel("Terminal scorer",{exact:true}),pins["tcp-height-score"]);
   await page.getByLabel("Control intervals").fill("257");
   assert.equal(await button("Run simulation").isDisabled(),true);
   await page.getByLabel("Control intervals").fill("31");
@@ -46,8 +42,8 @@ export async function workspaceAdapterForm(page, origin) {
   await page.getByLabel("Saved task template").selectOption("My adapter pair");
   await page.getByRole("link",{name:"Open saved composition"}).click();
   await page.waitForFunction(() => document.querySelector('button[aria-label="Controller"]')?.value.length===64);
-  assert.equal(await selectedValue(page.getByLabel("Controller",{exact:true})),pins["joint-servo"]);
-  assert.equal(await selectedValue(page.getByLabel("Terminal scorer",{exact:true})),pins["joint-accuracy"]);
+  assert.equal(await selectedValue(page.getByLabel("Controller",{exact:true})),pins["servo-affine"]);
+  assert.equal(await selectedValue(page.getByLabel("Terminal scorer",{exact:true})),pins["tcp-height-score"]);
   assert.equal(await page.getByLabel("Control intervals").inputValue(),"31");
   assert.equal(await page.getByLabel("Passing score").inputValue(),"0.86");
   console.log("Workspace adapter registration, independent selection, validation and template reopening passed.");

@@ -1,13 +1,12 @@
 """Two independent examples of the public vector adapter interface."""
-import math
-
 import numpy as np
 
 
 def check(parameters, fields, inputs, outputs, expected_outputs):
     if inputs != 6 or outputs != expected_outputs or set(parameters) != set(fields):
         raise ValueError("Check joint-task parameter names and input/output widths.")
-    if not all(type(v) in (int, float) and math.isfinite(v) and abs(v) <= np.finfo(np.float32).max
+    limit = float(np.finfo(np.float32).max)
+    if not all(type(v) in (int, float) and -limit <= v <= limit
                for v in parameters.values()):
         raise ValueError("Supply finite float32 parameters.")
 

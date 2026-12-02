@@ -28,11 +28,13 @@ def role(entry):
 
 
 def choices(root, workspace):
-    if not catalog.has_entries(root, workspace):
+    if not catalog.catalog_path(root).is_file():
         return []
-    available = {r["id"]: r["release"] for r in adapters.runtime_catalog() if r["available"]}
     with catalog.store(root) as db:
         rows = catalog.entries(db, workspace)
+    if not rows:
+        return []
+    available = {r["id"]: r["release"] for r in adapters.runtime_catalog() if r["available"]}
     return [dict(id=row["id"], version=row["version"], digest=row["digest"], name=row["name"],
                  role=binding, observation=next(iter(row["inputs"])))
             for row in rows if not row["archived"] and available.get(row["adapter"]) == row["runtime_release"]

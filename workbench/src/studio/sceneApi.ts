@@ -97,6 +97,7 @@ export type TaskTemplate = {
 };
 export type SceneRun = {
   template_revision?: string;
+  adapter_versions?: Pick<AdapterPair, "controller" | "scorer">;
   adapter_result?: {score: number; pass_at: number; passed: boolean};
   goal_result?: { passed: boolean; position_m: number };
   id: string;

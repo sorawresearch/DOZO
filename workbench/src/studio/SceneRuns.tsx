@@ -250,6 +250,8 @@ export function SceneRuns({
                   <code>{run.id}</code>
                   {liveRun(run) && <progress value={run.progress} max={1} />}
                 </div>
+                {run.adapter_versions && <p>Controller {run.adapter_versions.controller.id} v{run.adapter_versions.controller.version}
+                  {" · "}Scorer {run.adapter_versions.scorer.id} v{run.adapter_versions.scorer.version}</p>}
                 {run.adapter_result && <p>Terminal score {run.adapter_result.score.toPrecision(6)} · Passing score ≥ {run.adapter_result.pass_at} · {run.adapter_result.passed ? "Passed" : "Failed"}</p>}
                 {run.goal_result && <p>Position goal {run.goal_result.passed ? "passed" : "failed"} · {run.goal_result.position_m.toPrecision(5)} m</p>}
                 {run.template_revision && <button className="btn" disabled={launchLocked} onClick={() => launch(run.template_revision)}>Repeat original template revision</button>}
@@ -309,6 +311,7 @@ export function SceneRuns({
                     [run.inspection, "Inspect objects"],
                     [run.visibility, "Object visibility"],
                     [run.native_scene, "Native scene"],
+                    ...(run.mode === "adapter" ? [[run.plan, "Pinned plan"], [run.trace, "Controller trace"]] : []),
                   ].map(
                     ([file, label]) =>
                       file && (

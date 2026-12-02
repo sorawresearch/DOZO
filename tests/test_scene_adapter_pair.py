@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from dozo.core.paths import CONFIG_DIR
 from dozo.core.research_config import ConfigChanged
 from dozo.data.integrity import IntegrityError
 from dozo.integrations import adapters, catalog
@@ -49,6 +50,23 @@ class AdapterPairTests(unittest.TestCase):
         pin["manifest"]["parameters"]["layers"][0]["bias"][0] = 1
         with self.assertRaises(IntegrityError):
             binding.prepare_pin(pin)
+
+    def test_tcp_and_box_observations_use_world_positions(self):
+        m = json.loads((CONFIG_DIR/"integrations/tcp-height-score.json").read_bytes())
+        sample = adapters.prepare(m, adapters.validated(m).release)
+        state = dict(tcp_world_m=[1,2,.25], body_centers_m={"parcel":[3,4,.5]})
+        self.assertEqual(sample({"tcp": binding.observation({"manifest":m}, state, "arm", None)}), {"score":[.25]})
+        m["inputs"] = {"object": binding.POSITION_SPEC}
+        with catalog.store(self.root, True) as db:
+            row, _ = catalog.register(db, dict(workspace="a", user="editor"), m, adapters.validated(m).release, None)
+        pair = {**self.pair, "scorer":{k:row[k] for k in ("id","version","digest")}}
+        scene = dict(objects=[dict(id="parcel", asset_id="cube")], assets={"cube":{"kind":"box"}})
+        for bad in (None, "missing"):
+            with self.assertRaises(ValueError):
+                binding.pin(self.root, "a", {**pair,"object_id":bad}, scene)
+        pinned = binding.pin(self.root, "a", {**pair,"object_id":"parcel"}, scene)["scorer"]
+        values = binding.observation(pinned, state, "arm", "parcel")
+        self.assertEqual(binding.prepare_pin(pinned)({"object":values}), {"score":[.5]})
 
     def test_trace_threshold_and_native_limits(self):
         plan = runtime.plan_run(self.root, self.body, workspace="a")

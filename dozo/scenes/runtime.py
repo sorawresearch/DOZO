@@ -357,6 +357,9 @@ def _launch(root,body,gpu_status,on_create,sealed_store,world_binding,capture_ca
              'state':'starting','stage':'Starting simulator','progress':0,
              'plan_digest':digest(plan),'created_at':now,'updated_at':now,'error':None,
              'demonstrations_sha256':None,'report_sha256':None}
+        if plan['mode']=='adapter':
+            job["adapter_versions"] = {role: {k: plan["adapter_pair"][role][k] for k in ("id", "version", "digest")}
+                                       for role in ("controller", "scorer")}
         if template:
             job["template_revision"] = template[0]
         if world_binding:
