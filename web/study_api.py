@@ -91,10 +91,15 @@ def _machines(handler, workspace, studies):
     """Registered machines a run of this workspace could go to, with each study's availability on each machine."""
     try:
         import compute_api
-        jobs = compute_api.jobs(handler.server.launch_root, compute_api.registry(handler.server).config)
-        per_study = {s["id"]: {m["id"]: m for m in compute_api.candidates(
-            handler.server, workspace, s["needs_gpu"], jobs, s.get("gpu_memory_gb"))} for s in studies}
-        machines = compute_api.candidates(handler.server, workspace, False, jobs)
+        snapshot = compute_api.placement_snapshot(handler.server)
+        machines = compute_api.placement_candidates(snapshot, workspace, False)
+        groups = {(False, None): {m["id"]: m for m in machines}}
+        per_study = {}
+        for study in studies:
+            requirement = (study["needs_gpu"], study.get("gpu_memory_gb"))
+            if requirement not in groups:
+                groups[requirement] = {m["id"]: m for m in compute_api.placement_candidates(snapshot, workspace, *requirement)}
+            per_study[study["id"]] = groups[requirement]
     except Exception:  # Compute is optional: without it every run stays on this host.
         return []
     return [{**{k: m[k] for k in ("id", "name", "kind", "gpus", "active", "max_jobs", "load", "availability", "gpu_memory")},

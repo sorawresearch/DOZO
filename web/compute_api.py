@@ -224,21 +224,27 @@ def in_night_window(config, now=None):
     return start <= hour < end if start < end else hour >= start or hour < end
 
 
-def candidates(server, workspace, needs_gpu, job_rows=None, gpu_memory_gb=None, now=None):
-    """Every registered machine, with whether a study run of this workspace can be placed on it now and why not.
-
-    `available` allows choosing the machine by name; `auto` also allows "any free machine". A machine kept
-    for manual use takes runs only when chosen by name. GPU memory is what the fullest-free GPU has left after
-    the machine's per-GPU reserve.
-    """
+def placement_snapshot(server, job_rows=None):
+    """One request's machine rules, samples and occupancy. Actual placement always takes a fresh snapshot."""
     reg = registry(server)
     hold, config = reg.hold()["on"], reg.config
     rows = job_rows if job_rows is not None else jobs(server.launch_root, config)
     active = Counter(j["machine"] for j in rows if j["state"] in ("queued", "running", "starting"))
+    machine_rows = [(m, reg.latest(m["id"])) for m in reg.machines()]
+    return hold, config, active, machine_rows
+
+
+def candidates(server, workspace, needs_gpu, job_rows=None, gpu_memory_gb=None, now=None):
+    return placement_candidates(placement_snapshot(server, job_rows), workspace, needs_gpu, gpu_memory_gb, now)
+
+
+def placement_candidates(snapshot, workspace, needs_gpu, gpu_memory_gb=None, now=None):
+    """Named and automatic placement eligibility for a study in this workspace."""
+    hold, config, active, machine_rows = snapshot
     window = config["night_window"]
     out = []
-    for m in reg.machines():
-        sample, rules = reg.latest(m["id"]), m["rules"]
+    for m, sample in machine_rows:
+        rules = m["rules"]
         gpus = (sample or {}).get("gpus") or []
         status = _status(sample, config, m["paused"])
         reserve = rules["keep_free_gb"] * 2**30

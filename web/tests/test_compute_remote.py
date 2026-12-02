@@ -345,6 +345,22 @@ Interrupted(server, key, None, identity, Path(work), sys.executable, interval=.1
     def place_gpu(self, need):
         return compute_api.place(self.research, "lab", {"needs_gpu": True, "gpu_memory_gb": need}, "auto")
 
+    def test_study_catalog_reads_machine_rules_once_and_submission_rechecks(self):
+        import study_api
+        from types import SimpleNamespace
+        reg = compute_api.registry(self.research)
+        studies = [{"id": f"fixture-{i}", "needs_gpu": bool(i % 2), "gpu_memory_gb": None} for i in range(8)]
+        with (patch.object(reg, "machines", wraps=reg.machines) as machines,
+              patch.object(reg, "hold", wraps=reg.hold) as hold):
+            view = study_api._machines(SimpleNamespace(server=self.research), "lab", studies)
+            self.assertEqual((machines.call_count, hold.call_count), (1, 1))
+        row = next(m for m in view if m["id"] == self.id)
+        self.assertEqual(set(row["studies"]), {s["id"] for s in studies})
+        self.assertTrue(row["studies"]["fixture-0"]["available"])
+        reg.set_hold("operator", True)
+        with self.assertRaisesRegex(ValueError, "held"):
+            compute_api.place(self.research, "lab", {"needs_gpu": False}, self.id)
+
     def test_gpu_memory_reserve_and_availability_rules(self):
         # The sample reports one 24 GB GPU with 14.7 GB in use, so about 8.7 GiB is free.
         with self.assertRaisesRegex(ValueError, "No registered machine"):
