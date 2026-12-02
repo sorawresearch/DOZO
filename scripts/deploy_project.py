@@ -423,6 +423,11 @@ def activate(role, destination, staging=None, *, locked=False, prepare_component
                             destination_profile.parent.mkdir(parents=True, exist_ok=True)
                             atomic_copy(initial_profile, destination_profile)
                             destination_profile.chmod(0o600)
+                    if role == "jetson" and "bin/build-camera-probe" in managed:
+                        capture_inputs = ("src/camera_probe.cpp", "src/camera_products.h", "bin/build-camera-probe")
+                        if (not (candidate / "bin/camera-probe").is_file() or
+                                any(previous.get(key) != managed.get(key) for key in capture_inputs)):
+                            subprocess.run([sys.executable, candidate / "bin/build-camera-probe"], check=True)
                     if role == "simulation":
                         if prepare_components:
                             prepare_components(candidate, root)
