@@ -1,4 +1,5 @@
 """Frame-aligned RGB and measured actions from pinned simulation or workcell demonstrations."""
+from collections import OrderedDict
 import hashlib
 import json
 import math
@@ -51,6 +52,16 @@ def _read_frame(raw, shape, fortran, index, chunk_bytes):
     return Image.fromarray(pixels.reshape((height, width, channels), order="F"))
 
 
+def _consume_bytes(stream, count, chunk_bytes, output=None):
+    while count:
+        data = stream.read(min(count, chunk_bytes))
+        if not data:
+            raise ValueError("Truncated RGB frame in the pinned recording.")
+        if output is not None:
+            output.write(data)
+        count -= len(data)
+
+
 class SceneDemonstrations:
     def __init__(self, config, directory):
         source = config["scene_input"]
@@ -72,6 +83,13 @@ class SceneDemonstrations:
         self.keys = {"train": [], "validation": []}
         self.actions, self.hashes, self.manifest = {}, {}, []
         self._cached = None
+        self._selected = {}
+        self._indices = OrderedDict()
+        self._index_bytes = 0
+        self._pid = os.getpid()
+        self._budget = config.get("scene_frame_cache_bytes", 0)
+        if type(self._budget) is not int or self._budget < 0:
+            raise ValueError("scene_frame_cache_bytes must be a nonnegative integer.")
         self._reader_settings = research_config().api
         training_actions, seen_bytes = [], set()
         native_sources = {row.get("source_key", row["run_id"]): row for row in source.get("sources", [])}
@@ -113,6 +131,7 @@ class SceneDemonstrations:
             if type(count) is not int or count < 1:
                 raise ValueError("Select a positive number of scene frames per episode")
             selected = np.linspace(0, shape[0] - 1, min(count, shape[0]), dtype=int).tolist()
+            self._selected[filename] = selected
             for i in selected:
                 key = ("scene_motion", identity, i)
                 self.keys[split].append(key)
@@ -141,43 +160,97 @@ class SceneDemonstrations:
     def samples(self, split):
         return self.keys[split].copy()
 
+    def _load_frames(self, filename, identity):
+        # Anonymous scratch files belong to this worker; a crash or close releases them.
+        chunk = self._reader_settings.stream_chunk_bytes
+        if self._cached is not None:
+            self._cached[1].close()
+            self._cached = None
+        with verified_copy(self.directory / filename, self.hashes[filename], self._reader_settings) as snapshot:
+            with ZipFile(snapshot) as archive, archive.open("rgb.npy") as rgb:
+                shape, fortran, _ = _rgb_header(rgb)
+                frame_bytes = math.prod(shape[1:])
+                frames = self._selected[filename]
+                needed = len(frames) * frame_bytes
+                if needed > self._budget:
+                    raw = TemporaryFile()
+                    try:
+                        shutil.copyfileobj(rgb, raw, chunk)
+                        raw.flush()
+                    except BaseException:
+                        raw.close()
+                        raise
+                    self._cached = identity, raw, shape, fortran
+                    return
+                while self._indices and (self._index_bytes + needed > self._budget or len(self._indices) >= 32):
+                    self._drop_index(next(iter(self._indices)))
+                indexed = TemporaryFile()
+                try:
+                    offsets = {}
+                    if fortran:
+                        with TemporaryFile() as raw:
+                            shutil.copyfileobj(rgb, raw, chunk)
+                            raw.flush()
+                            for frame in frames:
+                                offsets[frame] = indexed.tell()
+                                indexed.write(_read_frame(raw, shape, True, frame, chunk).tobytes())
+                    else:
+                        position = 0
+                        for frame in frames:
+                            start = frame * frame_bytes
+                            _consume_bytes(rgb, start - position, chunk)
+                            offsets[frame] = indexed.tell()
+                            _consume_bytes(rgb, frame_bytes, chunk, indexed)
+                            position = start + frame_bytes
+                    indexed.flush()
+                    self._indices[filename] = identity, indexed, shape, offsets, needed
+                    self._index_bytes += needed
+                except BaseException:
+                    indexed.close()
+                    raise
+
+    def _drop_index(self, filename):
+        _, stream, _, _, size = self._indices.pop(filename)
+        stream.close()
+        self._index_bytes -= size
+
     def read(self, key):
+        from PIL import Image
         action = self.actions[key]
         filename = f"episodes/{key[1]}.npz"
-        path = self.directory / filename
-        identity = (os.getpid(), filename, _file_identity(path))
-        if self._cached is None or self._cached[0] != identity:
+        if self._pid != os.getpid():
             self.close()
+            self._pid = os.getpid()
+        identity = (filename, _file_identity(self.directory / filename))
+        if filename in self._indices and self._indices[filename][0] != identity:
+            self._drop_index(filename)
+        if filename not in self._indices and (self._cached is None or self._cached[0] != identity):
             try:
-                with verified_copy(path, self.hashes[filename], self._reader_settings) as snapshot:
-                    with ZipFile(snapshot) as archive, archive.open("rgb.npy") as rgb:
-                        shape, fortran, _ = _rgb_header(rgb)
-                        raw = TemporaryFile()
-                        try:
-                            shutil.copyfileobj(rgb, raw, self._reader_settings.stream_chunk_bytes)
-                            raw.flush()
-                        except BaseException:
-                            raw.close()
-                            raise
+                self._load_frames(filename, identity)
             except IntegrityError as exc:
                 raise ValueError("Scene recording changed during the experiment.") from exc
-            self._cached = identity, raw, shape, fortran
-
-        _, raw, shape, fortran = self._cached
-        image = _read_frame(raw, shape, fortran, key[2], self._reader_settings.stream_chunk_bytes)
+        if filename in self._indices:
+            _, stream, shape, offsets, _ = self._indices[filename]
+            self._indices.move_to_end(filename)
+            data = os.pread(stream.fileno(), math.prod(shape[1:]), offsets[key[2]])
+            image = Image.frombytes("RGB", (shape[2], shape[1]), data)
+        else:
+            _, raw, shape, fortran = self._cached
+            image = _read_frame(raw, shape, fortran, key[2], self._reader_settings.stream_chunk_bytes)
         return image, action.copy(), self.instructions[key[0]]
 
     def close(self):
         if getattr(self, "_cached", None) is not None:
             self._cached[1].close()
             self._cached = None
+        while getattr(self, "_indices", None):
+            self._drop_index(next(iter(self._indices)))
 
     def __del__(self):
         self.close()
 
     def __getstate__(self):
-        # A spawned loader opens its own verified temporary file on first use.
-        return {**self.__dict__, "_cached": None}
+        return {**self.__dict__, "_cached": None, "_indices": OrderedDict(), "_index_bytes": 0}
 
     def verify_sources(self):
         if file_hash(self.manifest_path) != self.expected_manifest or any(

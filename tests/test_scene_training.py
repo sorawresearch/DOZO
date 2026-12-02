@@ -13,6 +13,13 @@ from dozo.scenes.action_schema import ACTION_SCHEMA
 from dozo.scenes.tasks import SweepLeftReturn
 
 
+def _read_in_worker(reader, keys):
+    try:
+        return [reader.read(key)[0].tobytes() for key in keys]
+    finally:
+        reader.close()
+
+
 class SceneTrainingTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -136,6 +143,35 @@ class SceneTrainingTest(unittest.TestCase):
         (self.inputs / "episodes" / (cached[1]+".npz")).write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "changed"):
             ds.read(cached)
+
+    def test_selected_frame_disk_budget_and_spawned_reader(self):
+        from concurrent.futures import ProcessPoolExecutor
+        import multiprocessing
+        from unittest.mock import patch
+        from dozo.robot_learning.datasets import scene_demonstrations as module
+        cfg = {**catalog()[1]["openvla-scene-lora"], "scene_input": pin_scene_recording(self.root, self.run_id, self.inputs)}
+        per_episode = 4 * 6 * 8 * 3
+        # Three selected validation frames and four training frames fit simultaneously.
+        cfg["scene_frame_cache_bytes"] = 2 * per_episode
+        ds = openvla_dataset(cfg, self.job)
+        self.addCleanup(ds.close)
+        keys = [ds.samples(part)[0] for part in ("train", "validation", "train", "validation")]
+        with patch.object(module, "verified_copy", wraps=module.verified_copy) as checked:
+            expected = [ds.read(k)[0].tobytes() for k in keys]
+            self.assertEqual(checked.call_count, 2)
+        with ProcessPoolExecutor(2, mp_context=multiprocessing.get_context("spawn")) as workers:
+            futures = [workers.submit(_read_in_worker, ds, keys) for _ in range(2)]
+            self.assertEqual([f.result() for f in futures], [expected, expected])
+        files = [value[1] for value in ds._indices.values()]
+        ds.close()
+        self.assertTrue(all(f.closed for f in files))
+        for limit, visits in [(per_episode, 4), (0, 4)]:
+            cfg["scene_frame_cache_bytes"] = limit
+            reader = openvla_dataset(cfg, self.job)
+            with patch.object(module, "verified_copy", wraps=module.verified_copy) as checked:
+                self.assertEqual(_read_in_worker(reader, keys), expected)
+                self.assertEqual(checked.call_count, visits)
+                self.assertLessEqual(reader._index_bytes, limit)
 
     def test_training_rejects_labels_that_disagree_with_the_trace_digest(self):
         self.manifest["episodes"][0]["action_sha256"] = "0" * 64
