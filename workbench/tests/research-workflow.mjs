@@ -215,7 +215,7 @@ try {
   // Shorten only this disposable browser's polling interval so a real concurrent
   // save arrives while the first operator has a draft open.
   const quickPoll = route => route.fulfill({json:{...settings, ui:{...settings.ui, detail_poll_ms:350}}});
-  await page.route("**/api/research/config", quickPoll);
+  await page.route("**/api/research/workspace-defaults", quickPoll);
   await page.goto(origin + "/workbench/#runs");
   await page.getByRole("link", {name:"Augmentation",exact:true}).click();
   await choose(page.getByRole("combobox", {name:"Dataset version"}), versionId);
@@ -263,7 +263,7 @@ try {
   } finally {
     await second.close();
   }
-  await page.unroute("**/api/research/config",quickPoll);
+  await page.unroute("**/api/research/workspace-defaults",quickPoll);
   assert.equal(recipe.training.applied, false);
   assert.match(recipe.training.reason, /Scene Studio/);
   await page.getByText(recipe.training.reason, { exact: true }).waitFor();
@@ -519,7 +519,7 @@ try {
 
   // An older open form must surface a server conflict, even if its controls
   // display a plausible set of limits. The persisted queue must stay unchanged.
-  await page.route("**/api/research/config", (route) =>
+  await page.route("**/api/research/workspace-defaults", (route) =>
     route.fulfill({
       json: {
         ...settings,
@@ -551,7 +551,7 @@ try {
       .length,
     2,
   );
-  await page.unroute("**/api/research/config");
+  await page.unroute("**/api/research/workspace-defaults");
   await page.goto(origin + "/workbench/?version=" + versionId + "#data");
   await detail.getByRole("button",{name:"Version details"}).click();
   await page.getByRole("dialog").getByRole("button",{name:"New version"}).click();

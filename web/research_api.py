@@ -17,6 +17,8 @@ from dozo.data.annotations import MAX_PARAPHRASES, TRANSFORMS, annotation_schema
 from dozo.data.native import open_native
 from dozo.data.store import StaleWrite
 from dozo.core.research_config import ArchivedConfigError, ConfigChanged, ConfigError, archived_config, research_config, save_research_defaults
+from dozo.core.workspace_settings import WorkspaceSettings
+from dozo.core.research_config import WORKSPACE_TRAINING, workspace_training
 from dozo.training import gpu_devices, numerical_cuda
 from dozo.training import RECIPES, TrainingQueue
 from dozo.training import checkpoints, vla_runs
@@ -28,6 +30,7 @@ from workbench_native import cli_folder, directory, regular
 from workbench_runs import RECORD_ID, current_job, library, record, trash_ids
 
 DATA = "/api/data/versions"
+DEFAULTS = "/api/research/workspace-defaults"
 JOBS = "/api/training/jobs"
 ID = r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,150}"
 CAMERAS = ("cam_high", "cam_left_wrist", "cam_right_wrist")
@@ -40,6 +43,8 @@ VERSION_NOTE = ("Previews render in your browser. Saving a recipe stores its set
 
 def write_action(path, method="POST"):
     if method == "PUT":
+        if path == DEFAULTS:
+            return "train"
         if re.fullmatch(rf"/api/training/checkpoints/{ID}", path):
             return "train"
         if path == "/api/research/config":
@@ -138,7 +143,25 @@ def send_snapshot(handler, stream, mime, chunk_bytes, filename=None):
         shutil.copyfileobj(stream, handler.wfile, chunk_bytes)
 
 
+def workspace_versions(handler):
+    ctx = getattr(handler, "resource_scope", None)
+    return WorkspaceSettings(handler.server.launch_root, ctx.workspace if ctx else "legacy")
+
+
+def workspace_view(handler, config):
+    versions = workspace_versions(handler)
+    revision = versions.heads("training").get("defaults")
+    values = versions.get("training", revision) if revision else {}
+    view = config.public()
+    site_defaults = {k: view["training"][k] for k in WORKSPACE_TRAINING}
+    view["training"].update(values)
+    return dict(view, workspace_revision=revision, overrides=values, site_defaults=site_defaults,
+                operator=research_can_edit(handler))
+
+
 def get_research(handler, path, config):
+    if path == DEFAULTS:
+        return handler.json_reply(200, workspace_view(handler, config))
     if path == "/api/research/config":
         return handler.json_reply(200, config.public())
     if path == "/api/research/settings":
@@ -382,6 +405,12 @@ def post_research(handler, path, config):
     root = handler.server.launch_root
     body = read_body(handler, config.api.max_body_bytes)
     dependencies(handler, path, body)
+    if path == DEFAULTS:
+        if set(body) != {"expected", "overrides"}:
+            raise ValueError("Supply workspace overrides and the previously loaded revision.")
+        workspace_training(config, body["overrides"])
+        workspace_versions(handler).save("training", "defaults", body["overrides"], body["expected"])
+        return handler.json_reply(200, workspace_view(handler, config))
     if path == "/api/research/config":
         return handler.json_reply(200, save_research_defaults(expected, body).public())
     checkpoint = re.fullmatch(rf"/api/training/checkpoints/({ID})", path)

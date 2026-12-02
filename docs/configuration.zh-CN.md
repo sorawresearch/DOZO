@@ -175,3 +175,5 @@ Spatial 页面读取 Jetson 的归档。Simulation Computer 面板读取 研究�
 ### 工作区仿真任务模板
 
 从 Simulation 打开 Scene Studio，摆放资产、保存场景，再选择引擎和运行模式。在 **Save as a workspace task template** 中为组合命名。物理预览可以选择一个动态盒子，以米为单位设定最终世界坐标 X、Y 或 Z 的合格区间。演示、对照和策略测试可选择已注册的任务与机器人。回到 Simulation 即可启动已保存的任务。同名保存会创建新版本。历史运行中的 **Repeat original template revision** 会复用原场景、实验设置和目标。内置抓取和相机示例位于 **Built-in example tasks**。
+
+在 Settings → Research defaults 中，工作区编辑者可以指定数值训练配方、轮数、训练和微调学习率。留空的字段继承站点值。并发修改导致版本过期时，需重新载入。站点上限仍然生效，其他工作区和已有任务保留各自设置。

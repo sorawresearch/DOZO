@@ -18,7 +18,7 @@ try {
     if (/^https?:/.test(req.url())) requestOrigins.add(new URL(req.url()).origin);
   });
   page.on("response", response => {if (new URL(response.url()).pathname === "/api/data/versions") versions.push(response.status());});
-  const settingsRead = page.waitForResponse(r => r.url().endsWith("/api/research/config") && r.ok());
+  const settingsRead = page.waitForResponse(r => r.url().endsWith("/api/research/workspace-defaults") && r.ok());
   const first = page.waitForResponse(r => r.url().endsWith("/api/data/versions") && r.status()===200);
   await page.goto(base + "/workbench/#data");
   await (await first).finished();

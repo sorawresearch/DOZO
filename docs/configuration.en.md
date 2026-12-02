@@ -175,3 +175,5 @@ In `configs/model_arena/matrix.json`, `local_snapshot_seconds` (default 30) and 
 ### Workspace simulation templates
 
 In Simulation, open Scene Studio, place the assets, save the scene and choose the engine and run mode. Under **Save as a workspace task template**, name the composition. A physics preview can score the final world X, Y or Z coordinate of a chosen dynamic box against a range in metres. Demonstrations, controls and policy tests use their registered task and robot. Launch the saved task from Simulation. Saving the same name creates a revision. **Repeat original template revision** reuses the archived scene, experiment settings and goal. The built-in grasp and camera examples remain available under **Built-in example tasks**.
+
+Under Settings → Research defaults, workspace editors can set the numerical training recipe, epochs and learning rates for training and fine-tuning. Empty fields inherit the site values. A stale edit is rejected. Site maxima still apply. Other workspaces and existing jobs keep their own settings.

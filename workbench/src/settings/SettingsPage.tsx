@@ -1,3 +1,4 @@
+import { WorkspaceDefaults } from "./WorkspaceDefaults";
 import { DeviceParticipationSettings, useDeviceSelectionDraft } from "../hardware/DeviceParticipationSettings";
 import { readJson, unavailableRead } from "../access/api";
 import { useMonitorReading, useMonitorReadStatus } from "../spatial/workcellReadings";
@@ -175,6 +176,8 @@ export default function SettingsPage({ close, keepEditing, initialSection }: { i
           </Row>)}
         </fieldset>}
         {section === "research" && <>
+          <WorkspaceDefaults />
+          <h3>Site defaults</h3>
           <p className="label settings-scope">Shared by both workbenches. New experiments record the saved revision.</p>
           {loadError && <Banner tone="warn" action={<button className="btn sm" onClick={() => retry((v) => v + 1)}>Retry</button>}>{snapshot ? "Showing the last verified defaults. " : ""}{loadError}</Banner>}
           {!snapshot && loading && <p role="status">Loading shared defaults…</p>}

@@ -214,6 +214,13 @@ class TrainingQueue:
                 request_scope=None, owns_legacy_job=None):
         from dozo.data import DatasetStore
         settings = self.config.training
+        if request_scope:
+            from dozo.core.workspace_settings import WorkspaceSettings
+            from dozo.core.research_config import workspace_training
+            versions = WorkspaceSettings(self.root, request_scope[0])
+            revision = versions.heads("training").get("defaults")
+            if revision:
+                settings = workspace_training(self.config, versions.get("training", revision))
         if epochs is _UNSET:
             epochs = settings.default_epochs
         if learning_rate is _UNSET:
