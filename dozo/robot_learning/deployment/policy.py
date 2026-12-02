@@ -7,6 +7,12 @@ from dozo.robot_learning.registry import implementation, policy_spec
 
 def load_policy(config, run, *, physical=False):
     spec = policy_spec(config, "deploy" if physical else "decide")
+    source = config.get("scene_input") or {}
+    if source.get("task_id"):
+        from dozo.scenes.tasks import execution_contract
+        contract = execution_contract(spec, source["task_id"])
+        if source["task_id"] not in contract["tasks"] or (physical and not contract["station"]):
+            raise ValueError("The checkpoint task is unavailable in the selected policy runtime.")
     decide = implementation(spec).load_policy(run)
     if not callable(decide):
         raise ValueError("The policy loader must return a callable decision function")

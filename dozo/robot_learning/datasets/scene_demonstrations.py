@@ -1,6 +1,11 @@
-"""Frame-aligned demonstrations from one or more versioned DOZO simulation worlds."""
+"""Frame-aligned RGB and measured actions from pinned simulation or workcell demonstrations."""
 import hashlib
 import json
+import math
+import os
+import shutil
+from tempfile import TemporaryFile
+from zipfile import ZipFile
 from pathlib import Path
 import re
 
@@ -9,7 +14,41 @@ import numpy as np
 from dozo.scenes.action_schema import ACTION_SCHEMA
 from dozo.scenes.tasks import recorded_task
 
-from dozo.data.integrity import file_hash
+from dozo.core.research_config import research_config
+from dozo.data.integrity import IntegrityError, file_hash, verified_copy
+from dozo.data.native import open_native
+
+
+def _rgb_header(stream):
+    version = np.lib.format.read_magic(stream)
+    if version == (1, 0):
+        return np.lib.format.read_array_header_1_0(stream)
+    if version in ((2, 0), (3, 0)):
+        return np.lib.format.read_array_header_2_0(stream)
+    raise ValueError("Unsupported NumPy RGB array encoding.")
+
+
+def _file_identity(path):
+    stat = path.lstat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def _read_frame(raw, shape, fortran, index, chunk_bytes):
+    from PIL import Image
+    length, height, width, channels = shape
+    size = height * width * channels
+    if not fortran:
+        return Image.frombytes("RGB", (width, height), os.pread(raw.fileno(), size, index * size))
+
+    # In Fortran order, the same frame occurs every T bytes in the flattened payload.
+    # Gather it in bounded windows without mapping a potentially huge legacy episode.
+    pixels = np.empty(size, dtype=np.uint8)
+    per_window = max(1, chunk_bytes // length)
+    for first in range(0, size, per_window):
+        count = min(size - first, per_window)
+        block = os.pread(raw.fileno(), (count - 1) * length + 1, first * length + index)
+        pixels[first:first+count] = np.frombuffer(block, dtype=np.uint8)[::length]
+    return Image.fromarray(pixels.reshape((height, width, channels), order="F"))
 
 
 class SceneDemonstrations:
@@ -18,9 +57,11 @@ class SceneDemonstrations:
         self.directory = Path(directory)
         self.manifest_path = self.directory / "demonstrations.json"
         self.expected_manifest = source["manifest_sha256"]
-        if self.manifest_path.is_symlink() or file_hash(self.manifest_path) != self.expected_manifest:
+        with open_native(self.manifest_path) as stream:
+            raw_manifest = stream.read()
+        if hashlib.sha256(raw_manifest).hexdigest() != self.expected_manifest:
             raise ValueError("Scene demonstration manifest differs from the pinned recording")
-        manifest = json.loads(self.manifest_path.read_bytes())
+        manifest = json.loads(raw_manifest)
         if (manifest["scene_id"] != source["scene_id"] or
                 manifest["scene_revision"] != source["scene_revision"] or manifest["action_schema"] != ACTION_SCHEMA):
             raise ValueError("Recording refers to a different scene or action coordinate system")
@@ -29,9 +70,11 @@ class SceneDemonstrations:
             raise ValueError("Training task differs from the pinned demonstration task.")
         self.instructions = {"scene_motion": task.instruction}
         self.keys = {"train": [], "validation": []}
-        self.frames, self.hashes, self.manifest = {}, {}, []
+        self.actions, self.hashes, self.manifest = {}, {}, []
+        self._cached = None
+        self._reader_settings = research_config().api
         training_actions, seen_bytes = [], set()
-        native_sources = {row["run_id"]: row for row in source.get("sources", [])}
+        native_sources = {row.get("source_key", row["run_id"]): row for row in source.get("sources", [])}
         if native_sources and manifest.get("sources") != source["sources"]:
             raise ValueError("The world source lineage differs from the pinned training configuration.")
         for episode in manifest["episodes"]:
@@ -41,17 +84,23 @@ class SceneDemonstrations:
                 raise ValueError("Invalid or duplicate scene episode")
             path = self.directory / filename
             checksum = episode["sha256"]
-            if (path.is_symlink() or not path.resolve().is_relative_to(self.directory.resolve()) or
-                    file_hash(path) != checksum or checksum in seen_bytes):
-                raise ValueError("Scene episode is duplicated or its bytes have changed")
+            if path.is_symlink() or not path.resolve().is_relative_to(self.directory.resolve()) or checksum in seen_bytes:
+                raise ValueError("Invalid or duplicate scene recording bytes.")
             seen_bytes.add(checksum)
             self.hashes[filename] = checksum
-            with np.load(path, allow_pickle=False) as data:
-                rgb, action = data["rgb"], data["action"]
-            # The simulator renders the upright pre-command camera and measures the
-            # subsequent world-frame TCP displacement. Keep the paired time index.
-            if (rgb.ndim != 4 or rgb.dtype != np.uint8 or rgb.shape[-1] != 3 or min(rgb.shape[:3]) < 1 or
-                    len(rgb) != episode["frames"] or action.shape != (len(rgb), 7) or
+            try:
+                with verified_copy(path, checksum, self._reader_settings) as snapshot:
+                    with ZipFile(snapshot) as archive:
+                        with archive.open("rgb.npy") as rgb:
+                            shape, _, dtype = _rgb_header(rgb)
+                            if archive.getinfo("rgb.npy").file_size != rgb.tell() + math.prod(shape) * dtype.itemsize:
+                                raise ValueError("RGB array size differs from the recorded shape.")
+                        with archive.open("action.npy") as labels:
+                            action = np.lib.format.read_array(labels, allow_pickle=False)
+            except IntegrityError as exc:
+                raise ValueError("Scene episode bytes differ from the pinned recording.") from exc
+            if (len(shape) != 4 or dtype != np.uint8 or shape[-1] != 3 or min(shape[:3]) < 1 or
+                    shape[0] != episode["frames"] or action.shape != (shape[0], 7) or
                     not np.isfinite(action).all() or not np.isin(action[:, 6], [-1, 1]).all()):
                 raise ValueError("Expected upright uint8 RGB [T,H,W,3] and finite world-frame actions [T,7]")
             if "action_sha256" in episode:
@@ -63,11 +112,11 @@ class SceneDemonstrations:
             count = config[f"{split}_frames_per_episode"]
             if type(count) is not int or count < 1:
                 raise ValueError("Select a positive number of scene frames per episode")
-            selected = np.linspace(0, len(rgb) - 1, min(count, len(rgb)), dtype=int).tolist()
+            selected = np.linspace(0, shape[0] - 1, min(count, shape[0]), dtype=int).tolist()
             for i in selected:
                 key = ("scene_motion", identity, i)
                 self.keys[split].append(key)
-                self.frames[key] = (rgb[i].copy(), action[i].astype(np.float64))
+                self.actions[key] = action[i].astype(np.float64)
             lineage = source
             if native_sources:
                 lineage = native_sources.get(episode.get("source_run_id"))
@@ -76,8 +125,8 @@ class SceneDemonstrations:
                 lineage = {**lineage, "native_episode": episode["native_episode"], "native_split": episode["native_split"],
                            "split_scope": source["split_scope"]}
             self.manifest.append({**lineage, "episode": identity, "split": split, "file": filename, "sha256": checksum,
-                                  "task": "scene_motion", "instruction": task.instruction, "task_id": task.id, "length": len(rgb),
-                                  "frames": selected, "rgb_shape": list(rgb.shape), "action_shape": list(action.shape),
+                                  "task": "scene_motion", "instruction": task.instruction, "task_id": task.id, "length": shape[0],
+                                  "frames": selected, "rgb_shape": list(shape), "action_shape": list(action.shape),
                                   "action_schema": ACTION_SCHEMA})
         if not all(self.keys.values()):
             raise ValueError("Scene recordings need separate training and validation episodes")
@@ -93,9 +142,42 @@ class SceneDemonstrations:
         return self.keys[split].copy()
 
     def read(self, key):
-        from PIL import Image
-        pixels, action = self.frames[key]
-        return Image.fromarray(pixels), action, self.instructions[key[0]]
+        action = self.actions[key]
+        filename = f"episodes/{key[1]}.npz"
+        path = self.directory / filename
+        identity = (os.getpid(), filename, _file_identity(path))
+        if self._cached is None or self._cached[0] != identity:
+            self.close()
+            try:
+                with verified_copy(path, self.hashes[filename], self._reader_settings) as snapshot:
+                    with ZipFile(snapshot) as archive, archive.open("rgb.npy") as rgb:
+                        shape, fortran, _ = _rgb_header(rgb)
+                        raw = TemporaryFile()
+                        try:
+                            shutil.copyfileobj(rgb, raw, self._reader_settings.stream_chunk_bytes)
+                            raw.flush()
+                        except BaseException:
+                            raw.close()
+                            raise
+            except IntegrityError as exc:
+                raise ValueError("Scene recording changed during the experiment.") from exc
+            self._cached = identity, raw, shape, fortran
+
+        _, raw, shape, fortran = self._cached
+        image = _read_frame(raw, shape, fortran, key[2], self._reader_settings.stream_chunk_bytes)
+        return image, action.copy(), self.instructions[key[0]]
+
+    def close(self):
+        if getattr(self, "_cached", None) is not None:
+            self._cached[1].close()
+            self._cached = None
+
+    def __del__(self):
+        self.close()
+
+    def __getstate__(self):
+        # A spawned loader opens its own verified temporary file on first use.
+        return {**self.__dict__, "_cached": None}
 
     def verify_sources(self):
         if file_hash(self.manifest_path) != self.expected_manifest or any(

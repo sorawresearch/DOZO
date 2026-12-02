@@ -20,6 +20,7 @@ from dozo.scenes.action_schema import ACTION_SCHEMA
 from dozo.scenes.tasks import GraspYellowCube, configured_task, recorded_task
 from dozo.core.research_config import ConfigChanged
 from dozo.simulation.protocols import digest
+from dozo.training import gpu_devices
 from dozo.training.vla_runs import file_digest, locked, read, write
 
 RUN_ID = re.compile(r'scene-run-[0-9a-f]{32}')
@@ -149,7 +150,7 @@ def list_runs(root, include=None):
 
 def plan_run(root,body,source=CONFIG):
     from dozo.scenes import SceneStore
-    if not isinstance(body,dict) or not {'scene_id','engine','mode'} <= set(body) <= {'scene_id','engine','mode','robot_id','checkpoint_id','checkpoint_digest','task_id','target_id'}:
+    if not isinstance(body,dict) or not {'scene_id','engine','mode'} <= set(body) <= {'scene_id','engine','mode','robot_id','checkpoint_id','checkpoint_digest','task_id','target_id','station_budget'}:
         raise ValueError('Choose a saved scene, native engine and run mode')
     if body['engine'] not in ('isaac','mujoco') or body['mode'] not in ('preview','demonstrate','policy','control'):
         raise ValueError('Unknown native engine or mode')
@@ -228,6 +229,22 @@ def plan_run(root,body,source=CONFIG):
     if target_id is not None:
         from .grasp_evidence import configure
         configure(settings, grasp, body['engine'])
+    if 'station_budget' in body:
+        if body['station_budget'] is not True or body['mode'] != 'policy':
+            raise ValueError("Station budgets require a policy evaluation.")
+        from dozo.hardware.deployment.transfer import profile
+        limits = profile()
+        settings["station_budget"] = limits
+        policy = settings["policy"]
+        for key in ("max_translation_m", "max_rotation_rad", "max_joint_step_rad"):
+            policy[key] = min(policy[key], limits[key])
+        policy["steps"] = min(policy["steps"], limits["max_steps"])
+        policy["response_timeout_s"] = min(policy["response_timeout_s"], limits["max_observation_age_s"], limits["model_timeout_s"])
+        # Each control interval must include the commissioned minimum motion duration.
+        settings["fps"] = max((hz for hz in range(1, settings["fps"] + 1)
+                               if settings["physics_hz"] % hz == 0 and 1 / hz >= limits["min_motion_time_s"]), default=0)
+        if not settings["fps"]:
+            raise ValueError("The configured physics clock cannot represent the station motion interval.")
     if body['mode']=='policy':
         policy = settings['policy']
         if (type(policy['steps']) is not int or not 1 <= policy['steps'] <= 256 or
@@ -240,7 +257,20 @@ def plan_run(root,body,source=CONFIG):
             'settings':settings,'grasp':grasp,'usd_files':files, **({'target_id':target_id} if target_id is not None else {})}
 
 
-def launch(root,body,gpu_status,*,on_create=None,sealed_store=None, world_binding=None,capture_camera=None):
+def launch(root,body,gpu_status,*,on_create=None,sealed_store=None, world_binding=None,capture_camera=None,
+           workspace="legacy", actor=None, development_store=None):
+    from dozo.core.submissions import submit
+    body = dict(body)
+    key = body.pop("request_id", None)
+    return submit(root, "scene-run-", workspace, actor, key, [body, world_binding, capture_camera, sealed_store is not None],
+                  lambda i: run_folder(root, i), status,
+                  lambda i: _launch(root, body, gpu_status, on_create, sealed_store, world_binding, capture_camera, i, development_store))
+
+
+def _launch(root,body,gpu_status,on_create,sealed_store,world_binding,capture_camera,identity,development_store=None):
+    choice = body.pop("matrix_cell", None)
+    if choice is not None and sealed_store is None:
+        raise ValueError("Matrix cells require a prospectively sealed world-bound run.")
     plan=plan_run(root,body)
     if world_binding:
         plan["world_binding"] = world_binding
@@ -248,12 +278,6 @@ def launch(root,body,gpu_status,*,on_create=None,sealed_store=None, world_bindin
             plan["capture_camera"] = capture_camera
     with ExitStack() as stack:
         (root/'logs').mkdir(parents=True,exist_ok=True)
-        gpu=stack.enter_context((root/'logs/simulation-gpu.lock').open('a'))
-        if locked(gpu):
-            raise ConfigChanged('The research GPU is reserved by another run')
-        health=gpu_status(refresh=True)
-        if not health['ready']:
-            raise ConfigChanged(health['message'])
         if plan['mode']=='policy':
             from dozo.scenes.policy_registry import pin
             from dozo.training import vla_runs
@@ -270,9 +294,36 @@ def launch(root,body,gpu_status,*,on_create=None,sealed_store=None, world_bindin
         if sealed_store is not None:
             from .sealed_evaluation import reserve, validate
             family = sealed_store.get(plan['world_binding']['family_id'])
+            if choice is not None:
+                from .evaluation_matrix import bind_cell
+                bind_cell(family, plan, choice)
             layout = validate(root, family, plan)
-            plan['sealed_evaluation'] = {'protocol': 'prospective-world-v1', 'layout_sha256': layout}
-        identity='scene-run-'+uuid.uuid4().hex
+            plan['sealed_evaluation'] = {'protocol': 'paired-world-v1' if choice is not None else 'prospective-world-v1', 'layout_sha256': layout}
+        # EGL device enumeration is driver-specific. Until it is mapped to a CUDA UUID,
+        # reserve the whole host for EGL; OSMesa explicitly renders on the CPU.
+        renderer = "isaac" if plan["engine"] == "isaac" else os.environ.get("MUJOCO_GL", "egl").lower()
+        cpu_render = plan["engine"] == "mujoco" and renderer == "osmesa"
+        requires_gpu = not cpu_render or plan["mode"] == "policy"
+        index = read(CONFIG_DIR / "simulation/workbench.json")["execution"]["gpu_index"]
+        cards = gpu_devices.inventory(refresh=True) if requires_gpu else []
+        card = next((c for c in cards if c["index"] == index), None)
+        if card and not card["ready"]:
+            raise ConfigChanged("The selected scene GPU is in use.")
+        uuids = None
+        if not requires_gpu:
+            uuids = []
+        elif card and (renderer == "isaac" or cpu_render):
+            uuids = [card["uuid"]]
+        gpu_fds = stack.enter_context(gpu_devices.reservation(root, uuids))
+        if requires_gpu:
+            health = gpu_status(refresh=True)
+            if not health["ready"]:
+                raise ConfigChanged(health["message"])
+        plan["resources"] = {"renderer": renderer, "policy_device": ("cuda" if plan["mode"] == "policy" else None),
+                             "gpu_uuids": uuids, "exclusive_host_gpu": uuids is None}
+        if card and plan["mode"] == "policy":
+            plan["policy_runtime"]["gpu_uuid"] = card["uuid"]
+        identity=identity or 'scene-run-'+uuid.uuid4().hex
         if on_create is not None:
             on_create(identity)
         folder=run_folder(root,identity)
@@ -295,22 +346,31 @@ def launch(root,body,gpu_status,*,on_create=None,sealed_store=None, world_bindin
             model=plan['checkpoint']
             job.update(checkpoint_id=model['id'],checkpoint_digest=model['digest'],metrics=None)
         if sealed_store is not None:
-            job['evaluation_protocol'] = 'prospective-world-v1'
+            job['evaluation_protocol'] = plan['sealed_evaluation']['protocol']
         write(folder/'job.json',job)
-        if sealed_store is not None:
+        if development_store is not None or sealed_store is not None:
             try:
-                reserve(sealed_store, family, plan, job)
+                if development_store is not None:
+                    family = development_store.get(world_binding["family_id"])
+                    event = {k:job[k] for k in ("scene_id","task_id","checkpoint_id","checkpoint_digest","engine","plan_digest")}
+                    event.update(run_id=identity, world_id=world_binding["world_id"])
+                    development_store.bind(family["id"], "development_started", event, family["revision"])
+                else:
+                    reserve(sealed_store, family, plan, job)
             except Exception as exc:
                 job.update(state='failed', stage='Reservation rejected', updated_at=time.time(), error=str(exc))
                 write(folder/'job.json',job)
                 raise
         output=stack.enter_context((folder/'runtime.log').open('ab'))
+        fds = (*gpu_fds, owner.fileno())
+        env = {**os.environ, 'DOZO_SCENE_RUN_ID': identity}
+        if renderer == "isaac" and uuids:
+            env["DOZO_GPU_UUID"] = uuids[0]
         try:
             child=subprocess.Popen([sys.executable,'-m','dozo.scenes.process_guard',str(root),identity,
-                                    str(gpu.fileno()),str(owner.fileno())],
+                                    *map(str, fds)],
                                    cwd=PACKAGE,stdout=output,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,
-                                   start_new_session=True,pass_fds=(gpu.fileno(),owner.fileno()),
-                                   env={**os.environ,'DOZO_SCENE_RUN_ID':identity})
+                                   start_new_session=True,pass_fds=fds, env=env)
         except OSError as e:
             job.update(state='failed',stage='Failed',updated_at=time.time(),error=str(e))
             write(folder/'job.json',job)
@@ -463,6 +523,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root',type=Path)
     parser.add_argument('id')
-    parser.add_argument('--leases',nargs=2,type=int,required=True)
+    parser.add_argument('--leases',nargs='+',type=int,required=True)
     args=parser.parse_args()
     worker(args.root,args.id,tuple(args.leases))

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 from contextlib import ExitStack
-import fcntl
 import subprocess
 import multiprocessing
 import os
@@ -89,30 +88,29 @@ def cuda_reservation(queue, stack):
     pending = queue.pending_cuda()
     if not pending:
         return None
-    logs = queue.root / "logs"
-    logs.mkdir(exist_ok=True, parents=True)
-    lease = stack.enter_context((logs / "simulation-gpu.lock").open("a"))
-    try:
-        fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return None
+    from dozo.training import gpu_devices
     for candidate in pending:
         uid = candidate["gpu_uuid"]
-        probe = (lambda: numerical_cuda.device_status(uid)) if uid else None
-        if numerical_cuda.readiness(probe)["ready"]:
-            return lease, candidate["id"]
-    lease.close()
+        with ExitStack() as attempt:
+            try:
+                fds = attempt.enter_context(gpu_devices.reservation(queue.root, [uid] if uid else None))
+            except ConfigChanged:
+                continue
+            probe = (lambda: numerical_cuda.device_status(uid)) if uid else None
+            if numerical_cuda.readiness(probe)["ready"]:
+                stack.enter_context(attempt.pop_all())
+                return fds, candidate["id"]
     return None
 
 
-def run_cuda_claim(queue, owner, job, lease, should_stop):
+def run_cuda_claim(queue, owner, job, leases, should_stop):
     python, index = numerical_cuda.runtime()
     command = [python, "-m", "dozo.training.worker", "--root", str(queue.root),
                "--cuda-job", job["id"], "--owner", owner]
     # The child releases its CUDA context when it exits; it inherits the GPU
     # lock even if its supervisor dies. The queue still fences stale owners.
     env = {**os.environ, "PYTHONPATH": str(PACKAGE_ROOT), "CUDA_VISIBLE_DEVICES": job.get("gpu_uuid") or str(index)}
-    with subprocess.Popen(command, cwd=PACKAGE_ROOT, env=env, pass_fds=(lease.fileno(),)) as child:
+    with subprocess.Popen(command, cwd=PACKAGE_ROOT, env=env, pass_fds=leases) as child:
         while child.poll() is None:
             if should_stop and should_stop():
                 child.terminate()

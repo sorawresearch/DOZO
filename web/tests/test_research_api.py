@@ -118,13 +118,15 @@ class ResearchApiTests(unittest.TestCase):
             self.assertEqual(call("PUT", "http://" + host, before.revision)[0], 409)
             self.assertEqual(self.request("/api/research/settings")[1]["config"], json.loads(raw))
 
-    def request(self, path, body=None, action=None, revision="current", vla_revision=None, method=None):
+    def request(self, path, body=None, action=None, revision="current", vla_revision=None, method=None, cookie=None):
         host = "127.0.0.1:" + str(self.server.server_port)
         headers = {"Origin": "http://" + host, "Content-Type": "application/json"}
         if action:
             headers["X-Workcell-Action"] = action
             if revision is not None:
                 headers["X-Dozo-Config"] = research_config().revision if revision == "current" else revision
+        if cookie:
+            headers["Cookie"] = cookie
         if vla_revision is not None:
             headers["X-Dozo-VLA-Config"] = vla_revision
         conn = HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
@@ -136,6 +138,115 @@ class ResearchApiTests(unittest.TestCase):
             return reply.status, json.loads(raw) if reply.getheader("Content-Type") == "application/json" else raw
         finally:
             conn.close()
+
+    def test_numerical_requests_are_scoped_and_recover_only_owned_legacy_jobs(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import contextmanager
+        from shutil import copytree
+        from accounts import Accounts
+        from resource_catalog import ResourceCatalog
+        from dozo.training import TrainingQueue
+
+        accounts = Accounts(self.root)
+        password = "local-test-account-passphrase"
+        accounts.bootstrap("admin", password)
+        self.server.accounts = accounts
+        self.server.gateway_role = "research"
+        self.server.allow_unauthenticated_fixture = False
+        catalog = ResourceCatalog(self.root, accounts)
+        for workspace in ("alpha", "beta"):
+            accounts.manage("admin", dict(action="create_workspace", id=workspace, name=workspace))
+        for user in ("alice", "bob"):
+            accounts.manage("admin", dict(action="create_account", user=user, password=password))
+
+        def login(user, workspace):
+            accounts.manage("admin", dict(action="grant_workspace", id=workspace, subject_type="user",
+                                          subject=user, role="editor"))
+            token = accounts.sign_in(user, password)["token"]
+            accounts.select_workspace(token, workspace)
+            return "dozo_session=" + token
+
+        alpha = login("alice", "alpha")
+        beta = login("alice", "beta")
+        teammate = login("bob", "alpha")
+        runs = self.root / "var/runs"
+        second = self.run_id.replace("0123456789ab", "9876543210ab")
+        copytree(runs / self.run_id, runs / second)
+
+        def dataset(workspace, cookie, run_id):
+            catalog.record("run", run_id, workspace, "alice")
+            status, result = self.request("/api/data/versions", {"name": "Dynamics", "run_ids": [run_id]},
+                                          "dataset", cookie=cookie)
+            self.assertEqual(status, 201, result)
+            return result["id"]
+
+        first_version = dataset("alpha", alpha, self.run_id)
+        second_version = dataset("beta", beta, second)
+        jobs = "/api/training/jobs"
+
+        def submit(cookie, version, key, *, epochs=1, expected=202):
+            status, response = self.request(jobs, dict(version_id=version, epochs=epochs, request_id=key),
+                                            "train", cookie=cookie)
+            self.assertEqual(status, expected, response)
+            if status == 202:
+                self.assertEqual(response["request_id"], key)
+                return response["id"]
+
+        key = "shared-browser-key"
+        committed, replay_waiting, release = threading.Event(), threading.Event(), threading.Event()
+        publish = ResourceCatalog.publishing
+        reconcile = ResourceCatalog.reconcile_publications
+
+        @contextmanager
+        def hold_grant(catalog, *args):
+            with publish(catalog, *args):
+                yield
+                committed.set()
+                self.assertTrue(release.wait(5))
+
+        def observe_replay(catalog, *args, **kwargs):
+            if kwargs.get("wait"):
+                replay_waiting.set()
+            return reconcile(catalog, *args, **kwargs)
+
+        with (patch.object(ResourceCatalog, "publishing", hold_grant),
+              patch.object(ResourceCatalog, "reconcile_publications", observe_replay),
+              ThreadPoolExecutor(max_workers=3) as clients):
+            creation = clients.submit(submit, alpha, first_version, key)
+            try:
+                self.assertTrue(committed.wait(5))
+                retries = [clients.submit(submit, alpha, first_version, key) for _ in range(2)]
+                self.assertTrue(replay_waiting.wait(5))
+            finally:
+                release.set()
+            first = creation.result()
+            self.assertEqual([retry.result() for retry in retries], [first, first])
+        second = submit(beta, second_version, key)
+        third = submit(teammate, first_version, key)
+        self.assertEqual(len({first, second, third}), 3)
+        self.assertEqual(submit(alpha, first_version, key), first)
+        self.assertEqual(submit(beta, second_version, key), second)
+        self.assertEqual(submit(teammate, first_version, key), third)
+        submit(alpha, first_version, key, epochs=2, expected=400)
+        self.assertEqual(self.request(jobs + "/" + first, cookie=beta)[0], 404)
+        self.assertEqual(self.request(jobs + "/" + first, cookie=alpha)[1]["request_id"], key)
+
+        queue = TrainingQueue(self.root)
+        old_key = "pre-upgrade-key"
+        previous_digest = hashlib.sha256(json.dumps(["alpha", old_key]).encode()).hexdigest()
+        old = queue.enqueue(first_version, epochs=1, request_id=previous_digest)["id"]
+        catalog.record("training", old, "alpha", "alice")
+        self.assertEqual(submit(alpha, first_version, old_key), old)
+        other_actor = submit(teammate, first_version, old_key)
+        other_workspace = submit(beta, second_version, old_key)
+        self.assertEqual(len({old, other_actor, other_workspace}), 3)
+        catalog.change("training", old, "archive", user="alice", workspace="alpha")
+        submit(alpha, first_version, old_key, expected=404)
+        orphan_key = "old-without-owner"
+        digest = hashlib.sha256(json.dumps(["alpha", orphan_key]).encode()).hexdigest()
+        unassigned = queue.enqueue(first_version, epochs=1, request_id=digest)["id"]
+        self.assertNotEqual(submit(alpha, first_version, orphan_key), unassigned)
+        self.assertEqual(len(queue.jobs()), 8)
 
     def test_registry_views_decouple_browsing_from_runtime_discovery(self):
         with (patch("dozo.training.gpu_devices.inventory", side_effect=AssertionError("GPU probe")),

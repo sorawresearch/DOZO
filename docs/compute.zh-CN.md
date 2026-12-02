@@ -81,9 +81,19 @@ Compute 页顶部的 **Hold new jobs** 会让所有已注册机器停止接收�
 2. 用装有方案所需依赖的解释器运行 agent，例如 `python3 dozo-agent.py --server https://lab.example --python /opt/venv/bin/python`。默认使用运行 agent 的解释器。
 3. 在 [Studies](/workbench/#studies) 中，**Run on** 提供 Simulation Computer、**Any free machine**（能接收该运行且最空闲的机器）以及每台已注册机器。不能接收该运行的机器会被禁用并注明原因：未上报、暂停接收新任务、未设置用于研究、不对该工作区开放、GPU 研究但机器没有 GPU、agent 版本过旧，或同时运行的任务数已满。
 
-agent 只运行 DOZO 研究注册表中的阶段。它下载网关指定的代码包（`dozo` 包、方案所在的包和 `configs/`，仅含 Python 与 JSON 文件）并校验 SHA-256，下载每个父运行的已固定文件并按摘要校验，然后以 `python -m <module> --phase … --out … --request …` 启动方案。`CUDA_VISIBLE_DEVICES` 设为可用显存最多的 GPU，CPU 研究则设为空。agent 每两秒发送一次日志和 `progress.json`。方案退出后，它上传写出的每个文件及其 SHA-256，网关再按本地运行的方式校验报告并固定文件。工作目录位于 `~/.cache/dozo-agent`，每次运行结束后删除。
+agent 只运行 DOZO 研究注册表中的阶段。它下载网关指定的代码包（`dozo` 包、方案所在的包和 `configs/`，仅含 Python 与 JSON 文件）并校验 SHA-256，下载每个父运行的已固定文件并按摘要校验，然后以 `python -m <module> --phase … --out … --request …` 启动方案。`CUDA_VISIBLE_DEVICES` 设为可用显存最多的 GPU，CPU 研究则设为空。agent 每两秒发送一次日志和 `progress.json`。方案退出后，它上传写出的每个文件及其 SHA-256，网关再按本地运行的方式校验报告并固定文件。agent 默认在 `~/.cache/dozo-agent` 保存代码与任务目录。
 
-**Cancel run** 在 agent 下一次上报时送达，agent 随即停止方案的进程组。机器超过 `job_silence_s` 秒未上报时，运行以 `supervisor_lost` 结束；仍在等待机器的运行在达到研究的总时长上限时结束。移除机器后，它上面的运行会在下一次上报时停止。
+0.3 版 agent 在 `--work/runs/<run-id>/delivery.json` 保存交付记录，包括文件摘要、大小、已确认文件和日志字节偏移。断线重连或 agent 重启后，使用相同网关和机器凭据补传结果。核验最终回执后，agent 先原子重命名结果目录，再删除文件。清理途中退出时，下次轮询会继续回收余下的文件。回执冲突或密钥被撤销时，原文件保留供操作员检查。先升级网关，再安装 0.3 agent。已有 0.2 agent 继续使用旧协议。
+
+`--outbox-bytes` 控制接受新任务的本地积压字节阈值，默认为 10 GiB。例如 `--outbox-bytes 2147483648` 表示 2 GiB。开始新任务前，agent 还会检查最多 1 GiB 的可用空间。超过阈值时，已经生成的结果仍可继续交付。分配磁盘时应同时考虑运行中任务的文件和待交付结果。
+
+对在线节点使用 **Cancel run**，agent 下次上报时会停止任务。0.3 节点断线后，运行显示为待对账，并保留任务名额。操作员在离线时显式取消会释放名额，并记录远端执行状态尚未确认。agent 在本机执行时限；若重启导致进程退出状态丢失，会记录中断并交付可恢复的文件。移除已注册的机器会关闭其活动任务名额。0.2 节点超过 `job_silence_s` 未上报时，运行仍以 `supervisor_lost` 结束。
+
+### 本机的 GPU 预约
+
+VLA 在申请设备前复制并校验选中的场景数据；发布作业前再次核对 GPU 编号、UUID 和配置。VLA 与数值训练按已选物理 UUID 预约，不同作业可使用互不重叠的卡。申请多张卡时要么一起取得，要么全部释放。仍使用旧整机 GPU 锁的工作进程继续互斥。训练界面的设备列表会显示已经预约、尚未出现在 GPU 遥测中的任务占用。
+
+能获取 GPU UUID 时，Isaac 容器锁定该物理卡。MuJoCo 的 EGL 设备序号与 CUDA 序号可能不同，因此 EGL 模式仍占用整机。研究服务明确选择软件渲染（`MUJOCO_GL=osmesa` 并安装 OSMesa）时，预览及示范可纯 CPU 执行；需要推理的策略仍预约其 GPU。实体工位的推理会话在开始时选择已配置的 GPU，遇到占用时返回提示。
 
 ## 设置
 

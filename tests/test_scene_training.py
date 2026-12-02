@@ -44,6 +44,49 @@ class SceneTrainingTest(unittest.TestCase):
         (self.source / "job.json").write_text(json.dumps(dict(id=self.run_id, state="completed", mode="demonstrate",
             scene_id=self.scene_id, scene_revision=self.scene_id[6:], demonstrations_sha256=file_digest(path))))
 
+    def test_staging_checks_run_volume_before_and_after_copy_and_handles_filesystem_quota(self):
+        import errno
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from dozo.core.research_config import ConfigChanged, research_config
+        from dozo.training import gpu_devices, vla_runs
+
+        cards = [dict(index=0, uuid="GPU-test", ready=True)]
+        run_directory = self.root / "var/dozo/vla/runs"
+        revision = catalog()[2]
+        body = dict(kind="finetune", recipe="openvla-scene-lora", scene_run_id=self.run_id)
+        with (patch.object(gpu_devices, "inventory", return_value=cards),
+              patch.object(vla_runs, "readiness", return_value={"ready": True}),
+              patch.object(gpu_devices, "reservation", side_effect=AssertionError("GPU reserved before capacity checks"))):
+            for fault in ("full_before", "full_after", "quota_during_copy", "quota_after_copy"):
+                with self.subTest(fault=fault):
+                    copies = []
+                    original_copy = vla_runs.shutil.copyfile
+                    original_write = vla_runs.write
+                    def write(path, value):
+                        if fault == "quota_after_copy" and path.name == "config.json" and path.parent.parent == run_directory:
+                            raise OSError(errno.EDQUOT, "Project quota exceeded")
+                        return original_write(path, value)
+                    def copy(source, dest):
+                        self.assertTrue(dest.is_relative_to(run_directory))
+                        copies.append(dest)
+                        if fault == "quota_during_copy":
+                            raise OSError(errno.EDQUOT, "Project quota exceeded")
+                        return original_copy(source, dest)
+                    def space(directory):
+                        free = 0 if (fault == "full_before" or
+                                     fault == "full_after" and directory == run_directory and copies) else 1 << 30
+                        return SimpleNamespace(f_bavail=free, f_frsize=1, f_files=1024, f_favail=64)
+                    with (patch.object(vla_runs.os, "statvfs", side_effect=space),
+                          patch.object(vla_runs.shutil, "copyfile", side_effect=copy),
+                          patch.object(vla_runs, "write", side_effect=write),
+                          self.assertRaisesRegex(ConfigChanged, "storage")):
+                        vla_runs.launch(self.root, body, revision, research_config(), lambda: {"ready": True})
+                    self.assertEqual(len(copies), {"full_before": 0, "full_after": 3, "quota_during_copy": 1, "quota_after_copy": 3}[fault])
+                    self.assertEqual(list(run_directory.iterdir()), [])
+                    for episode in self.manifest["episodes"]:
+                        self.assertEqual(file_digest(self.source / episode["file"]), episode["sha256"])
+
     def test_scene_snapshot_and_action_alignment(self):
         cfg = {**catalog()[1]["openvla-scene-lora"],
                "scene_input": pin_scene_recording(self.root, self.run_id, self.inputs)}
@@ -58,6 +101,41 @@ class SceneTrainingTest(unittest.TestCase):
         (self.inputs / "episodes/episode_1.npz").write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "changed"):
             ds.verify_sources()
+
+    def test_lazy_reader_matches_all_original_frames_labels_quantiles_and_rechecks_changed_cache(self):
+        train = None
+        for index, episode in enumerate(self.manifest["episodes"]):
+            path = self.source / episode["file"]
+            shape = (episode["frames"], 64, 100, 3)
+            # Incompressible pixels span several ZIP read windows before action.npy.
+            pixels = np.random.default_rng(index).integers(0, 256, size=shape, dtype=np.uint8)
+            if index:
+                pixels = np.asfortranarray(pixels)
+            labels = np.arange(shape[0] * 7, dtype="<f4").reshape(shape[0], 7) + index
+            labels[:, 6] = [-1, 1, -1, 1]
+            if not index:
+                train = labels[:, :6]
+            np.savez_compressed(path, rgb=pixels, action=labels)
+            episode["sha256"] = file_digest(path)
+        self.publish()
+        cfg = {**catalog()[1]["openvla-scene-lora"], "scene_input": pin_scene_recording(self.root, self.run_id, self.inputs)}
+        ds = openvla_dataset(cfg, self.job)
+        self.assertIsNone(ds._cached)
+        for split in ("train", "validation"):
+            keys = ds.samples(split)
+            for key in reversed(keys):
+                with np.load(self.inputs / "episodes" / (key[1]+".npz")) as reference:
+                    image, actions, _ = ds.read(key)
+                    np.testing.assert_array_equal(np.asarray(image), reference["rgb"][key[2]])
+                    np.testing.assert_array_equal(actions, reference["action"][key[2]])
+            self.assertEqual([key[2] for key in keys], ds.manifest[0 if split=="train" else 1]["frames"])
+        q01, q99 = np.quantile(train, cfg["quantile_bounds"], axis=0)
+        np.testing.assert_array_equal(ds.stats["q01"][:6], q01)
+        np.testing.assert_array_equal(ds.stats["q99"][:6], q99)
+        cached = ds.samples("validation")[0]
+        (self.inputs / "episodes" / (cached[1]+".npz")).write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            ds.read(cached)
 
     def test_training_rejects_labels_that_disagree_with_the_trace_digest(self):
         self.manifest["episodes"][0]["action_sha256"] = "0" * 64

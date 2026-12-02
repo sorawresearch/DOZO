@@ -1091,7 +1091,15 @@ A workcell editor or platform administrator can prepare a handover for a registe
 
 The browser prepares the package. The station owns the action controllers and the local hold-to-run switch. Consult the [commissioning guide](#chapter-physical-station) before enabling this stage.
 
-Return the resulting `trial.json` to **Evaluation & handover**. The trial stores original image hashes, model proposals, bounded actions, and encoder readings before and after each acknowledged step. The raw per-step images stay in the station's trial directory. An interrupted command can have an unknown dispatch outcome. The operator assessment records a separate grasp verdict, a supporting PNG, a note and reviewer identity. Completing a motion horizon alone leaves task success unknown.
+In **Evaluation & handover → Physical trial register**, register each intended trial with a batch, purpose, criterion, handover and step horizon. Download its plan and supply `--plan plan.json --output /path/to/station-outbox` to the supervised station command. Each plan uses its own directory in that outbox. Keep the directory after an interruption. A locally assigned trial without a plan appears separately from planned trials and is ineligible for development release.
+
+Import the finished `trial.json`, then choose the station's `rgb-*.png` and `terminal.png` files in **Station frames → Resume and confirm delivery**. Reopening the browser or repeating this upload only transfers missing frames. The register counts plans awaiting return, reported and interrupted executions, outstanding frame confirmations and assessments. A lost acknowledgement stays unknown. A missing terminal exposure retains its reason. Downloaded v1 trial records retain their original trace-only status.
+
+Record the task verdict separately with an independent PNG and review note. An editor can choose **Station frames → Release for development** once all expected frames have arrived. **Data → Reviewed physical development episodes** provides the immutable plan, trace, assessment, frame digests and measured learning views. Independent evaluation remains in the trial register. On a reviewed development failure, record a new measured placement for the same target and device and use **Link target remeasurement** to preserve the operator’s hypothesis and the new scene revision.
+
+Select **Recording source** during preregistration. For a human demonstration, let the on-site operator perform the motion through the commissioned interface. Invoke the normal trial command with the downloaded plan, the matching step count and `--observe-only human_demonstration`. For an externally performed takeover use `--observe-only operator_takeover`. Both modes record time-stamped RGB, joints and measured TCP at the handover’s minimum motion interval without dispatching a command or opening an inference connection. The training manifest retains the actual exposure intervals. The final observation supplies the endpoint for the last motion label.
+
+Under **Data → Reviewed physical development episodes → Fine-tune on human demonstrations**, select two successful, reviewed human demonstration episodes for the same task. Place a given workcell batch and a given device’s UTC capture day entirely in one split. Select the GPU and start fine-tuning. The research server pins RGB with measured world-frame TCP motion and measured jaw state into the existing OpenVLA recipe. The launch checks every transition for synchronized TCP observations and the terminal exposure. Autonomous outcomes and operator takeovers support analysis. Joint-target and state-transition views require the acknowledged joint targets and measured feedback of an executed step.
 
 ## Configuration and reproducibility
 
@@ -1163,6 +1171,28 @@ cd /opt/dozo/current/runtime
 ```
 
 The checkout is pinned to `b329d852320776aadfd41ad806c0f7075c2d2f7f` in `tools/world_transfer/` beside the active release. For `/srv/research/current` the tool store is `/srv/research/tools/world_transfer/`. A directory left at `tools/real2worlds2real/` from an earlier install is used until `tools/world_transfer/` exists. A source checkout uses the DOZO directory under `XDG_DATA_HOME` (default `~/.local/share`).
+
+## Qualify a checkpoint for the station
+
+On the fixed reference family, select a second measured capture of the same stationary cube, target instance and calibrated device. Confirm the centre of its top face. The checker evaluates planar and vertical error against the archived scene tolerance; it does not refit the position. Both the calibration and fresh image provenance are checked. A failed later check supersedes a previous pass for new packages.
+
+Evaluate the same frozen weights on the measured reference with **Apply station action, timing and step limits**, record the result, and record a passing prospective evaluation on a different layout. A v2 package pins the independent observation, checkpoint, simulation receipts and current station profile. Draft packages show their outstanding conditions. Historical v1 packages remain downloadable and their existing trials can be imported; a new physical trial needs v2. The simulation checks the action envelope, control interval, observation age and horizon. ROS/MoveIt planning performance, actual frame timing and measured hardware tracking still need a commissioned station.
+
+At the commissioned station, use the normal inference connection and add `--latency-only` with a fresh output directory and a sample count. Omit the trial plan. This command reads the real camera and model and checks the returned candidate without sending a motion command. Open `inference-timing.json` to inspect each original exposure, model return time, candidate age, interruptions and the expired fraction among returned candidates.
+
+## Compare native evaluations and skill reuse
+
+In the transfer panel, **Paired native evaluations** freezes a matrix of materialized worlds, checkpoint digests, native engines and reset seeds before results arrive. Select an unused world and checkpoint combination. Rows share a deterministic initial joint offset for each seed. Run each cell and record its native verdict; a failed start consumes its cell. The JSON report includes all planned rows, attempts, interrupted runs, scored verdicts and successes. Unscored rows stay in the report. The historical single-reservation protocol keeps its original semantics.
+
+In Research Studies, open the study that used a prior card and select a matched no-card control. The comparison checks the committed protocol, base demonstrations and actual demonstration counts. It reports each held-out layout's success rates with the card, without it and under random corrective selection, then the average paired difference across layouts. A qualified development card alone has no independent effect measurement. Scene Studio lists each checkpoint's verified task, observation, action convention and control clock. Trajectory policies use their dedicated MuJoCo study executor; state-dynamics predictors require a controller for closed-loop decisions.
+
+Handover uses the earliest independent reservation or matrix for these weights in the family. For a matrix, set the required success fraction before running. Every non-reference cell for the checkpoint must be scored. The package pins the plan ID, denominator, success count and all contributing report digests. An interrupted or incomplete matrix cannot qualify a checkpoint through a different successful cell.
+
+### Reporting the station receiver version
+
+From the installed station directory (`/opt/dozo/current/workcell-policy` by default), run `python -m dozo.hardware.deployment.station_protocol --commissioning /path/to/station.local.json > station-capability.json` with the installed receiver and commissioned profile. This command works offline. Import the JSON under **Evaluation & handover → Physical handover → Commissioning capability report** for the measured family. The report includes the maximum and supported executable versions, device and calibration identifiers, and a digest of the local configuration. The operator who imported it is recorded.
+
+An unreported station displays **Unknown**. A v1-only report identifies the receiver upgrade needed for v2. Research-side simulation and export of pending handovers remain available in both cases. A v2 report covers protocol compatibility. On execution, the station checks its installed receiver and exact local profile against the pinned report. Reissue the package after receiver or commissioning changes. Previously issued v1 packages remain available for historical review.
 
 
 ---
@@ -1398,6 +1428,8 @@ The [recovery regression](https://github.com/ray-ruisun/DOZO/blob/main/tests/tes
 ## Migrate an earlier source layout
 
 Preflight, publication and backup check for installations that stored experiment runs beneath a source checkout. A partial migration can leave those runs on disk even after the old Python package and release receipt have been removed. If this check stops the operation, keep the original installation intact. Stop its writers and use the backup tool from that installed release. Restore to a separate directory and verify its manifest. Copy each native run into the new installation’s `var/runs/`, preserving run IDs, nested directories and bytes. Retain the sealed backup and original receipts. Verify replay hashes, account access, dataset paths and checkpoint bindings on the migrated copy before switching services. Historical configuration or records containing absolute paths may need an explicit site-specific mapping.
+
+To audit older installations, run `python3 scripts/check_publications.py --root /path/to/install` from your checkout. It lists active dataset and job grants whose native object is missing, together with pending or failed publications; it changes no records. Current failed publications are recorded in the administrator audit log.
 
 
 ---
@@ -1729,7 +1761,9 @@ In **Samples**, choose an episode, move between pages, hover over a named signal
 
 Time uses the simulation clock in seconds. The grasp adapter retains the original trajectory file. The RoboDojo native download is JSONL with a relative `path` and source `raw` text per record, preserving the terminal native result, state, command and clock records. A separate `Result` link returns the archived outer result. Acquisition rejects missing measured aperture, invalid timestamps and misaligned RoboDojo episode or step IDs. The channel never substitutes a target position for a measurement. [Grasp adapter](https://github.com/ray-ruisun/DOZO/blob/main/dozo/data/trajectory.py) · [Joint-control adapter](https://github.com/ray-ruisun/DOZO/blob/main/dozo/data/joint_control.py)
 
-**Read the split before interpreting performance.** A whole projected episode belongs to one split. Exact duplicate projected episodes stay together, including copies with different run IDs. One distinct episode content group supplies training only. For two or more distinct groups the first `max(1, floor(groups × validation_fraction))` sorted channel hashes are held out. Counts in the UI count transitions, so unequal episode lengths change the sample ratio. Adding sources can move a group between splits in the new version. For generalization to unseen tasks, seeds or physical layouts, build and evaluate a separately designed test set.
+**Train and validation groups.** In **Data → Create dataset**, give recordings from the same session the same capture label. A recorded capture-session ID takes precedence, and matching projected bytes always stay together. The target validation fraction is applied to independent groups. Counts in the inspector are transitions, so groups of unequal length can yield a different transition fraction. Extending a published version keeps previous assignments. The inspector shows the split plan ID and each declared session. To resample these groups for a separate experiment, choose **Start a split plan with a new seed** and enter a different integer. The new version keeps the session labels and records its own plan ID.
+
+API clients can extend a particular same-workspace dataset version with `split_from`, optionally pass `split_groups` keyed by selected run ID, or use an integer `split_seed` from 0 to 2147483647 to begin a fresh plan. A request that joins historical training and validation groups is rejected. Historical versions keep their original assignments and digests. A single independent group supplies training only.
 
 **Version details → Download pinned labels** returns the exact published label bytes identified by the displayed SHA-256. **Annotation → Export labels** includes subsequent working edits. Carry-over requires an unchanged native recording, numeric channel and terminal result. If another editor saves an augmentation recipe while your draft is open, your changes stay visible. **Discard draft and load saved recipe** loads their confirmed version.
 
@@ -1867,7 +1901,9 @@ Open **Experiments → Training** on the research host workbench. The research h
 | OpenVLA benchmark | One selected GPU per benchmark job. |
 | Numerical dynamics models | Initial fitting runs on CPU. A numerical fine-tune takes a parent checkpoint and one selected CUDA GPU. |
 
-On the lab RTX 3090 select **Single GPU → GPU 0**. On a multi-card host, selecting physical indices 1 and 3 for LoRA creates two ranks. The launcher pins the cards by UUID, preserves their selected order, and uses one rank per card. The current trainer consumes one example per rank and microstep, so the effective global batch size is `participating GPUs × accumulation_steps`. With two cards and two accumulation steps, each optimizer update uses four examples. Rank 0 publishes the checkpoint and metrics reduced across ranks. To compare runs at the same effective batch size, adjust the per-rank accumulation in the recipe. Training and simulation share one host-wide reservation. If admission reports a busy device or lease, wait for the owning job or choose a free device when only an external process is using a card.
+On the lab RTX 3090 select **Single GPU → GPU 0**. On a multi-card host, selecting physical indices 1 and 3 for LoRA creates two ranks. The launcher pins the cards by UUID, preserves their selected order, and uses one rank per card. The current trainer consumes one example per rank and microstep, so the effective global batch size is `participating GPUs × accumulation_steps`. With two cards and two accumulation steps, each optimizer update uses four examples. Rank 0 publishes the checkpoint and metrics reduced across ranks. To compare runs at the same effective batch size, adjust the per-rank accumulation in the recipe. Jobs on distinct GPU UUIDs can run together. Legacy workers and renderers that require the entire host take an exclusive host reservation.
+
+Scene, world and physical demonstrations are prepared on the run volume before allocating GPUs. The launcher checks available bytes and file entries, checks each archived file before copying it and rechecks space for the launch configuration after preparing the inputs. A full volume or a filesystem quota error during preparation releases the staging directory.
 
 The deployment profile [vla-monitor.json](https://github.com/ray-ruisun/DOZO/blob/main/configs/research/vla-monitor.json) defines the following fields. An admitted VLA run keeps its deadline when the profile changes.
 
@@ -1973,6 +2009,8 @@ HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false "$P" -m dozo.robot_learning.polici
 | `steps`, `accumulation_steps` | Optimizer update count and gradient accumulation steps per GPU. For a completed run, the total number of examples processed is `steps × accumulation_steps × world_size`, where `world_size` is the number of participating GPUs. With 12 updates and accumulation of 2, one GPU processes 24 examples and two GPUs process 48 in total. |
 | `learning_rate`, `max_grad_norm` | AdamW step size and global gradient clipping threshold, for example 0.0002 and 1. The chart reports the norm before clipping. |
 | `lora_rank`, `lora_alpha`, `lora_dropout`, `lora_targets` | Rank 8, scale 16, dropout 0 and query/value projections in the shipped adapter. Hardware memory requirements change with the selection. |
+
+The scene reader retains selected action labels and computes exact quantiles from every training action. RGB frames are read on demand. Each loader process keeps at most one decoded episode in a temporary file and reads the current frame by offset. The reader retains zero RGB images in memory between calls. Allow temporary disk space for one full episode per process. Switching episodes verifies and expands the pinned archive again. Size memory for decoding and converting the current frame, training batches, exact action quantiles and the system’s reclaimable file cache.
 
 ## Read a run
 

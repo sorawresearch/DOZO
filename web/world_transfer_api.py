@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 from dozo.data.integrity import IntegrityError, digest_json
 from dozo.data.native import open_native
 from dozo.core.research_config import ConfigChanged
-from dozo.scenes import runtime
+from dozo.scenes import runtime, world_trials
 from dozo.scenes.library import FileConflict
 from dozo.scenes.policy_registry import pin
 from dozo.scenes.tasks import GraspYellowCube
@@ -34,7 +34,13 @@ def require_inputs(scope, family):
     if family.get("measured_parent"):
         scope.require("scene", family["measured_parent"]["scene_id"])
     for event in family["events"]:
-        for field, kind in (("scene_id", "scene"), ("run_id", "scene-run"), ("checkpoint_id", "vla")):
+        if event["event"] == "position_check":
+            scope.require("scene", event["receipt"]["observation_scene_id"])
+        if event["event"] == "matrix":
+            for cell in event["receipt"]["cells"]:
+                scope.require("scene", cell["scene_id"])
+                scope.require("vla", cell["checkpoint_id"])
+        for field, kind in (("scene_id", "scene"), ("revised_scene_id", "scene"), ("run_id", "scene-run"), ("checkpoint_id", "vla")):
             value = event["receipt"].get(field)
             if value is not None:
                 scope.require(kind, value)
@@ -75,7 +81,7 @@ def _native_evaluation(root, scope, family, world, run_id):
                       for e in family["events"])
         if not matched:
             raise IntegrityError("Missing prelaunch evaluation reservation.")
-        protocol = "prospective-world-v1"
+        protocol = plan["sealed_evaluation"].get("protocol", "prospective-world-v1")
     initial = report.get("object_state_initial", {}).get("joints_rad", {}).get(plan["robot_id"])
     return {"world_id": world, "scene_id": expected, "run_id": run_id, "engine": job["engine"],
             "evaluation_protocol": protocol,
@@ -109,7 +115,7 @@ def serve_worlds(handler, path, scenes, writing):
                 raise PermissionError("World changes require same-origin workspace editor access.")
             scenes.check_revision(handler.headers.get("X-Dozo-Config"))
             size = scenes.limits["request_bytes"]
-            if not parts or parts[-1] in {"physical-assessment", "physical-trial"}:
+            if not parts or parts[-1] in {"physical-assessment", "physical-trial", "frame"}:
                 # Captures and review images contain base64; long physical traces can exceed
                 # the scene-edit limit even without any embedded images.
                 size += 4 * ((store.profile["limits"]["max_capture_bytes"] + 2) // 3)
@@ -127,6 +133,17 @@ def serve_worlds(handler, path, scenes, writing):
         if parts == ["physics-fit"] and writing:
             from dozo.scenes.physics_calibration import fit_contact
             return handler.json_reply(200, store.save_fit(body, fit_contact(body, store.profile, root)))
+        if parts == ["development-episodes"] and not writing:
+            rows = []
+            for family_id in world_trials.development_catalog(store):
+                record = store.get(family_id)
+                try:
+                    require_inputs(scope, record)
+                except ScopeDenied:
+                    continue
+                rows.extend({**e["receipt"], "family_id": family_id, "family_name": record["name"]}
+                            for e in record["events"] if e["event"] == "development_episode")
+            return handler.json_reply(200, {"episodes": rows})
         if not parts:
             if not writing:
                 rows = [row for row in store.list() if scope.visible("scene", row["scene_id"])]
@@ -141,8 +158,36 @@ def serve_worlds(handler, path, scenes, writing):
         require_inputs(scope, family)
         action = "/".join(parts[1:])
         if not writing:
+            if action.startswith("matrix/"):
+                from dozo.scenes.evaluation_matrix import report
+                def state(identity):
+                    try:
+                        return runtime.status(runtime.run_folder(root, identity))["state"]
+                    except (OSError, KeyError, ValueError):
+                        return "unavailable"
+                return handler.json_reply(200, report(family, action.split("/")[1], state))
             if not action:
                 return handler.json_reply(200, family)
+            if action == "trials":
+                return handler.json_reply(200, {"trials": world_trials.ledger(family)})
+            endpoint = re.fullmatch(r"trials/([0-9a-f]{32})/(plan|delivery|development|views|frames/([0-9a-f]{64})\.png)", action)
+            if endpoint:
+                identity = endpoint[1]
+                if endpoint[2] == "plan":
+                    planned = world_trials.receipt(family, "trial_planned", identity)
+                    if not planned:
+                        raise FileNotFoundError("Unknown planned trial.")
+                    return handler.json_reply(200, planned)
+                if endpoint[2] == "delivery":
+                    return handler.json_reply(200, world_trials.delivery_status(store, family, identity))
+                if endpoint[2] == "views":
+                    return handler.json_reply(200, world_trials.learning_views(family, identity))
+                if endpoint[2] == "development":
+                    return handler.json_reply(200, world_trials.development_export(family, identity))
+                with TemporaryFile() as stream:
+                    stream.write(world_trials.frame(store, family, identity, endpoint[3]))
+                    stream.seek(0)
+                    return send_file(handler, scenes.base / "frame.png", "image/png", verified_stream=stream)
             if action in ("capture/rgb.png", "capture/depth.png"):
                 raw, _ = store.capture_file(key, action[8:-4])
                 with TemporaryFile() as stream:
@@ -156,8 +201,8 @@ def serve_worlds(handler, path, scenes, writing):
                     stream.seek(0)
                     return send_file(handler, scenes.base / "evidence.png", "image/png", verified_stream=stream)
             if action == "handover":
-                query = parse_qs(urlsplit(handler.path).query, max_num_fields=2)
-                if set(query) - {"run_id", "device_id"} or any(len(v) != 1 for v in query.values()):
+                query = parse_qs(urlsplit(handler.path).query, max_num_fields=3)
+                if set(query) - {"run_id", "device_id", "package_sha256"} or any(len(v) != 1 for v in query.values()):
                     raise ValueError("Invalid handover selection.")
                 items = [p for p in handovers(family) if all(p[k] == v[0] for k, v in query.items())]
                 if not items:
@@ -195,6 +240,48 @@ def serve_worlds(handler, path, scenes, writing):
                 scope.require("scene", scene["id"])
                 store.bind(key, "materialized", {"world_id": variant, "scene_id": scene["id"]}, body.get("revision"))
             return handler.json_reply(200, public_scene(scene, scenes.limits))
+        elif action == "matrix":
+            from dozo.scenes.evaluation_matrix import commit, reject_archived_attempts
+            fields(body, {"revision", "worlds", "checkpoints", "engines", "reset_seeds", "station_budget"}, {"required_success_fraction"})
+            matrix = commit(family, body["worlds"], body["checkpoints"], body["engines"], body["reset_seeds"], body["station_budget"],
+                            body.get("required_success_fraction", 1.0))
+            known = any(e["event"] == "matrix" and e["receipt"] == matrix for e in family["events"])
+            if not known:
+                reject_archived_attempts(root, family, matrix)
+            for m in body["checkpoints"]:
+                scope.require("vla", m["checkpoint_id"])
+                with checkpoints.vla_guard(vla_runs.run_path(root, m["checkpoint_id"])):
+                    model = pin(root, m["checkpoint_id"], m["checkpoint_digest"])
+                if model["task_id"] != family["task_id"]:
+                    raise ValueError("Checkpoint and matrix task differ.")
+                from dozo.scenes.sealed_evaluation import validate
+                for world in body["worlds"]:
+                    draft = {"mode":"policy","world_binding":{"family_id":key,"world_id":world},"checkpoint":model,
+                             "scene":scenes.get(selected_scene(family,world))}
+                    # A retry of the identical frozen plan is resolved by the store.
+                    if not known:
+                        validate(root, family, draft)
+            return handler.json_reply(200, store.bind(key, "matrix", matrix, body["revision"]))
+        elif action == "station-protocol":
+            workcell_rights(scope)
+            fields(body, {"revision", "protocol"})
+            from dozo.hardware.deployment import station_protocol
+            protocol = station_protocol.validate(body["protocol"])
+            hardware_pair(handler.server.accounts, protocol["device_id"], protocol["camera_id"])
+            if any(e["event"] == "station_protocol" and e["receipt"]["protocol"] == protocol for e in family["events"]):
+                return handler.json_reply(200, family)
+            item = {"world_id":"reference", "scene_id":family["scene_id"], "protocol":protocol,
+                    "report_sha256":digest_json(protocol), "operator":scope.user}
+            return handler.json_reply(200, store.bind(key, "station_protocol", item, body["revision"]))
+        elif action == "position-check":
+            fields(body, {"revision", "observation_family_id", "annotation"})
+            if body["annotation"] != "cube_top_face_center":
+                raise ValueError("Confirm the held-out pixel marks the centre of the top face.")
+            observed = store.get(body["observation_family_id"])
+            require_inputs(scope, observed)
+            from dozo.scenes.world_reference import check_position
+            receipt = check_position(store, family, observed)
+            return handler.json_reply(200, store.bind(key, "position_check", receipt, body["revision"]))
         elif action in ("evaluation", "handover"):
             required = {"revision", "world_id", "run_id"}
             if action == "handover":
@@ -210,8 +297,38 @@ def serve_worlds(handler, path, scenes, writing):
                 with checkpoints.vla_guard(folder):
                     frozen = pin(root, receipt["checkpoint_id"], receipt["checkpoint_digest"])
                 cal = calibration(root, body.get("calibration_id"), arm, family["capture"])
-                receipt = make_package(family, receipt, plan, frozen, arm, camera, cal, initial_joints=initial)
+                from dozo.scenes.evaluation_matrix import promotion
+                from dozo.scenes.sealed_evaluation import geometry
+                def verify_native(held):
+                    native, held_plan = evaluation(root, scope, family, held["world_id"], held["run_id"])
+                    if native != held or geometry(held_plan["scene"]) == geometry(plan["scene"]):
+                        raise IntegrityError("The independent evaluation differs from its registered evidence or duplicates the reference.")
+                held = promotion(family, receipt, verify_native)
+                receipt = make_package(family, receipt, plan, frozen, arm, camera, cal, initial_joints=initial, independent=held)
             return handler.json_reply(200, store.bind(key, action, receipt, body["revision"]))
+        elif action == "trial-plan":
+            workcell_rights(scope)
+            fields(body, {"package_sha256", "trial_id", "batch", "purpose", "criterion", "steps", "revision"}, {"recording_source"})
+            return handler.json_reply(200, world_trials.plan(store, family, body, scope.user))
+        elif operation := re.fullmatch(r"trials/([0-9a-f]{32})/(frame|finalize|release|revision)", action):
+            workcell_rights(scope)
+            identity, name = operation.groups()
+            if name == "frame":
+                fields(body, {"sha256", "png"})
+                if not isinstance(body["png"], str):
+                    raise ValueError("Choose the recorded RGB PNG.")
+                return handler.json_reply(200, world_trials.frame(store, family, identity, body["sha256"], body["png"]))
+            if name == "revision":
+                fields(body, {"revision", "revised_family_id", "hypothesis"})
+                revised = store.get(body["revised_family_id"])
+                require_inputs(scope, revised)
+                return handler.json_reply(200, world_trials.link_position_revision(store, family, identity, revised,
+                    body["hypothesis"], scope.user, body["revision"]))
+            if name == "release":
+                fields(body, {"revision", "reason"})
+                return handler.json_reply(200, world_trials.release_development(store, family, identity, body, scope.user))
+            fields(body, {"revision"})
+            return handler.json_reply(200, world_trials.finalize(store, family, identity, body["revision"]))
         elif action == "physical-assessment":
             workcell_rights(scope)
             fields(body, {"revision", "trial_id", "verdict", "note", "evidence_png"})

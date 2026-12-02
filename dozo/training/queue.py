@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import fcntl
+import hashlib
 import json
 import math
 import os
@@ -162,6 +163,9 @@ class TrainingQueue:
             raise KeyError("Unknown training job")
         self._check_recorded_settings(row)
         job = dict(row)
+        if job.get("request_id"):
+            # The public key alphabet excludes the separator used for authenticated submissions.
+            job["request_id"] = job["request_id"].rsplit(":", 1)[-1]
         raw = job.pop("augmentation_snapshot", None)
         if with_augmentation:
             # SQL NULL predates this field. JSON null explicitly records that no recipe was selected.
@@ -195,7 +199,8 @@ class TrainingQueue:
         return job
 
     def enqueue(self, version_id, *, epochs=_UNSET, learning_rate=_UNSET, parent_job_id=None,
-                recipe=_UNSET, request_id=None, gpu_status=None, gpu_indices=None, on_create=None):
+                recipe=_UNSET, request_id=None, gpu_status=None, gpu_indices=None, on_create=None,
+                request_scope=None, owns_legacy_job=None):
         from dozo.data import DatasetStore
         settings = self.config.training
         if epochs is _UNSET:
@@ -235,16 +240,26 @@ class TrainingQueue:
         store.require_verified(version_id)
         self.config.pin(self.root)
         fields = (version_id, version["digest"], recipe, parent_job_id, epochs, float(learning_rate))
+        stored_key = (f"{digest_json(request_scope)}:{request_id}"
+                      if request_scope is not None and request_id else request_id)
         with self._db(write=True) as db:
             self.config.require_current()
             if request_id:
-                old = db.execute("SELECT * FROM jobs WHERE request_id=?", (request_id,)).fetchone()
+                old = db.execute("SELECT * FROM jobs WHERE request_id=?", (stored_key,)).fetchone()
+                if old is None and request_scope is not None and owns_legacy_job is not None:
+                    # Older gateways hashed [workspace, key] using json.dumps default spacing.
+                    previous_key = hashlib.sha256(json.dumps([request_scope[0], request_id]).encode()).hexdigest()
+                    legacy = db.execute("SELECT * FROM jobs WHERE request_id=?", (previous_key,)).fetchone()
+                    if legacy is not None and owns_legacy_job(legacy["id"]):
+                        old = legacy
                 if old:
                     keys = ("version_id","dataset_digest","recipe","parent_job_id","epochs","learning_rate")
                     if (tuple(old[k] for k in keys) != fields or old["config_revision"] not in (None, self.config.revision)
                             or (gpu_indices is not None and old["gpu_index"] != gpu_indices[0])):
                         raise ValueError("Request ID belongs to a different training configuration")
-                    return self._job(old, with_augmentation=True)
+                    job = self._job(old, with_augmentation=True)
+                    job["request_id"] = request_id
+                    return job
             if parent_job_id is not None:
                 parent = db.execute("SELECT * FROM jobs WHERE id=?", (parent_job_id,)).fetchone()
                 if not parent or parent["state"] != "completed" or parent["recipe"] != recipe or not self._job(parent)["has_checkpoint"]:
@@ -274,13 +289,13 @@ class TrainingQueue:
             snapshot = None if saved is None else dict(version_id=version_id, recipe=saved["recipe"],
                                                         revision=saved["revision"], recorded_at=now)
             job_id = "train-" + uuid.uuid4().hex
-            if on_create is not None:
-                on_create(job_id)
             db.execute("""INSERT INTO jobs
                 (id,request_id,version_id,dataset_digest,recipe,parent_job_id,epochs,learning_rate,config_revision,state,created_at,updated_at,augmentation_snapshot,compute_device,gpu_index,gpu_uuid)
-                VALUES(?,?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?)""", (job_id, request_id, *fields, self.config.revision, now, now, _encode(snapshot), "CUDA" if parent_job_id else "CPU",
+                VALUES(?,?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?)""", (job_id, stored_key, *fields, self.config.revision, now, now, _encode(snapshot), "CUDA" if parent_job_id else "CPU",
                 selected["index"] if selected else None, selected["uuid"] if selected else None))
             row = db.execute(f"SELECT {PUBLIC_JOB},augmentation_snapshot FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if on_create is not None:
+                on_create(job_id)
             return self._job(row, with_augmentation=True)
 
     def jobs(self, limit=None):

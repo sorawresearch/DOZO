@@ -2,6 +2,7 @@
 
 from contextlib import closing, contextmanager
 from functools import lru_cache
+import fcntl
 import json
 from pathlib import Path
 import re
@@ -60,6 +61,26 @@ def display_name(value):
     return name
 
 
+def native_published(root, category, key):
+    try:
+        if category in ("dataset", "training"):
+            relative, table = (("datasets/catalog.sqlite3", "versions") if category == "dataset"
+                               else ("training/queue.sqlite3", "jobs"))
+            path = Path(root) / "var/dozo" / relative
+            if path.is_file():
+                with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as native:
+                    return native.execute(f"SELECT 1 FROM {table} WHERE id=?", (key,)).fetchone() is not None
+        elif category in ("vla", "scene-run") and re.fullmatch(r"(?:vla|scene-run)-[0-9a-f]{32}", key):
+            base = "vla" if category == "vla" else "scenes"
+            path = Path(root) / "var/dozo" / base / "runs" / key / "job.json"
+            if path.is_file() and not path.is_symlink():
+                item = json.loads(path.read_bytes())
+                return isinstance(item, dict) and item.get("id") == key
+    except (ValueError, FileNotFoundError):
+        return False
+    return False
+
+
 class ResourceCatalog:
     _schema_lock = threading.Lock()
 
@@ -81,6 +102,8 @@ class ResourceCatalog:
             db.execute("""CREATE TABLE IF NOT EXISTS resources(
                 kind TEXT NOT NULL, id TEXT NOT NULL, workspace TEXT NOT NULL, owner TEXT NOT NULL,
                 archived INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(kind,id))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS pending_resources(
+                kind TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'preparing', PRIMARY KEY(kind,id))""")
             db.execute("CREATE INDEX IF NOT EXISTS resource_workspace ON resources(workspace,kind)")
             db.execute("""CREATE TABLE IF NOT EXISTS files(
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, size INTEGER NOT NULL, content BLOB NOT NULL)""")
@@ -99,7 +122,8 @@ class ResourceCatalog:
     def has_resources(self, workspace):
         with self.db() as db:
             return (
-                db.execute("SELECT 1 FROM resources WHERE workspace=? LIMIT 1", (workspace,)).fetchone()
+                db.execute("SELECT 1 FROM resources r WHERE workspace=? AND NOT EXISTS(SELECT 1 FROM pending_resources p "
+                           "WHERE p.kind=r.kind AND p.id=r.id AND p.state='failed') LIMIT 1", (workspace,)).fetchone()
                 is not None
             )
 
@@ -114,7 +138,54 @@ class ResourceCatalog:
         except PermissionError as exc:
             raise ScopeDenied(str(exc)) from exc
 
+    def _publication_lock(self, kind, identity):
+        directory = self.directory / "publication-locks"
+        directory.mkdir(exist_ok=True, mode=0o700)
+        return (directory / (kind + "-" + identity + ".lock")).open("a")
+
+    @contextmanager
+    def publishing(self, kind, identity, workspace, user):
+        try:
+            with self._publication_lock(kind, identity) as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                self.record(kind, identity, workspace, user, preparing=True)
+                yield
+        finally:
+            self.reconcile_publications(kind, identity)
+
+    def reconcile_publications(self, kind=None, identity=None, workspace=None, *, wait=False):
+        """A reservation denies reads until its native transaction or run record is visible."""
+        with self.db() as db:
+            pending = db.execute("SELECT p.kind,p.id FROM pending_resources p JOIN resources r USING(kind,id) "
+                                 "WHERE p.state='preparing' AND (? IS NULL OR p.kind=?) AND (? IS NULL OR p.id=?) "
+                                 "AND (? IS NULL OR r.workspace=?)", (kind, kind, identity, identity, workspace, workspace)).fetchall()
+        for category, key in pending:
+            with self._publication_lock(category, key) as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                exists = native_published(self.root, category, key)
+                with self.db(True) as db:
+                    if exists:
+                        db.execute("DELETE FROM pending_resources WHERE kind=? AND id=?", (category, key))
+                    else:
+                        changed = db.execute("UPDATE pending_resources SET state='failed' WHERE kind=? AND id=? "
+                                             "AND state='preparing'", (category, key)).rowcount
+                        if changed:
+                            grant = db.execute("SELECT workspace FROM resources WHERE kind=? AND id=?", (category, key)).fetchone()
+                            self.event(db, "system", "publication_failed", category, key, grant["workspace"])
+
+    @staticmethod
+    def _grant(row):
+        result = dict(row)
+        state = result.pop("publication_state")
+        if state:
+            result.update(archived=1, publication=state)
+        return result
+
     def entries(self, workspace=None, kind=None):
+        self.reconcile_publications(kind, workspace=workspace)
         clauses, bindings = [], []
         for key, value in (("workspace", workspace), ("kind", kind)):
             if value is not None:
@@ -123,16 +194,20 @@ class ResourceCatalog:
         suffix = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         with self.db() as db:
             return {
-                (r["kind"], r["id"]): dict(r)
-                for r in db.execute("SELECT * FROM resources" + suffix, bindings)
+                (r["kind"], r["id"]): self._grant(r)
+                for r in db.execute("SELECT *, (SELECT state FROM pending_resources p WHERE p.kind=resources.kind "
+                                    "AND p.id=resources.id) AS publication_state FROM resources" + suffix, bindings)
             }
 
     def entry(self, kind, identity):
+        self.reconcile_publications(kind, identity)
         with self.db() as db:
-            row = db.execute("SELECT * FROM resources WHERE kind=? AND id=?", (kind, identity)).fetchone()
-            return dict(row) if row else None
+            row = db.execute("SELECT *, (SELECT state FROM pending_resources p WHERE p.kind=resources.kind "
+                             "AND p.id=resources.id) AS publication_state FROM resources WHERE kind=? AND id=?",
+                             (kind, identity)).fetchone()
+            return self._grant(row) if row else None
 
-    def record(self, kind, identity, workspace, user):
+    def record(self, kind, identity, workspace, user, *, preparing=False):
         with self.ownership_write(workspace, user, user), self.db(True) as db:
             db.execute(
                 "INSERT OR IGNORE INTO resources(kind,id,workspace,owner) VALUES(?,?,?,?)",
@@ -141,6 +216,8 @@ class ResourceCatalog:
             row = db.execute(
                 "SELECT workspace,archived FROM resources WHERE kind=? AND id=?", (kind, identity)
             ).fetchone()
+            if preparing:
+                db.execute("INSERT OR REPLACE INTO pending_resources(kind,id) VALUES(?,?)", (kind, identity))
             if row["workspace"] != workspace or row["archived"]:
                 raise ScopeDenied("Resource unavailable in the selected workspace.")
 
@@ -360,7 +437,7 @@ def native_inventory(catalog, kinds, selected=None, *, visible_vla_parent=None):
     if "training" in kinds:
         path = root / "var/dozo/training/queue.sqlite3"
         if path.is_file():
-            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
                 if db.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='jobs'"
                 ).fetchone():

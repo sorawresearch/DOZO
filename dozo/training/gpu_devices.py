@@ -1,7 +1,11 @@
 """Discover physical CUDA cards and pin selections to UUIDs before starting a job."""
+from contextlib import ExitStack, contextmanager
 import csv
+import fcntl
 import json
 from functools import lru_cache
+import re
+import shutil
 import subprocess
 from pathlib import Path
 import threading
@@ -27,6 +31,9 @@ def inventory(refresh=False):
 
 
 def _discover():
+    if not shutil.which("nvidia-smi"):
+        return []
+
     def query(field):
         result = subprocess.run(
             ["nvidia-smi", field, "--format=csv,noheader,nounits"],
@@ -78,3 +85,40 @@ def allocation(devices, requested, default_index, *, distributed):
     if any(not card["ready"] for card in selected):
         raise ConfigChanged("A selected GPU is in use. Choose an available card.")
     return selected
+
+@contextmanager
+def reservation(root, uuids):
+    """None reserves every card for an unpinned backend; [] is an explicitly CPU-only workload."""
+    with ExitStack() as stack:
+        files = []
+        if uuids is None or uuids:
+            logs = Path(root) / "logs"
+            logs.mkdir(parents=True, exist_ok=True)
+            locks = [("simulation-gpu.lock", fcntl.LOCK_EX if uuids is None else fcntl.LOCK_SH)]
+            for uid in sorted(set(uuids or [])):
+                if not re.fullmatch(r"GPU-[A-Za-z0-9-]{1,96}", uid):
+                    raise ValueError("Invalid physical GPU UUID.")
+                locks.append((f"gpu-{uid}.lock", fcntl.LOCK_EX))
+            for name, mode in locks:
+                file = stack.enter_context((logs / name).open("a"))
+                try:
+                    fcntl.flock(file, mode | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise ConfigChanged("The requested GPU is reserved by another run.") from None
+                files.append(file.fileno())
+        yield tuple(files)
+
+
+def available(root, devices):
+    """Overlay local reservations on hardware readings, including jobs that have not created CUDA contexts."""
+    result = []
+    for card in devices:
+        ready = card["ready"]
+        if ready and (Path(root) / "logs/simulation-gpu.lock").exists():
+            try:
+                with reservation(root, [card["uuid"]]):
+                    pass
+            except ConfigChanged:
+                ready = False
+        result.append({**card, "ready": ready})
+    return result

@@ -62,9 +62,10 @@ export function SceneRuns({
     });
   const [taskId, setTask] = useState(() => new URLSearchParams(location.search).get("sceneTask") === graspTask ? graspTask : sweepTask);
   const [sealed, setSealed] = useState(false);
+  const [stationBudget, setStationBudget] = useState(false);
   const context = new URLSearchParams(location.search);
   const family = context.get("sceneFamily"), world = context.get("sceneWorld");
-  const familyBinding = family && world && context.get("sceneTask") === graspTask && context.get("scene") === sceneId
+  const familyBinding = family && world && [graspTask, sweepTask].includes(context.get("sceneTask") || "") && context.get("scene") === sceneId
     ? { family_id: family, world_id: world } : undefined;
   const usesFamily = Boolean(familyBinding);
   const [target, setTarget] = useState(context.get("sceneTarget") || "");
@@ -117,7 +118,7 @@ export function SceneRuns({
   const checkpoint = models.data?.checkpoints.find(
     (c) =>
       c.id === model &&
-      c.scene_policy?.compatible &&
+      c.scene_policy?.compatible && (!c.scene_policy.task_id || c.scene_policy.task_id === activeTask) &&
       !c.card.trashed &&
       !c.card.purged,
   );
@@ -167,6 +168,7 @@ export function SceneRuns({
           ...(currentMode !== "preview" && { robot_id: activeRobot }),
           ...(currentMode !== "preview" && activeTask !== sweepTask && {task_id: activeTask, target_id: activeTarget}),
           ...(usesFamily && {family_id: family, world_id: world}),
+          ...(usesFamily && currentMode === "policy" && stationBudget && {station_budget: true}),
           ...(usesFamily && currentMode === "policy" && sealed && {sealed_evaluation: true}),
           ...(currentMode === "policy" &&
             checkpoint && {
@@ -337,6 +339,7 @@ export function SceneRuns({
             )}
             {currentMode === "policy" && (
               <SceneCheckpoint
+                taskId={activeTask}
                 catalog={models.data}
                 error={models.error}
                 sceneId={sceneId}
@@ -345,6 +348,10 @@ export function SceneRuns({
                 select={setModel}
               />
             )}
+            {currentMode === "policy" && usesFamily && <label className="sr-seal">
+              <input type="checkbox" checked={stationBudget} onChange={e => setStationBudget(e.target.checked)} />
+              Apply station action, timing and step limits
+            </label>}
             {currentMode === "policy" && usesFamily && <label className={"sr-seal" + (sealed ? " on" : "")}>
               <input type="checkbox" checked={sealed} onChange={e => setSealed(e.target.checked)} />
               <span>

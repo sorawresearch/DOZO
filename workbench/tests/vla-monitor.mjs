@@ -305,7 +305,9 @@ try {
     (url) =>
       url.hash === "#training" && url.searchParams.get("job") === submitted,
   );
-  assert.deepEqual(requests.pop(), {
+  const { request_id: benchmarkKey, ...benchmarkRequest } = requests.pop();
+  assert.match(benchmarkKey, /^[a-f0-9]{32}$/);
+  assert.deepEqual(benchmarkRequest, {
     kind: "benchmark",
     suite: held.id,
     parent_id: parent, gpu_indices:[0], wall_time_s:3600,
@@ -339,7 +341,10 @@ try {
   assert.equal(await page.getByRole("checkbox", {name:/GPU 2/}).isChecked(), true);
   await page.getByRole("button", { name: "Start fine-tuning" }).click();
   await page.getByRole("button", { name: "Cancel run", exact: true }).waitFor();
-  assert.deepEqual(requests.pop(), { kind: "finetune", recipe: train.id, gpu_indices:[0,2], wall_time_s:480 });
+  const { request_id: trainingKey, ...trainingRequest } = requests.pop();
+  assert.match(trainingKey, /^[a-f0-9]{32}$/);
+  assert.notEqual(trainingKey, benchmarkKey);
+  assert.deepEqual(trainingRequest, { kind: "finetune", recipe: train.id, gpu_indices:[0,2], wall_time_s:480 });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(origin + "/workbench/?job=" + parent + "#training");
   await metrics.getByRole("button", { name: "Expand Training loss" }).waitFor();

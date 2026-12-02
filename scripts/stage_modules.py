@@ -18,7 +18,7 @@ STATION_MODULES = {
     "dozo/core": ("__init__", "observation", "paths", "records"),
     "dozo/data": ("__init__", "integrity", "native"),
     "dozo/hardware": ("__init__",),
-    "dozo/hardware/deployment": ("__init__", "physical_trial", "transfer"),
+    "dozo/hardware/deployment": ("__init__", "physical_trial", "transfer", "station_protocol"),
     "dozo/scenes": ("__init__", "action_schema", "base_registration", "world_camera", "world_geometry"),
 }
 

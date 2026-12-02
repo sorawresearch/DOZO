@@ -1,4 +1,5 @@
 """Scene admission, owner leases and the simulation-to-demonstration artifact boundary."""
+import os
 import fcntl
 import hashlib
 from io import BytesIO
@@ -36,6 +37,19 @@ class SceneRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Select an articulated'):
             runtime.plan_run(self.root,{**self.body,'robot_id':'absent'})
         self.assertEqual(runtime.plan_run(self.root,self.body)['robot_id'],'right')
+
+    def test_explicit_software_rendering_needs_no_gpu_and_egl_remains_exclusive(self):
+        from dozo.training import gpu_devices
+        body = {**self.body, "engine": "mujoco", "mode": "preview"}
+        with gpu_devices.reservation(self.root, ["GPU-other"]), patch.dict(os.environ, {"MUJOCO_GL": "osmesa"}), \
+             patch("dozo.scenes.runtime.subprocess.Popen") as popen:
+            job = runtime.launch(self.root, body, lambda **_: self.fail("CPU renderer requested a GPU"))
+            plan = runtime.read(runtime.run_folder(self.root, job["id"]) / "plan.json")
+            self.assertEqual(plan["resources"]["gpu_uuids"], [])
+            self.assertFalse(plan["resources"]["exclusive_host_gpu"])
+            popen.assert_called_once()
+            with patch.dict(os.environ, {"MUJOCO_GL": "egl"}), self.assertRaises(ConfigChanged):
+                runtime.launch(self.root, body, lambda **_: {"ready": True})
 
     def test_gpu_lease_excludes_simulation_and_training(self):
         (self.root/'logs').mkdir()

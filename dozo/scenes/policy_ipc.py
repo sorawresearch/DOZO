@@ -59,7 +59,7 @@ def inference_process(root, folder, plan, package, leases):
     env = {
         **os.environ,
         "PYTHONPATH": str(package),
-        "CUDA_VISIBLE_DEVICES": str(profile["gpu_index"]),
+        "CUDA_VISIBLE_DEVICES": str(profile.get("gpu_uuid", profile["gpu_index"])),
         "HF_HUB_OFFLINE": "1",
         "TRANSFORMERS_OFFLINE": "1",
     }

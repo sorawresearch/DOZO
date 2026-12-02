@@ -281,7 +281,7 @@ def bundle(root, module):
     """
     from dozo.robot_learning.evaluation import study_runs
     top = module.split(".")[0]
-    revision = study_runs.code_revision()
+    revision = study_runs.code_revision(module)
     key = (top, revision["revision"]) if revision and not revision["dirty"] else None
     cache = Path(root) / "var/dozo/compute/code"
     if key in _bundles and (cache / f"{_bundles[key]['sha256']}.tar.gz").is_file():
@@ -490,7 +490,9 @@ def serve(h, path, actor):
             elif action == "remove":
                 if set(body) != {"action", "id", "confirmation"}:
                     raise ValueError("Send the machine and its ID as confirmation.")
+                from dozo.robot_learning.evaluation import study_runs
                 reg.remove(body["id"], body["confirmation"])
+                study_runs.remote_removed(h.server.launch_root, body["id"])
                 result = {}
             else:
                 raise ValueError("Unknown compute action.")
@@ -600,28 +602,39 @@ def _serve_job(h, reg, path):
                 return h.json_reply(405, {"error": "Use PUT."})
             length = int(h.headers.get("Content-Length", "-1"))
             study_runs.remote_file(root, machine, run, name, h.rfile, length, h.headers.get("X-Content-SHA256"), reg.config["max_upload_bytes"])
-            return h.json_reply(201, {"name": name})
+            return h.json_reply(201, {"name": name, "sha256": h.headers.get("X-Content-SHA256"), "size": length})
         if h.command != "POST":
             return h.json_reply(405, {"error": "Use POST."})
         body = request_body(h, 2 << 20)
         if action == "start":
-            spec = study_runs.remote_start(root, machine, run)
+            spec = study_runs.remote_start(root, machine, run, body.get("claim"))
             try:
-                spec["code"] = bundle(root, spec["module"])
+                sha = spec.pop("pinned_bundle")
+                expected = spec.pop("admitted_code") or {}
+                if not sha:
+                    candidate = bundle(root, spec["module"])
+                    if expected.get("source") in ("checkout-runtime", "installed-runtime"):
+                        observed = study_runs.code_revision(spec["module"]) or {}
+                        if observed.get("revision") != expected["revision"]:
+                            raise ValueError("The recipe sources changed after this run was admitted.")
+                    sha = study_runs.remote_code(root, machine, run, candidate["sha256"])
+                path = Path(root) / "var/dozo/compute/code" / f"{sha}.tar.gz"
+                spec["code"] = {"sha256": sha, "size": path.stat().st_size}
             except Exception as exc:  # Without code the run cannot start; say why on the run.
                 study_runs.remote_finish(root, machine, run, None, problem=f"The code bundle could not be built: {exc}")
                 raise ValueError(f"The code bundle could not be built: {exc}") from exc
             return h.json_reply(200, spec)
         if action == "report":
-            if set(body) - {"progress", "log"}:
+            if set(body) - {"progress", "log", "log_offset", "log_b64"}:
                 raise ValueError("Send progress and log output.")
-            return h.json_reply(200, study_runs.remote_report(root, machine, run, body.get("progress"), body.get("log")))
+            return h.json_reply(200, study_runs.remote_report(root, machine, run, body.get("progress"), body.get("log"), body.get("log_offset"), body.get("log_b64")))
         problem = body.get("problem")
-        if set(body) - {"exit_code", "stopped", "problem"} or body.get("stopped") not in (None, "cancelled", "timeout") \
+        if set(body) - {"exit_code", "stopped", "problem", "artifacts", "runtime"} or body.get("stopped") not in (None, "cancelled", "timeout") \
                 or problem is not None and (not isinstance(problem, str) or len(problem) > 300):
             raise ValueError("Send the exit code, stopped when the gateway asked the run to stop, and a short problem when the agent failed.")
-        job = study_runs.remote_finish(root, machine, run, body.get("exit_code"), body.get("stopped"), problem or None)
-        return h.json_reply(200, {"state": job["state"], "reason": job["reason"], "message": job.get("message")})
+        job = study_runs.remote_finish(root, machine, run, body.get("exit_code"), body.get("stopped"), problem or None, body.get("artifacts"), body.get("runtime"))
+        return h.json_reply(200, {"state": job["state"], "reason": job["reason"], "message": job.get("message"),
+                                  "delivery_receipt": job["remote"].get("delivery_receipt")})
     except (KeyError, FileNotFoundError):
         return h.json_reply(404, {"error": "Unknown run or file for this machine."})
     except (ConfigChanged, IntegrityError) as error:

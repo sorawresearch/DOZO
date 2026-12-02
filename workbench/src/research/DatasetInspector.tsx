@@ -237,7 +237,7 @@ export function DatasetInspector({
                         <span className="label">{s.model}</span>
                       </span>
                     </td>
-                    <td>{splitName(s.split)}</td>
+                    <td>{splitName(s.split)}{s.group_label && <div className="label">{s.group_label}</div>}</td>
                     <td className="num mono">{s.sample_count.toLocaleString()}</td>
                     <td>
                       <code className="mono" title={s.sha256}>
@@ -312,6 +312,10 @@ export function DatasetInspector({
                     <dd className="mono ds-wrapcell">{(ids as string[]).join(", ") || "None"}</dd>
                   </div>
                 ))}
+                <div>
+                  <dt className="label">Split plan</dt>
+                  <dd className="mono">{detail.split_policy?.plan_id ?? "Historical per-version assignment"}</dd>
+                </div>
                 <div>
                   <dt className="label">Labels frozen into this version</dt>
                   <dd className="mono">

@@ -156,6 +156,8 @@ export function policyOutcome(run: SceneRun) {
   return run.state === "completed" ? "Task unscored" : "";
 }
 
+import { submitRun } from "../runSubmission";
+
 export const sceneApi = "/api/scenes";
 export const liveRun = (run: SceneRun) =>
   run.state === "starting" || run.state === "running";
@@ -165,6 +167,9 @@ export async function sceneRequest<T>(
   body?: object,
   signal?: AbortSignal,
 ): Promise<T> {
+  if (path === sceneApi + "/runs" && body && !("request_id" in body)) {
+    return submitRun("scene", revision, body, key => sceneRequest<T>(path, revision, {...body, request_id: key}, signal));
+  }
   // Discovery and publisher previews may wait for upstream assets; preserve their
   // caller-controlled lifetime. Local metadata uses the shared, conditional reader.
   if (body === undefined && !/^\/api\/scenes\/(discover|asset-preview)\?/.test(path)) {

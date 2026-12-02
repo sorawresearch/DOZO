@@ -21,7 +21,7 @@ from threading import Lock
 import uuid
 
 from dozo.core.research_config import recorded_settings, research_config
-from . import joint_control, preview_pages, trajectory
+from . import joint_control, preview_pages, split_plan, trajectory
 from .annotations import STATUSES, validate_label, validate_recipe
 from .integrity import IntegrityError, catalog_name, check_object, digest_json, read_manifest, verified_copy
 
@@ -61,6 +61,8 @@ def _version_schema(db):
         digest TEXT NOT NULL, summary TEXT NOT NULL, manifest TEXT NOT NULL,
         UNIQUE(name, version), UNIQUE(name, digest)
     )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS split_members(
+        name TEXT, plan TEXT, member TEXT, side TEXT NOT NULL, PRIMARY KEY(name,plan,member))""")
     _episode_schema(db)
     _summary_schema(db)
     # Working labels and recipes are editable. Each row is sealed by the digest of its
@@ -123,21 +125,6 @@ def _episode_facts(objects, channel, channel_sha, native_sha, api):
     return dict(start_s=first, duration_s=None if first is None else last - first, instruction=instruction)
 
 
-def _assign_splits(sources, fraction):
-    # Hash the projected examples as well as preserving their native digest. Identical
-    # observations (including different native metadata) cannot cross splits within a version.
-    # Split assignments may change between versions as the set of episodes changes.
-    hashes = sorted({s["channel_sha256"] for s in sources})
-    n_validation = max(1, int(len(hashes) * fraction)) if len(hashes) > 1 else 0
-    validation = set(hashes[:n_validation])
-    sizes = {"train": 0, "validation": 0}
-    for source in sources:
-        split = "validation" if source["channel_sha256"] in validation else "train"
-        source["split"] = split
-        sizes[split] += source["sample_count"]
-    return sizes
-
-
 class DatasetStore:
     """Store independent immutable versions below a DOZO deployment root."""
 
@@ -170,7 +157,8 @@ class DatasetStore:
                 db.execute("PRAGMA journal_mode=WAL")
                 _version_schema(db)
 
-    def create(self, name, sources, labels_from=None, *, on_create=None, workspace=None):
+    def create(self, name, sources, labels_from=None, *, on_create=None, workspace=None,
+               split_from=None, split_groups=None, split_seed=None):
         """Pin a set of (archive row, native folder) pairs. An identical request is idempotent.
 
         With labels_from, the working labels of that earlier version of the same dataset are
@@ -204,7 +192,6 @@ class DatasetStore:
             wait(jobs)  # All writers finish before an error can trigger temp directory cleanup.
             pins = [job.result() for job in jobs]
             facts = [pin.pop("capture_facts") for pin in pins]
-            sizes = _assign_splits(pins, settings.validation_fraction)
             carried = self._carried_labels(parent, pins) if parent else {}
             annotations = None
             if carried:
@@ -221,8 +208,6 @@ class DatasetStore:
                     os.link(labels_blob, self.objects / annotations["sha256"])
                 except FileExistsError:
                     check_object(self.objects / annotations["sha256"], annotations["sha256"], self.config.api.stream_chunk_bytes)
-            identity = [adapter.CHANNEL, pins] if annotations is None else [adapter.CHANNEL, pins, annotations]
-            digest = hashlib.sha256(_encode(identity).encode()).hexdigest()
             # Publish all complete, fsynced objects before the manifest commit. Concurrent
             # writers of identical content may race on link(); either object is the same.
             for i, source in enumerate(pins):
@@ -243,6 +228,13 @@ class DatasetStore:
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             self.config.require_current()
+            sizes, policy = split_plan.assign(self, db, name_key, adapter.CHANNEL, pins,
+                                             {row["id"]: row for row, _ in selected}, settings.validation_fraction,
+                                             split_from, split_groups, split_seed)
+            identity = [adapter.CHANNEL, pins, policy]
+            if annotations is not None:
+                identity.append(annotations)
+            digest = digest_json(identity)
             for pin, entry in zip(pins, facts):
                 _save_facts(db, pin, entry)
             existing = db.execute("SELECT * FROM versions WHERE name=? AND digest=?", (name_key, digest)).fetchone()
@@ -251,7 +243,7 @@ class DatasetStore:
             version = db.execute("SELECT COALESCE(MAX(version),0)+1 FROM versions WHERE name=?", (name_key,)).fetchone()[0]
             summary = dict(id="ds-" + uuid.uuid4().hex, name=name, version=version, digest=digest,
                            channel=adapter.CHANNEL, features=adapter.FEATURES, created_at=time.time(),
-                           config_revision=self.config.revision, split_policy={"validation_fraction": settings.validation_fraction},
+                           config_revision=self.config.revision, split_policy=policy,
                            run_count=len(pins), sample_count=sum(sizes.values()), splits=sizes,
                            source_bytes=sum(s["source_bytes"] for s in pins),
                            channel_bytes=sum(s["channel_bytes"] for s in pins))
@@ -262,14 +254,14 @@ class DatasetStore:
             manifest = dict(**summary, sources=pins, schema=adapter.SCHEMA)
             row = (summary["id"], name_key, version, digest, _encode(summary), _encode(manifest))
             validated = self._manifest(row)
-            if on_create is not None:
-                on_create(summary["id"])
             db.execute("INSERT INTO versions VALUES (?,?,?,?,?,?)", row)
             db.execute("INSERT OR REPLACE INTO version_summary_seals VALUES (?,?)", (row[0], digest_json(row[:5])))
             for run_id, record in carried.items():
                 db.execute("INSERT INTO annotations VALUES (?,?,?,?,?,?)",
                            (summary["id"], run_id, record["status"], _encode(record["label"]),
                             digest_json(record), summary["created_at"]))
+            if on_create is not None:
+                on_create(summary["id"])
             return validated
 
     def _carried_labels(self, parent, pins):

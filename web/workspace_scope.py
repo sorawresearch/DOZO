@@ -1,7 +1,7 @@
 """Authorization for the research host's native records, their derivatives, and attached files."""
 
+from contextlib import ExitStack, contextmanager
 from functools import lru_cache
-import hashlib
 import json
 import logging
 import re
@@ -245,6 +245,16 @@ def visible_rows(handler, kind, rows):
     return [r for r in rows if ctx.allowed(kind, r if isinstance(r, str) else r["id"], entries)]
 
 
+@contextmanager
+def native_publication(handler, kind):
+    ctx = getattr(handler, "resource_scope", None)
+    with ExitStack() as stack:
+        def reserve(identity):
+            if ctx:
+                stack.enter_context(ctx.catalog.publishing(kind, identity, ctx.workspace, ctx.user))
+        yield reserve
+
+
 def record_created(handler, kind, identity):
     ctx = getattr(handler, "resource_scope", None)
     if ctx:
@@ -305,8 +315,26 @@ def dependencies(handler, path, body):
             raise ValueError("Select the source runs.")
         for identity in runs:
             ctx.require("run", identity)
-        if body.get("labels_from") is not None:
-            ctx.require("dataset", body["labels_from"])
+        for field in ("labels_from", "split_from"):
+            if body.get(field) is not None:
+                ctx.require("dataset", body[field])
+    if path == "/api/training/vla/runs" and "physical_sources" in body:
+        from dozo.scenes.worlds import WorldStore
+        from dozo.scenes.world_trials import development_export
+        from world_transfer_api import require_inputs
+        store = WorldStore(ctx.catalog.root, ctx.workspace)
+        rows = body["physical_sources"]
+        if not isinstance(rows, list) or not 2 <= len(rows) <= store.profile["limits"]["max_worlds"]:
+            raise ValueError("Select training and validation physical demonstrations.")
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError("Select a physical demonstration.")
+            try:
+                family = store.get(row.get("family_id"))
+                require_inputs(ctx, family)
+                development_export(family, row.get("trial_id"))
+            except FileNotFoundError as exc:
+                raise ScopeDenied("No accessible released physical episode.") from exc
     if path == "/api/training/vla/runs" and "world_sources" in body:
         if not isinstance(body["world_sources"], list):
             raise ValueError("Invalid world training selection.")
@@ -340,7 +368,6 @@ def dependencies(handler, path, body):
         key = body["request_id"]
         if not isinstance(key, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,96}", key):
             raise ValueError("Invalid request identifier.")
-        body["request_id"] = hashlib.sha256(json.dumps([ctx.workspace, key]).encode()).hexdigest()
     if path.startswith("/api/training/checkpoints/") and body.get("action") == "purge" and not ctx.admin:
         raise ScopeDenied("Permanent checkpoint removal requires administrator access.")
 

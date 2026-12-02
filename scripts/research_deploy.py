@@ -19,7 +19,7 @@ import tempfile
 import time
 
 UNITS = ("dozo-sim-viewer.service", "dozo-training.service", "dozo-mujoco-studio.service")
-LIVE_STATES = {"queued", "starting", "running", "cancelling", "downloading", "reading"}
+LIVE_STATES = {"waiting", "queued", "starting", "running", "cancelling", "downloading", "reading"}
 
 
 def command(*args, **kwargs):

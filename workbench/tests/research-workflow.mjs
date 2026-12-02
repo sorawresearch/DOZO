@@ -39,7 +39,13 @@ try {
     .fill("Grasp calibration");
   await builder.getByLabel("Search eligible runs").fill(ids["isaac-grasp"]);
   assert.equal(await builder.getByRole("checkbox").isChecked(), true);
+  const sessionLabel = "Recorded grasp session A";
+  const waitForDataset = () => page.waitForResponse(r => new URL(r.url()).pathname === "/api/data/versions" && r.request().method() === "POST");
+  await builder.getByLabel("Capture session for " + ids["isaac-grasp"]).fill(sessionLabel);
+  const firstSaved = waitForDataset();
   await builder.getByRole("button", { name: "Save version" }).click();
+  const firstVersion = await (await firstSaved).json();
+  assert.equal(firstVersion.sources[0].group_label,sessionLabel);
   const detail = page.getByRole("article", { name: "Dataset details" });
   await detail.getByRole("heading", { name: "Grasp calibration" }).waitFor();
   await detail.getByRole("button", { name: "Version details" }).click();
@@ -63,7 +69,18 @@ try {
   builder = page.getByRole("form", { name: "Create dataset version" });
   await builder.getByRole("checkbox").nth(0).check();
   await builder.getByRole("checkbox").nth(1).check();
+  const splitSelector = builder.getByRole("combobox",{name:"Split plan",exact:true});
+  await choose(splitSelector,"new");
+  const seedInput = builder.getByRole("spinbutton",{name:"New split seed"});
+  await seedInput.fill("29");
+  await choose(splitSelector,"inherit");
+  const extended = waitForDataset();
   await builder.getByRole("button", { name: "Save version" }).click();
+  const extension = await extended;
+  assert.equal(extension.request().postDataJSON().split_from,firstVersion.id);
+  assert.equal(extension.request().postDataJSON().split_seed,undefined);
+  const secondVersion = await extension.json();
+  assert.equal(secondVersion.split_policy.plan_id,firstVersion.split_policy.plan_id);
   const showsV2 = () =>
     page.waitForFunction(
       () => document.querySelector('[role="combobox"][aria-label="Version"] .dozo-select-text')?.textContent === "v2",
@@ -535,6 +552,39 @@ try {
     2,
   );
   await page.unroute("**/api/research/config");
+  await page.goto(origin + "/workbench/?version=" + versionId + "#data");
+  await detail.getByRole("button",{name:"Version details"}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"New version"}).click();
+  await choose(splitSelector,"new");
+  const saveVersion = builder.getByRole("button",{name:"Save version"});
+  assert.ok(await saveVersion.isDisabled());
+  await seedInput.fill("2147483648");
+  assert.ok(await saveVersion.isDisabled());
+  await seedInput.fill(String(secondVersion.split_policy.seed));
+  assert.ok(await saveVersion.isDisabled());
+  await seedInput.fill("29");
+  const newGroup = builder.getByLabel("Capture session for "+ids["isaac-grasp"]);
+  assert.equal(await newGroup.inputValue(),sessionLabel);
+  assert.ok(await newGroup.evaluate(el => el.readOnly));
+  const resplit = waitForDataset();
+  await saveVersion.click();
+  const resampled = await resplit;
+  assert.equal(resampled.status(),201,await resampled.text());
+  const resampleBody = resampled.request().postDataJSON();
+  assert.equal(resampleBody.labels_from,versionId);
+  assert.equal(resampleBody.split_from,undefined);
+  assert.equal(resampleBody.split_seed,29);
+  assert.equal(resampleBody.split_groups[ids["isaac-grasp"]],sessionLabel);
+  const freshVersion = await resampled.json();
+  assert.equal(freshVersion.split_policy.seed,29);
+  assert.notEqual(freshVersion.split_policy.plan_id,secondVersion.split_policy.plan_id);
+  const sourceFor = manifest => manifest.sources.find(s => s.run_id === ids["isaac-grasp"]);
+  assert.equal(sourceFor(freshVersion).group_label,sessionLabel);
+  assert.equal(sourceFor(freshVersion).group_origin,"declared_session");
+  assert.equal(sourceFor(freshVersion).split_group,sourceFor(secondVersion).split_group);
+  const previous = await (await page.request.get(versionUrl)).json();
+  assert.equal(previous.digest, secondVersion.digest);
+  assert.equal(previous.split_policy.plan_id,secondVersion.split_policy.plan_id);
   await page.goto(origin + "/workbench/?version=ds-missing#training");
   await page
     .getByRole("alert")

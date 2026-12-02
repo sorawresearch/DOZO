@@ -147,7 +147,7 @@ def serve_studies(handler, path, writing=False):
                 return handler.json_reply(409 if sent else 428, {"error": "Reload the study catalog and review the current settings."})
             place = _placer(handler.server)(workspace)
             if path == BASE + "/runs":
-                return handler.json_reply(202, study_runs.launch(root, workspace, user, read_body(handler, limits["max_request_bytes"]), place))
+                return handler.json_reply(202, study_runs.launch(root, workspace, user, read_body(handler, limits["max_request_bytes"]), place, request_revision=revision))
             if path == BASE + "/sweeps":
                 return handler.json_reply(202, study_runs.create_sweep(root, workspace, user, read_body(handler, limits["max_request_bytes"]), place))
             if path == BASE + "/registry":

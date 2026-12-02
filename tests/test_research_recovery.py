@@ -27,6 +27,37 @@ import test_hub_imports as hub_fixture
 
 
 class RecoveryDrill(unittest.TestCase):
+    def test_recovered_study_keeps_its_request_key_and_both_revision_formats(self):
+        import test_study_runs as fixtures
+        from dozo.core.records import write_json
+        from dozo.robot_learning.evaluation import study_runs
+
+        fixture = fixtures.StudyRunTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        Accounts(fixture.root).bootstrap("admin", "disposable recovery passphrase")
+        body = {"study_id": "coin-flip", "phase": "pilot", "request_id": "recover-study-key"}
+        completed = fixture.wait(study_runs.launch(fixture.root, "alpha", "alice", body))
+        self.assertEqual(completed["state"], "completed")
+        self.assertEqual(completed["runtime_environment"]["code_revision"]["revision"], completed["code_revision"]["revision"])
+
+        # Model an older release record that pinned the UI bundle and had no worker receipt.
+        old = fixture.wait(fixture.launch(flips=3))
+        old["code_revision"] = {"source": "release", "revision": "a" * 64, "dirty": False}
+        old.pop("runtime_environment")
+        write_json(study_runs.run_folder(fixture.root, old["id"]) / "job.json", old)
+        with tempfile.TemporaryDirectory() as tmp:
+            archive, recovered = (Path(tmp).resolve() / name for name in ("archive", "restored"))
+            receipt = backup(fixture.root, archive)
+            restore(archive, recovered, receipt["manifest_sha256"])
+            replay = study_runs.launch(recovered, "alpha", "alice", body)
+            self.assertEqual(replay, completed)
+            for expected in (old, completed):
+                folder, job = study_runs.get(recovered, "alpha", expected["id"])
+                self.assertEqual(job, expected)
+                self.assertEqual(study_runs.verify(folder, job), expected["artifact_sha256"])
+            self.assertEqual(len(study_runs.runs(recovered, "alpha")), 2)
+
     def test_restore_roles_lineage_media_metrics_and_pinned_bytes(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp).resolve()

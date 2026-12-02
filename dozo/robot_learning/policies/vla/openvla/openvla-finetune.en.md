@@ -37,6 +37,8 @@ HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false "$P" -m dozo.robot_learning.polici
 | `learning_rate`, `max_grad_norm` | AdamW step size and global gradient clipping threshold, for example 0.0002 and 1. The chart reports the norm before clipping. |
 | `lora_rank`, `lora_alpha`, `lora_dropout`, `lora_targets` | Rank 8, scale 16, dropout 0 and query/value projections in the shipped adapter. Hardware memory requirements change with the selection. |
 
+The scene reader retains selected action labels and computes exact quantiles from every training action. RGB frames are read on demand. Each loader process keeps at most one decoded episode in a temporary file and reads the current frame by offset. The reader retains zero RGB images in memory between calls. Allow temporary disk space for one full episode per process. Switching episodes verifies and expands the pinned archive again. Size memory for decoding and converting the current frame, training batches, exact action quantiles and the system’s reclaimable file cache.
+
 ## Read a run
 
 A raw `[H,W,3]` uint8 frame is rotated 180 degrees once. The checkpoint processor builds two normalized views stacked as `[1,6,224,224]`. The instruction plus seven action IDs and EOS forms one token sequence. Prompt tokens are masked for loss. The seven target values are native OSC position and axis-angle commands plus a binary gripper. LIBERO's native −1 means open; OpenVLA's training gripper target is 1 for open. The six Cartesian components are bounded controller commands, with controller-specific scaling to meters and radians.

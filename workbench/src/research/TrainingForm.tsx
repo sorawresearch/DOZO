@@ -1,7 +1,8 @@
+import { submitRun } from "../runSubmission";
 import { useComputeAllocation } from "./ComputeAllocation";
 import { Select } from "../ui/Select";
 // Launch a training run as a page. Source: design/prototype/Launch.dc.html.
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { Banner, Icon, PageHeader, useToast } from "../ui";
 import {
   channelName,
@@ -145,14 +146,6 @@ export function TrainingForm({
   const [touched, touch] = useState(false);
   const [busy, setBusy] = useState(false),
     [error, fail] = useState("");
-  const request = useRef("");
-  // A browser on the private lab HTTP network may not expose crypto.randomUUID.
-  useEffect(() => {
-    const b = new Uint8Array(16);
-    crypto.getRandomValues(b);
-    request.current = Array.from(b, (n) => n.toString(16).padStart(2, "0")).join("");
-  }, [version, recipe, epochs, rate, parent, numericalCompute.label, mode]);
-
   const candidates =
     parentJob && !jobs.some((j) => j.id === parentJob.id) ? [parentJob, ...jobs] : jobs;
   const eligible = candidates.filter(
@@ -193,6 +186,10 @@ export function TrainingForm({
     setBusy(true);
     fail("");
     try {
+      const numericalBody = {
+        version_id: version, recipe, epochs: epochValue, learning_rate: rateValue,
+        ...(mode === "fine-tune" ? { parent_job_id: parent, ...numericalCompute.request } : {}),
+      };
       const id = gpu
         ? (
             await submitVlaRun(
@@ -201,19 +198,8 @@ export function TrainingForm({
             )
           ).id
         : (
-            await submit<Job>(
-              jobsPath,
-              "train",
-              {
-                version_id: version,
-                recipe,
-                epochs: epochValue,
-                learning_rate: rateValue,
-                request_id: request.current,
-                ...(mode === "fine-tune" ? { parent_job_id: parent, ...numericalCompute.request } : {}),
-              },
-              config.revision,
-            )
+            await submitRun("training", config.revision, numericalBody, key =>
+              submit<Job>(jobsPath, "train", {...numericalBody, request_id: key}, config.revision))
           ).id;
       toast({
         tone: "accent",

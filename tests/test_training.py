@@ -111,7 +111,7 @@ class TrainingTests(unittest.TestCase):
         with (self.root/"dummy-lease").open("w") as lease, patch.object(worker.subprocess, "Popen") as child_process:
             child_process.return_value.__enter__.return_value.poll.return_value = 0
             child_process.return_value.__enter__.return_value.returncode = 0
-            worker.run_cuda_claim(self.queue, "local", args[2], lease, None)
+            worker.run_cuda_claim(self.queue, "local", args[2], (lease.fileno(),), None)
             self.assertEqual(child_process.call_args.kwargs["env"]["CUDA_VISIBLE_DEVICES"], "GPU-fixture-2")
 
     def test_legacy_jobs_get_one_observed_snapshot(self):

@@ -1,10 +1,11 @@
 """GPU fine-tune and evaluation runs. The web service and CLI worker share this registry.
 
 The folder is the job identity. job.json stores the last atomic state transition,
-config.json is pinned at admission, and the worker inherits both file leases.
+config.json is pinned at admission, and the worker inherits the owner and device leases.
 The CPU queue and GPU simulator remain independent consumers of their own protocols.
 """
 import argparse
+import errno
 from contextlib import ExitStack
 from functools import lru_cache
 import fcntl
@@ -15,6 +16,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import selectors
 import shutil
 import subprocess
 import sys
@@ -27,7 +29,7 @@ from dozo.robot_learning import registry as learning
 from dozo.core.records import write_json as write
 from dozo.data.integrity import IntegrityError
 from dozo.data.native import open_native
-from dozo.core.child_process import child_exit_code, signal_child_group
+from dozo.core.child_process import signal_child_group
 from dozo.training import gpu_devices, registry_index
 from dozo.robot_learning.training.publisher import registry as foundation
 from dozo.core.research_config import ConfigChanged, ConfigError, recorded_settings
@@ -355,15 +357,9 @@ def overview(root, operator, gpu_status=None, *, include=None):
         recipe.update(policy_id=spec["id"], multi_gpu="multi_gpu" in spec["capabilities"],
                       readiness=readiness(profile, protocol))
     status = next((r["readiness"] for r in public["recipes"] if r["readiness"]["ready"]), public["recipes"][0]["readiness"])
-    devices = gpu_devices.inventory()
-    if status["ready"]:
-        lease_path = root / "logs/simulation-gpu.lock"
-        if lease_path.is_file():
-            with lease_path.open("rb") as lease:
-                if locked(lease):
-                    status = {"ready": False, "message": "The research GPU reservation is occupied."}
-        if status["ready"] and not any(d["ready"] for d in devices):
-            status = {"ready": False, "message": "No available CUDA GPU."}
+    devices = gpu_devices.available(root, gpu_devices.inventory())
+    if status["ready"] and not any(d["ready"] for d in devices):
+        status = {"ready": False, "message": "No available CUDA GPU."}
     return dict(operator=operator, revision=rev, foundation_models=profile.get("foundation_models", []), metrics=profile["metrics"], **public,
                 execution={**profile["execution"], "default_gpu_index": profile["gpu_index"], "devices": devices,
                            "ddp_available": len(devices) > 1 and gpu_devices.supports_ddp(profile["python"])},
@@ -590,6 +586,14 @@ def detail(root, identity):
     return {**item, **evidence, "artifact_links": links}
 
 
+def _require_staging_space(directory, required_bytes):
+    space = os.statvfs(directory)
+    available = space.f_bavail * space.f_frsize
+    if available < required_bytes or (space.f_files > 0 and space.f_favail == 0):
+        raise ConfigChanged(f"Insufficient VLA run storage: the next write needs {required_bytes} bytes "
+                            f"and an available file entry ({available} bytes free). Check the run volume and quota.")
+
+
 def pin_scene_recording(root, run_id, target):
     """Snapshot manifested bytes into the training job before admitting the worker."""
     from dozo.scenes.tasks import recorded_task
@@ -609,6 +613,7 @@ def pin_scene_recording(root, run_id, target):
         if (source.is_symlink() or not source.resolve().is_relative_to(directory.resolve()) or
                 not source.is_file() or not isinstance(expected, str) or not re.fullmatch(r"[a-f0-9]{64}", expected)):
             raise IntegrityError("Missing or invalid pinned scene input: " + name)
+        _require_staging_space(target, source.stat().st_size)
         shutil.copyfile(source, dest)
         if file_digest(dest) != expected:
             raise IntegrityError("Scene input differs from the finalized recording: " + name)
@@ -634,7 +639,22 @@ def pin_scene_recording(root, run_id, target):
             "manifest_sha256":status["demonstrations_sha256"], "task_id":task.id}
 
 
-def launch(root, body, vla_revision, config, gpu_status, *, on_create=None, workspace="legacy"):
+def launch(root, body, vla_revision, config, gpu_status, *, on_create=None, workspace="legacy", actor=None):
+    from dozo.core.submissions import submit
+    body = dict(body)
+    key = body.pop("request_id", None)
+    try:
+        return submit(root, "vla-", workspace, actor, key, [body, vla_revision, config.revision],
+                      lambda i: run_path(root, i), record,
+                      lambda i: _launch(root, body, vla_revision, config, gpu_status, on_create, workspace, i))
+    except OSError as error:
+        # Filesystem and project quotas can reject writes even with spare blocks on the volume.
+        if error.errno in (errno.EDQUOT, errno.ENOSPC):
+            raise ConfigChanged("Insufficient VLA run storage. Free space or increase the run volume quota.") from error
+        raise
+
+
+def _launch(root, body, vla_revision, config, gpu_status, on_create, workspace, identity):
     kind = body.get("kind")
     if kind not in MODULE:
         raise ValueError("Select a registered training or benchmark operation")
@@ -645,18 +665,14 @@ def launch(root, body, vla_revision, config, gpu_status, *, on_create=None, work
         if "parameters" in body:
             fields.add("parameters")
     if kind == "finetune":
-        selection = {"scene_run_id", "world_sources"} & body.keys()
+        selection = {"scene_run_id", "world_sources", "physical_sources"} & body.keys()
         if len(selection) > 1:
-            raise ValueError("Choose one recording or a set of transfer worlds.")
+            raise ValueError("Choose one source collection for training.")
         fields.update(selection)
     if set(body) - {"gpu_indices", "wall_time_s"} != fields or not isinstance(body.get(key), str):
         raise ValueError("Choose a registered protocol and compatible checkpoint")
     with ExitStack() as stack:
-        logdir = root / "logs"
-        logdir.mkdir(parents=True, exist_ok=True)
-        gpu = stack.enter_context((logdir / "simulation-gpu.lock").open("a"))
-        if locked(gpu):
-            raise ConfigChanged("The research GPU is reserved by another run")
+        (root / "logs").mkdir(parents=True, exist_ok=True)
         profile, configs, rev = catalog()
         if rev != vla_revision:
             raise ConfigChanged("Training settings changed. Reload and review the selected protocol.")
@@ -672,8 +688,8 @@ def launch(root, body, vla_revision, config, gpu_status, *, on_create=None, work
             raise ValueError("Unknown VLA protocol")
         protocol = configs[body[key]]
         scene_recipe = protocol.get("input") == "scene_demonstrations"
-        if kind == "finetune" and scene_recipe != bool({"scene_run_id", "world_sources"} & body.keys()):
-            raise ValueError("Scene Studio recipes require a demonstration run ID")
+        if kind == "finetune" and scene_recipe != bool({"scene_run_id", "world_sources", "physical_sources"} & body.keys()):
+            raise ValueError("RGB-action recipes require an eligible demonstration source")
         parent = None
         if kind == "benchmark":
             from .checkpoints import vla_guard
@@ -730,30 +746,53 @@ def launch(root, body, vla_revision, config, gpu_status, *, on_create=None, work
         wall_time = body.get("wall_time_s", limits["default_wall_time_s"])
         if type(wall_time) is not int or not 1 <= wall_time <= limits["max_wall_time_s"]:
             raise ValueError(f"The wall time must be 1 to {limits['max_wall_time_s']} whole seconds.")
+        run_directory = root / "var/dozo/vla/runs"
+        run_directory.mkdir(parents=True, exist_ok=True)
         inputs = None
         if kind == "finetune" and scene_recipe:
-            staging = Path(stack.enter_context(TemporaryDirectory(dir=logdir)))
+            _require_staging_space(run_directory, len(json.dumps(protocol, indent=2).encode()) + 1)
+            # Atomic rename and filesystem/project quota accounting both require the destination volume.
+            staging = Path(stack.enter_context(TemporaryDirectory(prefix=".prepare-", dir=run_directory)))
             inputs = staging / "inputs"
             inputs.mkdir()
-            if "world_sources" in body:
+            if "physical_sources" in body:
+                from dozo.scenes.physical_training import pin_recordings
+                source = pin_recordings(root, workspace, body["physical_sources"], inputs)
+            elif "world_sources" in body:
                 from dozo.scenes.world_training import pin_recordings
                 source = pin_recordings(root, workspace, body["world_sources"], inputs)
             else:
                 source = pin_scene_recording(root, body["scene_run_id"], inputs)
             protocol = {**protocol, "scene_input": source}
+        if inputs and file_digest(inputs / "demonstrations.json") != source["manifest_sha256"]:
+            raise IntegrityError("Prepared scene manifest changed before device admission.")
+        config.pin(root)
+        pin_catalog(root, profile, configs, rev)
+        _require_staging_space(run_directory, len(json.dumps(protocol, indent=2).encode()) + 1)
+        if inputs:
+            # The actual write also enforces user/project quotas that statvfs may not expose.
+            write(staging / "config.json", protocol)
+        gpu_fds = stack.enter_context(gpu_devices.reservation(root, [card["uuid"] for card in cards]))
+        fresh = gpu_devices.allocation(gpu_devices.inventory(refresh=True), [card["index"] for card in cards],
+                                       profile["gpu_index"], distributed=True)
+        if [c["uuid"] for c in fresh] != [c["uuid"] for c in cards]:
+            raise ConfigChanged("GPU topology changed while preparing inputs. Refresh the device selection.")
+        config.require_current()
+        if catalog()[2] != rev:
+            raise ConfigChanged("Training settings changed while preparing inputs.")
         now = time.time()
-        identity = "vla-" + uuid.uuid4().hex
+        identity = identity or "vla-" + uuid.uuid4().hex
         if on_create is not None:
             on_create(identity)
         folder = run_path(root, identity)
         folder.mkdir(parents=True, exist_ok=False)
         lease = stack.enter_context((folder / "owner.lock").open("a"))
         fcntl.flock(lease, fcntl.LOCK_EX)
-        config.pin(root)
-        pin_catalog(root, profile, configs, rev)
         if inputs:
             inputs.rename(folder / "inputs")
-        write(folder / "config.json", protocol)
+            (staging / "config.json").rename(folder / "config.json")
+        else:
+            write(folder / "config.json", protocol)
         distributed_mode = "native" if kind == "foundation" else "ddp"
         job = dict(id=identity, kind=kind, state="starting", created_at=now, updated_at=now,
                    recipe=body.get("recipe"), suite=body.get("suite"), parent_id=body.get("parent_id"),
@@ -774,11 +813,12 @@ def launch(root, body, vla_revision, config, gpu_status, *, on_create=None, work
             job["scene_input"] = source
         write(folder / "job.json", job)
         log = stack.enter_context((folder / "worker.log").open("ab"))
+        fds = (*gpu_fds, lease.fileno())
         try:
             child = subprocess.Popen([sys.executable, "-m", "dozo.training.vla_runs", "--root", str(root), "--run", identity,
-                                      "--python", worker_python, "--leases", str(gpu.fileno()), str(lease.fileno())],
+                                      "--python", worker_python, "--leases", *map(str, fds)],
                                      cwd=PACKAGE, env={**os.environ, "PYTHONPATH": str(PACKAGE)},
-                                     pass_fds=(gpu.fileno(), lease.fileno()), stdout=log, stderr=subprocess.STDOUT,
+                                     pass_fds=fds, stdout=log, stderr=subprocess.STDOUT,
                                      stdin=subprocess.DEVNULL, start_new_session=True)
         except OSError:
             write(folder / "job.json", {**job, "state":"failed", "updated_at":time.time(), "error":"The GPU worker could not start."})
@@ -802,32 +842,37 @@ class RunDeadline(TimeoutError):
 
 
 def run_command(args, folder, env, leases, grace, wall_time_s):
-    # Keep the group leader unreaped until group cleanup so its PID cannot be reused.
-    # A native encoder or distributed worker may survive its leader or ignore SIGTERM.
-    with subprocess.Popen(args, env=env, cwd=PACKAGE, pass_fds=tuple(leases), start_new_session=True) as child:
-        deadline = time.monotonic() + wall_time_s
-        cancelled = False
-        timed_out = False
-        try:
-            while child_exit_code(child.pid, block=False) is None:
-                cancelled = (folder / "cancel.requested").exists()
-                remaining = deadline - time.monotonic()
-                timed_out = remaining <= 0
-                if cancelled or timed_out:
-                    signal_child_group(child.pid, signal.SIGTERM)
-                    time.sleep(grace)
-                    break
-                time.sleep(min(0.25, remaining))
-        finally:
-            signal_child_group(child.pid, signal.SIGKILL)
-            code = child.wait()
-        if cancelled:
-            return False
-        if timed_out:
-            raise RunDeadline(f"Training exceeded its {wall_time_s} s wall time. Its process group was stopped.")
-        if code:
-            raise subprocess.CalledProcessError(code, args)
-        return True
+    # The guard owns the native process tree and inherited leases if this supervisor
+    # disappears. An unreaped guard also lets this supervisor clean up a broken guard.
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd, "rb", buffering=0) as status, os.fdopen(write_fd, "wb") as sender, selectors.DefaultSelector() as ready:
+        ready.register(status, selectors.EVENT_READ)
+        guard = [sys.executable, "-m", "dozo.training.worker_processes", str(os.getpid()), str(write_fd),
+                 *map(str, leases), "--", *args]
+        with subprocess.Popen(guard, env=env, cwd=PACKAGE, pass_fds=(*leases, write_fd), start_new_session=True) as child:
+            sender.close()
+            deadline = time.monotonic() + wall_time_s
+            try:
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if ready.select(max(0, min(.25, remaining))):
+                        result = status.read(32)
+                        if not result:
+                            raise RuntimeError("The native trainer guard exited before reporting a result. See worker.log.")
+                        code = int(result)
+                        if code:
+                            raise subprocess.CalledProcessError(code, args)
+                        return True
+                    cancelled = (folder / "cancel.requested").exists()
+                    if cancelled or time.monotonic() >= deadline:
+                        signal_child_group(child.pid, signal.SIGTERM)
+                        time.sleep(grace)
+                        if cancelled:
+                            return False
+                        raise RunDeadline(f"Training exceeded its {wall_time_s} s wall time. Its process group was stopped.")
+            finally:
+                signal_child_group(child.pid, signal.SIGKILL)
+                child.wait()
 
 
 def execute(root, identity, python, leases):
@@ -904,7 +949,7 @@ if __name__ == "__main__":
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--run", required=True)
     parser.add_argument("--python", required=True)
-    parser.add_argument("--leases", type=int, nargs=2, required=True)
+    parser.add_argument("--leases", type=int, nargs="+", required=True)
     options = parser.parse_args()
     from dozo.training.worker_processes import own_native_workers
     with own_native_workers():

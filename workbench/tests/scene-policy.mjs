@@ -188,7 +188,9 @@ export async function scenePolicyWorkflow(browser, origin, sceneUrl) {
     await page.getByRole("group", { name: "Physics engine" }).getByRole("button", { name: "MuJoCo", exact: true }).click();
     await btn("Run policy test").click();
     await page.waitForURL((u) => u.searchParams.get("sceneRun") === testId);
-    assert.deepEqual(calls[0], {
+    const { request_id, ...launch } = calls[0];
+    assert.match(request_id, /^[a-f0-9]{32}$/);
+    assert.deepEqual(launch, {
       scene_id: scene,
       engine: "mujoco",
       mode: "policy",
@@ -235,7 +237,10 @@ export async function scenePolicyWorkflow(browser, origin, sceneUrl) {
     await choose(training.getByRole("combobox", { name: "Scene training recipe" }), "rgb-linear-scene");
     await btn("Fine-tune selected policy").click();
     await submission;
-    assert.deepEqual(calls[1], { kind: "finetune", recipe: "rgb-linear-scene", scene_run_id: sourceId });
+    const { request_id: trainingKey, ...trainingRequest } = calls[1];
+    assert.match(trainingKey, /^[a-f0-9]{32}$/);
+    assert.notEqual(trainingKey, request_id);
+    assert.deepEqual(trainingRequest, { kind: "finetune", recipe: "rgb-linear-scene", scene_run_id: sourceId });
     await training.getByText(/Optimizer step 1/).waitFor();
     step = 2;
     await training.getByText(/Optimizer step 2.*Loss 0.500/).waitFor();

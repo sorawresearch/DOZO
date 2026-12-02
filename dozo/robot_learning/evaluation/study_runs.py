@@ -8,6 +8,7 @@ only consume a completed parent run of the same study and workspace, after rehas
 """
 
 import argparse
+import base64
 from contextlib import ExitStack, contextmanager
 import fcntl
 import hashlib
@@ -19,11 +20,13 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
 
 from dozo.core import notifications
+from dozo.core.child_process import child_exit_code, signal_child_group
 from dozo.core.paths import PACKAGE_ROOT
 from dozo.core.records import write_json
 from dozo.core.research_config import ConfigChanged
@@ -35,7 +38,7 @@ RUN_ID = re.compile(r"study-run-[0-9a-f]{32}")
 ACTIVE = {"queued", "running"}
 ENDED = {"completed", "failed", "cancelled"}
 # Files the platform writes itself. The log can receive output until the process group is gone.
-PRIVATE = {"job.json", "log.txt", "supervisor.log", "worker.lock", "remote.lock", "cancel", "notes.json"}
+PRIVATE = {".runtime-environment", "job.json", "log.txt", "supervisor.log", "worker.lock", "remote.lock", "cancel", "notes.json"}
 WAITING = "waiting"  # Admitted, with its parameters and parents pinned, but not started: it waits for room.
 SWEEP_ID = re.compile(r"study-sweep-[0-9a-f]{32}")
 TAG = re.compile(r"[a-z0-9][a-z0-9_-]{0,23}")
@@ -67,21 +70,9 @@ def interpreter(root):
     return native if native.is_file() else Path(sys.executable)
 
 
-def code_revision():
-    """Identify the code that will run, when the checkout or the release records it."""
-    try:
-        if (PACKAGE_ROOT / ".git").exists():
-            def git(*args):
-                return subprocess.run(["git", "-C", str(PACKAGE_ROOT), *args], capture_output=True, text=True,
-                                      stdin=subprocess.DEVNULL, timeout=5, check=True).stdout.strip()
-            return {"source": "git", "revision": git("rev-parse", "HEAD"),
-                    "dirty": bool(git("status", "--porcelain", "--untracked-files=no"))}
-        bundle = PACKAGE_ROOT.parent / "workbench/bundle.json"
-        if bundle.is_file():
-            return {"source": "release", "revision": file_hash(bundle), "dirty": False}
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return None
+def code_revision(module=None):
+    from dozo.core.execution_revision import execution_revision
+    return execution_revision(PACKAGE_ROOT, module)
 
 
 def _read(folder):
@@ -337,9 +328,9 @@ def _parents(root, workspace, entry, chosen):
 
 
 def _create(root, workspace, actor, entry, limits, revision, phase, params, parents, parent_folders, placement,
-            sweep=None, position=None):
+            sweep=None, position=None, identity=None):
     """Write a run that is admitted and pinned but not started."""
-    identity = "study-run-" + uuid.uuid4().hex
+    identity = identity or "study-run-" + uuid.uuid4().hex
     target = run_folder(root, identity)
     target.mkdir(mode=0o700)
     pinned = study_registry.pure(entry)
@@ -348,7 +339,7 @@ def _create(root, workspace, actor, entry, limits, revision, phase, params, pare
            "message": "Waiting to start.", "exit_code": None, "created_at": time.time(), "started_at": None,
            "finished_at": None, "deadline": None, "registry_revision": revision,
            "entry_digest": study_registry.entry_digest(entry), "module": entry["module"],
-           "needs_gpu": entry["needs_gpu"], "python": None, "code_revision": code_revision(),
+           "needs_gpu": entry["needs_gpu"], "python": None, "code_revision": code_revision(entry["module"]),
            # The study as it was when the run was admitted: a later revision of a workspace study
            # changes neither this run nor what a rerun of it means.
            "study_source": entry.get("source", "release"), "study_revision": entry.get("revision"), "study_entry": pinned,
@@ -369,6 +360,14 @@ def _start(root, folder, job, place):
     registered machine that can take it, else on this host. The caller holds the launch lock.
     """
     entry = job["study_entry"]
+    expected = job.get("code_revision") or {}
+    if expected.get("source") in ("checkout-runtime", "installed-runtime"):
+        observed = code_revision(job["module"]) or {}
+        if expected["revision"] != observed.get("revision"):
+            job.update(state="failed", reason="code_changed", execution_code_revision=observed,
+                       finished_at=time.time(), message="The recipe sources changed after admission. Submit a new experiment.")
+            _save(folder, job)
+            return job
     placement, remote = job.get("placement") or "local", None
     if placement != "local":
         try:
@@ -436,7 +435,17 @@ def _standalone_active(root, workspace, study_id):
     return [row for row in runs(root, workspace, study_id) if row["state"] in ACTIVE and not row.get("sweep")]
 
 
-def launch(root, workspace, actor, body, place=None):
+def launch(root, workspace, actor, body, place=None, *, request_revision=None):
+    from dozo.core.submissions import submit
+    if not isinstance(body, dict):
+        raise ValueError("Send a study request object.")
+    body = dict(body)
+    key = body.pop("request_id", None)
+    return submit(root, "study-run-", workspace, actor, key, [body, request_revision], lambda i: run_folder(root, i),
+                  status, lambda i: _launch(root, workspace, actor, body, place, i))
+
+
+def _launch(root, workspace, actor, body, place, identity):
     """Admit one phase. Returns the run; a started run's supervisor runs detached.
 
     `body["placement"]` is "local" (default), "spread" or a registered machine's ID, resolved by
@@ -451,7 +460,7 @@ def launch(root, workspace, actor, body, place=None):
         busy = len(_standalone_active(root, workspace, entry["id"])) >= limits["max_active_runs_per_study"]
         if busy and not queue:
             raise ConfigChanged("This study already has an active run in the workspace. Wait for it, cancel it, or queue this run.")
-        folder, job = _create(root, workspace, actor, entry, limits, revision, phase, params, parents, parent_folders, placement)
+        folder, job = _create(root, workspace, actor, entry, limits, revision, phase, params, parents, parent_folders, placement, identity=identity)
         if busy:
             job["message"] = "Waiting for the active run of this study to end."
             _save(folder, job)
@@ -648,8 +657,9 @@ def dispatch(root, placer=None):
             elif len(_standalone_active(root, job["workspace"], job["study_id"])) >= limits["max_active_runs_per_study"]:
                 continue
             try:
-                _start(root, folder, job, placer(job["workspace"]) if placer else None)
-                started.append(job["id"])
+                updated = _start(root, folder, job, placer(job["workspace"]) if placer else None)
+                if updated["state"] in ACTIVE:
+                    started.append(job["id"])
             except (ConfigChanged, ValueError) as error:
                 if job.get("message") != f"Waiting: {error}":
                     job["message"] = f"Waiting: {error}"
@@ -699,15 +709,11 @@ def cancel(root, workspace, identity):
 
 
 def _stop(child):
-    try:
-        os.killpg(child.pid, signal.SIGTERM)
-        try:
-            child.wait(5)
-        finally:
-            # A recipe's worker pool can outlive its leader.
-            os.killpg(child.pid, signal.SIGKILL)
-    except (ProcessLookupError, subprocess.TimeoutExpired):
-        pass
+    signal_child_group(child.pid, signal.SIGTERM)
+    deadline = time.monotonic() + 5
+    while child_exit_code(child.pid, block=False) is None and time.monotonic() < deadline:
+        time.sleep(.05)
+    signal_child_group(child.pid, signal.SIGKILL)
     child.wait()
 
 
@@ -735,6 +741,19 @@ def _remote_liveness(folder):
         job = _read(folder)
         remote, now = job.get("remote") or {}, time.time()
         if job["state"] not in ACTIVE:
+            return job
+        if job["state"] == "running" and remote.get("delivery_claim"):
+            # An offline worker may already hold finished results. Keep its slot until it
+            # acknowledges cancellation/timeout or the operator explicitly abandons the run.
+            if now - remote["reported_at"] > remote["silence_s"]:
+                if (folder / "cancel").exists():
+                    job.update(state="cancelled", reason="cancelled", finished_at=now,
+                               message="Cancelled while disconnected. Remote execution and delivery were not confirmed.")
+                    _save(folder, job)
+                elif remote.get("connection") != "offline":
+                    remote["connection"] = "offline"
+                    job["message"] = "Waiting for the machine to reconnect and reconcile this run."
+                    _save(folder, job)
             return job
         if now >= job["deadline"]:
             job.update(state="failed", reason="timeout", finished_at=now, message="The run reached the configured wall-time limit.")
@@ -773,25 +792,61 @@ def remote_assignments(root, machine):
     return out
 
 
-def remote_start(root, machine, identity):
+def remote_removed(root, machine):
+    """Revoked credentials can never deliver again. Release the removed machine's active reservations."""
+    for row in runs(root, None):
+        if row["state"] not in ACTIVE or (row.get("remote") or {}).get("machine") != machine:
+            continue
+        folder, _ = _owned(root, machine, row["id"])
+        with (folder / "remote.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            job = _read(folder)
+            if job["state"] in ACTIVE:
+                job.update(state="failed", reason="machine_removed", finished_at=time.time(),
+                           message="The machine was removed. Remote execution and any undelivered files are unconfirmed.")
+                _save(folder, job)
+
+
+def remote_start(root, machine, identity, claim=None):
     """The agent takes a queued run. Returns what it needs to run the registered recipe."""
     folder, _ = _owned(root, machine, identity)
     with (folder / "remote.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         job = _read(folder)
-        if job["state"] != "queued":
+        if claim is not None and (not isinstance(claim, str) or not re.fullmatch(r"[0-9a-f]{32}", claim)):
+            raise ValueError("Invalid delivery claim.")
+        replay = claim and job["state"] == "running" and claim == job["remote"].get("delivery_claim")
+        if job["state"] != "queued" and not replay:
             raise ConfigChanged("This run is no longer waiting for a machine.")
         if (folder / "cancel").exists():
             job.update(state="cancelled", reason="cancelled", finished_at=time.time(), message="Cancelled before the recipe started.")
             _save(folder, job)
             raise ConfigChanged("This run was cancelled before it started.")
         now = time.time()
-        job.update(state="running", started_at=now)
+        if not replay:
+            job.update(state="running", started_at=now)
+        if claim:
+            job["remote"]["delivery_claim"] = claim
         job["remote"]["reported_at"] = now
         _save(folder, job)
-    return {"id": identity, "module": job["module"], "phase": job["phase"], "params": job["params"], "needs_gpu": job["needs_gpu"],
+    return {"id": identity, "delivery": "outbox-v1" if claim else None, "max_log_bytes": MAX_REMOTE_LOG, "module": job["module"], "phase": job["phase"], "params": job["params"], "needs_gpu": job["needs_gpu"],
             "deadline": job["deadline"], "seed_note": SEED_NOTE, "study_id": job["study_id"],
+            "admitted_code": job.get("code_revision"), "pinned_bundle": job["remote"].get("code_sha256"),
             "parents": {phase: {"run_id": p["run_id"], "files": p["artifact_sha256"]} for phase, p in job["parents"].items()}}
+
+
+def remote_code(root, machine, identity, sha):
+    """Bind dispatch to the archive before any recipe receives it; replay must use that same archive."""
+    folder, _ = _owned(root, machine, identity)
+    with (folder / "remote.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        job = _read(folder)
+        previous = job["remote"].get("code_sha256")
+        if previous:
+            return previous
+        job["remote"]["code_sha256"] = sha
+        _save(folder, job)
+        return sha
 
 
 def remote_parent_file(root, machine, identity, phase, name):
@@ -804,32 +859,48 @@ def remote_parent_file(root, machine, identity, phase, name):
     return parent_folder / name, parent["artifact_sha256"][name]
 
 
-def remote_report(root, machine, identity, progress=None, log=None):
-    """Progress and new log output from the agent. Answers whether the agent should stop."""
+def remote_report(root, machine, identity, progress=None, log=None, offset=None, log_b64=None):
+    """Append or confirm the same log bytes at their native byte offset."""
     folder, _ = _owned(root, machine, identity)
     with (folder / "remote.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         job = _read(folder)
         if job["state"] != "running":
             return {"stop": True, "reason": job.get("reason") or job["state"]}
-        job["remote"]["reported_at"] = time.time()
-        _save(folder, job)
+        if offset is not None or log_b64 is not None:
+            if type(offset) is not int or not 0 <= offset <= MAX_REMOTE_LOG or not isinstance(log_b64, str) or log is not None:
+                raise ValueError("Send a byte offset and base64 log bytes.")
+            data = base64.b64decode(log_b64, validate=True)
+            if len(data) > 1 << 20 or offset + len(data) > MAX_REMOTE_LOG:
+                raise ValueError("Log block exceeds its limit.")
+            with (folder / "log.txt").open("a+b") as stream:
+                end = stream.tell()
+                stream.seek(offset)
+                overlap = min(len(data), end - offset)
+                if overlap < 0 or stream.read(overlap) != data[:overlap]:
+                    raise ConfigChanged("Remote log offset or bytes disagree.")
+                if overlap < len(data):
+                    stream.write(data[overlap:])
+                    stream.flush()
+                    os.fsync(stream.fileno())
+        elif isinstance(log, str) and log:
+            with (folder / "log.txt").open("ab") as stream:
+                stream.write(log.encode("utf-8", "replace")[:max(0, min(1 << 20, MAX_REMOTE_LOG - stream.tell()))])
         if isinstance(progress, dict):
             write_json(folder / "progress.json", progress)
-        if isinstance(log, str) and log:
-            path = folder / "log.txt"
-            if not path.exists() or path.stat().st_size < MAX_REMOTE_LOG:
-                with path.open("ab") as stream:
-                    stream.write(log.encode("utf-8", "replace")[: 1 << 20])
-        if (folder / "cancel").exists():
-            return {"stop": True, "reason": "cancelled"}
-        if time.time() >= job["deadline"]:
-            return {"stop": True, "reason": "timeout"}
-        return {"stop": False}
+        job["remote"]["reported_at"] = time.time()
+        if job["remote"].pop("connection", None) == "offline":
+            job["message"] = ""
+        _save(folder, job)
+        reason = "cancelled" if (folder / "cancel").exists() else "timeout" if time.time() >= job["deadline"] else None
+        reply = {"stop": bool(reason), **({"reason": reason} if reason else {})}
+        if offset is not None:
+            reply["log_offset"] = offset + len(data)
+        return reply
 
 
 def remote_file(root, machine, identity, name, stream, length, expected, max_bytes):
-    """Store one file the recipe produced. Each name is written once and checked against its digest."""
+    """Verify the body before publishing once or acknowledging an identical retry."""
     folder, job = _owned(root, machine, identity)
     if job["state"] != "running":
         raise ConfigChanged("This run is not running.")
@@ -837,43 +908,77 @@ def remote_file(root, machine, identity, name, stream, length, expected, max_byt
         raise ValueError("Use a plain relative file name.")
     if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected) or not 0 <= length <= max_bytes:
         raise ValueError("Send the file's SHA-256 and a size within the limit.")
-    if sum(1 for p in folder.rglob("*") if p.is_file() and p.name not in PRIVATE) >= job["limits"]["max_artifact_files"] + 1:
-        raise IntegrityError(f"The recipe left more than {job['limits']['max_artifact_files']} files.")
     target = folder / name
-    target.parent.mkdir(parents=True, exist_ok=True)
     if target.parent.resolve() != folder.resolve() and folder.resolve() not in target.parent.resolve().parents:
         raise ValueError("Use a plain relative file name.")
-    if target.exists() or target.is_symlink():
-        raise ConfigChanged(f"{name} was already received.")
-    digest, remaining = hashlib.sha256(), length
-    partial = target.with_name(f".{target.name}.{os.getpid()}-{threading.get_ident()}.part")
-    try:
-        with partial.open("xb") as out:
-            while remaining:
-                block = stream.read(min(remaining, 1 << 20))
-                if not block:
-                    break
-                digest.update(block)
-                out.write(block)
-                remaining -= len(block)
+    # Keep an incomplete upload outside the evidence directory so finish can never seal a partial file.
+    with tempfile.NamedTemporaryFile(dir=folder.parent) as partial:
+        digest, remaining = hashlib.sha256(), length
+        while remaining:
+            block = stream.read(min(remaining, 1 << 20))
+            if not block:
+                break
+            digest.update(block)
+            partial.write(block)
+            remaining -= len(block)
         if remaining or digest.hexdigest() != expected:
             raise IntegrityError(f"{name} did not arrive intact.")
-        try:
-            os.link(partial, target)  # Fails if the name exists: a file is never replaced.
-        except FileExistsError:
-            raise ConfigChanged(f"{name} was already received.") from None
-    finally:
-        partial.unlink(missing_ok=True)
+        partial.flush()
+        os.fsync(partial.fileno())
+        with (folder / "remote.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            job = _read(folder)
+            if job["state"] != "running":
+                raise ConfigChanged("This run is not running.")
+            if target.exists() or target.is_symlink():
+                if not regular(target) or target.stat().st_size != length or file_hash(target) != expected:
+                    raise ConfigChanged(f"{name} already has different contents.")
+                return
+            if sum(1 for p in folder.rglob("*") if p.is_file() and p.name not in PRIVATE) >= job["limits"]["max_artifact_files"]:
+                raise IntegrityError(f"The recipe left more than {job['limits']['max_artifact_files']} files.")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.link(partial.name, target)
+            parent = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(parent)
+            finally:
+                os.close(parent)
 
 
-def remote_finish(root, machine, identity, exit_code, stopped=None, problem=None):
-    """Close a remote run once its files are uploaded, exactly as the local supervisor would."""
+def remote_finish(root, machine, identity, exit_code, stopped=None, problem=None, artifacts=None, runtime=None):
+    """Close once after verifying all expected outputs. Replays return the same receipt."""
     folder, _ = _owned(root, machine, identity)
+    if artifacts is not None:
+        if not isinstance(artifacts, dict) or any(not isinstance(h, str) or not re.fullmatch(r"[0-9a-f]{64}", h)
+                                                  for h in artifacts.values()):
+            raise ValueError("Send an artifact digest map.")
+        if runtime is not None:
+            if (not isinstance(runtime, dict) or set(runtime) != {"code_sha256", "python", "os", "kernel", "architecture", "dependencies"}
+                    or not re.fullmatch(r"[0-9a-f]{64}", str(runtime["code_sha256"]))
+                    or any(not isinstance(runtime[k], str) or len(runtime[k]) > 128 for k in ("python", "os", "kernel", "architecture"))
+                    or not isinstance(runtime["dependencies"], dict) or len(runtime["dependencies"]) > 32
+                    or any(not isinstance(v, str) or len(k) > 80 or len(v) > 128 for k, v in runtime["dependencies"].items())):
+                raise ValueError("Invalid remote runtime record.")
+        payload = dict(run_id=identity, exit_code=exit_code, stopped=stopped, problem=problem, artifacts=artifacts, runtime=runtime)
+        receipt = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     with (folder / "remote.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         job = _read(folder)
         if job["state"] != "running":
+            if artifacts is not None and job["remote"].get("delivery_receipt") != receipt:
+                raise ConfigChanged("A different result already closed this run.")
             return job
+        if artifacts is not None:
+            actual = seal(folder, job["limits"]["max_artifact_files"])
+            for platform_file in ("request.json", "progress.json"):
+                actual.pop(platform_file, None)
+            if actual != artifacts:
+                raise ConfigChanged("Received files do not match the delivery manifest.")
+            if runtime is not None:
+                if runtime["code_sha256"] != job["remote"].get("code_sha256"):
+                    raise ConfigChanged("The executed code bundle differs from the dispatched one.")
+                job["remote"]["runtime"] = runtime
+            job["remote"]["delivery_receipt"] = receipt
         try:
             if stopped == "cancelled" or (folder / "cancel").exists():
                 job.update(state="cancelled", reason="cancelled", message="Cancelled by an operator.")
@@ -883,7 +988,7 @@ def remote_finish(root, machine, identity, exit_code, stopped=None, problem=None
                 job.update(state="failed", reason="supervisor_error", message=problem or "The machine did not report an exit status.")
             else:
                 _close(folder, job, exit_code)
-        except Exception as exc:  # The job record must always state why a run ended.
+        except Exception as exc:
             job.update(state="failed", reason="supervisor_error", message=str(exc) or type(exc).__name__)
         job["finished_at"] = time.time()
         _save(folder, job)
@@ -899,15 +1004,16 @@ def supervise(root, identity, lockfd, leasefd=None):
         if (folder / "cancel").exists():
             job.update(state="cancelled", reason="cancelled", message="Cancelled before the recipe started.")
             return
-        job.update(state="running", started_at=time.time())
+        job.update(state="running", started_at=time.time(), supervisor_pid=os.getpid())
         _save(folder, job)
         with (folder / "log.txt").open("ab") as log:
             child = subprocess.Popen(
-                [job["python"], "-m", job["module"], "--phase", job["phase"], "--out", str(folder),
+                [job["python"], "-m", "dozo.robot_learning.evaluation.recipe_guard", str(os.getpid()), str(folder),
+                 "-m", job["module"], "--phase", job["phase"], "--out", str(folder),
                  "--request", str(folder / "request.json")],
                 cwd=PACKAGE_ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                start_new_session=True, pass_fds=(leasefd,) if leasefd is not None else ())
-            while child.poll() is None:
+                start_new_session=True, pass_fds=(lockfd, leasefd) if leasefd is not None else (lockfd,))
+            while child_exit_code(child.pid, block=False) is None:
                 if (folder / "cancel").exists():
                     _stop(child)
                     job.update(state="cancelled", reason="cancelled", message="Cancelled by an operator.")
@@ -918,12 +1024,20 @@ def supervise(root, identity, lockfd, leasefd=None):
                                message="The run reached the configured wall-time limit.")
                     return
                 time.sleep(0.2)
-        _close(folder, job, child.returncode)
+        # Keep the leader unreaped until its whole process group has received cleanup.
+        signal_child_group(child.pid, signal.SIGKILL)
+        _close(folder, job, child.wait())
     except Exception as exc:  # The job record must always state why a run ended.
-        if child is not None and child.poll() is None:
+        if child is not None and child.returncode is None:
             _stop(child)
         job.update(state="failed", reason="supervisor_error", message=str(exc) or type(exc).__name__)
     finally:
+        environment = folder / ".runtime-environment"
+        if regular(environment):
+            with open_native(environment) as stream:
+                job["runtime_environment"] = json.load(stream)
+            if job["runtime_environment"].get("code_changed"):
+                job.update(state="failed", reason="code_changed", message="The executing interpreter resolved different recipe sources.")
         job["finished_at"] = time.time()
         _save(folder, job)
         if leasefd is not None:

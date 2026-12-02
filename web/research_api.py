@@ -23,7 +23,7 @@ from dozo.training import checkpoints, vla_runs
 from site_config import site
 from workbench_http import send_file
 from dozo.data.integrity import IntegrityError, verified_copy
-from workspace_scope import ScopeDenied, dependencies, record_created, visible_rows
+from workspace_scope import ScopeDenied, dependencies, native_publication, visible_rows
 from workbench_native import cli_folder, directory, regular
 from workbench_runs import RECORD_ID, current_job, library, record, trash_ids
 
@@ -164,7 +164,7 @@ def get_research(handler, path, config):
         parameters = json.loads(raw) if raw is not None else None
         model = registry.models()[query["model"][0]]
         return handler.json_reply(200, registry.preflight(root, scope.workspace if scope else "legacy", model,
-            query["stage"][0], query.get("dataset", [None])[0], devices=gpu_devices.inventory(), parameters=parameters))
+            query["stage"][0], query.get("dataset", [None])[0], devices=gpu_devices.available(root, gpu_devices.inventory()), parameters=parameters))
     if path == "/api/training/vla":
         include = (lambda key: scope.visible("vla", key)) if scope else None
         view = parse_qs(urlsplit(handler.path).query).get("view")
@@ -332,7 +332,7 @@ def get_research(handler, path, config):
         if parse_qs(urlsplit(handler.path).query).get("view") == ["registry"]:
             return handler.json_reply(200, {"recipes": RECIPES, **queue.overview(selection, with_health=False)})
         return handler.json_reply(200, {"operator": operator, "recipes": RECIPES, "finetune_gpu": numerical_cuda.readiness(lambda: {"ready": True, "message": "GPU available"}
-            if any(c["ready"] for c in gpu_devices.inventory()) else {"ready": False, "message": "No available CUDA GPU."}), **queue.overview(selection)})
+            if any(c["ready"] for c in gpu_devices.available(root, gpu_devices.inventory())) else {"ready": False, "message": "No available CUDA GPU."}), **queue.overview(selection)})
     inference = re.fullmatch(rf"{JOBS}/({ID})/prediction", path)
     if inference:
         from dozo.training.recipes import REGISTERED
@@ -395,21 +395,27 @@ def post_research(handler, path, config):
             if body:
                 raise ValueError("Cancelling a job takes an empty object")
             return handler.json_reply(200, vla_runs.cancel(root, path.split("/")[-2], revision))
-        job = vla_runs.launch(root, body, revision, config, handler.gpu_status,
-                              on_create=lambda key: record_created(handler, "vla", key),
-                              workspace=handler.resource_scope.workspace if getattr(handler, "resource_scope", None) else "legacy")
+        scope = getattr(handler, "resource_scope", None)
+        with native_publication(handler, "vla") as reserve:
+            job = vla_runs.launch(root, body, revision, config, handler.gpu_status, actor=scope.user if scope else None,
+                                  on_create=reserve,
+                                  workspace=scope.workspace if scope else "legacy")
+        if scope:
+            scope.require("vla", job["id"])
         return handler.json_reply(202, job)
     if path == DATA:
-        if not {"name", "run_ids"} <= set(body) <= {"name", "run_ids", "labels_from"} or not isinstance(body["name"], str):
+        if not {"name", "run_ids"} <= set(body) <= {"name", "run_ids", "labels_from", "split_from", "split_groups", "split_seed"} or not isinstance(body["name"], str):
             raise ValueError("Supply a dataset name and the selected run IDs.")
         labels_from = body.get("labels_from")
         if labels_from is not None and (not isinstance(labels_from, str) or not re.fullmatch(ID, labels_from)):
             raise ValueError("labels_from must be a dataset version ID.")
         store = DatasetStore(root, config)
         ctx = getattr(handler, "resource_scope", None)
-        version = store.create(body["name"], selected_sources(root, body["run_ids"], store), labels_from,
-                               on_create=lambda key: record_created(handler, "dataset", key),
-                               workspace=ctx.workspace if ctx and not ctx.legacy else None)
+        with native_publication(handler, "dataset") as reserve:
+            version = store.create(body["name"], selected_sources(root, body["run_ids"], store), labels_from,
+                                   split_from=body.get("split_from"), split_groups=body.get("split_groups"), split_seed=body.get("split_seed"),
+                                   on_create=reserve,
+                                   workspace=ctx.workspace if ctx and not ctx.legacy else None)
         if ctx:
             ctx.require("dataset", version["id"])
         return handler.json_reply(201, version)
@@ -429,11 +435,24 @@ def post_research(handler, path, config):
         allowed = {"version_id", "recipe", "epochs", "learning_rate", "parent_job_id", "request_id", "gpu_indices"}
         if not isinstance(body.get("version_id"), str) or set(body) - allowed:
             raise ValueError("Choose a dataset version and a registered training recipe.")
-        job = queue.enqueue(**body, gpu_status=lambda: numerical_cuda.readiness(lambda: handler.gpu_status(refresh=True)),
-                            on_create=lambda key: record_created(handler, "training", key))
-        ctx = getattr(handler,"resource_scope",None)
+        ctx = getattr(handler, "resource_scope", None)
+
+        def owns_legacy_job(identity):
+            grant = ctx.catalog.entry("training", identity)
+            if not grant or (grant["workspace"], grant["owner"]) != (ctx.workspace, ctx.user):
+                return False
+            if grant["archived"]:
+                raise ScopeDenied("Resource unavailable in the selected workspace.")
+            return True
+
+        with native_publication(handler, "training") as reserve:
+            job = queue.enqueue(**body, gpu_status=lambda: numerical_cuda.readiness(lambda: handler.gpu_status(refresh=True)),
+                                request_scope=(ctx.workspace, ctx.user) if ctx else None,
+                                owns_legacy_job=owns_legacy_job if ctx else None, on_create=reserve)
         if ctx:
-            ctx.require("training",job["id"])
+            # A concurrent replay may have read the native transaction just before its grant was finalized.
+            ctx.catalog.reconcile_publications("training", job["id"], wait=True)
+            ctx.require("training", job["id"])
         return handler.json_reply(202, job)
     job = re.fullmatch(rf"{JOBS}/({ID})/(cancel|retry)", path)
     if job is None or body:

@@ -38,6 +38,7 @@ const empty: AuthState = {
   deployment_managed: false,
 };
 let state = empty;
+export const submissionScope = () => [state.user, state.workspace];
 let hadSession = false;
 let revision = 0;
 let nextObservation = 0;

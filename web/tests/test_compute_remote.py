@@ -1,4 +1,6 @@
 """Study phases placed on a registered machine: the real agent runner against the research gateway."""
+import errno
+import hashlib
 import json
 import os
 import shutil
@@ -68,6 +70,9 @@ class RemoteStudyTest(unittest.TestCase):
         done = self.state(job["id"])
         self.assertEqual(done["state"], "completed", done)
         self.assertIn("report.json", done["artifact_sha256"])
+        self.assertEqual(done["remote"]["runtime"]["code_sha256"], done["remote"]["code_sha256"])
+        self.assertEqual(done["remote"]["runtime"]["python"], sys.version.split()[0])
+        self.assertIn("dependencies", done["remote"]["runtime"])
         self.assertIn("coin flip pilot", (study_runs.run_folder(self.root, job["id"]) / "log.txt").read_text())
         self.assertIn("cuda ''", (study_runs.run_folder(self.root, job["id"]) / "log.txt").read_text())  # CPU study: GPU hidden.
         self.assertEqual(self.beat(self.key)["jobs"], [])
@@ -76,6 +81,211 @@ class RemoteStudyTest(unittest.TestCase):
         self.runner(confirm["id"]).run()
         self.assertEqual(self.state(confirm["id"])["state"], "completed", self.state(confirm["id"]))
         self.assertFalse((self.work / "runs").exists() and any((self.work / "runs").iterdir()))
+
+    def test_durable_delivery_resumes_without_reexecuting_after_lost_requests_or_replies(self):
+        for fault in ("committed_file_reply", "last_file_request", "finish_reply"):
+            with self.subTest(fault=fault):
+                job = self.launch(self.id, flips=15)
+                runner = self.runner(job["id"])
+                folder = study_runs.run_folder(self.root, job["id"])
+                original_open, occurred = agent._open, []
+
+                def interrupt(server, path, key=None, ca=None, method="GET", *args, **kwargs):
+                    if not occurred and fault == "last_file_request" and method == "PUT" and path.endswith("/report.json"):
+                        occurred.append(path)
+                        raise ConnectionError("Link dropped before final file")
+                    response = original_open(server, path, key, ca, method, *args, **kwargs)
+                    if not occurred and ((fault == "committed_file_reply" and method == "PUT") or
+                                         (fault == "finish_reply" and path.endswith("/finish"))):
+                        occurred.append(path)
+                        response.read()
+                        response.close()
+                        raise ConnectionError("Reply lost after commit")
+                    return response
+
+                with patch.object(agent, "_open", side_effect=interrupt):
+                    runner.run()
+                self.assertEqual(len(occurred), 1)
+                self.assertEqual(agent._pending(self.work, self.server, self.key), [job["id"]])
+                self.assertEqual(agent._pending(self.work, self.server, "another-machine-key"), [])
+                self.assertFalse(agent._admission_space(self.work, 1))
+                state = json.loads(runner.journal.read_bytes())
+                self.assertEqual(state["phase"], "deliver")
+                self.assertTrue((runner.base / "out/report.json").is_file())
+                log = (runner.base / "log.txt").read_bytes()
+                previous = self.state(job["id"])
+                if fault != "finish_reply":
+                    previous["remote"]["reported_at"] -= previous["remote"]["silence_s"] + 2
+                    study_runs.write_json(folder / "job.json", previous)
+                    self.assertEqual(self.state(job["id"])["remote"]["connection"], "offline")
+                restarted = self.runner(job["id"])
+                if fault == "last_file_request":
+                    # A fresh interpreter recovers solely from the on-disk journal and saved credential.
+                    command = """
+from pathlib import Path
+import json, sys
+from dozo.compute import agent
+server, key, work = json.load(sys.stdin)
+identity, = agent._pending(Path(work), server, key)
+runner = agent.Runner(server, key, None, identity, Path(work), sys.executable)
+def refuse(*args):
+    raise AssertionError("Restarted agent re-executed the recipe")
+runner._execute = refuse
+runner.run()
+print(json.dumps(runner.result))
+"""
+                    proc = subprocess.run([sys.executable, "-c", command], input=json.dumps([self.server, self.key, str(self.work)]),
+                                          text=True, capture_output=True, check=True, timeout=20, cwd=TESTS.parent)
+                    restarted.result = json.loads(proc.stdout)
+                else:
+                    with patch.object(restarted, "_execute", side_effect=AssertionError("Recomputed during delivery")):
+                        restarted.run()
+                final = self.state(job["id"])
+                self.assertEqual(final["state"], "completed", final)
+                self.assertEqual(final["remote"]["delivery_receipt"], restarted.result["delivery_receipt"])
+                self.assertEqual((folder / "log.txt").read_bytes(), log)
+                self.assertTrue(log)
+                self.assertFalse(runner.base.exists())
+                for name, file in state["files"].items():
+                    self.assertEqual(hashlib.sha256((folder / name).read_bytes()).hexdigest(), file["sha256"])
+                if fault == "finish_reply":
+                    self.assertEqual(previous["finished_at"], final["finished_at"])
+
+    def test_process_exit_before_and_after_terminal_receipt_and_during_cleanup(self):
+        command = """
+import json, os, sys
+from pathlib import Path
+from dozo.compute import agent
+server, key, work, identity, fault = json.load(sys.stdin)
+class Interrupted(agent.Runner):
+    def _call(self, action, body):
+        if action == "finish" and fault == "before_finish":
+            os._exit(75)
+        return super()._call(action, body)
+    def _deliver(self, state):
+        result = super()._deliver(state)
+        if fault == "after_receipt":
+            os._exit(75)
+        return result
+if fault == "during_cleanup":
+    def interrupt_removal(path):
+        # The journal is already gone and there are still artifacts waiting to be removed.
+        (path / "delivery.json").unlink()
+        os._exit(75)
+    agent._remove_delivered = interrupt_removal
+Interrupted(server, key, None, identity, Path(work), sys.executable, interval=.1).run()
+"""
+        for fault in ("before_finish", "after_receipt", "during_cleanup"):
+            with self.subTest(fault=fault):
+                identity = self.launch(self.id)["id"]
+                proc = subprocess.run([sys.executable, "-c", command], cwd=TESTS.parent, timeout=20,
+                                      input=json.dumps([self.server, self.key, str(self.work), identity, fault]),
+                                      text=True, capture_output=True)
+                self.assertEqual(proc.returncode, 75, proc.stderr)
+                previous = self.state(identity)
+                folder = study_runs.run_folder(self.root, identity)
+                log = (folder / "log.txt").read_bytes()
+                self.assertTrue(log)
+                if fault == "during_cleanup":
+                    retired = self.work / "runs" / (".delivered-" + identity)
+                    self.assertTrue((retired / "out/report.json").exists())
+                    self.assertFalse((retired / "delivery.json").exists())
+                    self.assertEqual(agent._pending(self.work, self.server, self.key), [])
+                    self.assertFalse(retired.exists())
+                else:
+                    self.assertEqual(agent._pending(self.work, self.server, self.key), [identity])
+                    runner = self.runner(identity)
+                    with patch.object(runner, "_execute", side_effect=AssertionError("Recomputed after crash")):
+                        runner.run()
+                    self.assertTrue(runner.result["delivery_receipt"])
+                final = self.state(identity)
+                self.assertEqual(final["state"], "completed", final)
+                self.assertEqual((folder / "log.txt").read_bytes(), log)
+                self.assertEqual(final["artifact_sha256"]["report.json"], hashlib.sha256((folder / "report.json").read_bytes()).hexdigest())
+                if fault == "before_finish":
+                    self.assertEqual(previous["state"], "running")
+                else:
+                    self.assertEqual(previous["remote"]["delivery_receipt"], final["remote"]["delivery_receipt"])
+                    self.assertEqual(previous["finished_at"], final["finished_at"])
+
+    def test_disk_full_preserves_acknowledged_artifacts_and_pauses_only_new_jobs(self):
+        identity = self.launch(self.id)["id"]
+        runner = self.runner(identity)
+        save = agent._save_state
+
+        def full_when_recording_file(path, state):
+            if state.get("phase") == "deliver" and any(f.get("received") for f in state["files"].values()):
+                with patch.object(agent.os, "fsync", side_effect=OSError(errno.ENOSPC, "No space left")):
+                    return save(path, state)
+            return save(path, state)
+
+        with patch.object(agent, "_save_state", side_effect=full_when_recording_file):
+            runner.run()
+        state = json.loads(runner.journal.read_bytes())
+        self.assertEqual(state["phase"], "deliver")
+        files = {name: (runner.base / "out" / name).read_bytes() for name in state["files"]}
+        self.assertTrue(files)
+        self.assertFalse(any(f.get("received") for f in state["files"].values()))
+        self.assertFalse(agent._admission_space(self.work, 1))  # retained byte ceiling
+
+        keyfile = self.work / "key.json"
+        keyfile.write_text(json.dumps({"server": self.server, "key": self.key}))
+        advertised = "study-run-" + "f" * 32
+        started = []
+        class OneHeartbeat(Exception):
+            pass
+        with (patch.object(agent.Sampler, "sample", return_value={}),
+              patch.object(agent, "hardware", return_value={}),
+              patch.object(agent, "_post", return_value={"jobs": [advertised]}),
+              patch.object(agent.shutil, "disk_usage", return_value=type(shutil.disk_usage(self.work))(1024, 1024, 0)),
+              patch.object(agent.Runner, "start", lambda worker: started.append(worker.id)),
+              patch.object(agent.time, "sleep", side_effect=OneHeartbeat),
+              self.assertRaises(OneHeartbeat)):
+            agent.main(["--server", self.server, "--work", str(self.work), "--key-file", str(keyfile)])
+        self.assertEqual(started, [identity])
+        self.assertEqual({name: (runner.base / "out" / name).read_bytes() for name in files}, files)
+        restarted = self.runner(identity)
+        with patch.object(restarted, "_execute", side_effect=AssertionError("Recomputed during recovery")):
+            restarted.run()
+        self.assertEqual(self.state(identity)["state"], "completed")
+        self.assertTrue(restarted.result["delivery_receipt"])
+
+    def test_lost_log_reply_replays_identical_bytes_and_conflicting_file_is_rejected(self):
+        job = self.launch(self.id)
+        runner = self.runner(job["id"])
+        runner._call("start", {})
+        report = {"log_b64": "AP/DqQ==", "log_offset": 0}
+        for _ in range(2):
+            self.assertEqual(runner._call("report", report)["log_offset"], 4)
+        folder = study_runs.run_folder(self.root, job["id"])
+        self.assertEqual((folder / "log.txt").read_bytes(), b"\0\xff\xc3\xa9")
+        path = f"/api/compute/agent/jobs/{job['id']}/files/trace.txt"
+        def put(data):
+            sha = hashlib.sha256(data).hexdigest()
+            with agent._open(self.server, path, self.key, None, "PUT", data, {"X-Content-SHA256": sha}) as response:
+                self.assertEqual(json.loads(response.read())["sha256"], sha)
+        put(b"measurement")
+        put(b"measurement")
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            put(b"different measurement")
+        self.assertEqual(caught.exception.code, 409)
+        self.assertEqual((folder / "trace.txt").read_bytes(), b"measurement")
+
+    def test_disconnected_cancellation_and_revocation_close_reservations(self):
+        for revoke in (False, True):
+            job = self.launch(self.id)
+            self.runner(job["id"])._call("start", {"claim": "0" * 32})
+            folder = study_runs.run_folder(self.root, job["id"])
+            record = self.state(job["id"])
+            record["remote"]["reported_at"] -= record["remote"]["silence_s"] + 5
+            study_runs.write_json(folder / "job.json", record)
+            self.assertEqual(self.state(job["id"])["remote"]["connection"], "offline")
+            if revoke:
+                self.assertEqual(self.manage({"action": "remove", "id": self.id, "confirmation": self.id})[0], 200)
+                self.assertEqual(self.state(job["id"])["reason"], "machine_removed")
+            else:
+                study_runs.cancel(self.root, "lab", job["id"])
+                self.assertEqual(self.state(job["id"])["state"], "cancelled")
 
     def test_ineligible_machines_and_wrong_keys(self):
         old_key, old = self.join("Old agent", "0.1.0")
