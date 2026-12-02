@@ -68,6 +68,10 @@ if args[0]=='venv':
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
     def test_clean_core_installs_and_checks_only_gateway_requirements(self):
+        foreign = self.base / "foreign" / "dozo"
+        foreign.mkdir(parents=True)
+        (foreign / "__init__.py").write_text("raise RuntimeError('Loaded a different release')\n")
+        self.env["PYTHONPATH"] = str(foreign.parent)
         self.configure([])
         for mode in ("install", "check"):
             trace = self.installer(mode)

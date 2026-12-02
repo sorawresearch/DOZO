@@ -7,11 +7,11 @@ mode=${3:-install}
 [[ "$mode" == install || "$mode" == check ]] || exit 2
 cd "$candidate"
 # The protected candidate carries the same selection during installation and later verification.
-selected=$(/usr/bin/python3 -B - "$candidate" <<'PYTHON'
+selected=$(/usr/bin/python3 -I -B - "$candidate" <<'PYTHON'
 from pathlib import Path
 import sys
-sys.path.insert(0, str(Path(sys.argv[1]) / "runtime"))
-from dozo.core.research_components import installed
+sys.path.insert(0, str(Path(sys.argv[1]) / "runtime/dozo/core"))
+from research_components import installed
 print(",".join(installed(sys.argv[1])))
 PYTHON
 )
