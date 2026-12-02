@@ -225,6 +225,16 @@ class TrainingQueue:
         stored_key = (f"{digest_json(request_scope)}:{request_id}"
                       if request_scope is not None and request_id else request_id)
         workspace = request_scope[0] if request_scope else workspace
+        def previous_submission(db):
+            previous = db.execute("SELECT id,launch_settings FROM jobs WHERE request_id=?", (stored_key,)).fetchone()
+            if previous is None and request_scope is not None and owns_legacy_job is not None:
+                # Pre-account keys used the workspace and different JSON spacing.
+                legacy_key = hashlib.sha256(json.dumps([request_scope[0], request_id]).encode()).hexdigest()
+                legacy = db.execute("SELECT id,launch_settings FROM jobs WHERE request_id=?", (legacy_key,)).fetchone()
+                if legacy and owns_legacy_job(legacy["id"]):
+                    previous = legacy
+            return previous
+
         overrides = {k: v for k, v in (("epochs", epochs), ("learning_rate", learning_rate), ("recipe", recipe)) if v is not _UNSET}
         if workspace_revision is not _UNSET and workspace_revision is not None and (
                 not isinstance(workspace_revision, str) or not re.fullmatch("[0-9a-f]{64}", workspace_revision)):
@@ -240,11 +250,11 @@ class TrainingQueue:
             from dozo.core.research_config import workspace_training
             versions = WorkspaceSettings(self.root, workspace)
             revision = versions.heads("training").get("defaults") if workspace_revision is _UNSET else workspace_revision
-            if request_id and workspace_revision is _UNSET:
+            if request_id and revision and workspace_revision is _UNSET:
                 with self._db() as db:
-                    old = db.execute("SELECT launch_settings FROM jobs WHERE request_id=?", (stored_key,)).fetchone()
-                if old and old[0]:
-                    revision = json.loads(old[0])["workspace_revision"]
+                    old = previous_submission(db)
+                if old:
+                    revision = json.loads(old["launch_settings"])["workspace_revision"] if old["launch_settings"] else None
             if revision:
                 settings = workspace_training(self.config, versions.get("training", revision))
         launch_settings = dict(workspace_revision=revision, overrides=overrides, request_hash=request_hash)
@@ -286,14 +296,9 @@ class TrainingQueue:
         with self._db(write=True) as db:
             self.config.require_current()
             if request_id:
-                old = db.execute("SELECT * FROM jobs WHERE request_id=?", (stored_key,)).fetchone()
-                if old is None and request_scope is not None and owns_legacy_job is not None:
-                    # Older gateways hashed [workspace, key] using json.dumps default spacing.
-                    previous_key = hashlib.sha256(json.dumps([request_scope[0], request_id]).encode()).hexdigest()
-                    legacy = db.execute("SELECT * FROM jobs WHERE request_id=?", (previous_key,)).fetchone()
-                    if legacy is not None and owns_legacy_job(legacy["id"]):
-                        old = legacy
-                if old:
+                previous = previous_submission(db)
+                if previous:
+                    old = db.execute("SELECT * FROM jobs WHERE id=?", (previous["id"],)).fetchone()
                     keys = ("version_id","dataset_digest","recipe","parent_job_id","epochs","learning_rate")
                     if old["launch_settings"]:
                         matches = json.loads(old["launch_settings"])["request_hash"] == request_hash

@@ -87,6 +87,17 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual(measurements(original), measurements(repeated))
         self.assertEqual(enqueue("three")["epochs"], 3)
 
+    def test_pre_workspace_request_keeps_site_defaults_after_upgrade(self):
+        from dozo.core.workspace_settings import WorkspaceSettings
+        version = self.version()
+        submitted = self.queue.enqueue(version,request_scope=("alpha","alice"),request_id="before-upgrade")
+        with self.queue._db(write=True) as db:
+            db.execute("UPDATE jobs SET launch_settings=NULL WHERE id=?", (submitted["id"],))
+        WorkspaceSettings(self.root,"alpha").save("training","defaults",{"default_epochs":2},None)
+        replay = self.queue.enqueue(version,request_scope=("alpha","alice"),request_id="before-upgrade")
+        self.assertEqual(replay["id"], submitted["id"])
+        self.assertEqual(replay["epochs"], self.queue.config.training.default_epochs)
+
     def test_cpu_zero_keep_warm_retires_after_job(self):
         from dozo.core.node_policy import read_policy, save_policy
         from dozo.training import worker
