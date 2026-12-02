@@ -13,6 +13,51 @@ from dozo.scenes.action_schema import ACTION_SCHEMA
 from dozo.scenes.tasks import SweepLeftReturn
 
 
+def _shared_worker(config, job, shared, count):
+    import fcntl
+    import os
+    reader = openvla_dataset(config, job, shared=shared, world_size=count)
+    try:
+        images = [reader.read(key)[0].tobytes() for key in reader.samples("train")]
+        st = os.fstat(shared.stream.fileno())
+        access = fcntl.fcntl(shared.stream.fileno(), fcntl.F_GETFL) & os.O_ACCMODE
+        return images, (st.st_dev, st.st_ino, st.st_nlink, st.st_size), access, reader._index_bytes
+    finally:
+        reader.close()
+        shared.close()
+
+
+def _gloo_scene_optimizer(rank, world_size, rendezvous, config, job, shared):
+    from datetime import timedelta
+    import os
+    import time
+    import torch
+    from torch import distributed as dist
+    from dozo.robot_learning.policies.vla.openvla.openvla_finetune import optimize_adapter
+    class Runner:
+        def __init__(self):
+            self.model = torch.nn.Linear(1, 1)
+        def train_sample(self, image, instruction, target):
+            feature = torch.tensor([image.getpixel((0, 0))[0] / 255.0])
+            loss = (self.model(feature)[0] - target[0]).square()
+            return loss, 0, [loss.item()]
+    dist.init_process_group("gloo", init_method=rendezvous, rank=rank, world_size=world_size, timeout=timedelta(seconds=30))
+    reader = openvla_dataset(config, job, shared=shared, world_size=world_size)
+    try:
+        optimize_adapter(config, job, reader, Runner(), rank, world_size, torch.device("cpu"), time.monotonic())
+        st = os.fstat(shared.stream.fileno())
+        (job / f"rank-{rank}.json").write_text(json.dumps([st.st_dev, st.st_ino, st.st_nlink, reader._index_bytes]))
+    finally:
+        reader.close()
+        shared.close()
+        dist.destroy_process_group()
+
+
+def _exit_with_shared_frame(shared):
+    import os
+    os._exit(19 if shared.stream.readable() else 18)
+
+
 def _read_in_worker(reader, keys):
     try:
         return [reader.read(key)[0].tobytes() for key in keys]
@@ -172,6 +217,139 @@ class SceneTrainingTest(unittest.TestCase):
                 self.assertEqual(_read_in_worker(reader, keys), expected)
                 self.assertEqual(checked.call_count, visits)
                 self.assertLessEqual(reader._index_bytes, limit)
+
+    def test_ddp_supervisor_builds_once_shares_descriptors_and_releases_on_rank_failure(self):
+        from concurrent.futures import ProcessPoolExecutor
+        import multiprocessing
+        import os
+        from unittest.mock import patch
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("PyTorch spawn is optional")
+        from dozo.robot_learning.datasets.scene_demonstrations import SceneDemonstrations
+        from dozo.robot_learning.policies.vla.openvla import openvla_finetune as training
+
+        cfg = {**catalog()[1]["openvla-scene-lora"], "scene_input": pin_scene_recording(self.root, self.run_id, self.inputs)}
+        ordinary = openvla_dataset(cfg, self.job)
+        expected = _read_in_worker(ordinary, ordinary.samples("train"))
+        owners = []
+        def spawn(callback, *, args, nprocs, join):
+            self.assertIs(callback, training.distributed_rank)
+            self.assertEqual(args[:1], (2,))
+            world_size, _, config, output, shared = args
+            owners.append(shared)
+            with ProcessPoolExecutor(nprocs, mp_context=multiprocessing.get_context("spawn")) as pool:
+                futures = [pool.submit(_shared_worker, config, output, shared, world_size) for _ in range(nprocs)]
+                left, right = [f.result() for f in futures]
+            self.assertEqual(left, right)
+            pixels, identity, access, private = left
+            self.assertEqual(pixels, expected)
+            self.assertEqual(identity[2:], (0, shared.size))
+            self.assertEqual((access, private), (os.O_RDONLY, 0))
+            raise RuntimeError("rank failure after reading")
+        with (patch.dict(os.environ, DOZO_TRAINING_WORLD_SIZE="2"),
+              patch.object(torch.cuda, "device_count", return_value=2),
+              patch.object(torch.distributed, "is_nccl_available", return_value=True),
+              patch.object(torch.multiprocessing, "spawn", side_effect=spawn),
+              patch.object(SceneDemonstrations, "write_shared_training_frames", autospec=True,
+                           side_effect=SceneDemonstrations.write_shared_training_frames) as builds,
+              self.assertRaisesRegex(RuntimeError, "rank failure")):
+            training.finetune_openvla(cfg, self.job)
+        self.assertEqual(builds.call_count, 1)
+        self.assertTrue(owners[0].stream.closed)
+        self.assertEqual(list(self.job.iterdir()), [self.inputs])
+
+    def test_finetune_entry_spawns_real_gloo_optimizers_with_the_same_selection(self):
+        import os
+        from unittest.mock import patch
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("Optional PyTorch Gloo runtime")
+        if not torch.distributed.is_gloo_available():
+            self.skipTest("Optional PyTorch Gloo runtime")
+        from dozo.robot_learning.policies.vla.openvla import openvla_finetune as training
+        cfg = {**catalog()[1]["openvla-scene-lora"], "steps": 1,
+               "scene_input": pin_scene_recording(self.root, self.run_id, self.inputs)}
+        with (patch.dict(os.environ, DOZO_TRAINING_WORLD_SIZE="2"), patch.object(torch.cuda, "device_count", return_value=2),
+              patch.object(torch.distributed, "is_nccl_available", return_value=True),
+              patch.object(training, "distributed_rank", _gloo_scene_optimizer)):
+            training.finetune_openvla(cfg, self.job)
+        ranks = [json.loads((self.job / f"rank-{rank}.json").read_text()) for rank in range(2)]
+        self.assertEqual(ranks[0], ranks[1])
+        self.assertEqual(ranks[0][2:], [0, 0])
+        metrics = json.loads((self.job / "metrics.jsonl").read_text())
+        self.assertTrue(np.isfinite(metrics["train_loss"]))
+        self.assertEqual(metrics["step"], 1)
+        self.assertEqual([p for p in self.job.iterdir() if p.is_dir()], [self.inputs])
+
+    def test_shared_frames_budget_corruption_and_quota_fallback(self):
+        import errno
+        from unittest.mock import patch
+        from dozo.robot_learning.datasets import shared_scene_frames as sharing
+        cfg = {**catalog()[1]["openvla-scene-lora"], "scene_input": pin_scene_recording(self.root, self.run_id, self.inputs)}
+        with sharing.prepare_shared_scene_frames(cfg, self.job, self.job, 2) as shared:
+            reader = openvla_dataset(cfg, self.job, shared=shared, world_size=2)
+            key = reader.samples("train")[0]
+            entry = shared.episodes["episodes/" + key[1] + ".npz"]
+            offset, checksum = entry["frames"][key[2]]
+            entry["frames"][key[2]] = (offset, bytes(32))
+            with self.assertRaisesRegex(ValueError, "Shared RGB frame"):
+                reader.read(key)
+            entry["frames"][key[2]] = (offset, checksum)
+            source = self.inputs / "episodes" / (key[1] + ".npz")
+            original = source.read_bytes()
+            source.write_bytes(b"modified recording")
+            with self.assertRaisesRegex(ValueError, "changed"):
+                reader.read(key)
+            source.write_bytes(original)
+            self.assertEqual(reader.read(key)[0].getpixel((0,0)), (12,34,56))
+            reader.close()
+        def fill_then_fail(reader, stream):
+            stream.write(b"x" * 4096)
+            raise OSError(errno.ENOSPC, "quota during first episode")
+        from dozo.robot_learning.datasets.scene_demonstrations import SceneDemonstrations
+        with (patch.object(SceneDemonstrations, "write_shared_training_frames", fill_then_fail),
+              sharing.prepare_shared_scene_frames(cfg, self.job, self.job, 2) as abandoned):
+            self.assertIsNone(abandoned)
+        import multiprocessing
+        with sharing.prepare_shared_scene_frames(cfg, self.job, self.job, 2) as owner:
+            proc = multiprocessing.get_context("spawn").Process(target=_exit_with_shared_frame, args=(owner,))
+            proc.start()
+            proc.join(20)
+            self.assertEqual(proc.exitcode, 19)
+            self.assertTrue(owner.stream.readable())
+        self.assertTrue(owner.stream.closed)
+        for quota, budget in ((False, 1), (True, 4096)):
+            cfg["scene_frame_cache_bytes"] = budget
+            factory = sharing.NamedTemporaryFile
+            with (patch.object(sharing, "NamedTemporaryFile", side_effect=OSError(errno.ENOSPC, "full") if quota else factory),
+                  sharing.prepare_shared_scene_frames(cfg, self.job, self.job, 2) as empty):
+                self.assertIsNone(empty)
+                reader = openvla_dataset(cfg, self.job, shared=empty, world_size=2)
+                self.assertEqual(reader._budget, budget//2)
+                self.assertEqual(reader.read(reader.samples("train")[0])[0].getpixel((0,0)), (12,34,56))
+                reader.close()
+        self.assertEqual(list(self.job.iterdir()), [self.inputs])
+
+    def test_shared_budget_can_fit_one_of_two_training_episodes(self):
+        from dozo.robot_learning.datasets.shared_scene_frames import prepare_shared_scene_frames
+        extra = dict(self.manifest["episodes"][0], id="extra", file="episodes/extra.npz")
+        path = self.source / extra["file"]
+        np.savez_compressed(path, rgb=np.full((4, 6, 8, 3), 91, dtype=np.uint8), action=np.ones((4,7)))
+        extra["sha256"] = file_digest(path)
+        self.manifest["episodes"].append(extra)
+        self.publish()
+        cfg = {**catalog()[1]["openvla-scene-lora"], "scene_frame_cache_bytes": 4*6*8*3,
+               "scene_input": pin_scene_recording(self.root, self.run_id, self.inputs)}
+        with prepare_shared_scene_frames(cfg, self.job, self.job, 4) as shared:
+            self.assertEqual(set(shared.episodes), {"episodes/episode_0.npz"})
+            reader = openvla_dataset(cfg, self.job, shared=shared, world_size=4)
+            self.assertEqual(reader._budget, 0)
+            self.assertEqual(reader.read(reader.samples("train")[-1])[0].getpixel((0, 0)), (91,91,91))
+            self.assertEqual(reader.read(reader.samples("train")[0])[0].getpixel((0, 0)), (12,34,56))
+            reader.close()
 
     def test_one_selected_frame_checks_the_complete_zip_member(self):
         import struct

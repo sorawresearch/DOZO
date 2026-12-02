@@ -31,7 +31,7 @@ HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false "$P" -m dozo.robot_learning.polici
 | `dataset_root`、`dataset_revision`、`dataset_sha256`、`tasks` | 原生 HDF5 所在目录、官方数据版本、每个任务的文件摘要及任务列表。文件名为 `<task>_demo.hdf5`。 |
 | `train_episodes`、`validation_episodes` | 各任务采用的完整示范编号。默认每个任务用 0、1 训练，2 验证。配置中重复或跨组重合的示范会被拒绝。 |
 | `train_frames_per_episode`、`validation_frames_per_episode` | 每回合等距采样的帧数，包含首尾。默认每条训练示范取 6 帧、验证示范取 3 帧。 |
-| `scene_frame_cache_bytes` | 每个读取进程为选中 RGB 帧保留的临时磁盘字节数。场景与世界配方默认 134217728 字节（128 MiB），设为 0 可关闭。最多保留 32 段回合的索引，优先回收最久未使用项。单回合选帧超过限额时使用一个整段临时文件，原始文件校验和旧式 Fortran 排列解码可能额外占用短期空间。缺少此字段的历史冻结配方沿用原来的单回合读取方式。 |
+| `scene_frame_cache_bytes` | 单进程或单节点 DDP 作业为选中 RGB 帧保留的临时磁盘字节数。场景与世界配方默认 134217728 字节（128 MiB），设为 0 可关闭。最多保留 32 段回合的索引，优先回收最久未使用项。单回合选帧超过限额时使用一个整段临时文件，原始文件校验和旧式 Fortran 排列解码可能额外占用短期空间。缺少此字段的历史冻结配方沿用原来的单回合读取方式。 单节点 DDP 监督进程先为预算内能放下的训练回合建立一份只读选帧文件，本节点各 rank 共用该文件描述符；剩余预算均分给各 rank 作独立回退与验证。最后一个读取进程退出后系统回收已取消目录链接的文件。 |
 | `quantile_bounds` | 从训练回合的六个笛卡尔分量估计分位数。默认 0.01 和 0.99 对应归一化值 −1 和 +1。夹爪采用独立的二值约定。 |
 | `seed` | 训练参数初始化与随机取样的种子，例如 17。 |
 | `steps`、`accumulation_steps` | 分别表示优化器更新次数和每张 GPU 的梯度累积步数。完整运行处理的训练样本总数为 `steps × accumulation_steps × world_size`，其中 `world_size` 为参与训练的 GPU 数。更新 12 次、每卡累积 2 步时，单卡共处理 24 条样本，双卡共处理 48 条。 |

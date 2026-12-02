@@ -16,7 +16,7 @@ from dozo.scenes.action_schema import ACTION_SCHEMA
 from dozo.scenes.tasks import recorded_task
 
 from dozo.core.research_config import research_config
-from dozo.data.integrity import IntegrityError, file_hash, verified_copy
+from dozo.data.integrity import IntegrityError, check_object, file_hash, verified_copy
 from dozo.data.native import open_native
 
 
@@ -62,8 +62,32 @@ def _consume_bytes(stream, count, chunk_bytes, output=None):
         count -= len(data)
 
 
+def _write_selected(rgb, shape, fortran, frames, chunk, indexed):
+    frame_bytes = math.prod(shape[1:])
+    offsets = {}
+    if fortran:
+        with TemporaryFile() as raw:
+            shutil.copyfileobj(rgb, raw, chunk)
+            raw.flush()
+            for frame in frames:
+                offsets[frame] = indexed.tell()
+                indexed.write(_read_frame(raw, shape, True, frame, chunk).tobytes())
+    else:
+        position = 0
+        for frame in frames:
+            start = frame * frame_bytes
+            _consume_bytes(rgb, start - position, chunk)
+            offsets[frame] = indexed.tell()
+            _consume_bytes(rgb, frame_bytes, chunk, indexed)
+            position = start + frame_bytes
+        # A one-frame sample may end before EOF. Finish the member to check its ZIP CRC.
+        _consume_bytes(rgb, shape[0] * frame_bytes - position, chunk)
+    indexed.flush()
+    return offsets
+
+
 class SceneDemonstrations:
-    def __init__(self, config, directory):
+    def __init__(self, config, directory, *, shared=None, world_size=1):
         source = config["scene_input"]
         self.directory = Path(directory)
         self.manifest_path = self.directory / "demonstrations.json"
@@ -90,6 +114,11 @@ class SceneDemonstrations:
         self._budget = config.get("scene_frame_cache_bytes", 0)
         if type(self._budget) is not int or self._budget < 0:
             raise ValueError("scene_frame_cache_bytes must be a nonnegative integer.")
+        self._shared = shared
+        self._shared_identities = {}
+        if shared is not None and (shared.manifest != self.expected_manifest or shared.size > self._budget):
+            raise ValueError("Shared RGB selection belongs to a different recording or cache budget.")
+        self._budget = (self._budget - (shared.size if shared else 0)) // world_size
         self._reader_settings = research_config().api
         training_actions, seen_bytes = [], set()
         native_sources = {row.get("source_key", row["run_id"]): row for row in source.get("sources", [])}
@@ -160,6 +189,26 @@ class SceneDemonstrations:
     def samples(self, split):
         return self.keys[split].copy()
 
+    def write_shared_training_frames(self, output):
+        entries = {}
+        chunk = self._reader_settings.stream_chunk_bytes
+        for episode in self.manifest:
+            filename = episode["file"]
+            shape, frames = episode["rgb_shape"], episode["frames"]
+            frame_bytes = math.prod(shape[1:])
+            if episode["split"] != "train" or output.tell() + len(frames) * frame_bytes > self._budget:
+                continue
+            path = self.directory / filename
+            identity = _file_identity(path)
+            with verified_copy(path, self.hashes[filename], self._reader_settings) as snapshot:
+                with ZipFile(snapshot) as archive, archive.open("rgb.npy") as rgb:
+                    shape, fortran, _ = _rgb_header(rgb)
+                    offsets = _write_selected(rgb, shape, fortran, frames, chunk, output)
+            checks = {i: (offset, hashlib.sha256(os.pread(output.fileno(), frame_bytes, offset)).digest())
+                      for i, offset in offsets.items()}
+            entries[filename] = {"identity": identity, "frames": checks, "size": (shape[2], shape[1])}
+        return entries
+
     def _load_frames(self, filename, identity):
         # Anonymous scratch files belong to this worker; a crash or close releases them.
         chunk = self._reader_settings.stream_chunk_bytes
@@ -186,25 +235,7 @@ class SceneDemonstrations:
                     self._drop_index(next(iter(self._indices)))
                 indexed = TemporaryFile()
                 try:
-                    offsets = {}
-                    if fortran:
-                        with TemporaryFile() as raw:
-                            shutil.copyfileobj(rgb, raw, chunk)
-                            raw.flush()
-                            for frame in frames:
-                                offsets[frame] = indexed.tell()
-                                indexed.write(_read_frame(raw, shape, True, frame, chunk).tobytes())
-                    else:
-                        position = 0
-                        for frame in frames:
-                            start = frame * frame_bytes
-                            _consume_bytes(rgb, start - position, chunk)
-                            offsets[frame] = indexed.tell()
-                            _consume_bytes(rgb, frame_bytes, chunk, indexed)
-                            position = start + frame_bytes
-                        # A one-frame sample may end before EOF. Finish the member to check its ZIP CRC.
-                        _consume_bytes(rgb, shape[0] * frame_bytes - position, chunk)
-                    indexed.flush()
+                    offsets = _write_selected(rgb, shape, fortran, frames, chunk, indexed)
                     self._indices[filename] = identity, indexed, shape, offsets, needed
                     self._index_bytes += needed
                 except BaseException:
@@ -224,6 +255,16 @@ class SceneDemonstrations:
             self.close()
             self._pid = os.getpid()
         identity = (filename, _file_identity(self.directory / filename))
+        if self._shared is not None and filename in self._shared.episodes:
+            entry = self._shared.episodes[filename]
+            if self._shared_identities.get(filename, entry["identity"]) != identity[1]:
+                try:
+                    check_object(self.directory / filename, self.hashes[filename], self._reader_settings.stream_chunk_bytes)
+                except IntegrityError as exc:
+                    raise ValueError("Scene recording changed during the experiment.") from exc
+                self._shared_identities[filename] = identity[1]
+            image = self._shared.read(filename, key[2])
+            return image, action.copy(), self.instructions[key[0]]
         if filename in self._indices and self._indices[filename][0] != identity:
             self._drop_index(filename)
         if filename not in self._indices and (self._cached is None or self._cached[0] != identity):
