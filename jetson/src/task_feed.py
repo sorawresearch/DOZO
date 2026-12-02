@@ -1,12 +1,14 @@
 """Private SSH event writer and read-only workcell task feed."""
 
 import argparse
+from contextlib import closing
 import fcntl
 from http.server import BaseHTTPRequestHandler
 import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import sys
 import subprocess
 import tempfile
@@ -69,11 +71,22 @@ def event(
         row["history"].append({"state": state, "at": now})
         if detail:
             row["result"] = {**row.get("result", {}), **detail}
+        previous_stamp = directory.stat().st_mtime_ns
         with tempfile.NamedTemporaryFile(
             dir=directory, prefix=".event-", delete=False, mode="w"
         ) as tmp:
             json.dump(row, tmp, allow_nan=False)
         os.replace(tmp.name, path)
+        # The event JSON is authoritative even when the disposable catalog is unavailable.
+        catalog = directory / ".feed-index" / "tasks.sqlite"
+        if catalog.is_file():
+            try:
+                with closing(sqlite3.connect(catalog)) as db, db:
+                    if db.execute("SELECT stamp FROM scan").fetchone() == (previous_stamp,):
+                        _index_row(db, path, row)
+                        db.execute("UPDATE scan SET stamp=?", (directory.stat().st_mtime_ns,))
+            except (sqlite3.Error, OSError, ValueError):
+                pass
 
 
 def summary(folder):
@@ -106,41 +119,132 @@ def summary(folder):
     return result
 
 
-def runs(directory, now):
+def _paired_images(directory, identity):
+    return isinstance(identity, str) and re.fullmatch(r"[a-f0-9]{32}", identity) is not None and all(
+        (directory / identity / domain / "cloud-rgb.jpg").is_file() for domain in ("sim", "real"))
+
+
+def _task_row(row, directory, now):
+    state = row["state"]
+    if row["mode"] in MODES and "method" not in row:
+        row.setdefault("method", "Unspecified")
+        row.setdefault("domain", "Hardware observation")
+        row.setdefault("result", {}).setdefault("motor_commands", 0)
+    row["elapsed_s"] = max(
+        0, (row["updated"] if state in FINAL else now) - row["started"]
+    )
+    row["paired_images"] = state == "complete" and row["mode"] == "matched" and _paired_images(directory, row["id"])
+    row["fresh"] = now - row["updated"] < 240
+    return row
+
+
+def _catalogless_runs(directory, now):
+    # A read-only archive can still serve its original records.
     try:
-        files = sorted(
-            directory.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True
-        )
+        files = sorted(directory.glob("*.json"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
     except OSError:
-        files = []
+        return []
     active, previous = [], []
     for path in files:
         try:
-            row = read(path)
-            state = row["state"]
-            if row["mode"] in MODES and "method" not in row:
-                row.setdefault("method", "Unspecified")
-                row.setdefault("domain", "Hardware observation")
-                row.setdefault("result", {}).setdefault("motor_commands", 0)
-            row["elapsed_s"] = max(
-                0, (row["updated"] if state in FINAL else now) - row["started"]
-            )
-            row["paired_images"] = (
-                state == "complete"
-                and row["mode"] == "matched"
-                and all(
-                    (directory / row["id"] / domain / "cloud-rgb.jpg").is_file()
-                    for domain in ("sim", "real")
-                )
-            )
-            row["fresh"] = now - row["updated"] < 240
-            (previous if state in FINAL or not row["fresh"] else active).append(row)
+            row = _task_row(read(path), directory, now)
+            if row["id"] + ".json" != path.name:
+                continue
+            (previous if row["state"] in FINAL or not row["fresh"] else active).append(row)
         except (OSError, ValueError, KeyError, TypeError):
             continue
-    # Keep recent comparisons selectable after unrelated runs fill the task panel.
     recent = previous[:4]
     pairs = [row for row in previous if row["paired_images"]][:4]
     return active + recent + [row for row in pairs if row not in recent]
+
+
+def _index_row(db, path, row, stat=None):
+    # Store only selection keys. Visible history, method and result always come from the source JSON.
+    state, mode = row["state"], row["mode"]
+    if not isinstance(row["id"], str) or row["id"] + ".json" != path.name:
+        raise ValueError("Task identity differs from its event file")
+    if not isinstance(row["started"], (int, float)) or not isinstance(row["updated"], (int, float)):
+        raise ValueError("Invalid task event time")
+    if mode in MODES and "method" not in row and not isinstance(row.get("result", {}), dict):
+        raise ValueError("Invalid legacy result")
+    stat = stat or path.stat()
+    db.execute("INSERT OR REPLACE INTO tasks VALUES (?,?,?,?,?,?,?)",
+               (path.name, stat.st_mtime_ns, stat.st_ctime_ns, row["id"], state in FINAL, row["updated"],
+                state == "complete" and mode == "matched"))
+
+
+def _refresh_index(db, directory):
+    db.execute("CREATE TABLE IF NOT EXISTS scan(stamp INTEGER, refreshed REAL)")
+    db.execute("""CREATE TABLE IF NOT EXISTS tasks(name TEXT PRIMARY KEY, mtime INTEGER, ctime INTEGER, id TEXT,
+               terminal INTEGER, updated REAL, pair INTEGER)""")
+    db.execute("CREATE INDEX IF NOT EXISTS task_recency ON tasks(mtime DESC)")
+    db.execute("CREATE INDEX IF NOT EXISTS task_pairs ON tasks(pair, mtime DESC)")
+    stamp = directory.stat().st_mtime_ns
+    last = db.execute("SELECT stamp,refreshed FROM scan").fetchone()
+    if last and last[0] == stamp and abs(time.time() - last[1]) < 60:
+        return
+    # Old/external writers may publish JSON without notifying event(). Reconcile changed files.
+    # The periodic metadata pass also catches administrative edits made in place.
+    known = dict(db.execute("SELECT name,ctime FROM tasks"))
+    for path in directory.glob("*.json"):
+        try:
+            stat = path.stat()
+            if known.pop(path.name, None) != stat.st_ctime_ns:
+                _index_row(db, path, read(path), stat)
+        except (OSError, ValueError, KeyError, TypeError):
+            db.execute("DELETE FROM tasks WHERE name=?", (path.name,))
+    db.executemany("DELETE FROM tasks WHERE name=?", ((name,) for name in known))
+    db.execute("DELETE FROM scan")
+    db.execute("INSERT INTO scan VALUES (?,?)", (stamp, time.time()))
+
+
+def _visible_runs(db, directory, now):
+    cutoff = now - 240
+    active = db.execute("SELECT name FROM tasks WHERE terminal=0 AND updated>? ORDER BY mtime DESC", (cutoff,))
+    recent = db.execute("SELECT name FROM tasks WHERE terminal=1 OR updated<=? ORDER BY mtime DESC LIMIT 4", (cutoff,))
+    names = [name for rows in (active, recent) for (name,) in rows]
+    pairs = db.execute("SELECT name,id FROM tasks WHERE pair=1 ORDER BY mtime DESC")
+    found = 0
+    for name, identity in pairs:
+        if _paired_images(directory, identity):
+            if name not in names:
+                names.append(name)
+            found += 1
+            if found == 4:
+                break
+    result = []
+    for name in names:
+        try:
+            row = _task_row(read(directory / name), directory, now)
+            if row["id"] + ".json" == name:
+                result.append(row)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return result
+
+
+def runs(directory, now):
+    if not directory.is_dir():
+        return []
+    try:
+        with (directory / ".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            base = directory / ".feed-index"
+            base.mkdir(exist_ok=True)
+            path = base / "tasks.sqlite"
+            for attempt in range(2):
+                try:
+                    with closing(sqlite3.connect(path)) as db, db:
+                        _refresh_index(db, directory)
+                        return _visible_runs(db, directory, now)
+                except sqlite3.DatabaseError as error:
+                    corrupt = getattr(error, "sqlite_errorname", None) in ("SQLITE_CORRUPT", "SQLITE_NOTADB")
+                    if attempt or not (corrupt or str(error) in ("file is not a database", "database disk image is malformed")):
+                        raise
+                    # Only remove a derived index while holding the event writer lock.
+                    path.unlink(missing_ok=True)
+    except (OSError, sqlite3.Error):
+        return _catalogless_runs(directory, now)
 
 
 def hardware(root, now):
