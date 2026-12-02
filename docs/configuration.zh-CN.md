@@ -171,3 +171,7 @@ Spatial 页面读取 Jetson 的归档。Simulation Computer 面板读取 研究�
 网关把个人选列保存于 `var/dozo/arena/preferences.sqlite3`，导入榜单及源文件历史保存在 `var/dozo/arena/leaderboards.sqlite3`。[矩阵和导入操作手册](workbench.zh-CN.md#模型榜model-arena)
 
 `configs/model_arena/matrix.json` 中的 `local_snapshot_seconds`（默认 30）和 `source_refresh_seconds`（默认 86400）为正整数，单位为秒，分别控制本地评测索引和登记来源的刷新间隔。例如 3600 表示每小时检查一次来源。`tracked_models` 把指定登记 ID 加入默认模型列表，初始包含 `openvla`。重启网关后时间设置生效，既有结果及账户偏好保留。
+
+### 工作区仿真任务模板
+
+从 Simulation 打开 Scene Studio，摆放资产、保存场景，再选择引擎和运行模式。在 **Save as a workspace task template** 中为组合命名。物理预览可以选择一个动态盒子，以米为单位设定最终世界坐标 X、Y 或 Z 的合格区间。演示、对照和策略测试可选择已注册的任务与机器人。回到 Simulation 即可启动已保存的任务。同名保存会创建新版本。历史运行中的 **Repeat original template revision** 会复用原场景、实验设置和目标。内置抓取和相机示例位于 **Built-in example tasks**。

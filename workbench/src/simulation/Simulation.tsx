@@ -19,6 +19,7 @@ import {
   type SimulationCatalog,
 } from "../research/recordings/RunHistory";
 import "./simulation.css";
+import { WorkspaceTemplates } from "./WorkspaceTemplates";
 
 type RunSelector = {
   records: (RunIdentity & {id: string})[];
@@ -640,9 +641,8 @@ export function Simulation() {
       </header>
       <div className="sim-layout">
         <section className="card sim-setup" aria-labelledby="launch-title">
-          <h2 className="h2" id="launch-title">
-            Experiment setup
-          </h2>
+          <WorkspaceTemplates operator={Boolean(server?.operator)} />
+          <details><summary id="launch-title">Built-in example tasks</summary>
           <label className="field">
             <span>Simulator</span>
             <span className="sim-select">
@@ -761,6 +761,7 @@ export function Simulation() {
               <span className="banner-note">{server.gpu.message || "The Simulation Computer has not reported a free GPU."}</span>
             </Banner>
           ) : null}
+        </details>
         </section>
 
         <div className="sim-main">

@@ -258,20 +258,28 @@ def plan_run(root,body,source=CONFIG):
 
 
 def launch(root,body,gpu_status,*,on_create=None,sealed_store=None, world_binding=None,capture_camera=None,
-           workspace="legacy", actor=None, development_store=None):
+           workspace="legacy", actor=None, development_store=None, template=None):
     from dozo.core.submissions import submit
     body = dict(body)
     key = body.pop("request_id", None)
-    return submit(root, "scene-run-", workspace, actor, key, [body, world_binding, capture_camera, sealed_store is not None],
+    fingerprint = [body, world_binding, capture_camera, sealed_store is not None]
+    if template:
+        fingerprint.append(template[0])
+    return submit(root, "scene-run-", workspace, actor, key, fingerprint,
                   lambda i: run_folder(root, i), status,
-                  lambda i: _launch(root, body, gpu_status, on_create, sealed_store, world_binding, capture_camera, i, development_store))
+                  lambda i: _launch(root, body, gpu_status, on_create, sealed_store, world_binding, capture_camera, i, development_store, template))
 
 
-def _launch(root,body,gpu_status,on_create,sealed_store,world_binding,capture_camera,identity,development_store=None):
+def _launch(root,body,gpu_status,on_create,sealed_store,world_binding,capture_camera,identity,development_store=None,template=None):
     choice = body.pop("matrix_cell", None)
     if choice is not None and sealed_store is None:
         raise ValueError("Matrix cells require a prospectively sealed world-bound run.")
     plan=plan_run(root,body)
+    if template:
+        revision, saved = template
+        plan.update(template_revision=revision, settings=saved["settings"], grasp=saved["grasp"])
+        if saved["goal"] is not None:
+            plan["position_goal"] = saved["goal"]
     if world_binding:
         plan["world_binding"] = world_binding
         if capture_camera is not None:
@@ -337,6 +345,8 @@ def _launch(root,body,gpu_status,on_create,sealed_store,world_binding,capture_ca
              'state':'starting','stage':'Starting simulator','progress':0,
              'plan_digest':digest(plan),'created_at':now,'updated_at':now,'error':None,
              'demonstrations_sha256':None,'report_sha256':None}
+        if template:
+            job["template_revision"] = template[0]
         if world_binding:
             job["world_binding"] = world_binding
         if plan['mode'] in ('demonstrate', 'policy', 'control'):
@@ -496,6 +506,9 @@ def worker(root,identity,leases):
             raise IntegrityError('Saved scene plan changed during execution.')
         demo=finish(folder,plan)
         sealed=sealed_outputs(folder,job['engine'])
+        if "position_goal" in plan:
+            from .templates import evaluate
+            job["goal_result"] = evaluate(plan["position_goal"], read(folder/"report.json")["object_state_final"])
         if plan['mode']=='control':
             job['metrics'] = read(folder/'report.json')['metrics']
         if plan['mode']=='policy':

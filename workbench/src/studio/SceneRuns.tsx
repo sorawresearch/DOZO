@@ -153,15 +153,13 @@ export function SceneRuns({
     hasActive || (currentMode !== "preview" && activeTask === graspTask && !activeTarget) ||
     (currentMode === "policy" &&
       (!checkpoint || !activeRobot || Boolean(models.error) || models.delayed));
-  async function launch() {
-    if (locked) return;
-    setBusy("run");
-    fail("");
-    try {
-      const record = await sceneRequest<SceneRun>(
-        sceneApi + "/runs",
-        catalog.revision,
-        {
+  const [templateName, nameTemplate] = useState("");
+  const [goalObject, setGoalObject] = useState("");
+  const [axis, setAxis] = useState("z");
+  const [lower, setLower] = useState("");
+  const [upper, setUpper] = useState("");
+  const templates = usePoll<{templates: Record<string,string>}>(sceneId ? sceneApi + "/templates" : null, site.ui.catalog_poll_ms, revision);
+  const inputs = {
           scene_id: sceneId,
           engine: activeEngine,
           mode: currentMode,
@@ -175,8 +173,24 @@ export function SceneRuns({
               checkpoint_id: checkpoint.id,
               checkpoint_digest: checkpoint.digest,
             }),
-        },
-      );
+        };
+  async function saveTemplate() {
+    setBusy("save"); fail("");
+    try {
+      await sceneRequest(sceneApi + "/templates", catalog.revision, {
+        name: templateName.trim(), expected: templates.data?.templates[templateName.trim()] ?? null, inputs,
+        goal: currentMode === "preview" && goalObject ? {object: goalObject, axis, min_m: Number(lower), max_m: Number(upper)} : null,
+      });
+      refresh(v => v + 1);
+    } catch (e) { fail(String(e)); } finally { setBusy(""); }
+  }
+  async function launch(saved?: string) {
+    if (locked) return;
+    setBusy("run");
+    fail("");
+    try {
+      const record = await sceneRequest<SceneRun>(sceneApi + "/runs", catalog.revision,
+        saved ? {template_revision: saved} : inputs);
       focusResult.current = record.id;
       setSubmitted(record);
       selectRun(record.id);
@@ -203,6 +217,8 @@ export function SceneRuns({
                   <code>{run.id}</code>
                   {liveRun(run) && <progress value={run.progress} max={1} />}
                 </div>
+                {run.goal_result && <p>Position goal {run.goal_result.passed ? "passed" : "failed"} · {run.goal_result.position_m.toPrecision(5)} m</p>}
+                {run.template_revision && <button className="btn" disabled={locked} onClick={() => launch(run.template_revision)}>Repeat original template revision</button>}
                 {run.error && <Banner tone="danger">{run.error}</Banner>}
                 {run.replay ? (
                   <VideoPlayer
@@ -368,6 +384,22 @@ export function SceneRuns({
               <Icon name={busy === "run" ? "running" : "play"} />
               {currentMode === "policy" ? "Run policy test" : currentMode === "control" ? "Run open-jaw control" : "Run simulation"}
             </button>
+            {!usesFamily && <details><summary>Save as a workspace task template</summary>
+              <label className="field">Template name<input value={templateName} maxLength={80} onChange={e => nameTemplate(e.target.value)} /></label>
+              {currentMode === "preview" && <label className="field">Evaluate final position
+                <select value={goalObject} onChange={e => setGoalObject(e.target.value)}>
+                  <option value="">No position goal</option>
+                  {objects.filter(o => assets.find(a => a.id === o.asset_id)?.kind === "box").map(o => <option key={o.id}>{o.id}</option>)}
+                </select></label>}
+              {currentMode === "preview" && goalObject && <><label>World axis <select value={axis} onChange={e => setAxis(e.target.value)}>
+                {["x","y","z"].map(a => <option key={a}>{a}</option>)}</select></label>
+                <label>Minimum (m) <input type="number" step="any" value={lower} onChange={e => setLower(e.target.value)} /></label>
+                <label>Maximum (m) <input type="number" step="any" value={upper} onChange={e => setUpper(e.target.value)} /></label></>}
+              <button className="btn" disabled={locked || !templates.data || !!templates.error || !templateName.trim() ||
+                (currentMode === "preview" && !!goalObject && (!lower || !upper))} onClick={saveTemplate}>
+                {templates.data?.templates[templateName.trim()] ? "Save new revision" : "Save template"}</button>
+              {templates.data?.templates[templateName.trim()] && <p>Saved revision <code>{templates.data.templates[templateName.trim()].slice(0,12)}</code>. Launch it from Simulation.</p>}
+            </details>}
             {archived && (
               <p className="label">
                 Restore this file from Trash to run a new simulation.

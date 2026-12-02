@@ -14,14 +14,14 @@ from workbench_http import send_file
 from workspace_scope import native_publication
 
 
-def serve_scene_runs(handler,path,writing=False,body=None):
+def serve_scene_runs(handler,path,writing=False,body=None,template=None):
     root=handler.server.launch_root
     bits=urlsplit(path).path.rstrip('/').split('/')[4:]
     try:
         if writing:
             if bits or handler.command!='POST':
                 return handler.json_reply(404,{'error':'Unknown scene operation'})
-            options = {}
+            options = {"template": template} if template else {}
             sealed = body.pop("sealed_evaluation", False)
             if type(sealed) is not bool or (sealed and (body.get("mode") != "policy" or
                                                         not body.get("family_id") or not body.get("world_id"))):

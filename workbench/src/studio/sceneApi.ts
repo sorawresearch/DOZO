@@ -89,6 +89,8 @@ export type GraspMetrics = {
   hold_seconds?: number;
 };
 export type SceneRun = {
+  template_revision?: string;
+  goal_result?: { passed: boolean; position_m: number };
   id: string;
   state: string;
   engine: Engine;

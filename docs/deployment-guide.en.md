@@ -1623,6 +1623,10 @@ The gateway stores preferences in `var/dozo/arena/preferences.sqlite3` and impor
 
 In `configs/model_arena/matrix.json`, `local_snapshot_seconds` (default 30) and `source_refresh_seconds` (default 86400) are positive intervals in seconds for the native evaluation index and registered source checks. For example, 3600 schedules hourly source checks. `tracked_models` adds registry IDs to the default list, initially `openvla`. A gateway restart applies interval changes and retains saved results and account preferences.
 
+### Workspace simulation templates
+
+In Simulation, open Scene Studio, place the assets, save the scene and choose the engine and run mode. Under **Save as a workspace task template**, name the composition. A physics preview can score the final world X, Y or Z coordinate of a chosen dynamic box against a range in metres. Demonstrations, controls and policy tests use their registered task and robot. Launch the saved task from Simulation. Saving the same name creates a revision. **Repeat original template revision** reuses the archived scene, experiment settings and goal. The built-in grasp and camera examples remain available under **Built-in example tasks**.
+
 
 ---
 

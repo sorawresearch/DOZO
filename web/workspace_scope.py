@@ -173,6 +173,8 @@ def authorize(handler, path, principal, workspace_id):
     if path == "/api/scenes/worlds" or path.startswith("/api/scenes/worlds/"):
         # WorldStore partitions families by workspace. The handler rechecks all native dependencies.
         return handler.command in ("GET", "HEAD", "POST")
+    if path == "/api/scenes/templates":
+        return handler.command in ("GET", "HEAD", "POST")
     if path.startswith("/api/studies/"):
         # The study store partitions runs by workspace. The handler rechecks every parent run.
         return handler.command in ("GET", "HEAD", "POST")
