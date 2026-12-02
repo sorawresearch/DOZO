@@ -130,8 +130,18 @@ def run_cuda_claim(queue, owner, job, leases, should_stop):
             raise RuntimeError("CUDA training worker failed. See the training service log.")
 
 
+def pending_devices(queue, limit):
+    """Read only eligible rows; the transaction in claim still decides ownership."""
+    with queue._db() as db:
+        return [row[0] for row in db.execute(
+            """SELECT compute_device FROM jobs WHERE state='queued'
+               OR (state='running' AND lease_until<?) LIMIT ?""", (time.time(), limit))]
+
+
 def run_once(queue, owner, should_stop=None):
     """Claim an eligible job; CPU workers never run a CUDA optimizer locally."""
+    if not pending_devices(queue, 1):
+        return False
     with ExitStack() as stack:
         reservation = cuda_reservation(queue, stack)
         job = queue.claim(owner, device="CUDA", identity=reservation[1]) if reservation else None
@@ -154,34 +164,92 @@ def run_once(queue, owner, should_stop=None):
         return True
 
 
-def consume(root, stop, expected_revision):
-    # systemd can signal just the parent or the entire process group. A signal
-    # handler must never acquire a lock held by an interrupted/killed process.
+def consume(root, stop, expected_revision, owner):
     def request_stop(*_):
         stop.value = 1
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
-    def should_stop():
-        return bool(stop.value)
-
     queue = TrainingQueue(root)
     if queue.config.revision != expected_revision:
         raise ConfigChanged("Research settings changed during worker startup")
-    owner = f"cpu-{os.getpid()}-{uuid.uuid4().hex[:8]}"
-    seen = 0.0
+    progressed = False
     try:
-        while not should_stop():
-            if time.monotonic() - seen >= queue.config.training.heartbeat_seconds:
-                queue.heartbeat(owner)
-                seen = time.monotonic()
-            if run_once(queue, owner, should_stop):
-                queue.heartbeat(owner)
-                seen = time.monotonic()
-            else:
-                time.sleep(queue.config.training.idle_seconds)
+        queue.heartbeat(owner)
+        while not stop.value and run_once(queue, owner, lambda: bool(stop.value)):
+            progressed = True
+        if not progressed and not stop.value:
+            raise SystemExit(os.EX_TEMPFAIL)  # A competing worker or GPU holder got there first.
     finally:
         queue.disconnect(owner)
+
+
+def supervise(queue, slots):
+    config = queue.config
+    interval = config.training.heartbeat_seconds
+    ctx = multiprocessing.get_context("spawn")
+    stop = ctx.Value("b", 0, lock=False)
+    prefix = f"cpu-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    owners = [f"{prefix}-{i}" for i in range(slots)]
+    children = {}
+    retry_after = {}
+
+    def request_stop(*_):
+        stop.value = 1
+
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+    try:
+        # A persistent reader observes committed changes even when the writer is a
+        # different gateway. A timed recheck also finds expired leases after a crash.
+        with queue._db() as monitor:
+            generation, next_heartbeat = None, 0
+            while not stop.value:
+                now = time.monotonic()
+                ended = [owner for owner, proc in children.items() if not proc.is_alive()]
+                for owner in ended:
+                    proc = children.pop(owner)
+                    proc.join()
+                    code = proc.exitcode
+                    proc.close()
+                    if code not in (0, os.EX_TEMPFAIL):
+                        raise RuntimeError("Training worker exited unexpectedly")
+                    retry_after[owner] = now + interval if code else now
+                idle = [owner for owner in owners if owner not in children]
+                due = now >= next_heartbeat
+                if due or ended:
+                    for owner in (idle if due else ended):
+                        # Idle slots are serviced by the supervisor; active slots
+                        # heartbeat from the real executor and renew their own leases.
+                        queue.heartbeat(owner)
+                    if due:
+                        next_heartbeat = now + interval
+                current = monitor.execute("PRAGMA data_version").fetchone()[0]
+                if idle and (due or ended or generation != current):
+                    pending = pending_devices(queue, len(idle))
+                    for owner in idle:
+                        if not pending:
+                            break
+                        if retry_after.get(owner, 0) > now and "CPU" not in pending:
+                            continue
+                        proc = ctx.Process(target=consume, args=(queue.root, stop, config.revision, owner))
+                        proc.start()
+                        children[owner] = proc
+                        pending.pop()
+                generation = current
+                time.sleep(config.training.idle_seconds)
+    finally:
+        stop.value = 1
+        deadline = time.monotonic() + config.training.shutdown_grace_seconds
+        for proc in children.values():
+            proc.join(timeout=max(0, deadline - time.monotonic()))
+        for proc in children.values():
+            if proc.is_alive():
+                proc.kill()
+            proc.join()
+            proc.close()
+        for owner in owners:
+            queue.disconnect(owner)
 
 
 def main():
@@ -210,35 +278,7 @@ def main():
             queue.fail(args.owner, args.cuda_job, exc)
             raise
         return
-    # Initialize WAL before spawning; workers each open their own connection.
-    TrainingQueue(args.root)
-    ctx = multiprocessing.get_context("spawn")
-    # All writers only ever flip this one-byte flag from zero to one.
-    stop = ctx.Value("b", 0, lock=False)
-
-    def request_stop(*_):
-        stop.value = 1
-
-    signal.signal(signal.SIGTERM, request_stop)
-    signal.signal(signal.SIGINT, request_stop)
-    children = [ctx.Process(target=consume, args=(args.root, stop, config.revision)) for _ in range(args.workers)]
-    for child in children:
-        child.start()
-    try:
-        while not stop.value:
-            time.sleep(0.2)
-            if not stop.value and not all(child.is_alive() for child in children):
-                raise RuntimeError("Training worker exited; restarting the service will recover its lease")
-    finally:
-        stop.value = 1
-        deadline = time.monotonic() + config.training.shutdown_grace_seconds
-        for child in children:
-            child.join(timeout=max(0, deadline - time.monotonic()))
-        for child in children:
-            if child.is_alive():
-                child.kill()
-        for child in children:
-            child.join(timeout=1)
+    supervise(TrainingQueue(args.root), args.workers)
 
 
 if __name__ == "__main__":

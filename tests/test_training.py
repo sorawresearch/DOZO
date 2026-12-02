@@ -389,7 +389,7 @@ class TrainingTests(unittest.TestCase):
             self.assertEqual(store.detail(job["id"])["history"][-1]["epoch"], 1)
             self.assertIsNone(store.get(job["id"])["config_revision"])
         with closing(sqlite3.connect(self.queue.path)) as db, db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 7)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], TrainingQueue.schema_version)
 
     def test_interrupted_training_releases_lease_for_immediate_restart(self):
         job = self.queue.enqueue(self.version(), epochs=3)
@@ -423,6 +423,27 @@ class TrainingTests(unittest.TestCase):
             if proc.poll() is None:
                 os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait(timeout=3)
+
+    def test_idle_supervisor_wakes_executor_for_new_job_and_reclaims_it(self):
+        version = self.version()
+        proc = subprocess.Popen([sys.executable, "-m", "dozo.training.worker",
+                                 "--workers", "1", "--root", str(self.root)])
+        def wait_for(predicate):
+            until = time.monotonic() + 10
+            while not predicate() and time.monotonic() < until:
+                time.sleep(0.05)
+            self.assertTrue(predicate())
+        try:
+            def parked():
+                return [row["pid"] for row in self.queue.health()["workers"]] == [proc.pid]
+            wait_for(parked)
+            for _ in range(2):
+                job = self.queue.enqueue(version, epochs=1)
+                wait_for(lambda: self.queue.get(job["id"])["state"] == "completed")
+                wait_for(parked)
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
 
     def test_worker_service_stops_after_two_processes_heartbeat(self):
         self.check_worker_shutdown(whole_group=False)
