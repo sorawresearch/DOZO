@@ -145,6 +145,9 @@ assert {entry.name for entry in (Path(sys.argv[1]) / "dozo").glob("*.py")} == {"
                              "training/publisher/setup/molmoact2-cu128.txt"):
                 path = Path("dozo/robot_learning") / resource
                 self.assertEqual((package_root / path).read_bytes(), (repository / path).read_bytes())
+            for name in ("servo-affine", "tcp-height-score", "joint-servo", "joint-accuracy"):
+                manifest = Path("configs/integrations") / (name + ".json")
+                self.assertEqual((target / manifest).read_bytes(), (repository / manifest).read_bytes())
             # Source and installed profiles both name the same sample. Only referenced JSON is staged.
             for name in ("configs/integrations/radial-step.json", "configs/simulation/reconstruction-example.json"):
                 source = repository / name
@@ -270,15 +273,17 @@ assert not any(find_spec(name) for name in ("dozo.robot_learning.policies", "doz
         repo = Path(__file__).resolve().parents[1]
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for adapter in ("band-controller", "radial-step"):
+            packages = (("band-controller","dozo_band_controller","-1"), ("radial-step","dozo_radial_step","-1"),
+                        ("joint-task","dozo_example_joint_task",""))
+            for adapter, distribution, build in packages:
                 with self.subTest(adapter=adapter):
                     source = root / adapter
                     shutil.copytree(repo / "examples/adapters" / adapter, source)
                     subprocess.run([sys.executable, "-m", "pip", "wheel", "--no-cache-dir", "--no-index",
                                     "--no-deps", "--no-build-isolation", "--wheel-dir", root, source],
                                    cwd=root, check=True, capture_output=True)
-                    prefix = "dozo_" + adapter.replace("-", "_") + "-1.0.0"
-                    with ZipFile(root / f"{prefix}-1-py3-none-any.whl") as wheel:
+                    prefix = distribution + "-1.0.0"
+                    with ZipFile(root / f"{prefix}{build}-py3-none-any.whl") as wheel:
                         metadata = wheel.read(f"{prefix}.dist-info/METADATA").decode()
                         self.assertIn("License-Expression: Apache-2.0", metadata)
                         self.assertIn("License-File: LICENSE", metadata)

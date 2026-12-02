@@ -131,7 +131,7 @@ python -m pip wheel --no-deps --no-build-isolation \
 ]
 ```
 
-工作区编辑者随后可登记任一示例清单或自己的兼容清单。使用 **Bounded base-joint servo** 和 **Terminal base-joint accuracy** 时，可设置 48 个周期、通过阈值 0.8。得分为 `1 − abs(实测底座角度 − 目标角度) / 误差尺度`。[控制器清单](../configs/integrations/joint-servo.json) · [评分器清单](../configs/integrations/joint-accuracy.json)
+工作区编辑者随后可登记任一示例清单或自己的兼容清单。使用 **Bounded base-joint servo** 和 **Terminal base-joint accuracy** 时，可设置 48 个周期、通过阈值 0.8。得分为 `1 − abs(measured_base_rad − goal_rad) / scale_rad`。[控制器清单](../configs/integrations/joint-servo.json) · [评分器清单](../configs/integrations/joint-accuracy.json)
 
 登录后，`GET /api/integrations/adapters?view=scene` 返回当前工作区可选的版本。通过 `POST /api/scenes/runs` 启动时，传入 `mode: "adapter"`、`engine: "mujoco"`、已保存的 `scene_id`、场景中的 `robot_id` 以及 `adapter_pair`。组合包含 `controller` 和 `scorer`（各有 `id`、`version`、`digest`）、`steps`、`pass_at`；使用物体观测时还需 `object_id`。模板和运行计划保存精确清单与运行时版本。登记新版本后仍可重放原组合。已归档的版本须先恢复，重跑时须安装原运行时。已完成的实验记录继续在原工作区可读。
 
