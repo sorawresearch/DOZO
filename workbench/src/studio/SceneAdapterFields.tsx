@@ -29,7 +29,7 @@ export function SceneAdapterFields({form, set, choices, boxes, error, loaded}: {
   return <>
     {(["controller", "scorer"] as const).map(role => <label key={role} className="field">
       <span>{role === "controller" ? "Controller" : "Terminal scorer"}</span>
-      <Select aria-label={role === "controller" ? "Controller" : "Terminal scorer"} value={form[role]}
+      <Select aria-label={role === "controller" ? "Controller" : "Terminal scorer"} disabled={!loaded || !!error} value={form[role]}
         onValueChange={value => set({...form, [role]: value})}>
         <option value="">Select a version</option>
         {choices.filter(c => c.role === role).map(c => <option key={c.digest} value={c.digest}>{c.name} · {c.id} v{c.version}</option>)}
