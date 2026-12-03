@@ -27,7 +27,7 @@ lint:
 # The English compilation is generated. The Chinese installation guide is authored separately.
 refresh-guide:
 	@set -e; output=$$(mktemp -d); trap 'rm -rf "$$output"' EXIT; \
-	  $(PYTHON) scripts/export_guides.py "$$output"; \
+	  $(PYTHON) scripts/export_guides.py "$$output" --source-base ../; \
 	  cp "$$output/DOZO-Deployment-Guide.en.md" docs/deployment-guide.en.md
 
 rehearse-gateway:
