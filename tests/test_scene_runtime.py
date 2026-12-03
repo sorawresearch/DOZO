@@ -28,6 +28,16 @@ class SceneRunTests(unittest.TestCase):
         self.scene=self.store.save(dict(name='Single arm',objects=[placement('right','roarm-m3')]))
         self.body=dict(scene_id=self.scene['id'],engine='isaac',mode='demonstrate')
 
+    def test_isaac_uses_addressed_installation_paths(self):
+        with patch.object(runtime.subprocess,"Popen"), patch.object(runtime.gpu_devices,"inventory",return_value=[]):
+            job=runtime.launch(self.root,{**self.body,"mode":"preview"},lambda **kw: {"ready":True})
+        folder=runtime.run_folder(self.root,job["id"])
+        with patch.object(runtime.subprocess,"run") as process, patch.object(runtime,"finish",return_value=None), \
+             patch.object(runtime,"sealed_outputs",return_value={"report":"a"*64}):
+            runtime.worker(self.root,job["id"],())
+        cmd=process.call_args.args[0]
+        self.assertEqual(cmd,[self.root/"bin/dozo-container",self.root.resolve()/"deploy/isaac/authored_scene.py",folder.resolve()])
+
     def test_empty_and_robot_admission(self):
         empty=self.store.save(dict(name='Blank',objects=[]))
         plan=runtime.plan_run(self.root,{**self.body,'scene_id':empty['id'],'mode':'preview'})

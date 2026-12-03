@@ -54,8 +54,9 @@ case "${1:-}" in
     for src in runtime/dozo deploy/isaac configs/project/site.json configs/simulation mujoco/description var/dozo/scenes/assets var/dozo/scenes/definitions; do
       isolated+=(-v "$root/$src:$root/$src:ro")
     done
+    # The pinned NVIDIA image grants group 1234 read/execute access to /isaac-sim.
     exec docker run "${run_args[@]}" "${container_env[@]}" --gpus "$devices" "${isolated[@]}" ${archive[@]+"${archive[@]}"} \
-      --user "$user_id:$(id -g)" --group-add "$(id -g)" -e HOME=/home/simulator -e USER=simulator \
+      --user "$user_id:$(id -g)" --group-add 1234 -e HOME=/home/simulator -e USER=simulator \
       -e CUDA_VISIBLE_DEVICES="$visible" -e NVIDIA_DRIVER_CAPABILITIES=all \
       -v "$result:$result" -w "$root/runtime" "$image" "$@"
     ;;

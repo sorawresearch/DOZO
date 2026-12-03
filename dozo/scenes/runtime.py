@@ -182,7 +182,7 @@ def plan_run(root,body,source=CONFIG,*,workspace="legacy"):
                 raise ValueError('RoArm articulation requires unit scale')
             robots.append(obj['id'])
         if asset['kind']=='usd' and obj['asset_id'] not in files:
-            # The Isaac container sees the mount under /opt/dozo.
+            # Authored-scene resources are mounted at their resolved host paths.
             # Re-resolve the exact content-addressed package at admission and execution.
             files[obj['asset_id']]=str(store.usd_path(asset).resolve().relative_to(root.resolve()))
     selected=body.get('robot_id')
@@ -505,7 +505,7 @@ def worker(root,identity,leases):
                 raise IntegrityError('Cached USD path changed')
         job.update(state='running',stage='Loading '+plan['engine'],updated_at=time.time())
         write(folder/'job.json',job)
-        inner=Path('/opt/dozo')
+        inner=root.resolve()
         cmd=([root/'bin/dozo-container',inner/'deploy/isaac/authored_scene.py',inner/folder.relative_to(root)]
              if plan['engine']=='isaac' else [root/'.mujoco-venv/bin/python',root/'mujoco/authored_scene.py',folder])
         with ExitStack() as processes:
