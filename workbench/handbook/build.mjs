@@ -17,6 +17,8 @@ import { visit } from 'unist-util-visit';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const docs = path.resolve(here, '../../docs');
 const catalog = JSON.parse(await readFile(path.join(here, 'catalog.json'), 'utf8'));
+// Link files outside the handbook to the repository named in the workbench package metadata.
+const source = JSON.parse(await readFile(path.resolve(here, '../package.json'), 'utf8')).repository.url + '/blob/main/';
 const groups = {
   orientation: 'Getting started', experiments: 'Workcell and experiments',
   models: 'Data and training', evaluation: 'Evaluation', tools: 'Research tools',
@@ -59,7 +61,7 @@ function adaptLinks(filename, lang, page, publicEdition) {
           const linked = guides.get(target);
           const known = linked?.page.chapter ? undefined : linked;
           node.url = known ? href(known.lang, known.page.slug, anchor) :
-            'https://github.com/ray-ruisun/DOZO/blob/main/' + path.relative(path.dirname(docs), target) + (anchor ? '#' + anchor : '');
+            source + path.relative(path.dirname(docs), target) + (anchor ? '#' + anchor : '');
         }
         if (publicEdition) node.url = publicLink(node.url, appBase);
       });
