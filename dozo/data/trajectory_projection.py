@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from contextlib import closing
+from threading import Lock
 
 from . import trajectory
 from .integrity import digest_json
@@ -11,6 +12,12 @@ from .native import native_directory, open_native, regular, snapshot_result
 # Change the revision if the projection, row encoding or capture facts change.
 _REVISION = "grasp-telemetry-jsonl.1"
 _FIELDS = ("channel_sha256", "channel_bytes", "sample_count")
+
+# Capture threads look up receipts one at a time. SQLite 3.51.0 deadlocks inside the
+# library when several threads open and close the same WAL catalog at once.
+# The lock covers these lookups only. Hold it around every catalog connection if
+# other threads in the process ever open the catalog concurrently on such a build.
+_catalog = Lock()
 
 
 def schema(db):
@@ -47,7 +54,7 @@ def _lookup(store, workspace, row, folder, temporary, directory_fd):
     if row.get("recording_sha256") and row.get("trajectory_sha256") != native_sha:
         raise ValueError(f"Run {row['id']}, trajectory differs from the recording manifest")
     key = _key(workspace, row["simulator"], native_sha)
-    with closing(store._connect()) as db:
+    with _catalog, closing(store._connect()) as db:
         receipt = db.execute("SELECT body,seal FROM trajectory_projections WHERE key=?", (key,)).fetchone()
     if receipt:
         try:
