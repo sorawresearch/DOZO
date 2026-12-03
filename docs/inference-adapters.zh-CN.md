@@ -122,14 +122,13 @@ python -m pip wheel --no-deps --no-build-isolation \
 
 ### 接入独立 Python 控制器或评分器
 
-将实现打包成 wheel，在 `dozo.inference.v1` 下为每个运行时声明一个入口。[独立示例包](../examples/adapters/joint-task) 导出 `joint_servo_v1` 和 `joint_accuracy_v1`。用 `python -m pip wheel --no-deps ./examples/adapters/joint-task` 构建。站点管理员将同一份已审查的 wheel 装入研究服务的 `runtime/.venv` 和仿真工作进程的 `.mujoco-venv`，在站点适配器配置的 `enabled_plugins` 中追加下列两项，再重启研究服务。保存 wheel 和 SHA-256 供复现。插件在原生仿真工作进程中执行，随本次运行结束退出。[适配器配置](../configs/project/adapter-registry.json)
+在目标工作区打开 **Integrations → Registered adapters → Upload Python wheel**，选择通过 `dozo.inference.v1` 声明入口的主 wheel，可同时选择依赖 wheel。工作进程以固定的 NumPy 基础环境离线解析 Python 3.12 Linux wheel。[双入口示例](../examples/adapters/joint-task) 可用 `python -m pip wheel --no-deps ./examples/adapters/joint-task` 构建。上传时勾选 **Register included adapter manifests** 即可同时登记控制器和评分器。将 JSON 清单打包到名为 `dozo_adapters` 的目录下。任一清单无效或版本冲突时，整批上传回滚。
 
-```json
-[
-  {"id":"joint_servo_v1","distribution":"dozo-example-joint-task","version":"1.0.0"},
-  {"id":"joint_accuracy_v1","distribution":"dozo-example-joint-task","version":"1.0.0"}
-]
-```
+对于没有附带清单的 wheel，打开 **Register adapter**，在 **Runtime source** 选择已安装的 wheel，再提交引用该包入口的清单。安装列表显示发行包名、版本、入口和摘要。每个工作区独立保存 wheel 集合。编辑者移除引用它的适配器登记后即可移除该集合。在相同基础镜像上重复提交相同文件可安全重试。
+
+研究主机需要可用的 Docker。首次上传时，DOZO 根据随发布提供的构建文件准备共享基础镜像。每次安装均固定镜像 ID、wheel 文件名和 SHA-256。迁移旧实验时需保留该镜像和安装数据库。上传的代码以非 root 用户在临时容器中运行，容器关闭网络、不挂载宿主文件。控制器和评分器各自在首次调用时启动，连续采样复用进程，运行结束或空闲超时即释放私有环境；下次调用从同一组固定文件加载。已有的站点级登记沿用原运行时。
+
+站点配置默认每组 wheel 最多 16 MiB、32 个文件，每工作区最多 128 MiB、32 组安装，同时最多 8 个工作进程。每个工作进程限 512 MiB 内存，启动限时 60 秒，单次调用限时 10 秒，空闲 20 秒后回收。可按主机容量调整。登录后通过 `GET /api/integrations/adapters/wheels` 查询安装列表。向该接口 POST `files`（主包在前，每项含文件名 `name` 和 base64 字段 `data`）及布尔值 `register_manifests`，并使用适配器操作请求头，即可上传。手动登记向适配器根接口提交 `{manifest, wheel_digest}`。[工作区 wheel 配置](../configs/project/workspace-wheels.json)
 
 工作区编辑者随后可登记任一示例清单或自己的兼容清单。使用 **Bounded base-joint servo** 和 **Terminal base-joint accuracy** 时，可设置 48 个周期、通过阈值 0.8。得分为 `1 − abs(measured_base_rad − goal_rad) / scale_rad`。[控制器清单](../configs/integrations/joint-servo.json) · [评分器清单](../configs/integrations/joint-accuracy.json)
 

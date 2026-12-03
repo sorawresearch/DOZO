@@ -282,7 +282,7 @@ assert not any(find_spec(name) for name in ("dozo.robot_learning.policies", "doz
                     subprocess.run([sys.executable, "-m", "pip", "wheel", "--no-cache-dir", "--no-index",
                                     "--no-deps", "--no-build-isolation", "--wheel-dir", root, source],
                                    cwd=root, check=True, capture_output=True)
-                    prefix = distribution + "-1.0.0"
+                    prefix = distribution + ("-1.1.0" if adapter == "joint-task" else "-1.0.0")
                     with ZipFile(root / f"{prefix}{build}-py3-none-any.whl") as wheel:
                         metadata = wheel.read(f"{prefix}.dist-info/METADATA").decode()
                         self.assertIn("License-Expression: Apache-2.0", metadata)

@@ -122,14 +122,13 @@ For example, the affine controller drives the base towards 0.30 rad by closing h
 
 ### Install an independent Python controller or scorer
 
-Publish a wheel with one entry point per runtime under `dozo.inference.v1`. The independent [example package](../examples/adapters/joint-task) exports `joint_servo_v1` and `joint_accuracy_v1`. Build it with `python -m pip wheel --no-deps ./examples/adapters/joint-task`. The site operator installs the same reviewed wheel into the research service's `runtime/.venv` and simulation worker's `.mujoco-venv`, adds both pins below to `enabled_plugins` in the site adapter profile, and restarts the research service. Keep the wheel and its SHA-256 for replay. The plugin executes in the native worker for the duration of the run. [Adapter profile](../configs/project/adapter-registry.json)
+Open **Integrations → Registered adapters → Upload Python wheel** in the destination workspace. Choose a primary wheel with `dozo.inference.v1` entry points and any required dependency wheels. The worker resolves Python 3.12 Linux wheels offline against the pinned base NumPy installation. Build the [two-entry example](../examples/adapters/joint-task) with `python -m pip wheel --no-deps ./examples/adapters/joint-task`. Uploading its wheel with **Register included adapter manifests** selected registers the controller and scorer together. Each JSON manifest is packaged under a directory named `dozo_adapters`. An invalid manifest or a version conflict rolls back the whole upload.
 
-```json
-[
-  {"id":"joint_servo_v1","distribution":"dozo-example-joint-task","version":"1.0.0"},
-  {"id":"joint_accuracy_v1","distribution":"dozo-example-joint-task","version":"1.0.0"}
-]
-```
+For a wheel without embedded manifests, open **Register adapter**, select the installed wheel under **Runtime source**, and supply a manifest naming one of its entry points. The list shows its distribution, version, entry points and digest. Each workspace owns its wheel sets. Editors can remove a set once its adapter registrations are removed. Re-uploading the same bytes against the same image is idempotent.
+
+The research host needs Docker. On first upload DOZO prepares a shared base image from the shipped recipe. Each installation pins the image ID, wheel filenames and SHA-256 digests. Retain that image and the installation database when moving historical experiments. Uploaded code runs as a non-root user in a disposable container with no host mounts or network. Controller and scorer workers start on first use, stay warm across consecutive samples, release their private environment on completion or inactivity, and cold-start from the same pins on next use. Existing site-installed registrations retain their original runtime.
+
+The site profile defaults to 16 MiB per wheel set (up to 32 files), 128 MiB and 32 installations per workspace, eight simultaneous workers, 512 MiB per worker, a 60 s startup deadline, a 10 s call deadline and a 20 s idle timeout. Adjust these values for the host. List installations with authenticated `GET /api/integrations/adapters/wheels`. To install, POST `files` (primary first, each with basename `name` and base64 `data`) and boolean `register_manifests` to that route using the adapter action. Manual registration accepts `{manifest, wheel_digest}` at the adapter base route. [Wheel profile](../configs/project/workspace-wheels.json)
 
 Workspace editors can then register either example or their own compatible manifest. With the **Bounded base-joint servo** and **Terminal base-joint accuracy** examples, try 48 intervals and threshold 0.8. The score is `1 − abs(measured_base_rad − goal_rad) / scale_rad`. [Controller manifest](../configs/integrations/joint-servo.json) · [Scorer manifest](../configs/integrations/joint-accuracy.json)
 
