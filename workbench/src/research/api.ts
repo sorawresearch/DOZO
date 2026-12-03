@@ -23,6 +23,7 @@ export type Dataset = {
   run_count: number;
   sample_count: number;
   splits: { train: number; validation: number };
+  split_policy?: { mode?: string; plan_id?: string; seed?: number; validation_fraction: number };
   features: string[];
   /** Working label counts. Absent on hosts that predate annotations. */
   labels?: { labeled: number; review: number };
@@ -50,6 +51,8 @@ export type DatasetDetail = Dataset & {
     model?: string;
     sha256: string;
     channel_sha256: string;
+    group_label?: string;
+    group_origin?: string;
     result_sha256: string;
     split: string;
     sample_count: number;
@@ -68,6 +71,7 @@ export type Metrics = {
   validation_persistence_loss?: number | null;
 };
 export type Job = {
+  launch_settings?: {workspace_revision: string | null; overrides: Record<string, unknown>} | null;
   id: string;
   version_id: string;
   recipe: string;

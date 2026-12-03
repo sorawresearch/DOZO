@@ -29,7 +29,7 @@ def experience(receipt):
             "evidence":[f"{successes}/{len(development)} native development rollouts passed",
                         "frozen checkpoint "+skill["checkpoint_sha256"]],
             "source":"Workspace native development replays and the reviewing vision agent",
-            "limitations":"Single fixed camera and a stationary target. Physical transfer remains untested.",
+            "limitations":"Qualified on development layouts with one fixed camera and a stationary target. Card effect needs an independent matched study.",
             "status":"verified" if skill.get("qualified") and development else "candidate"}
 
 
@@ -60,3 +60,43 @@ with tempfile.TemporaryDirectory() as directory:
                             input=json.dumps([cards,tags]), text=True, capture_output=True, check=True,
                             timeout=20, env=environment(release/"source",config))
     return json.loads(result.stdout)
+
+
+def matched_effect(with_card, without_card, with_plan, without_plan, with_freeze, without_freeze):
+    """Compare frozen independent layouts. A development qualification alone yields no effect."""
+    if not with_plan.get("prior_skill") or without_plan.get("prior_skill"):
+        raise ValueError("Choose a study with a committed prior card and a control with no prior card.")
+    def controls(plan):
+        return {k:v for k,v in plan.items() if k not in ("sha256", "prior_skill")}
+    if controls(with_plan) != controls(without_plan):
+        raise ValueError("The two studies need matching layouts, seeds, training settings and reference inputs.")
+    if with_freeze["models"]["baseline"]["dataset_sha256"] != without_freeze["models"]["baseline"]["dataset_sha256"]:
+        raise ValueError("Base expert demonstrations differ.")
+    arms = ((with_card, with_freeze, "improved"), (without_card, without_freeze, "improved"),
+            (without_card, without_freeze, "random_control"))
+    budgets = [len(freeze["models"][model]["expert_trials"]) for _,freeze,model in arms]
+    if not budgets[0] or len(set(budgets)) != 1:
+        raise ValueError("Compared methods need the same recorded demonstration budget.")
+    runs = []
+    for study, _, model in arms:
+        observed = {}
+        for row in study["trials"]:
+            if row["partition"] == "heldout" and row["model"] == model:
+                key = (row["world"], row["repetition"])
+                value = row["metrics"]["task_success"]
+                if key in observed or type(value) is not bool:
+                    raise ValueError("Each planned held-out cell needs one scored verdict.")
+                observed[key] = int(value)
+        runs.append(observed)
+    expected = {(w["id"], rep) for w in with_plan["splits"]["heldout"] for rep in range(with_plan["profile"]["repetitions"])}
+    if not expected or any(set(observed) != expected for observed in runs):
+        raise ValueError("Held-out verdicts are incomplete or unpaired.")
+    rows = []
+    for world in sorted({pair[0] for pair in expected}):
+        keys = [k for k in expected if k[0] == world]
+        rates = [sum(observed[k] for k in keys) / len(keys) for observed in runs]
+        rows.append(dict(world=world, resets=len(keys), with_card=rates[0], without_card=rates[1],
+                         random_control=rates[2], delta=rates[0]-rates[1]))
+    return {"prior_card": with_plan["prior_skill"], "with_card_study": with_card["id"], "without_card_study":without_card["id"],
+            "partition":"heldout", "layouts":rows, "demonstrations_per_arm":budgets[0],
+            "paired_success_difference":sum(r["delta"] for r in rows) / len(rows)}

@@ -189,12 +189,12 @@ export function deviceState(snapshot: DeviceHistory | null, id: string) {
 
 export type DeviceId = HostRole | "camera" | "arm_A" | "arm_B";
 
-export function useDeviceConnections() {
+export function useDeviceConnections(visible = true) {
   const allowed = useWorkcellAccess();
-  const workcell = useHostTelemetry("workcell", true, undefined, allowed).data;
-  const research = useHostTelemetry("research", true, undefined, allowed).data;
+  const workcell = useHostTelemetry("workcell", true, undefined, allowed && visible).data;
+  const research = useHostTelemetry("research", true, undefined, allowed && visible).data;
   return (id: DeviceId) => {
-    const snapshot = allowed ? (id === "research" ? research : workcell) : null;
+    const snapshot = allowed && visible ? (id === "research" ? research : workcell) : null;
     const stamp = snapshot?.devices[id];
     return {stamp, state: deviceState(snapshot, id)};
   };

@@ -24,6 +24,15 @@ python3 scripts/deploy_project.py simulation --deploy
 ```
 
 
+全新研究主机默认启用四项可选组件。以远程作业调度为主的站点可以在预检和发布时选择 `core`。全新轻量站点运行 HTTPS 网关和 CPU 训练服务，开发机仍需构建工作台，目标机仍需安装核心研究依赖。
+
+```bash
+python3 scripts/deploy_project.py simulation --preflight --research-components core
+python3 scripts/deploy_project.py simulation --deploy --research-components core
+```
+
+`full` 启用全部组件，也可用逗号组合 `studio`（MuJoCo 和 Studio 监听服务）、`usd`（OpenUSD 和 OpenCV）、`assistant`（Node 助手）及 `astra`（锁定版本的世界工具）。每次显式选择都替换上一组选项。省略该参数时沿用已发布的选择，尚无组件记录的旧安装按完整版处理。例如 `--research-components studio,usd` 启用这两项。升级保留既有环境、数据和账户。候选版本安装并检查所选组件，通过后切换服务；验收失败时恢复原服务集合。在 **Settings → Devices & access** 可查看已发布的启用状态。
+
 研究主机默认要求 GPU 空闲。若另一项目正在独立运行 Python GPU 任务，可以显式指定其物理目录。检查预检返回的 `gpu_processes.exempt`（已确认的外部进程）、`gpu_processes.blocking`（阻止发布的进程）和 `pending_work`，然后在同一命令中把 `--preflight` 替换为 `--deploy`。每个获准继续运行的进程，其工作目录和 Python 入口脚本均须位于指定项目内。归属不明的进程、运行中的 DOZO 作业、DOZO 服务占用的 GPU 或未释放的 DOZO 租约仍会阻止发布。外部任务继续运行。
 
 ```bash
@@ -45,6 +54,8 @@ python3 scripts/deploy_project.py simulation --stage-only --preserve-owners
 ```
 
 暂存命令将文件和发布工具上传到研究主机的私有临时目录，校验后输出该目录及 `activate_on_host` 命令。上传时可继续使用现有服务。进入维护窗口前，等待已接受的作业结束，确认无其他实验写入进程。记下研究网页服务、训练监督服务和 MuJoCo Studio 哪些正在运行，再停止这些服务。若安装目录有多个文件所有者，在执行激活的同一远程终端先运行 `sudo -v`。文件复制与清理使用相应权限，运行环境准备和账号检查使用服务账户。
+
+Studio 服务空闲时只保留回环监听端口。首次连接时启动原生查看器，有浏览器观看状态流时才推进回放。连续 60 秒无人观看后回收渲染进程；再次使用原隧道即可唤醒。发布验证会主动打开一次实际 Studio 页面。
 
 在研究主机上创建私有备份。以下命令使用暂存的脚本。先把 `stage` 设为暂存命令输出的目录。创建完成后将输出的清单 SHA-256 单独保存。备份含账号信息和私钥，须限制访问。
 
@@ -75,3 +86,5 @@ python3 "$stage/overlay/deploy/research_backup.py" restore "$backup" "$recovery_
 ## 迁移早期源码目录布局
 
 预检、发布和备份会识别将实验记录存放在源码目录中的旧安装。即使旧 Python 包和发布清单已被删除，磁盘上仍可能保留旧实验。遇到此项提示时，请保留原安装，停止所有写入，并使用该安装对应版本的备份工具。将备份还原到独立目录并验证清单，再将各条原生运行记录复制到新安装的 `var/runs/`，保留原运行标识、目录层级及文件内容。保存封存的备份及原始发布清单。在迁移副本上验证回放哈希、账户访问、数据集路径和检查点绑定后，再切换服务。历史配置或记录中的绝对路径可能需要按现场实际位置建立映射。
+
+从源码目录运行 `python3 scripts/check_publications.py --root /path/to/install` 可只读核对旧安装。输出包括缺少原生对象的授权，以及准备中或失败的发布。新版的发布失败也记入管理员审计日志。

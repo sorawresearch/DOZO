@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_workcell_entry as fixtures
@@ -115,6 +116,46 @@ class ComputeTest(unittest.TestCase):
         self.assertIsNone(hidden["id"])
         self.assertEqual(self.manage({"action": "create_join", "name": "Bench", "kind": "server"}, token)[0], 403)
         self.assertEqual(self.call(self.research, "/api/compute/state")[0], 401)
+
+    def test_older_active_numerical_job_and_workspace_projection(self):
+        import compute_api
+        from dozo.training.queue import TrainingQueue
+        from resource_catalog import ResourceCatalog
+        token = self.member("lab")
+        queue = TrainingQueue(self.root)
+        ids = ["train-" + format(i, "032x") for i in range(304)]
+        now = time.time()
+        with queue._db(True) as db:
+            db.executemany("INSERT INTO jobs(id,version_id,dataset_digest,recipe,epochs,learning_rate,state,created_at,updated_at) "
+                           "VALUES(?,'v','d','linear',1,.1,?,?,?)",
+                           [(key, "running" if i < 4 else "completed", now - 500 + i, now - 500 + i)
+                            for i, key in enumerate(ids)])
+        cat = ResourceCatalog(self.root)
+        with cat.db(True) as db:
+            db.executemany("INSERT INTO resources VALUES('training',?,?,?,?)",
+                           [(ids[0], "lab", "member", 0), (ids[1], "other", "elsewhere", 0),
+                            (ids[2], "lab", "member", 1)])
+        status, state = self.state(token)
+        self.assertEqual(status, 200)
+        active = [r for r in state["jobs"] if r["source"] == "training" and r["state"] == "running"]
+        self.assertEqual(len(active), 4)
+        self.assertEqual([r["id"] for r in active if r["id"]], [ids[0]])
+        self.assertEqual([r["owner"] for r in active if r["id"]], ["member"])
+        for row in active:
+            if not row["id"]:
+                self.assertTrue(all(row[k] is None for k in ("href", "owner", "progress", "started_at")))
+        self.assertEqual(sum(r["state"] == "completed" for r in state["jobs"]), 50)
+        raw = [dict(id="simulation", sample={"processes": [{"pid": 42, "name": "python", "label": ids[1]}]})]
+        sample = raw[0]["sample"]
+        with patch.object(Path, "read_bytes", return_value=ids[1].encode()):
+            compute_api.attach_processes(raw, active)
+        self.assertEqual((raw[0]["sample"]["processes"][0]["job"], raw[0]["sample"]["processes"][0]["label"]), (None, None))
+        self.assertEqual(sample["processes"][0]["label"], ids[1])
+        self.assertNotIn("job", sample["processes"][0])
+        self.research.accounts.select_workspace(self.admin, "legacy")
+        admin = {r["id"] for r in self.state()[1]["jobs"] if r["id"]}
+        self.assertTrue(set(ids[:4]) - {ids[2]} <= admin)
+        self.assertNotIn(ids[2], admin)
 
     def test_agent_script_and_history(self):
         conn = HTTPConnection(*self.research.server_address, timeout=4)

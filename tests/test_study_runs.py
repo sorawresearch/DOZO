@@ -1,4 +1,5 @@
 """Run the fixture study through admission, supervision, cancellation and parent verification."""
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import json
 import os
@@ -52,6 +53,82 @@ class StudyRunTests(unittest.TestCase):
                 return current
             time.sleep(0.05)
         self.fail("The study run did not reach " + "/".join(states))
+
+    def test_dispatch_reads_history_once_and_reserves_each_workspace_slot_in_fifo_order(self):
+        rows = []
+        for i, (workspace, state) in enumerate((("alpha", "waiting"), ("alpha", "waiting"),
+                                               ("beta", "waiting"), ("history", "completed"))):
+            identity = "study-run-" + format(i, "032x")
+            folder = study_runs.run_folder(self.root, identity)
+            folder.mkdir(parents=True)
+            row = dict(id=identity, workspace=workspace, study_id="coin-flip", state=state, created_at=i)
+            write_json(folder / "job.json", row)
+            rows.append(row)
+        def started(root, folder, job, place):
+            return {**job, "state": "queued"}
+        with (patch.object(study_runs, "_read", wraps=study_runs._read) as read,
+              patch.object(study_runs, "read_notes", side_effect=AssertionError("dispatch fetched display tags")),
+              patch.object(study_runs, "_start", side_effect=started)):
+            self.assertEqual(study_runs.dispatch(self.root), [rows[0]["id"], rows[2]["id"]])
+            self.assertEqual(read.call_count, len(rows))
+
+    def test_sweep_limit_is_checked_before_expanding_parameter_combinations(self):
+        class SinglePass(list):
+            visits = 0
+
+            def __iter__(self):
+                self.visits += 1
+                if self.visits > 1:
+                    raise AssertionError("oversized sweep expanded after validating its input values")
+                return super().__iter__()
+
+        vary = {name: SinglePass(range(256)) for name in ("flips", "seed", "bias")}
+        with self.assertRaisesRegex(ValueError, "would start 16777216"):
+            study_runs.create_sweep(self.root, "alpha", "alice", {"study_id": "coin-flip", "phase": "pilot", "vary": vary})
+        self.assertFalse(study_runs.directory(self.root).exists())
+
+    def test_sweep_index_recovers_old_paused_sweep_and_drops_stale_or_unpublished_candidates(self):
+        sweeps = study_runs.sweep_directory(self.root)
+        sweeps.mkdir(parents=True)
+        ended = "study-sweep-" + "0" * 32
+        paused = "study-sweep-" + "1" * 32
+        missing = "study-sweep-" + "2" * 32
+        run = "study-run-" + "7" * 32
+        path = study_runs.run_folder(self.root, run)
+        path.mkdir(parents=True)
+        write_json(path / "job.json", dict(id=run, sweep=paused, state="waiting", created_at=1))
+        write_json(sweeps / (ended + ".json"), {"state": "completed"})
+        write_json(sweeps / (paused + ".json"), {"id": paused, "state": "paused", "runs": [run], "stop_after_failures": 0})
+        self.assertEqual(study_runs.dispatch(self.root), [])
+        index = sweeps.parent / "live-sweeps-v1"
+        self.assertEqual({p.name for p in index.iterdir()}, {"initialized", paused})
+        with patch.object(study_runs, "_read_sweep", wraps=study_runs._read_sweep) as read:
+            self.assertEqual(study_runs.dispatch(self.root), [])
+            self.assertEqual([args.args[1] for args in read.call_args_list], [paused])
+        (index / paused).unlink()
+        self.assertEqual(study_runs.dispatch(self.root, reconcile=True), [])
+        self.assertTrue((index / paused).is_file())
+        write_json(index / ended, {})  # Restore interrupted after terminal publication.
+        write_json(index / missing, {})  # Candidate written, sweep publication interrupted.
+        self.assertEqual(study_runs.dispatch(self.root), [])
+        self.assertEqual({p.name for p in index.iterdir()}, {"initialized", paused})
+
+    def test_two_dispatchers_share_one_claim_and_recover_a_missing_live_marker(self):
+        opts = {"study_id": "coin-flip", "phase": "pilot", "queue": True}
+        with patch.object(study_runs, "_start", side_effect=ConfigChanged("held")):
+            first = study_runs.launch(self.root, "alpha", "alice", opts)
+            second = study_runs.launch(self.root, "alpha", "alice", opts)
+        self.assertEqual(first["state"], "waiting")
+        study_runs.cancel(self.root, "alpha", second["id"])
+        live = study_runs.directory(self.root).parent / "live-runs-v1" / first["id"]
+        live.unlink()  # Operator restored native files without the index entry.
+        self.assertEqual(study_runs.dispatch(self.root), [])
+        with ThreadPoolExecutor(2) as callers:
+            decisions = list(callers.map(lambda _: study_runs.dispatch(self.root, reconcile=True), (0, 1)))
+        self.assertEqual([identity for batch in decisions for identity in batch], [first["id"]])
+        self.assertEqual(self.wait(first)["state"], "completed")
+        self.assertFalse(live.exists())
+        self.assertEqual(self.wait(second)["state"], "cancelled")
 
     def test_pilot_then_confirm_pins_artifacts_and_parent(self):
         queued = self.launch(seed=11, flips=20)

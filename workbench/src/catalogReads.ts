@@ -10,7 +10,8 @@ const catalogs: Record<string, string> = {
   "/api/scenes/catalog": "Scene library", "/api/scenes/assets": "Asset library", "/api/runs/library": "Run history", "/api/runs/insights": "Run insights",
   "/api/sim/catalog": "Simulator catalog", "/api/integrations/adapters": "Algorithms",
   "/api/hub/imports": "Hub imports", "/api/arena": "Model Arena",
-  "/api/research/config":"Workspace defaults", "/api/ra/sessions":"Conversations",
+  "/api/research/config":"Site defaults", "/api/research/workspace-defaults":"Workspace defaults",
+  "/api/scenes/templates":"Workspace task templates", "/api/ra/sessions":"Conversations",
   "/api/studies/catalog": "Studies", "/api/studies/runs": "Study runs",
 };
 export function catalogLabel(url: string) {

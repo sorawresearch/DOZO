@@ -109,6 +109,8 @@ class WorldStore:
                 PRIMARY KEY(workspace,id));
               CREATE TABLE IF NOT EXISTS images (
                 workspace TEXT, sha TEXT, data BLOB NOT NULL, PRIMARY KEY(workspace,sha));
+              CREATE TABLE IF NOT EXISTS trial_frames (
+                workspace TEXT, family TEXT, trial TEXT, sha TEXT, PRIMARY KEY(workspace,family,trial,sha));
               CREATE TABLE IF NOT EXISTS world_events (
                 workspace TEXT, id TEXT, version INTEGER, event TEXT NOT NULL, slot TEXT NOT NULL,
                 created_at REAL NOT NULL, receipt TEXT NOT NULL, sha TEXT NOT NULL,
@@ -307,7 +309,9 @@ class WorldStore:
                        and e["receipt"]["trial_id"] == trial_id), None)
         if source is None:
             raise FileNotFoundError("Import the matching physical trial first.")
-        if verdict == "success" and source.get("steps_completed", 0) < 1:
+        trace = source.get("trial", {})
+        passive = trace.get("capture_source") in ("human_demonstration","operator_takeover") and bool(trace.get("terminal_observation") and trace.get("observations"))
+        if verdict == "success" and source.get("steps_completed", 0) < 1 and not passive:
             raise ValueError("No physical command was acknowledged in this trial.")
         receipt = {key: source[key] for key in ("trial_id", "scene_id", "world_id", "run_id", "checkpoint_id",
                    "checkpoint_digest", "package_sha256", "device_id", "trace_sha256")}
@@ -329,19 +333,23 @@ class WorldStore:
 
     def bind(self, family_id, event, receipt, expected_revision, *, image_data=None):
         """Append server-verified evidence. An identical retry returns the current family."""
-        slots = {"materialized": "world_id", "evaluation_reserved": "world_id", "evaluation": "run_id",
-                 "handover": "package_sha256", "physical_trial": "trial_id", "physical_assessment": "trial_id"}
+        slots = {"station_protocol":"report_sha256", "development_started": "run_id", "matrix": "matrix_id", "position_check": "observation_digest", "materialized": "world_id", "evaluation_reserved": "world_id", "evaluation": "run_id",
+                 "handover": "package_sha256", "physical_trial": "trial_id", "physical_assessment": "trial_id",
+                 "trial_planned": "trial_id", "physical_episode": "trial_id", "development_episode": "trial_id", "development_revision": "trial_id"}
         if event not in slots or not isinstance(receipt, dict):
             raise ValueError("Unknown world evidence event.")
         slot = text_value(receipt.get(slots[event]), 160, "evidence identity")
         if event == "evaluation_reserved":
             slot += ":" + text_value(receipt.get("checkpoint_digest"), 64, "checkpoint digest")
+            if "matrix_cell" in receipt:
+                slot += ":" + digest(receipt["matrix_cell"])
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             family = self._record(db, family_id)
             for previous in family["events"]:
                 if (previous["event"] == event and previous["receipt"][slots[event]] == receipt[slots[event]]
-                        and (event != "evaluation_reserved" or previous["receipt"]["checkpoint_digest"] == receipt["checkpoint_digest"])):
+                        and (event != "evaluation_reserved" or (previous["receipt"]["checkpoint_digest"] == receipt["checkpoint_digest"]
+                             and previous["receipt"].get("matrix_cell") == receipt.get("matrix_cell")))):
                     if previous["receipt"] != receipt:
                         raise WorldConflict("Different evidence already occupies this identity.")
                     return family
@@ -363,6 +371,34 @@ class WorldStore:
         self._world(family, world_id)
         expected_scene = family["scene_id"] if world_id == "reference" else None
         history = [(e["event"], e["receipt"]) for e in family["events"]]
+        if event == "station_protocol":
+            from dozo.hardware.deployment import station_protocol
+            protocol = station_protocol.validate(receipt["protocol"])
+            previous = station_protocol.latest(family, protocol["device_id"])
+            if (world_id != "reference" or receipt.get("scene_id") != expected_scene
+                    or protocol["camera_id"] != family["capture"]["device_id"]
+                    or protocol["camera_serial"] != family["capture"].get("camera_serial")
+                    or protocol["device_id"] != family["capture"].get("robot_device_id")
+                    or protocol["calibration_id"] != family["capture"].get("calibration_id")
+                    or digest(protocol) != receipt.get("report_sha256")):
+                raise ValueError("Station report differs from the captured device or calibration.")
+            if previous and previous["reported_at"] >= protocol["reported_at"]:
+                raise WorldConflict("A newer capability report has already been recorded.")
+            return
+        if event == "matrix":
+            from .evaluation_matrix import blocked_pairs
+            pairs = {(c["world_id"], c["checkpoint_digest"]) for c in receipt["cells"]}
+            seen = {(r["world_id"], r["checkpoint_digest"]) for e, r in history if e in ("evaluation", "evaluation_reserved", "development_started")}
+            if (receipt["matrix_id"] != digest({k:v for k,v in receipt.items() if k != "matrix_id"})
+                    or pairs & (seen | blocked_pairs(family))):
+                raise WorldConflict("Precommit the matrix before these layouts and weights are evaluated.")
+            return
+        if event == "position_check":
+            if (world_id != "reference" or receipt.get("scene_id") != expected_scene
+                    or receipt.get("capture_digest") != family["capture_digest"]
+                    or not _sha(receipt.get("observation_digest")) or type(receipt.get("passed")) is not bool):
+                raise ValueError("Invalid independent target position measurement.")
+            return
         if event == "materialized":
             if set(receipt) != {"world_id", "scene_id"}:
                 raise ValueError("A materialization receipt requires the exact scene revision.")
@@ -384,13 +420,29 @@ class WorldStore:
             raise ValueError("Bind evidence to the exact materialized world revision.")
         if not _sha(receipt.get("checkpoint_digest")) or not isinstance(receipt.get("checkpoint_id"), str):
             raise ValueError("World evidence requires the pinned checkpoint identity and digest.")
+        if event == "development_started":
+            from .evaluation_matrix import blocked_pairs
+            if ((world_id, receipt["checkpoint_digest"]) in blocked_pairs(family)
+                    or any(e == "evaluation_reserved" and r["world_id"] == world_id
+                           and r["checkpoint_digest"] == receipt["checkpoint_digest"] for e,r in history)):
+                raise WorldConflict("This world and checkpoint are reserved for prospective evaluation.")
+            if (not re.fullmatch(r"scene-run-[0-9a-f]{32}", str(receipt.get("run_id")))
+                    or not _sha(receipt.get("plan_digest")) or receipt.get("task_id") != family["task_id"]):
+                raise ValueError("Invalid development trial identity.")
+            return
         if event == "evaluation_reserved":
-            if (set(receipt) != {"scene_id", "world_id", "checkpoint_id", "checkpoint_digest", "task_id",
+            if "matrix_cell" in receipt:
+                matrix = next((r for e,r in history if e == "matrix" and r["matrix_id"] == receipt["matrix_cell"]["matrix_id"]), None)
+                index = receipt["matrix_cell"]["index"]
+                if (not matrix or type(index) is not int or not 0 <= index < len(matrix["cells"])
+                        or any(receipt[k] != v for k,v in matrix["cells"][index].items() if k != "reset_seed")):
+                    raise ValueError("Invalid reservation for a matrix cell.")
+            if (set(receipt) - {"matrix_cell"} != {"scene_id", "world_id", "checkpoint_id", "checkpoint_digest", "task_id",
                                  "engine", "plan_digest", "run_id", "layout_sha256"}
                     or receipt["task_id"] != family["task_id"] or receipt["engine"] not in {"isaac", "mujoco"}
                     or not re.fullmatch(r"scene-run-[a-f0-9]{32}", receipt["run_id"])
                     or not _sha(receipt["layout_sha256"]) or not _sha(receipt["plan_digest"])
-                    or any(e == "evaluation" and r["world_id"] == world_id and
+                    or any("matrix_cell" not in receipt and e == "evaluation" and r["world_id"] == world_id and
                            r["checkpoint_digest"] == receipt["checkpoint_digest"] for e, r in history)):
                 raise ValueError("Cannot prospectively reserve this evaluation.")
             return
@@ -409,6 +461,21 @@ class WorldStore:
                 raise ValueError("A handover must identify a package pending physical validation.")
             return
         fields += ("package_sha256", "device_id")
+        if event == "trial_planned":
+            if (any(e == "physical_trial" and r["trial_id"] == receipt["trial_id"] for e, r in history)
+                    or not any(e == "handover" and all(r.get(k) == receipt.get(k) for k in fields) for e, r in history)):
+                raise ValueError("Register the trial before importing any result from its handover.")
+            return
+        if event in ("physical_episode", "development_episode", "development_revision"):
+            parent = {"physical_episode": "physical_trial", "development_episode": "physical_episode",
+                      "development_revision": "development_episode"}[event]
+            if not any(e == parent and all(r.get(k) == receipt.get(k) for k in (*fields, "trial_id"))
+                       for e, r in history):
+                raise ValueError("The physical episode must match its original source.")
+            return
+        if event == "physical_trial":
+            from .world_trials import check_plan_binding
+            check_plan_binding(family, receipt)
         if event == "physical_assessment":
             if not any(e == "physical_trial" and all(r.get(k) == receipt.get(k)
                        for k in (*fields, "trial_id", "trace_sha256")) for e, r in history):

@@ -6,11 +6,17 @@ from dozo.core.research_config import ConfigChanged
 from dozo.training import vla_runs
 
 from .action_schema import ACTION_SCHEMA
-from .tasks import recorded_task
+from .tasks import execution_contract, recorded_task
 
 
 def eligibility(row):
     reason = None
+    method_id = row.get("policy_id") or row.get("model_id")
+    if not method_id:
+        method_id = {"adapter":"openvla", "dynamics":"residual_linear"}.get(row.get("kind"))
+    spec = methods().get(method_id)
+    task_id = (row.get("scene_input") or {}).get("task_id")
+    contract = execution_contract(spec or {}, task_id)
     if row.get("kind") != "adapter" or not row.get("scene_input"):
         reason = "Requires a policy trained on Scene Studio world-frame actions."
     elif (
@@ -22,13 +28,14 @@ def eligibility(row):
     elif not row.get("files") or any(file["bytes"] is None for file in row["files"]):
         reason = "The weight package is incomplete."
     else:
-        spec = methods().get(row.get("policy_id", "openvla"))
-        if not spec or "decide" not in spec["capabilities"]:
-            reason = "The registered policy cannot run scene inference."
+        if contract["executor"] != "scene_policy_rollout":
+            reason = "Requires a per-step RGB-action Scene Studio runtime; registered executor: " + str(contract["executor"] or "none")
+        elif task_id and task_id not in contract["tasks"]:
+            reason = "Task is unavailable in the selected Scene Studio runtime."
     return {
         "compatible": reason is None,
         "reason": reason,
-        "action_schema": ACTION_SCHEMA if not reason else None,
+        "action_schema": ACTION_SCHEMA if not reason else None, "task_id":task_id, "contract":contract,
     }
 
 
@@ -77,6 +84,7 @@ def pin(root, identity, expected):
         "source": source,
         "base_revision": config["base_revision"],
         "robot_policy": spec,
+        "execution_contract": execution_contract(spec, task.id),
         "action_schema": ACTION_SCHEMA,
     }
 

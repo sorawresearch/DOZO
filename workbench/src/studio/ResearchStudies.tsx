@@ -19,6 +19,7 @@ const running = (job:Campaign) => ["starting","running"].includes(job.state);
 export function ResearchStudies({revision,operator}:{revision:string;operator:boolean}) {
   const requested = new URLSearchParams(location.search).get("worldStudy") || "";
   const [open, toggle] = useState(Boolean(requested)), [selected, select] = useState(requested);
+  const [comparison,setComparison] = useState("");
   const [trial, pick] = useState<number|null>(null);
   const [launchOpen, setLaunchOpen] = useState(false), [recording,setRecording] = useState("");
   const [prior,setPrior] = useState(false), [busy,setBusy] = useState(false), [error,setError] = useState("");
@@ -86,6 +87,14 @@ export function ResearchStudies({revision,operator}:{revision:string;operator:bo
           </Select></label>
         {row && <div><VideoPlayer key={row.replay} src={base+"/"+row.replay} aria-label="Study trial replay"/>
           <p>{row.metrics.minimum_hold_lift_mm?.toFixed(1) ?? "—"} mm minimum lift · {row.metrics.bilateral_hold_fraction == null ? "—" : (100*row.metrics.bilateral_hold_fraction).toFixed(1)+"%"} two-finger contact</p><a href={base+"/"+row.trace} download>Joint and contact trace</a> · <a href={base+"/"+row.native_scene} download>Native scene XML</a></div>}
+        {study.card && <p>Development qualification: {study.card.status === "verified" ? "passed" : "candidate"}</p>}
+        <label>Matched no-card control
+          <Select value={comparison} onValueChange={setComparison}>
+            <option value="">Choose a comparison study</option>
+            {list.data?.studies.filter(s=>s.id!==study.id).map(s=><option value={s.id} key={s.id}>{s.title}</option>)}
+          </Select>
+        </label>
+          {/^(study-[0-9a-f]{64})$/.test(comparison) && <a href={base+"/compare/"+comparison} target="_blank" rel="noreferrer">Inspect matched held-out card effect</a>}
         <div className="studio-runlinks"><a href={base+"/"+study.manifest} target="_blank" rel="noreferrer">Study evidence and skill record</a>
           {Object.entries(study.supporting??{}).map(([label,file])=><a key={label} href={base+"/"+file} download>{label}</a>)}
           {Object.entries(study.models).map(([label,file])=><a key={label} href={base+"/"+file} download>{title(label)} weights</a>)}</div>

@@ -4,7 +4,7 @@ import hashlib
 import json
 import math
 import os
-from .native import open_native, plain_directory, regular, snapshot_result
+from .native import native_directory, open_native, plain_directory, regular, snapshot_result
 
 CHANNEL = "grasp-telemetry-v1"
 FEATURES = ["lift_mm", "pad_count", "table_contact"]
@@ -45,13 +45,18 @@ def capture(row, folder, temporary):
     """Stream the source once and spool its training rows. Keep native bytes for future channels."""
     if not eligible(row, folder):
         raise ValueError(f"Run {row.get('id')} has no finalized grasp trajectory")
+    with native_directory(folder) as directory_fd:
+        return _project(row, folder, temporary, directory_fd)
+
+
+def _project(row, folder, temporary, directory_fd):
     temporary.mkdir()
     run_id, simulator = row["id"], row["simulator"]
     source_hash = hashlib.sha256()
     channel_hash = hashlib.sha256()
     count = 0
     first = previous = None
-    with open_native(folder / "trajectory.jsonl") as reader, (temporary / "source").open("wb") as native, \
+    with open_native(folder / "trajectory.jsonl", directory_fd=directory_fd) as reader, (temporary / "source").open("wb") as native, \
             (temporary / "channel").open("wb") as channel:
         start = os.fstat(reader.fileno())
         for line_no, line in enumerate(reader, 1):
@@ -85,7 +90,7 @@ def capture(row, folder, temporary):
             os.fsync(stream.fileno())
     if row.get("recording_sha256") and row.get("trajectory_sha256") != source_hash.hexdigest():
         raise ValueError(f"Run {row['id']}, trajectory differs from the recording manifest")
-    return dict(**snapshot_result(row, folder, temporary), native_format="trajectory-jsonl",
+    return dict(**snapshot_result(row, folder, temporary, directory_fd=directory_fd), native_format="trajectory-jsonl",
                 capture_facts=dict(start_s=first, duration_s=previous[0] - first, instruction=None),
                 sha256=source_hash.hexdigest(), channel_sha256=channel_hash.hexdigest(),
                 source_bytes=source_bytes, channel_bytes=channel_bytes, sample_count=count)

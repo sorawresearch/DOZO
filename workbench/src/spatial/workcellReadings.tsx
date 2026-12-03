@@ -1,4 +1,4 @@
-import type { RtxRow } from "../Charts";
+import type { RtxRow } from "../chartSpecs";
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { arms, joints, type Metric, type Monitor, usePoll } from "../data";
 import { useDeviceParticipation } from "../hardware/DeviceParticipation";

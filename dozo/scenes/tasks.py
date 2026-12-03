@@ -62,3 +62,21 @@ def recorded_task(manifest):
             or manifest.get("action_schema") != task.action_schema):
         raise ValueError("Recording has no verified task binding for its instruction and action schema.")
     return task
+
+
+def execution_contract(spec, task_id=None):
+    """Describe the actual registered executor, observation, clock and task scorer."""
+    api = spec.get("interface")
+    caps = spec.get("capabilities", [])
+    task = TASKS.get(task_id)
+    if api == "rgb_action_policy_v1" and "decide" in caps:
+        return {"observer": "upright RGB uint8[H,W,3] and task instruction", "clock": "one observation per control interval",
+                "action_schema": ACTION_SCHEMA, "tasks": list(TASKS), "engines": ["isaac", "mujoco"],
+                "executor": "scene_policy_rollout", "station": "deploy" in caps and task is GraspYellowCube,
+                "scorer": task.id if task else None}
+    if api == "trajectory_policy_v1" and spec.get("id") == "world_learning":
+        return {"observer":"initial RGB and six measured joint angles in rad", "clock":"one decision per trajectory",
+                "action_schema":"roarm_absolute_joint_targets_rad", "tasks":[GraspYellowCube.id], "engines":["mujoco"],
+                "executor":"world_learning_campaign", "station":False, "scorer":GraspYellowCube.id}
+    return {"observer":api, "clock":None, "action_schema":None, "tasks":[], "engines":[], "station":False,
+            "executor":"offline_prediction" if api == "state_dynamics_v1" else None, "scorer":None}

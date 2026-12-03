@@ -36,7 +36,7 @@ export type NightWindow = { start_hour: number; end_hour: number; weekends: bool
 export type Usage = { window_days: number; from: number; until: number; retention_days: number; all_workspaces: boolean; workspaces: string[];
   machines: { id: string; name: string; hours: number }[]; days: { date: string; weekend: boolean; hours: Record<string, number> }[];
   cells: { workspace: string; machine: string; hours: number }[]; total_hours: number; sampled_hours: number;
-  busy_percent: number | null; idle_hours: number };
+  legacy_unverified_jobs?: number; busy_percent: number | null; idle_hours: number };
 export type Point = { t: number; cpu: number | null; mem: number | null; gpus: Record<string, { util: number | null; mem: number | null; temp: number | null; power: number | null }> };
 
 export function useCompute(revision = 0) {

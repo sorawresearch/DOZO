@@ -189,14 +189,14 @@ try {
   const evaluation = {
     ...base,
     id: "scene-run-" + "3".repeat(32),
-    scene_id: variation,
-    world_binding: { family_id: family, world_id: "variant-001" },
+    scene_id: reference,
+    world_binding: { family_id: family, world_id: "reference" },
     mode: "policy",
     checkpoint_id: "vla-" + "4".repeat(32),
     checkpoint_digest: "a".repeat(64),
     metrics: { task_success: true },
   };
-  const failed = { ...evaluation, id: "scene-run-" + "5".repeat(32), metrics: { task_success: false } };
+  const failed = { ...evaluation, scene_id: variation, world_binding: {family_id:family, world_id:"variant-001"}, id: "scene-run-" + "5".repeat(32), metrics: { task_success: false } };
   const openJaw = {
     ...failed,
     id: "scene-run-" + "6".repeat(32),
@@ -226,6 +226,7 @@ try {
     { frame: 2, grasp_samples: [[0.01, 0, true], [0.01, 0, true]] },
   ].map((row) => JSON.stringify(row)).join("\n") + "\n";
   runs.push(evaluation, failed, openJaw);
+  const trainedId = "vla-" + "d".repeat(32);
   const trainingJobs = [],
     trainingRequests = [],
     transferRequests = [];
@@ -250,7 +251,7 @@ try {
   );
   await page.route("**/api/training/vla/runs", (r) => {
     trainingRequests.push(r.request().postDataJSON());
-    return r.fulfill({ json: { id: "fixture-trained-job" } });
+    return r.fulfill({ json: { id: trainedId } });
   });
   await page.route("**/api/hardware/library", (r) =>
     r.fulfill({
@@ -261,19 +262,30 @@ try {
   await page.route("**" + openJaw.plan, (r) => r.fulfill({ json: openJawPlan }));
   await page.route("**" + openJaw.trace, (r) => r.fulfill({ body: openJawTrace, contentType: "text/plain" }));
   await page.route("**" + path, (r) => r.fulfill({ json: detail }));
-  for (const kind of ["evaluation", "handover", "physical-trial", "physical-assessment"]) {
+  const station = {schema:"dozo.physical.station_protocol.v1", device_id:"fixture-arm", camera_id:"fixture-camera", camera_serial:"fixture-serial",
+    calibration_id:"fixture-calibration", supported_handover_versions:[2], max_handover_version:2, commissioning_sha256:"b".repeat(64), reported_at:2};
+  detail.events.push({event:"position_check", receipt:{world_id:"reference", observation_digest:"c".repeat(64), passed:true}});
+  await page.route("**" + path + "/station-protocol", route => {
+    const {revision, protocol} = route.request().postDataJSON();
+    assert.equal(detail.revision++, revision);
+    detail.events.push({event:"station_protocol", receipt:{world_id:"reference", protocol}});
+    return route.fulfill({json:detail});
+  });
+  for (const kind of ["evaluation", "handover", "trial-plan", "physical-trial", "physical-assessment"]) {
     await page.route("**" + path + "/" + kind, (r) => {
       const body = r.request().postDataJSON();
       assert.equal(body.revision, detail.revision);
       detail.revision++;
       transferRequests.push({ kind, body });
       detail.events.push({
-        event: kind.replace("-", "_"),
+        event: kind === "trial-plan" ? "trial_planned" : kind.replace("-", "_"),
         receipt: {
-          world_id: "variant-001",
+          world_id: body.run_id === failed.id ? "variant-001" : "reference",
           run_id: body.run_id ?? evaluation.id,
           device_id: "fixture-arm",
-          trial_id: "trace-example",
+          trial_id: body.trial_id ?? "trace-example",
+          ...(kind === "handover" ? {schema: "dozo.physical.handover.v2", package_sha256: "7".repeat(64), position_check:{observation_digest:"c".repeat(64)}, station_protocol:station, execution_blockers: [], limits: {max_steps:32}} : {}),
+          ...(kind === "trial-plan" ? {batch:body.batch,purpose:body.purpose,criterion:body.criterion} : {}),
           steps_completed: 2,
           outcome: "interrupted",
           verdict: body.verdict,
@@ -315,7 +327,7 @@ try {
   await button("Train OpenVLA on selected worlds").click();
   await dialog.getByRole("link", { name: /Open training run/ }).waitFor();
   trainingJobs.push({
-    id: "fixture-trained-job", created_at: 12345, state: "completed", label: "Fixture world LoRA",
+    id: trainedId, created_at: 12345, state: "completed", label: "Fixture world LoRA",
     has_checkpoint: true, scene_input: { sources: trainingRequests[0].world_sources }
   });
   assert.deepEqual(
@@ -327,14 +339,29 @@ try {
   await dialog.getByRole("button", { name: "Training", exact: true }).click();
   const restoredJob = dialog.getByRole("link", { name: /Fixture world LoRA/ });
   await restoredJob.waitFor();
-  assert.equal(new URL(await restoredJob.getAttribute("href")).searchParams.get("job"), "fixture-trained-job");
+  assert.equal(new URL(await restoredJob.getAttribute("href")).searchParams.get("job"), trainedId);
   await dialog.getByText(/Checkpoint saved/).waitFor();
+  await button("Worlds").click();
+  await button("World reference").click();
   await button("Evaluation & handover").click();
   await button("Record simulation evaluation").click();
   await dialog.getByText("Evaluation recorded.", { exact: true }).waitFor();
   await choose(dialog.getByRole("combobox", { name: "Physical arm" }), "fixture-arm");
+  await dialog.getByText(/Station receiver · Unknown/).waitFor();
+  const capabilities = dialog.getByLabel("Commissioning capability report");
+  await capabilities.setInputFiles({name:"v1.json",mimeType:"application/json",
+    buffer:Buffer.from(JSON.stringify({...station, max_handover_version:1, supported_handover_versions:[1], reported_at:1}))});
+  await dialog.getByText(/Station receiver · v1 · upgrade/).waitFor();
+  await capabilities.setInputFiles({name:"v2.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(station))});
+  await dialog.getByText(/Station receiver · v2 · supports/).waitFor();
   await button("Prepare handover package").click();
   await dialog.getByRole("link", { name: /Handover · fixture-arm/ }).waitFor();
+  await dialog.getByText("Register a trial", { exact: true }).click();
+  await dialog.getByLabel("Batch", {exact:true}).fill("Bench batch");
+  await dialog.getByLabel("Task criterion", {exact:true}).fill("Measured lift");
+  await button("Register trial").click();
+  await dialog.getByRole("link", {name:/Download plan/}).waitFor();
+  await dialog.getByText(/1 planned · 1 awaiting station return/).waitFor();
   await dialog.getByText("Import operator trial", { exact: true }).click();
   await dialog.getByLabel("Operator trial JSON").setInputFiles({
     name: "trial.json",
@@ -353,8 +380,11 @@ try {
   await dialog.getByText("Operator-reviewed result · inconclusive").waitFor();
   assert.deepEqual(
     transferRequests.map((r) => r.kind),
-    ["evaluation", "handover", "physical-trial", "physical-assessment"],
+    ["evaluation", "handover", "trial-plan", "physical-trial", "physical-assessment"],
   );
+  await button("Worlds").click();
+  await button("World variant-001").click();
+  await button("Evaluation & handover").click();
   await choose(dialog.getByRole("combobox", { name: "Completed policy run" }), failed.id);
   assert.match(await dialog.getByRole("combobox", { name: "Completed policy run" }).innerText(), /Failed/);
   await button("Record simulation evaluation").click();
@@ -445,6 +475,27 @@ try {
   await button("Capture").click();
   await dialog.getByText("Measured top-face centre", {exact: true}).waitFor();
   assert.equal(await placeMeasured().count(), 0);
+  const physicalEpisodes = ["1","2","3"].map((code, i) => ({
+    family_id:family, family_name:"Workcell", trial_id:code.repeat(32), episode_sha256:code.repeat(64),
+    release_reason:"Reviewed recording", capture_source:i === 2 ? "autonomous_policy" : "human_demonstration",
+    verdict:"success", imitation_eligible:i < 2,
+  }));
+  await page.route("**/api/scenes/worlds/development-episodes", r => r.fulfill({json:{episodes:physicalEpisodes}}));
+  await page.route("**/api/data/versions", r => r.fulfill({json:{operator:true,versions:[]}}));
+  await page.route("**/api/training/vla", r => r.fulfill({json:{operator:true,revision:"vla",runs:[],
+    readiness:{ready:true},recipes:[{id:"openvla-world-lora",readiness:{ready:true}}],
+    execution:{default_gpu_index:0,default_wall_time_s:900,max_wall_time_s:3600,
+      devices:[{index:0,uuid:"fixture",name:"Fixture GPU",memory_mib:24576,ready:true}]}}}));
+  await page.goto(origin + "/workbench/#data");
+  await page.getByText("Reviewed physical development episodes", {exact:true}).click();
+  await page.getByText("Fine-tune on human demonstrations", {exact:true}).click();
+  await choose(page.getByRole("combobox",{name:"Training demonstration"}), family+"/"+physicalEpisodes[0].trial_id);
+  await choose(page.getByRole("combobox",{name:"Validation demonstration"}), family+"/"+physicalEpisodes[1].trial_id);
+  await button("Start physical demonstration fine-tuning").click();
+  await page.getByRole("link",{name:"Open training run"}).waitFor();
+  assert.deepEqual(trainingRequests.at(-1).physical_sources,physicalEpisodes.slice(0,2).map((e,i) => ({
+    family_id:family,trial_id:e.trial_id,episode_sha256:e.episode_sha256,split:i ? "validation":"train",
+  })));
   assert.deepEqual(errors, []);
   console.log(
     "Authenticated loopback sample setup, scene matching, manual capture, geometry checks, materialization, archived image and reload passed. Transport-fixture checks for control, multi-world training history, evaluation, handover, trial and physical assessment passed.",

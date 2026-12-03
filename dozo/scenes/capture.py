@@ -112,6 +112,9 @@ def record(folder, plan, backend):
     """backend implements reset(q), advance(q), frame(), tcp(), state(). Physics precedes labels."""
     cfg = plan['settings']
     mode = plan['mode']
+    if mode == "adapter":
+        from .adapter_rollout import record_adapters
+        return record_adapters(folder, plan, backend)
     if mode == "policy":
         from .policy_rollout import run_policy
         return run_policy(folder, plan, backend)

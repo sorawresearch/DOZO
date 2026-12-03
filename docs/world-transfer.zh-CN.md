@@ -62,7 +62,15 @@ World transfer 是一个分四步的对话框：**Capture**、**Worlds**、**Tra
 
 网页负责准备交接，现场站持有控制器和实体保持运行开关。启用时逐项核对[现场调试与配置说明](physical-station.zh-CN.md)。
 
-在 **Evaluation & handover** 导入 `trial.json`，可保存每步输入图像摘要、模型建议、限幅动作以及执行前后的关节回读。各步原图保留在现场输出目录。中断时如未收到反馈，会保留“已请求、结果未知”的状态。另行提交抓取结论、证据 PNG、说明和审核身份。完成指定步数后，任务成功状态仍需依据现场证据判定。
+在 **Evaluation & handover → Physical trial register** 按批次登记试次、用途、预定判据、交接包和步数。下载计划，向既有工位命令传入 `--plan plan.json --output /path/to/station-outbox`。每个计划在此目录中占一个单独子目录，中断后保留原目录。无预登记的离线试次单独统计，不进入开发发布。
+
+导入已结束试次的 `trial.json`，再在 **Station frames → Resume and confirm delivery** 选择原始 `rgb-*.png` 和 `terminal.png`。重新打开页面或重试上传时仅补传缺帧。登记表分别显示计划待回、已回报、中断、待确认帧和待审核数量。命令确认丢失保留为执行未知；终态图像缺失保留原因。旧版 v1 试次继续按历史轨迹读取。
+
+操作员单独提交判定、独立证据 PNG 和说明。回传确认后，编辑者可以在 **Station frames → Release for development** 发布已复核的开发试次。**Data → Reviewed physical development episodes** 提供原计划、轨迹、判定、帧摘要和基于实测通道生成的数据视图。独立评测保留在试次登记表内。针对开发失败，可以重新实测同一设备和目标的位置，再点 **Link target remeasurement** 登记假设和新场景版本。
+
+预登记时设置 **Recording source**。录制人工示范时，操作员在已调试的工位界面操作机械臂。向工位采集命令传入下载的计划、对应步数和 `--observe-only human_demonstration`。对外部操作员接管的片段使用 `--observe-only operator_takeover`。这两种模式按交接包的最短运动间隔采集带时间戳的 RGB、关节和 TCP 实测位姿，最后一帧用于计算最后一个动作。训练清单保留实际曝光间隔。现场推理服务仅用于自主策略试次。
+
+在 **Data → Reviewed physical development episodes → Fine-tune on human demonstrations** 选择同一任务下两个审核成功的人工示范。按设备将同一批次、同一 UTC 采集日分别锁在同一个分组内。选择 GPU 启动训练后，服务端将原始 RGB、世界系 TCP 实测增量和夹爪状态固化为既有 OpenVLA 配方的数据，并逐步检查时间对齐和终态帧。自主策略、人工接管的数据可用于分析。关节目标及状态转移视图要求有已确认的实际关节目标和执行后反馈。
 
 ## 配置与复现
 
@@ -123,3 +131,25 @@ python3 -m dozo.hardware.deployment.physical_trial \
 ## 检查科研主机上安装的工具
 
 World transfer 工具固定于 `configs/simulation/world_transfer.json` 里的修订 `b329d852320776aadfd41ad806c0f7075c2d2f7f`，存放在与活动版本同级的 `tools/world_transfer/`。例如安装在 `/srv/research/current` 时，工具目录为 `/srv/research/tools/world_transfer/`。早期安装留在 `tools/real2worlds2real/` 的目录，会一直用到 `tools/world_transfer/` 出现为止。在源码目录运行时使用 `XDG_DATA_HOME` 下的 `dozo` 目录，默认为 `~/.local/share/dozo`。运行 `cd /opt/dozo/current/runtime`，使用 `.venv/bin/python -m dozo.scenes.astra install` 安装或检查，使用 `.venv/bin/python -m dozo.scenes.astra astra-e2e schemas` 检查接口。同一入口支持 `real2sim-harness`、`calibrated-scene-reconstruction`、`astra-station`。这些命令名来自借鉴的包。
+
+## 验证工位交接资格
+
+在固定参考家族内选择对同一个静止方块的第二次实测采集，核对目标实例、相机和标定，确认标注点是顶面中心。系统按已归档的场景容差计算平面误差与高度误差。独立检查不会重拟合位置，新的失败测量会阻止后续签发合格包。
+
+对同一冻结权重，在实测参考布局使用“Apply station action, timing and step limits”运行并记录一次通过的评测，另在不同布局记录一次预先预约的通过结果。v2 交接包绑定独立测量、权重、评测回执及当前工位配置。草稿展示仍缺的条件。历史 v1 包和已有试次可以继续查阅导入，新物理试次需要 v2。仿真检查动作限幅、控制间隔、观测时效和步数；ROS/MoveIt 规划、帧时序与物理跟踪误差需要已调试的工位实测。
+
+在已调试工位测链路时延时，保留模型连接参数，添加 `--latency-only`，指定新的输出目录和采样数，省去试次计划。该命令采集相机原图、请求真实模型并校验候选动作，全程不下发运动指令。在 `inference-timing.json` 可查每帧曝光、回包时间、候选动作就绪时的帧龄、中断原因和已返回候选中的过期比例。
+
+## 配对评估与技能复用
+
+在交接页的“Paired native evaluations”中预登记已物化的世界、检查点摘要、引擎和重置种子。选择尚未评测过的世界与权重组合。两种引擎使用同一种子的确定性初始关节偏移。逐格启动并记录原生判定，启动失败也保留预约。JSON 导出包含全部计划格、尝试、中断、可评分及成功数，无法评分的格子保留原状态。历史一次性预约沿用原协议。
+
+在 Research Studies 打开使用了技能卡的研究，选择匹配的无卡研究。系统核对预登记协议、基础示范及实际示范数，逐布局展示有卡、无卡、随机纠正选样的留出成功率，并计算按布局平均的配对差异。开发集达标记录单独保存。Scene Studio 展示检查点任务、观测、动作与控制时钟；轨迹策略使用专用 MuJoCo 研究执行器，预测模型要进入闭环还需要控制器。
+
+工位交接采用家族内该权重最早登记的独立预约或矩阵。矩阵须在开跑前填写最低成功比例，该检查点在所有非参考布局的格子都须有评分。交接包保存计划 ID、分母、成功数及全部报告摘要，有中断或缺失时不能单选一个成功格来获得资格。
+
+### 上报工位接收程序版本
+
+在工位接收程序安装目录（默认 `/opt/dozo/current/workcell-policy`），使用现有 commissioning 配置运行 `python -m dozo.hardware.deployment.station_protocol --commissioning /path/to/station.local.json > station-capability.json`。命令可离线执行。在实测实验族的 **Evaluation & handover → Physical handover → Commissioning capability report** 导入 JSON。回执记录最高及支持的可执行版本、设备和标定标识、配置摘要，导入操作也会记录操作员。
+
+从未上报的工位显示 **Unknown**。只支持 v1 的工位会显示需升级接收程序才能执行 v2。两种情况都能继续仿真并导出待核验交接包。v2 回执只核验协议兼容性。执行时工位再次核对当前接收程序和本地配置摘要。更新程序能力或 commissioning 配置后应重新出包，历史 v1 包仍可复核。

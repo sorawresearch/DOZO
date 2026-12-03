@@ -8,7 +8,6 @@ from unittest.mock import MagicMock
 
 import numpy as np
 
-from dozo.data.integrity import digest_json
 from dozo.robot_learning.robots.ros_station import RosStation
 from dozo.robot_learning.robots.station_motion import commissioned, jaw_target, policy_tool_offset, target_pose, trajectory_points
 from dozo.core.paths import CONFIG_DIR
@@ -37,7 +36,8 @@ class RosStationTest(unittest.TestCase):
         self.q = [0.0, 0.4, 1.0, 0.4, 0.0, 0.4]
         self.package["policy_initial_state"] = dict(joint_names=list(self.cfg["joint_names"]),
             joints_rad=[*self.q[:5], .5], jaw_open_rad=.85, jaw_closed_rad=.1)
-        self.package["package_sha256"] = digest_json(self.package)
+        from fixture_qualified_handover import qualify
+        qualify(self.package, self.cfg)
         self.limits = self.package["limits"]
 
     def test_admission_rejects_wrong_hardware_default_template_and_command_bus(self):
@@ -48,6 +48,31 @@ class RosStationTest(unittest.TestCase):
                     dict(self.cfg, joint_names=self.cfg["joint_names"][::-1])):
             with self.assertRaises(ValueError):
                 commissioned(bad, self.package)
+
+    def test_staged_offline_capability_report_and_exact_local_receipt(self):
+        import os
+        from pathlib import Path
+        import subprocess
+        import sys
+        from tempfile import TemporaryDirectory
+        from scripts.stage_modules import ROOT, stage
+        from dozo.data.integrity import digest_json
+        with TemporaryDirectory() as path:
+            temp = Path(path)
+            stage(ROOT, temp, station=True)
+            profile = temp / "commissioned.json"
+            profile.write_text(json.dumps(self.cfg))
+            proc = subprocess.run([sys.executable, "-m", "dozo.hardware.deployment.station_protocol",
+                                   "--commissioning", str(profile)], cwd=temp/"workcell-policy",
+                                  env=dict(os.environ, PYTHONPATH=""), check=True, capture_output=True, text=True)
+            report = json.loads(proc.stdout)
+        self.assertEqual(report["supported_handover_versions"], [2])
+        self.assertEqual(report["commissioning_sha256"], digest_json(self.cfg))
+        self.assertNotIn("namespace", report)
+        commissioned(self.cfg, self.package)
+        changed = dict(self.cfg, deadman_timeout_s=self.cfg["deadman_timeout_s"]/2)
+        with self.assertRaisesRegex(ValueError, "profile differs"):
+            commissioned(changed, self.package)
 
     def test_world_delta_rotates_back_into_base_and_jaw_increments(self):
         world = np.eye(4)

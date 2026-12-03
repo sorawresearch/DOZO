@@ -123,6 +123,14 @@ def world_operation(scope, operation, args):
     if operation == "world_development_evidence":
         record = {"family_id": family["id"], "task_id": family["task_id"], "capture_digest": family["capture_digest"],
                   "candidate_limits": store.profile["limits"], "development_results": dev[-20:]}
+        # Expose only operator-released development summaries. Keep sealed outcomes, frames
+        # and arbitrary operator notes outside the assistant's context.
+        physical = [e["receipt"] for e in family["events"] if e["event"] == "development_episode"
+                    and all(scope.visible(kind, e["receipt"][field]) for kind, field in (
+                        ("scene","scene_id"), ("scene-run","run_id"), ("vla","checkpoint_id")))]
+        if physical:
+            record["physical_development"] = [{k: r[k] for k in ("trial_id", "episode_sha256", "verdict", "capture_source")}
+                                               for r in physical[-20:]]
         parent = family.get("development_parent")
         if parent and all(scope.visible(kind, parent[field]) for kind, field in (
                 ("scene", "source_scene_id"), ("scene-run", "source_run_id"), ("vla", "checkpoint_id"))):

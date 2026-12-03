@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 from dozo.scenes.base_registration import ROOT_FROM_DRIVER_BASE, registration_checks
 
-from dozo.hardware.deployment.transfer import check_package, make_package
+from dozo.hardware.deployment.transfer import check_package, make_package, profile
 from dozo.scenes.action_schema import ACTION_SCHEMA, POLICY_TCP
 from dozo.scenes.store import SceneStore
 from dozo.scenes.tasks import GraspYellowCube
@@ -43,13 +43,22 @@ class HandoverLayoutTests(unittest.TestCase):
         self.camera = dict(id="camera-a", model_id="realsense-d455", observation="camera")
         self.model = dict(action_schema=ACTION_SCHEMA, base_revision="baseline", instruction=GraspYellowCube.instruction)
         self.receipt = dict(world_id="reference", scene_id=self.scene["id"], task_success=True)
+        self.receipt.update(checkpoint_id="model", checkpoint_digest="c"*64, run_id="reference-run", task_id=GraspYellowCube.id)
+        self.held = dict(self.receipt, world_id="variant-001", run_id="independent-run", evaluation_protocol="prospective-world-v1",
+                         report_sha256="d"*64, plan_digest="e"*64)
+        from dozo.hardware.deployment.station_protocol import report
+        self.protocol = report(dict(schema="dozo.physical.ros_station.v1", commissioned=True, device_id=self.arm["id"],
+                               camera_id=self.camera["id"], camera_serial=self.cal["camera_serial"], calibration_id=self.cal["id"]), 1)
+        self.family["events"].append({"event":"station_protocol", "receipt":{"protocol": self.protocol}})
+        self.family["events"].append({"event":"position_check", "receipt":dict(passed=True, observation_digest="b"*64,
+                                                                                capture_digest=self.family["capture_digest"])})
         self.initial = [-.7,.2,1.45,1.2,-1.57,.749]
         self.plan = dict(engine="mujoco", grasp={"motion":{"open_jaw_rad":.75},"mujoco":{"closed_jaw_rad":.04}},
                          scene=self.scene, robot_id="right", capture_camera=camera_spec(self.family, self.scene),
-                         settings={"image_size_px": [3,2]})
+                         settings={"image_size_px": [3,2], "station_budget":profile()})
 
     def package(self):
-        return make_package(self.family, self.receipt, self.plan, self.model, self.arm, self.camera, self.cal, initial_joints=self.initial)
+        return make_package(self.family, self.receipt, self.plan, self.model, self.arm, self.camera, self.cal, initial_joints=self.initial, independent=self.held)
 
     def test_only_the_world_of_the_observed_reference_can_qualify(self):
         package = self.package()
@@ -71,6 +80,71 @@ class HandoverLayoutTests(unittest.TestCase):
             self.assertTrue(any("reference layout" in reason for reason in exported["execution_blockers"]))
             with self.assertRaises(ValueError):
                 check_package(exported)
+
+    def test_station_protocol_pending_v1_v2_and_configuration_changes(self):
+        from dozo.data.integrity import digest_json
+        from dozo.hardware.deployment.station_protocol import current
+        from dozo.hardware.deployment.transfer_model import active_package
+        package = self.package()
+        self.assertEqual(package["station_protocol"], self.protocol)
+        check_package(package)
+        current(self.family, package)
+        hello = dict(workspace="lab", family_id=self.family["id"], package_sha256=package["package_sha256"])
+        with self.assertRaisesRegex(ValueError, "Upgrade the station receiver to v2"):
+            active_package(self.scenes.base, hello)
+        from unittest.mock import patch
+        with patch("dozo.hardware.deployment.transfer_model.WorldStore") as store:
+            store.return_value.get.return_value = dict(self.family, events=[*self.family["events"],
+                                                           {"event":"handover", "receipt":package}])
+            self.assertEqual(active_package(self.scenes.base, dict(hello, receiver_versions=[2])), package)
+            for incompatible in ([1], [2.0], None):
+                with self.assertRaisesRegex(ValueError, "differs from the pinned protocol"):
+                    active_package(self.scenes.base, dict(hello, receiver_versions=incompatible))
+        old = dict(package, schema="dozo.physical.handover.v1")
+        for key in ("station_protocol","position_check","independent_evaluation","station_budget_sha256","package_sha256"):
+            del old[key]
+        old["package_sha256"] = digest_json(old)
+        check_package(old, historical=True)
+        with self.assertRaises(ValueError):
+            check_package(old)
+        entry = next(e for e in self.family["events"] if e["event"] == "station_protocol")
+        entry["receipt"]["protocol"] = dict(self.protocol, commissioning_sha256="1"*64)
+        with self.assertRaisesRegex(ValueError, "commissioning profile changed"):
+            current(self.family, package)
+        entry["receipt"]["protocol"] = dict(self.protocol, supported_handover_versions=[1], max_handover_version=1)
+        draft = self.package()
+        self.assertTrue(any("v1" in r and "v2" in r for r in draft["execution_blockers"]))
+        with self.assertRaises(ValueError):
+            check_package(draft)
+        self.family["events"].remove(entry)
+        draft = self.package()
+        self.assertIsNone(draft["station_protocol"])
+        self.assertTrue(any("protocol is unknown" in r for r in draft["execution_blockers"]))
+        with self.assertRaises(ValueError):
+            check_package(draft)
+
+    def test_later_failed_measurement_supersedes_old_package(self):
+        from dozo.hardware.deployment.transfer import check_current_measurement
+        package = self.package()
+        check_current_measurement(self.family, package)
+        bad = {**self.family["events"][-1]["receipt"], "passed":False, "observation_digest":"9"*64}
+        from dozo.hardware.deployment.station_protocol import report
+        self.protocol = report(dict(schema="dozo.physical.ros_station.v1", commissioned=True, device_id=self.arm["id"],
+                               camera_id=self.camera["id"], camera_serial=self.cal["camera_serial"], calibration_id=self.cal["id"]), 1)
+        self.family["events"].append({"event":"station_protocol", "receipt":{"protocol": self.protocol}})
+        self.family["events"].append({"event":"position_check","receipt":bad})
+        with self.assertRaisesRegex(ValueError,"Requalify"):
+            check_current_measurement(self.family, package)
+
+    def test_two_independent_receipts_and_station_budget(self):
+        self.held["checkpoint_digest"] = "9"*64
+        self.assertTrue(self.package()["execution_blockers"])
+        self.held["checkpoint_digest"] = self.receipt["checkpoint_digest"]
+        del self.plan["settings"]["station_budget"]
+        self.assertTrue(self.package()["execution_blockers"])
+        self.plan["settings"]["station_budget"] = profile()
+        self.family["events"][-1]["receipt"]["passed"] = False
+        self.assertTrue(self.package()["execution_blockers"])
 
     def test_camera_and_calibration_binding_rechecked_before_executable_export(self):
         for field, value in (("device_id", "other-camera"), ("robot_device_id", "other-arm"),

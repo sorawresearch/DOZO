@@ -1,6 +1,9 @@
 """Compute usage and placement rules: the GPU-hour ledger, who may read it, and saving rules against a revision."""
 
 from datetime import datetime, timedelta
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from unittest.mock import patch
 import json
 from pathlib import Path
 import sys
@@ -48,7 +51,7 @@ class LedgerTest(unittest.TestCase):
         self.reg.account([run("vla-a", state="succeeded", finished=T0 + 480)], T0 + 700)
         restarted = Registry(self.root)
         [row] = restarted.usage(0)
-        self.assertEqual((row["end"], row["sampled_s"]), (T0 + 480, 600))
+        self.assertEqual((row["end"], row["sampled_s"]), (T0 + 480, 480))
         # A run without a reported start counts from the first pass that saw it running.
         restarted.account([run("queue-b", started=None, gpu_index=None)], T0 + 900)
         restarted.account([run("queue-b", state="succeeded", started=None, finished=T0 + 1500, gpu_index=None)], T0 + 1600)
@@ -57,6 +60,91 @@ class LedgerTest(unittest.TestCase):
         # Retention removes a run that ended before it.
         restarted.account([], T0 + 401 * 86400)
         self.assertEqual(restarted.usage(0), [])
+
+    def test_closed_minutes_intersections_late_samples_and_concurrent_replays(self):
+        def point(t, values):
+            self.reg.record(LOCAL, {"time": T0 + t, "cpu_percent": 5, "memory_used": 1,
+                                    "gpus": [{"index": i, "util": v, "memory_used": 1, "temperature": None, "power": None}
+                                             for i, v in values.items()]})
+        job = dict(run("multi", state="completed", started=T0+30, finished=T0+135, gpus=2), gpu_indices=[0, 1])
+        point(1, {0: 100, 1: 0})
+        point(122, {1: 40})
+        self.reg.account([job], T0+200)
+        [r] = self.reg.usage(0)
+        self.assertEqual((r["sampled_s"], r["busy_s"], r["idle_s"]), (75, 36, 30))
+        point(65, {0: 25})
+        # The late minute can reach an already-terminal job outside the current queue snapshot.
+        self.reg.account([], T0+220)
+        restarted = Registry(self.root)
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(lambda reg: reg.account([job], T0+240), (self.reg, restarted)))
+        [row] = restarted.usage(0)
+        self.assertEqual((row["sampled_s"], row["busy_s"], row["idle_s"]), (135, 51, 30))
+        [part] = restarted.usage(T0+117, "lab", until=T0+130)
+        self.assertEqual((part["sampled_s"], part["busy_s"]), (13, 4.75))
+        # Later evidence for the other GPU in an already frozen minute fills only that missing card.
+        point(68, {1: 50})
+        self.reg.account([], T0+250)
+        self.reg.account([], T0+260)
+        [amended] = restarted.usage(0)
+        self.assertEqual((amended["sampled_s"], amended["busy_s"], amended["idle_s"]), (195, 81, 30))
+        # A stale concurrent running snapshot cannot resurrect an observed terminal run.
+        restarted.account([dict(job, state="running", finished_at=None)], T0+999)
+        self.assertEqual(restarted.usage(0)[0]["end"], T0+135)
+
+    def test_running_job_advances_across_open_minutes(self):
+        for t in (1, 61, 121):
+            self.reg.record(LOCAL, {"time": T0+t, "cpu_percent": 0, "memory_used": 1,
+                            "gpus": [{"index": 0, "util": 50, "memory_used": 1, "temperature": 40, "power": 1}]})
+        job = run("continuous", started=T0+10)
+        for now, sampled in ((50, 0), (75, 50), (120, 110), (125, 110), (200, 170)):
+            self.reg.account([job], T0+now)
+            [row] = self.reg.usage(0)
+            self.assertEqual((row["sampled_s"], row["busy_s"], row["end"]), (sampled, sampled/2, T0+now))
+
+    def test_numerical_settlement_covers_bursts_retries_and_concurrent_restarts(self):
+        from dozo.training.queue import TrainingQueue
+        queue = TrainingQueue(self.root)
+        now = int(time.time())
+        with queue._db(True) as db:
+            for i in range(71):
+                key = "train-" + format(i, "032x")
+                db.execute("INSERT INTO jobs(id,version_id,dataset_digest,recipe,epochs,learning_rate,state,"
+                           "created_at,updated_at,compute_device) VALUES(?,'v','d','linear',1,.1,'queued',?,?,'CUDA')",
+                           (key, now-500, now-500))
+                db.execute("UPDATE jobs SET state='running',attempts=1,updated_at=? WHERE id=?", (now-450, key))
+                db.execute("UPDATE jobs SET state=?,updated_at=? WHERE id=?", ("failed" if i==0 else "completed", now-430, key))
+                if i == 0:
+                    db.execute("UPDATE jobs SET state='queued',updated_at=? WHERE id=?", (now-400, key))
+                    db.execute("UPDATE jobs SET state='running',attempts=2,updated_at=? WHERE id=?", (now-100, key))
+                    db.execute("UPDATE jobs SET state='completed',updated_at=? WHERE id=?", (now-90, key))
+        peer = Registry(self.root)
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(lambda reg: compute_api.account_jobs(reg, self.root), (self.reg, peer)))
+        rows = peer.usage(0)
+        self.assertEqual((len(rows), sum(r["end"] - r["start"] for r in rows)), (72, 71*20+10))
+        self.assertGreater(peer.numerical_cursor(), 71)
+        self.assertEqual(queue.usage_attempts(peer.numerical_cursor(), 0)[0], [])
+        with closing(peer._db()) as db:
+            db.execute("CREATE TRIGGER detect_replay BEFORE INSERT ON usage BEGIN SELECT RAISE(FAIL,'duplicate settlement'); END")
+        compute_api.account_jobs(peer, self.root)
+
+    def test_legacy_aggregates_are_preserved_and_unverified_samples_excluded(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as directory:
+            from dozo.compute.registry import SCHEMA
+            path = Path(directory) / "var/dozo/compute/registry.sqlite3"
+            path.parent.mkdir(parents=True)
+            with closing(sqlite3.connect(path)) as db, db:
+                db.executescript(SCHEMA)
+                db.execute("INSERT INTO usage VALUES('vla:old','Training','lab','simulation',0,1,?,?,120,60,0,?)",
+                           (T0, T0+60, T0+60))
+            reg = Registry(directory)
+            report = compute_api.usage_report(reg, 7, "lab", now=T0+120)
+            self.assertEqual((report["sampled_hours"], report["legacy_unverified_jobs"]), (0, 1))
+            self.assertGreater(report["total_hours"], 0)
+            with closing(reg._db()) as db:
+                self.assertEqual(db.execute("SELECT sampled_s FROM usage_v1").fetchone()[0], 120)
 
     def test_report_splits_runs_at_midnight_and_filters_by_workspace(self):
         midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -105,7 +193,10 @@ class UsageAccessTest(unittest.TestCase):
         (folder / "job.json").write_text(json.dumps({"id": folder.name, "study_id": "vision", "title": "Grasp reuse study", "phase": "confirm",
                                                      "workspace": "lab", "actor": "alice", "state": "succeeded", "created_at": now - 1900,
                                                      "started_at": now - 1800, "finished_at": now - 900, "needs_gpu": True}))
-        status, _, body = self.usage(self.admin)
+        # The background sampler writes the ledger. Refreshing the report is read-only.
+        reg.account(compute_api.jobs(self.root, reg.config))
+        with patch.object(reg, "account", side_effect=AssertionError("report attempted to settle usage")):
+            status, _, body = self.usage(self.admin)
         self.assertEqual(status, 200, body)
         report = json.loads(body)
         self.assertTrue(report["all_workspaces"])

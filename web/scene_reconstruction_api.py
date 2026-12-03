@@ -53,7 +53,7 @@ def camera_bundle(upload, scenes, cfg):
     stride, holdout = upload.get('video_stride', 20), upload.get('holdout_every', 4)
     if type(stride) is not int or not 1 <= stride <= 1000 or type(holdout) is not int or not 2 <= holdout < cfg['max_views']:
         raise ValueError("Invalid video stride or holdout interval.")
-    interpreter = scenes.root / scenes.config['inspector_python']
+    interpreter = scenes.inspector_python
     if not interpreter.is_file():
         raise RuntimeError("The observation camera preparation environment is not installed on this host.")
     with TemporaryDirectory() as tmp:

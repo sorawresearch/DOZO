@@ -22,14 +22,11 @@ def has_entries(root, workspace):
     if not path.is_file():
         return False
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
-        if not conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='adapters'"
-        ).fetchone():
-            return False
-        return (
-            conn.execute("SELECT 1 FROM adapters WHERE workspace=? LIMIT 1", (workspace,)).fetchone()
-            is not None
-        )
+        for name in ("adapters", "wheel_sets"):
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone():
+                if conn.execute("SELECT 1 FROM " + name + " WHERE workspace=? LIMIT 1", (workspace,)).fetchone():
+                    return True
+        return False
 
 
 @contextmanager
@@ -42,6 +39,9 @@ def store(root, write=False):
           workspace TEXT NOT NULL, id TEXT NOT NULL, version TEXT NOT NULL,
           metadata TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0,
           manifest BLOB NOT NULL, PRIMARY KEY (workspace,id,version))""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS wheel_sets (
+          workspace TEXT NOT NULL, digest TEXT NOT NULL, bytes INTEGER NOT NULL,
+          metadata TEXT NOT NULL, files BLOB NOT NULL, PRIMARY KEY(workspace,digest))""")
         conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         yield conn
         conn.commit()

@@ -2,6 +2,7 @@
 
 from contextlib import closing, contextmanager
 from functools import lru_cache
+import fcntl
 import json
 from pathlib import Path
 import re
@@ -60,6 +61,26 @@ def display_name(value):
     return name
 
 
+def native_published(root, category, key):
+    try:
+        if category in ("dataset", "training"):
+            relative, table = (("datasets/catalog.sqlite3", "versions") if category == "dataset"
+                               else ("training/queue.sqlite3", "jobs"))
+            path = Path(root) / "var/dozo" / relative
+            if path.is_file():
+                with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as native:
+                    return native.execute(f"SELECT 1 FROM {table} WHERE id=?", (key,)).fetchone() is not None
+        elif category in ("vla", "scene-run") and re.fullmatch(r"(?:vla|scene-run)-[0-9a-f]{32}", key):
+            base = "vla" if category == "vla" else "scenes"
+            path = Path(root) / "var/dozo" / base / "runs" / key / "job.json"
+            if path.is_file() and not path.is_symlink():
+                item = json.loads(path.read_bytes())
+                return isinstance(item, dict) and item.get("id") == key
+    except (ValueError, FileNotFoundError):
+        return False
+    return False
+
+
 class ResourceCatalog:
     _schema_lock = threading.Lock()
 
@@ -81,7 +102,10 @@ class ResourceCatalog:
             db.execute("""CREATE TABLE IF NOT EXISTS resources(
                 kind TEXT NOT NULL, id TEXT NOT NULL, workspace TEXT NOT NULL, owner TEXT NOT NULL,
                 archived INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(kind,id))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS pending_resources(
+                kind TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'preparing', PRIMARY KEY(kind,id))""")
             db.execute("CREATE INDEX IF NOT EXISTS resource_workspace ON resources(workspace,kind)")
+            db.execute("CREATE INDEX IF NOT EXISTS pending_state ON pending_resources(state,kind,id)")
             db.execute("""CREATE TABLE IF NOT EXISTS files(
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, size INTEGER NOT NULL, content BLOB NOT NULL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, at REAL NOT NULL, actor TEXT NOT NULL,
@@ -99,7 +123,8 @@ class ResourceCatalog:
     def has_resources(self, workspace):
         with self.db() as db:
             return (
-                db.execute("SELECT 1 FROM resources WHERE workspace=? LIMIT 1", (workspace,)).fetchone()
+                db.execute("SELECT 1 FROM resources r WHERE workspace=? AND NOT EXISTS(SELECT 1 FROM pending_resources p "
+                           "WHERE p.kind=r.kind AND p.id=r.id AND p.state='failed') LIMIT 1", (workspace,)).fetchone()
                 is not None
             )
 
@@ -114,7 +139,54 @@ class ResourceCatalog:
         except PermissionError as exc:
             raise ScopeDenied(str(exc)) from exc
 
+    def _publication_lock(self, kind, identity):
+        directory = self.directory / "publication-locks"
+        directory.mkdir(exist_ok=True, mode=0o700)
+        return (directory / (kind + "-" + identity + ".lock")).open("a")
+
+    @contextmanager
+    def publishing(self, kind, identity, workspace, user):
+        try:
+            with self._publication_lock(kind, identity) as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                self.record(kind, identity, workspace, user, preparing=True)
+                yield
+        finally:
+            self.reconcile_publications(kind, identity)
+
+    def reconcile_publications(self, kind=None, identity=None, workspace=None, *, wait=False):
+        """A reservation denies reads until its native transaction or run record is visible."""
+        with self.db() as db:
+            pending = db.execute("SELECT p.kind,p.id FROM pending_resources p JOIN resources r USING(kind,id) "
+                                 "WHERE p.state='preparing' AND (? IS NULL OR p.kind=?) AND (? IS NULL OR p.id=?) "
+                                 "AND (? IS NULL OR r.workspace=?)", (kind, kind, identity, identity, workspace, workspace)).fetchall()
+        for category, key in pending:
+            with self._publication_lock(category, key) as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                exists = native_published(self.root, category, key)
+                with self.db(True) as db:
+                    if exists:
+                        db.execute("DELETE FROM pending_resources WHERE kind=? AND id=?", (category, key))
+                    else:
+                        changed = db.execute("UPDATE pending_resources SET state='failed' WHERE kind=? AND id=? "
+                                             "AND state='preparing'", (category, key)).rowcount
+                        if changed:
+                            grant = db.execute("SELECT workspace FROM resources WHERE kind=? AND id=?", (category, key)).fetchone()
+                            self.event(db, "system", "publication_failed", category, key, grant["workspace"])
+
+    @staticmethod
+    def _grant(row):
+        result = dict(row)
+        state = result.pop("publication_state")
+        if state:
+            result.update(archived=1, publication=state)
+        return result
+
     def entries(self, workspace=None, kind=None):
+        self.reconcile_publications(kind, workspace=workspace)
         clauses, bindings = [], []
         for key, value in (("workspace", workspace), ("kind", kind)):
             if value is not None:
@@ -123,16 +195,32 @@ class ResourceCatalog:
         suffix = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         with self.db() as db:
             return {
-                (r["kind"], r["id"]): dict(r)
-                for r in db.execute("SELECT * FROM resources" + suffix, bindings)
+                (r["kind"], r["id"]): self._grant(r)
+                for r in db.execute("SELECT *, (SELECT state FROM pending_resources p WHERE p.kind=resources.kind "
+                                    "AND p.id=resources.id) AS publication_state FROM resources" + suffix, bindings)
             }
 
-    def entry(self, kind, identity):
+    def job_grants(self, keys):
+        """Resolve just the native jobs in this snapshot, including archive/publication state."""
+        if not keys:
+            return {}
+        self.reconcile_publications()
         with self.db() as db:
-            row = db.execute("SELECT * FROM resources WHERE kind=? AND id=?", (kind, identity)).fetchone()
-            return dict(row) if row else None
+            rows = db.execute("SELECT r.*,p.state AS publication_state FROM json_each(?) k "
+                              "JOIN resources r ON r.kind=json_extract(k.value,'$[0]') "
+                              "AND r.id=json_extract(k.value,'$[1]') LEFT JOIN pending_resources p USING(kind,id)",
+                              (json.dumps(sorted(keys)),))
+            return {(r["kind"], r["id"]): self._grant(r) for r in rows}
 
-    def record(self, kind, identity, workspace, user):
+    def entry(self, kind, identity):
+        self.reconcile_publications(kind, identity)
+        with self.db() as db:
+            row = db.execute("SELECT *, (SELECT state FROM pending_resources p WHERE p.kind=resources.kind "
+                             "AND p.id=resources.id) AS publication_state FROM resources WHERE kind=? AND id=?",
+                             (kind, identity)).fetchone()
+            return self._grant(row) if row else None
+
+    def record(self, kind, identity, workspace, user, *, preparing=False):
         with self.ownership_write(workspace, user, user), self.db(True) as db:
             db.execute(
                 "INSERT OR IGNORE INTO resources(kind,id,workspace,owner) VALUES(?,?,?,?)",
@@ -141,6 +229,8 @@ class ResourceCatalog:
             row = db.execute(
                 "SELECT workspace,archived FROM resources WHERE kind=? AND id=?", (kind, identity)
             ).fetchone()
+            if preparing:
+                db.execute("INSERT OR REPLACE INTO pending_resources(kind,id) VALUES(?,?)", (kind, identity))
             if row["workspace"] != workspace or row["archived"]:
                 raise ScopeDenied("Resource unavailable in the selected workspace.")
 
@@ -271,6 +361,54 @@ def item(kind, identity, name, *, bytes_=None, workspace=None, owner=None, state
     )
 
 
+def sql_inventory_page(catalog, kind, workspace, owner, search, offset, limit):
+    """Count authorized native records, sort by display name and fetch only this kind's page."""
+    table, name, size = {
+        "file": ("files", "n.name", "n.size"),
+        "training": ("jobs", "n.recipe", "NULL"),
+        # Scoped dataset version keys encode [workspace, display name]; legacy keys are plain names.
+        "dataset": ("versions", "CASE WHEN substr(n.name,1,1)=char(10) THEN json_extract(n.name,'$[1]') ELSE n.name END", "NULL"),
+    }[kind]
+    path = {"file": catalog.file, "training": catalog.root / "var/dozo/training/queue.sqlite3",
+            "dataset": catalog.root / "var/dozo/datasets/catalog.sqlite3"}[kind]
+    if not path.is_file():
+        return 0, []
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        acl = "main"
+        if path != catalog.file:
+            db.execute("ATTACH DATABASE ? AS acl", (catalog.file.resolve().as_uri() + "?mode=ro",))
+            acl = "acl"
+        db.execute("BEGIN")
+        if not db.execute("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            return 0, []
+        db.create_function("casefold", 1, str.casefold)
+        sql = (f" FROM main.{table} n LEFT JOIN {acl}.resources r ON r.id=n.id AND r.kind=? "
+               f"WHERE NOT EXISTS(SELECT 1 FROM {acl}.pending_resources p WHERE p.kind=? AND p.id=n.id)")
+        args = [kind, kind]
+        if workspace:
+            sql += " AND " + ("COALESCE(r.workspace,'legacy')=?" if workspace == "legacy" else "r.workspace=?")
+            args.append(workspace)
+        if owner:
+            sql += " AND r.owner=?"
+            args.append(owner)
+        if search:
+            sql += f" AND instr(casefold(n.id || ' ' || ({name})),?)>0"
+            args.append(search)
+        total, = db.execute("SELECT count(*)" + sql, args).fetchone()
+        rows = []
+        if limit and total > offset:
+            query = f"SELECT n.id,{name}, {size},r.workspace,r.owner,coalesce(r.archived,0)" + sql
+            for key, title, bytes_, ws, who, archived in db.execute(
+                    query + f" ORDER BY casefold({name}),n.id LIMIT ? OFFSET ?", (*args, limit, offset)):
+                rows.append((item(kind, key, title, bytes_=bytes_), ws or "legacy", who, bool(archived)))
+    if kind == "dataset" and rows:
+        from dozo.data import DatasetStore
+        summaries = {r["id"]: r for r in DatasetStore(catalog.root).list(ids=[r["id"] for r, *_ in rows])}
+        if any(summaries.get(r["id"], {}).get("name") != r["name"] for r, *_ in rows):
+            raise ValueError("Dataset directory changed or its sealed name does not match. Reload the inventory.")
+    return total, rows
+
+
 def native_inventory(catalog, kinds, selected=None, *, visible_vla_parent=None):
     """Use the exact native indices the experiment pages and workers write; include archived CLI runs."""
     root = catalog.root
@@ -343,24 +481,13 @@ def native_inventory(catalog, kinds, selected=None, *, visible_vla_parent=None):
         from dozo.data import DatasetStore
 
         store = DatasetStore(root)
-        if selected is None:
-            rows = store.list()
-        else:
-            # Failed native creation can leave a reservation without a published record.
-            def published():
-                for key in selected["dataset"]:
-                    try:
-                        yield store.get(key)
-                    except KeyError:
-                        continue
-
-            rows = published()
+        rows = store.list(ids=None if selected is None else selected["dataset"])
         for row in rows:
             yield item("dataset", row["id"], row["name"])
     if "training" in kinds:
         path = root / "var/dozo/training/queue.sqlite3"
         if path.is_file():
-            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
                 if db.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='jobs'"
                 ).fetchone():

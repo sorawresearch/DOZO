@@ -124,12 +124,17 @@ def run(config, home, action, arguments, source_url=None):
                 except (FileNotFoundError, subprocess.CalledProcessError):
                     pass
             executable, version = installation_python(config)
-            venv = release / ("venv-" + version)
+            # A failed candidate repair must leave the environment selected by the previous release intact.
+            venv = Path(tempfile.mkdtemp(dir=release, prefix="venv-" + version + "-"))
             uv, env = uv_command(), dict(os.environ, UV_NO_CONFIG="1")
-            subprocess.run([uv, "venv", "--quiet", "--python", executable, str(venv)], check=True, env=env)
-            subprocess.run([uv, "pip", "install", "--quiet", "--python", str(venv / "bin/python"),
-                            *(str(source / p) for p in config["packages"])], check=True, env=env)
-            check_interfaces(venv, source, config)
+            try:
+                subprocess.run([uv, "venv", "--quiet", "--python", executable, str(venv)], check=True, env=env)
+                subprocess.run([uv, "pip", "install", "--quiet", "--python", str(venv / "bin/python"),
+                                *(str(source / p) for p in config["packages"])], check=True, env=env)
+                check_interfaces(venv, source, config)
+            except BaseException:
+                shutil.rmtree(venv)
+                raise
             marker = release / "runtime.tmp"
             marker.write_text(venv.name)
             marker.replace(release / "runtime")
@@ -151,6 +156,9 @@ def main():
                                           "calibrated-scene-reconstruction"))
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     a = parser.parse_args()
+    from dozo.core.research_components import installed
+    if "astra" not in installed(CONFIG_DIR.parent):
+        parser.exit(1, "The Astra world tools are disabled on this research host.\n")
     config = settings()
     if a.python:
         config["python"] = a.python

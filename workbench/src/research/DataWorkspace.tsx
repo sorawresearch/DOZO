@@ -1,3 +1,4 @@
+import { PhysicalTraining, type PhysicalRelease } from "./PhysicalTraining";
 import { LoadingState } from "../ui/LoadingState";
 import { Select } from "../ui/Select";
 // Dataset library. Source: design/prototype/Data.dc.html.
@@ -101,6 +102,9 @@ function Library({
   const config = useResearchSettings();
   const [query, search] = useState(""),
     [channel, setChannel] = useState("");
+  const [showPhysical, setShowPhysical] = useState(false);
+  const physical = usePoll<{ episodes: PhysicalRelease[] }>(
+    showPhysical ? "/api/scenes/worlds/development-episodes" : null, config.ui.sources_poll_ms, 0, false);
   const [sourceCheck, checkSources] = useState(0);
   const sources = usePoll<{ sources: Source[] }>(
     sourceCheck ? "/api/data/sources" : null, config.ui.sources_poll_ms, sourceCheck, false,
@@ -150,6 +154,15 @@ function Library({
           Create dataset
         </button>
       </DataHeader>
+      <details onToggle={event => setShowPhysical(event.currentTarget.open)}><summary>Reviewed physical development episodes</summary>
+        {physical.error && <Banner tone="warn">{physical.error}</Banner>}
+        {showPhysical && !physical.data && !physical.error && <p>Loading physical episodes…</p>}
+        {physical.data?.episodes.length === 0 && <p>No released development episodes.</p>}
+        {physical.data?.episodes.map(ep => <p key={ep.family_id + ep.trial_id}>
+          <a href={"/api/scenes/worlds/" + ep.family_id + "/trials/" + ep.trial_id + "/development"} download>
+            {ep.family_name} · {ep.trial_id.slice(-8)} · {ep.verdict}</a> · {ep.release_reason} · <a href={"/api/scenes/worlds/" + ep.family_id + "/trials/" + ep.trial_id + "/views"} download>Download learning views</a></p>)}
+        {showPhysical && operator && physical.data && !physical.unavailable && <PhysicalTraining episodes={physical.data.episodes} revision={config.revision} refreshMs={config.ui.versions_poll_ms}/>}
+      </details>
       {error && <Banner tone="danger">{error}</Banner>}
       {data && !operator && (
         <Banner tone="neutral" icon="lock">

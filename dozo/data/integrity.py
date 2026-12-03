@@ -101,11 +101,24 @@ def read_manifest(row, adapters):
         else:
             holdout = len(groups) // 5  # Published v1 manifests predate the settings registry.
         n_validation = max(1, holdout) if len(groups) > 1 else 0
-        if sorted(k for k, v in groups.items() if v == "validation") != sorted(groups)[:n_validation]:
+        policy = manifest.get("split_policy", {})
+        frozen = policy.get("mode") == "frozen-groups-v1"
+        if frozen:
+            if (set(policy) != {"mode", "plan_id", "seed", "validation_fraction"}
+                    or not re.fullmatch(r"[a-f0-9]{64}", policy["plan_id"]) or type(policy["seed"]) is not int):
+                raise ValueError("invalid frozen split plan")
+            by_session = {}
+            for source in sources:
+                group = source["split_group"]
+                if (not re.fullmatch(r"[a-f0-9]{64}", group)
+                        or source["group_origin"] not in {"declared_session", "recorded_session", "projection"}
+                        or by_session.setdefault(group, source["split"]) != source["split"]):
+                    raise ValueError("a capture group crosses the frozen split")
+        elif sorted(k for k, v in groups.items() if v == "validation") != sorted(groups)[:n_validation]:
             raise ValueError("split assignments differ from published policy")
         # Versions created with carried-over labels also pin that label snapshot.
         labels = manifest.get("annotations")
-        identity = [channel, sources]
+        identity = [channel, sources, policy] if frozen else [channel, sources]
         if labels is not None:
             if (set(labels) != {"sha256", "count", "from_version"} or not re.fullmatch(r"[a-f0-9]{64}", labels["sha256"])
                     or type(labels["count"]) is not int or not 1 <= labels["count"] <= len(sources)
