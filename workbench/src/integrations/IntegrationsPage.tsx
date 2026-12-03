@@ -9,8 +9,9 @@ import { AdapterList } from "./Adapters";
 import { HubImports } from "./HubImports";
 import "../access/access.css";
 import "./integrations.css";
+import { repository } from "../../package.json";
 
-const guide = "https://github.com/ray-ruisun/DOZO/blob/main/docs/integrations";
+const guide = repository.url + "/blob/main/docs/integrations";
 type Tab = "adapters" | "hub" | "hardware" | "contracts";
 
 export default function IntegrationsPage() {
