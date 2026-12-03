@@ -48,6 +48,7 @@ try {
   let cloudStamp = 1, cloudCount = 16, cloudFailure = false, cloudReads = 0;
   await page.route(research + "/api/cloud.ply", route => {
     cloudReads++;
+    if (route.request().method() === "HEAD") return route.fulfill({status:200});
     if (cloudFailure) return route.fulfill({status:503,body:"Unavailable"});
     if (cloudCount === 25440) {
       // The 848 × 480 D455 sends a 19-byte little-endian sample every four pixels.
@@ -277,6 +278,12 @@ try {
     uploads:afterSameBuffers.bufferSubData-cloudStorage.bufferSubData, allocations:afterSameBuffers.bufferData-cloudStorage.bufferData};
   console.log("Republished identical depth", JSON.stringify(duplicate));
   assert.deepEqual(duplicate, {reads:1, draws:0, uploads:0, allocations:0});
+  cloudStatus = "Idle";
+  await page.waitForRequest(r => r.url() === research + "/api/cloud.ply" && r.method() === "HEAD");
+  cloudStamp++;
+  cloudStatus = "Live";
+  await page.waitForRequest(r => r.url() === research + "/api/cloud.ply" && r.method() === "GET");
+  await page.getByText("16 points", {exact:true}).waitFor();
   cloudFailure = true; cloudStamp++;
   await page.getByText("Last point cloud · 16 points", {exact:true}).waitFor();
   cloudFailure = false; cloudCount = 12;

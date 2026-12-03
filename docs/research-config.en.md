@@ -28,7 +28,7 @@ Examples below are values in the shipped file. The server rejects duplicate keys
 | `training.default_epochs`, `max_epochs` | `12`, `500` | Number of updates in a new job and the largest accepted count. |
 | `training.default_learning_rate`, `finetune_learning_rate`, `max_learning_rate` | `0.03`, `0.01`, `1` | Initial values for training and fine-tuning and the highest accepted positive rate. |
 | `training.workers` | `2` | Service process count and concurrent job limit. A standalone worker may request fewer processes. |
-| `training.heartbeat_seconds`, `lease_seconds`, `idle_seconds` | `4`, `30`, `0.25` | Worker heartbeat interval, claim lifetime and delay between empty queue polls. Heartbeat and idle intervals must be shorter than the lease. |
+| `training.heartbeat_seconds`, `lease_seconds`, `idle_seconds` | `4`, `30`, `0.25` | Worker heartbeat interval, claim lifetime and maximum wait between queue checks. A local submission can wake the supervisor early. Heartbeat and idle intervals must be shorter than the lease. |
 | `training.shutdown_grace_seconds` | `4` | Time for all child processes to close cooperatively. Keep this below the service stop timeout. |
 | `training.jobs_per_page`, `max_jobs_per_page` | `100`, `1000` | Default and maximum number of recent records returned by the job list. |
 | `loader.batch_size`, `max_batch_size` | `64`, `4096` | Default and maximum transitions in a PyTorch batch. |

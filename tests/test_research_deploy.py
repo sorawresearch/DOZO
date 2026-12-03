@@ -216,6 +216,28 @@ class ResearchMaintenanceTests(unittest.TestCase):
             self.assertFalse((base / ".dozo-research-maintenance.json").exists())
             self.assertEqual((root / "workbench/index.html").read_text(), "second")
 
+            # Changing the capability set while retaining the same sealed source must republish.
+            # Keep existing runtimes and protected data across an unsuccessful first enable.
+            retained = root / ".mujoco-venv/retained"
+            retained.parent.mkdir()
+            retained.write_bytes(b"prior environment")
+            studio = mocks.enter_context(patch.object(lifecycle, "verify_studio"))
+            mocks.enter_context(patch.object(lifecycle, "unit_enabled", return_value=False))
+            core = lifecycle.deploy(str(root), stage, requested="core")
+            self.assertFalse(any(core["research_components"].values()))
+            self.assertEqual(lifecycle.deploy(str(root), stage)["result"], "already_installed")
+            self.assertEqual(retained.read_bytes(), b"prior environment")
+            studio.side_effect = RuntimeError("Studio unavailable")
+            with self.assertRaisesRegex(RuntimeError, "Studio unavailable"):
+                lifecycle.deploy(str(root), stage, requested="studio")
+            self.assertEqual(lifecycle.research_components.installed(root), ())
+            self.assertEqual(states, [unit])
+            self.assertEqual(data.read_bytes(), b"original")
+            studio.side_effect = None
+            retry = lifecycle.deploy(str(root), stage)  # Retry carries the operator's selection from the journal.
+            self.assertEqual(lifecycle.research_components.installed(root), ("studio",))
+            self.assertEqual(set(retry["active_services"]), {unit, lifecycle.UNITS[2]})
+
     def test_first_install_tls_failure_returns_empty_root_and_can_retry(self):
         with tempfile.TemporaryDirectory() as temp, ExitStack() as mocks:
             base = Path(temp).resolve()
@@ -258,8 +280,17 @@ class ResearchMaintenanceTests(unittest.TestCase):
             release = lifecycle.deploy(str(root), stage)
             studio.assert_called_once_with(root)
             self.assertTrue(release["new_install"])
+            self.assertEqual(release["selected_components"], list(lifecycle.research_components.NAMES))
             self.assertEqual(set(states), set(lifecycle.UNITS))
             self.assertFalse((root / "var/dozo/releases/.https-acceptance").exists())
+
+            states.clear()
+            studio.reset_mock()
+            root = base / "core-only"
+            lean = lifecycle.deploy(str(root), stage, requested="core")
+            self.assertEqual(lean["selected_components"], [])
+            self.assertEqual(set(states), set(lifecycle.UNITS[:2]))
+            studio.assert_not_called()
 
     def test_world_tool_store_survives_candidate_exchange_and_custom_root(self):
         from dozo.scenes import astra
@@ -502,10 +533,10 @@ class ExternalGPUAdmissionTests(unittest.TestCase):
         profile = Path(temporary.name) / "site.local.json"
         profile.write_bytes((Path(deploy_project.__file__).resolve().parents[1] / "configs/project/site.json").read_bytes())
         for mode in ("--preflight", "--deploy"):
-            with self.subTest(mode=mode), patch.object(sys, "argv", ["deploy", "simulation", mode, "--site-profile", str(profile), "--ssh-host", "research-vm", "--user", "operator", "--external-gpu-root", project]), \
+            with self.subTest(mode=mode), patch.object(sys, "argv", ["deploy", "simulation", mode, "--site-profile", str(profile), "--ssh-host", "research-vm", "--user", "operator", "--external-gpu-root", project, "--research-components", "core"]), \
                     patch.object(deploy_project.subprocess, "run", side_effect=fake_run):
                 commands.clear()
                 deploy_project.main()
                 action = next(args for args in commands if args[:1] == ["python3"])
                 self.assertIn(mode[2:], action)
-                self.assertEqual(action[-2:], ["--external-gpu-root", project])
+                self.assertEqual(action[-4:], ["--external-gpu-root", project, "--research-components", "core"])

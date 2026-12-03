@@ -44,6 +44,55 @@ class WorldLearningPolicyTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"verified"):
                 prior_procedure(folder)
 
+    def test_frozen_layout_owns_one_backend_and_releases_it_on_error(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from dozo.robot_learning.policies.agentic_robotics.world_learning.world_learning_campaign import Campaign, sha
+
+        for fail in (False, True):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as directory:
+                camp = Campaign.__new__(Campaign)
+                camp.folder = Path(directory)
+                camp.commit = {"sha256": "registered"}
+                camp.profile = {"repetitions": 2}
+                camp.splits = {"integrated": [{"id": "left"}, {"id": "right"}]}
+                models = {}
+                for name in ("a", "b"):
+                    path = camp.folder / name
+                    path.write_bytes(name.encode())
+                    models[name] = {"file": name, "sha256": sha(path)}
+                write_once(camp.folder / "freeze.json", dict(commitment_sha256="registered", models=models, skill={}, agent={}))
+                external = {"plans": {key: {"layout": key} for key in ("left", "right")}}
+                camp.plan_for = lambda layout, partition, source: source
+                built, seen = [], []
+                def construct(folder, plan):
+                    backend = SimpleNamespace(renderer=Mock())
+                    built.append(backend)
+                    (folder / "scene.xml").write_text(plan["layout"])
+                    return backend
+                def trial(partition, label, layout, repeat, path, *, transfer_hold, prepared):
+                    plan, backend, xml = prepared
+                    self.assertTrue(transfer_hold)
+                    self.assertEqual(xml, layout["id"].encode())
+                    self.assertEqual(plan, external["plans"][layout["id"]])
+                    seen.append(backend)
+                    if fail and len(seen) == 3:
+                        raise RuntimeError("replay failed")
+                    return {"model": label}
+                camp.backend, camp.rollout = construct, trial
+                if fail:
+                    with self.assertRaisesRegex(RuntimeError, "replay failed"):
+                        camp.evaluate("integrated", external)
+                    self.assertFalse((camp.folder / "integrated-results.json").exists())
+                    self.assertEqual(len(built), 1)
+                else:
+                    camp.evaluate("integrated", external)
+                    self.assertEqual(len(built), 2)
+                    self.assertEqual(seen, [built[0]] * 4 + [built[1]] * 4)
+                self.assertFalse(list(camp.folder.glob(".native-layout-*")))
+                for backend in built:
+                    backend.renderer.close.assert_called_once_with()
+
     def test_observation_and_prediction_use_sensor_inputs_only(self):
         mask = {"min_red":90, "min_green":65, "max_blue_green_ratio":0.60, "min_green_red_ratio":0.58,
                 "area_px":[4, 64]}

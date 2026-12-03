@@ -30,9 +30,12 @@ export default function ArenaMatrix({ arena, refresh }: ArenaProps) {
   const [saved, setSaved] = useState<{ base: string; next: MatrixPreferences } | null>(null);
   const prefs = saved && saved.base === arena.matrix.revision ? saved.next : arena.matrix;
   const all = useMemo(() => columnsFor(arena), [arena]);
-  const byId = new Map(all.map(c => [c.id, c]));
-  // Bands keep their order; the chosen order applies within each band.
-  const shown = prefs.visible_benchmarks.flatMap(id => byId.get(id) ?? []).sort((a, b) => ORDER.indexOf(a.band) - ORDER.indexOf(b.band));
+  const shown = useMemo(() => {
+    const byId = new Map(all.map(c => [c.id, c]));
+    // Bands keep their order; the chosen order applies within each band.
+    return prefs.visible_benchmarks.flatMap(id => byId.get(id) ?? [])
+      .sort((a, b) => ORDER.indexOf(a.band) - ORDER.indexOf(b.band));
+  }, [all, prefs.visible_benchmarks]);
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<"all" | "same">("all");
   const [colour, setColour] = useState<"column" | "absolute">("column");
@@ -46,11 +49,13 @@ export default function ArenaMatrix({ arena, refresh }: ArenaProps) {
   const [hover, setHover] = useState<Hover | null>(null);
   const picks = useComparePicks();
 
-  const groups = useMemo(() => rowsFor(arena, shown, { variantRows, entrants }), [arena, shown.map(c => c.id).join(), variantRows, entrants]);
-  const everyRow = groups.flatMap(g => g.rows);
+  const groups = useMemo(() => rowsFor(arena, shown, { variantRows, entrants }), [arena, shown, variantRows, entrants]);
+  const everyRow = useMemo(() => groups.flatMap(g => g.rows), [groups]);
   // Ranks and colours use every row of the current kind, so search and filters never change a rank.
   const cells = useMemo(() => cellsFor(everyRow, shown, mode), [everyRow, shown, mode]);
-  const scales = new Map(shown.map(c => [c.id, scaler(c, everyRow.flatMap(r => cells.get(r.key)?.get(c.id)?.entry.value ?? []), colour)]));
+  const scales = useMemo(() => new Map(shown.map(c => [c.id,
+    scaler(c, everyRow.flatMap(r => cells.get(r.key)?.get(c.id)?.entry.value ?? []), colour)])),
+    [shown, everyRow, cells, colour]);
   const q = query.trim().toLocaleLowerCase().replaceAll("pi", "π");
   const fit = FITS.find(f => f[0] === fitOn);
   const keep = (row: Row, group: (typeof groups)[number]) =>

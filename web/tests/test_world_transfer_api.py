@@ -100,6 +100,37 @@ class WorldTransferHTTP(unittest.TestCase):
         self.assertEqual(self.call(self.alice,self.path+"/materialize",payload).body["id"],first.body["id"])
         self.assertEqual(self.call(self.alice,self.path).body["revision"],2)
 
+    def test_matrix_http_pins_checks_denominator_and_access(self):
+        from resource_catalog import ResourceCatalog
+        model = {"checkpoint_id":"vla-"+"e"*32, "checkpoint_digest":"b"*64}
+        body = {"revision":self.family["revision"],"worlds":["reference"],"checkpoints":[model],
+                "engines":["isaac","mujoco"],"reset_seeds":[10,11],"station_budget":True}
+        endpoint = self.path+"/matrix"
+        self.assertEqual(self.call(self.viewer,endpoint,body).status,403)
+        self.assertEqual(self.call(self.bob,endpoint,body).status,404)
+        self.assertEqual(self.call(self.alice,endpoint,body).status,404)
+        ResourceCatalog(self.root).record("vla",model["checkpoint_id"],"workcell","alice")
+        from dozo.training import vla_runs
+        vla_runs.run_path(self.root,model["checkpoint_id"]).mkdir(parents=True)
+        training_draft = dict(self.call(self.alice,"/api/scenes/"+self.scene).body)
+        objects = [{"id":o["id"], "asset_id":o["asset_id"], "position_m":o["position_m"].copy(),
+                    "rotation_deg":o["rotation_deg"], "scale":o["scale"]} for o in training_draft["objects"]]
+        objects[-1]["position_m"][1] += .03
+        other = self.call(self.alice,"/api/scenes",{"name":"Training", "objects":objects})
+        self.assertEqual(other.status,201,other.body)
+        frozen={"id":model["checkpoint_id"],"digest":model["checkpoint_digest"],"task_id":self.family["task_id"],
+                "source":{"scene_id":other.body["id"]}}
+        with patch("world_transfer_api.pin",return_value=frozen):
+            saved=self.call(self.alice,endpoint,body)
+            self.assertEqual(saved.status,200,saved.body)
+            self.assertEqual(self.call(self.alice,endpoint,body).body,saved.body)
+        artifact=saved.body["events"][-1]["receipt"]
+        report=self.call(self.viewer,endpoint+"/"+artifact["matrix_id"])
+        self.assertEqual(report.status,200,report.body)
+        self.assertEqual([report.body[k] for k in ("planned","scored","attempted")],[4,0,0])
+        self.assertTrue(all(row["success"] is None for row in report.body["rows"]))
+        self.assertEqual(self.call(self.bob,endpoint+"/"+artifact["matrix_id"]).status,404)
+
     def test_transfer_cannot_import_an_unrelated_native_report(self):
         run = "scene-run-"+"1"*32
         model = "vla-"+"2"*32

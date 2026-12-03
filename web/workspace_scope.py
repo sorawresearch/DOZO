@@ -1,7 +1,7 @@
 """Authorization for the research host's native records, their derivatives, and attached files."""
 
+from contextlib import ExitStack, contextmanager
 from functools import lru_cache
-import hashlib
 import json
 import logging
 import re
@@ -16,6 +16,7 @@ from resource_catalog import (
     display_name,
     limits,
     native_inventory,
+    sql_inventory_page,
 )
 
 KINDS = {"run", "scene", "scene-run", "dataset", "training", "vla", "file"}
@@ -172,6 +173,12 @@ def authorize(handler, path, principal, workspace_id):
     if path == "/api/scenes/worlds" or path.startswith("/api/scenes/worlds/"):
         # WorldStore partitions families by workspace. The handler rechecks all native dependencies.
         return handler.command in ("GET", "HEAD", "POST")
+    if path == "/api/research/workspace-defaults":
+        return handler.command in ("GET", "HEAD", "PUT")
+    if not write and re.fullmatch(r"/api/scenes/templates/[0-9a-f]{64}", path):
+        return True
+    if path == "/api/scenes/templates":
+        return handler.command in ("GET", "HEAD", "POST")
     if path.startswith("/api/studies/"):
         # The study store partitions runs by workspace. The handler rechecks every parent run.
         return handler.command in ("GET", "HEAD", "POST")
@@ -183,7 +190,7 @@ def authorize(handler, path, principal, workspace_id):
         # The configured asset catalog and the publisher's public files are common lab infrastructure.
         # Changes to installed packages and project settings are restricted to administrators.
         allowed = ctx.admin and (
-            ctx.legacy or path == "/api/research/config" or path.startswith("/api/scenes/assets/")
+            ctx.legacy or path in ("/api/research/config", "/api/research/node-reclamation") or path.startswith("/api/scenes/assets/")
         )
         for pattern, kind in DETAILS:
             found = re.fullmatch(pattern, path)
@@ -243,6 +250,16 @@ def visible_rows(handler, kind, rows):
         return rows
     entries = ctx.grants(kind)
     return [r for r in rows if ctx.allowed(kind, r if isinstance(r, str) else r["id"], entries)]
+
+
+@contextmanager
+def native_publication(handler, kind):
+    ctx = getattr(handler, "resource_scope", None)
+    with ExitStack() as stack:
+        def reserve(identity):
+            if ctx:
+                stack.enter_context(ctx.catalog.publishing(kind, identity, ctx.workspace, ctx.user))
+        yield reserve
 
 
 def record_created(handler, kind, identity):
@@ -305,8 +322,26 @@ def dependencies(handler, path, body):
             raise ValueError("Select the source runs.")
         for identity in runs:
             ctx.require("run", identity)
-        if body.get("labels_from") is not None:
-            ctx.require("dataset", body["labels_from"])
+        for field in ("labels_from", "split_from"):
+            if body.get(field) is not None:
+                ctx.require("dataset", body[field])
+    if path == "/api/training/vla/runs" and "physical_sources" in body:
+        from dozo.scenes.worlds import WorldStore
+        from dozo.scenes.world_trials import development_export
+        from world_transfer_api import require_inputs
+        store = WorldStore(ctx.catalog.root, ctx.workspace)
+        rows = body["physical_sources"]
+        if not isinstance(rows, list) or not 2 <= len(rows) <= store.profile["limits"]["max_worlds"]:
+            raise ValueError("Select training and validation physical demonstrations.")
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError("Select a physical demonstration.")
+            try:
+                family = store.get(row.get("family_id"))
+                require_inputs(ctx, family)
+                development_export(family, row.get("trial_id"))
+            except FileNotFoundError as exc:
+                raise ScopeDenied("No accessible released physical episode.") from exc
     if path == "/api/training/vla/runs" and "world_sources" in body:
         if not isinstance(body["world_sources"], list):
             raise ValueError("Invalid world training selection.")
@@ -340,7 +375,6 @@ def dependencies(handler, path, body):
         key = body["request_id"]
         if not isinstance(key, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,96}", key):
             raise ValueError("Invalid request identifier.")
-        body["request_id"] = hashlib.sha256(json.dumps([ctx.workspace, key]).encode()).hexdigest()
     if path.startswith("/api/training/checkpoints/") and body.get("action") == "purge" and not ctx.admin:
         raise ScopeDenied("Permanent checkpoint removal requires administrator access.")
 
@@ -428,22 +462,47 @@ def managed_rows(ctx, kinds, workspace=None, owner=None, search=""):
         ):
             continue
         archived = bool(grant and grant["archived"])
-        actions = []
-        if ctx.admin or ctx.editor and row["kind"] == "file":
-            actions.append("restore" if archived else "archive")
-            if row["kind"] == "file" and not archived:
-                actions.append("rename")
-        if ctx.admin:
-            actions.append("assign")
-            if row["kind"] == "file" and archived:
-                actions.append("purge")
-        yield {
-            **row,
-            "owner": actor,
-            "workspace": None if current == "legacy" else current,
-            "state": "archived" if archived else "active",
-            "actions": actions,
-        }
+        if not (grant and grant.get("publication")):
+            yield managed_item(ctx, row, current, actor, archived)
+
+
+def managed_item(ctx, row, current, actor, archived):
+    actions = []
+    if ctx.admin or ctx.editor and row["kind"] == "file":
+        actions.append("restore" if archived else "archive")
+        if row["kind"] == "file" and not archived:
+            actions.append("rename")
+    if ctx.admin:
+        actions.append("assign")
+        if row["kind"] == "file" and archived:
+            actions.append("purge")
+    return {
+        **row,
+        "owner": actor,
+        "workspace": None if current == "legacy" else current,
+        "state": "archived" if archived else "active",
+        "actions": actions,
+    }
+
+
+def managed_page(ctx, kinds, workspace, owner, search, offset, limit):
+    page, total = [], 0
+    for kind in sorted(kinds):
+        start = max(0, offset - total)
+        remaining = limit - len(page)
+        if kind in ("dataset", "training", "file"):
+            ctx.catalog.reconcile_publications(kind, workspace=workspace if ctx.admin else ctx.workspace)
+            count, native = sql_inventory_page(ctx.catalog, kind, workspace if ctx.admin else ctx.workspace,
+                                               owner, search, start, remaining)
+            page.extend(managed_item(ctx, *row) for row in native)
+        else:
+            # File-backed native stores have no sortable name index.
+            rows = sorted(managed_rows(ctx, {kind}, workspace, owner, search),
+                          key=lambda r: (r["name"].casefold(), r["id"]))
+            count = len(rows)
+            page.extend(rows[start:start + remaining])
+        total += count
+    return page, total
 
 
 @lru_cache(maxsize=1)
@@ -475,22 +534,12 @@ def serve_management(handler, path, principal, workspace_id):
                 raise ValueError("Invalid resource filter.")
             if args.get("workspace") and not ctx.admin and args["workspace"] != ctx.workspace:
                 raise ScopeDenied("Workspace unavailable.")
-            rows = list(
-                managed_rows(
-                    ctx, kinds, args.get("workspace"), args.get("owner"), args.get("q", "").casefold()
-                )
-            )
-            rows.sort(key=lambda r: (r["kind"], r["name"].casefold(), r["id"]))
-            stop = offset + limits()["inventory_page_size"]
-            return handler.json_reply(
-                200,
-                {
-                    "resources": rows[offset:stop],
-                    "total": len(rows),
-                    "truncated": stop < len(rows),
-                    "next_offset": stop if stop < len(rows) else None,
-                },
-            )
+            size = limits()["inventory_page_size"]
+            rows, total = managed_page(ctx, kinds, args.get("workspace"), args.get("owner"),
+                                       args.get("q", "").casefold(), offset, size)
+            stop = offset + size
+            return handler.json_reply(200, {"resources": rows, "total": total, "truncated": stop < total,
+                                            "next_offset": stop if stop < total else None})
         file = re.fullmatch(r"/api/access/files/(file-[a-f0-9]{32})", path)
         if file and read:
             name, size, content = ctx.catalog.download(

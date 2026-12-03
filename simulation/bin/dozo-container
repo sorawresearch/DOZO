@@ -6,7 +6,11 @@ container_env=(-e DOZO_ROOT="$root" -e PYTHONPATH="$root/runtime" -e ACCEPT_EULA
 
 # A managed run exposes exactly the pinned host device as container ordinal zero.
 # Direct CLI callers may continue to supply their own CUDA visibility mask.
-if [[ -n ${DOZO_GPU_INDEX:-} || -z ${CUDA_VISIBLE_DEVICES:-} ]]; then
+if [[ -n ${DOZO_GPU_UUID:-} ]]; then
+  [[ $DOZO_GPU_UUID =~ ^GPU-[[:alnum:]-]+$ ]] || { echo 'Invalid GPU UUID' >&2; exit 2; }
+  devices="device=$DOZO_GPU_UUID"
+  visible=0
+elif [[ -n ${DOZO_GPU_INDEX:-} || -z ${CUDA_VISIBLE_DEVICES:-} ]]; then
   gpu=${DOZO_GPU_INDEX:-$(PYTHONPATH="$root/deploy" python3 -c 'from simulation_catalog import EXECUTION; print(EXECUTION["gpu_index"])')}
   [[ $gpu =~ ^[0-9]+$ ]] || { echo 'Invalid GPU index' >&2; exit 2; }
   devices="device=$gpu"
@@ -50,8 +54,9 @@ case "${1:-}" in
     for src in runtime/dozo deploy/isaac configs/project/site.json configs/simulation mujoco/description var/dozo/scenes/assets var/dozo/scenes/definitions; do
       isolated+=(-v "$root/$src:$root/$src:ro")
     done
+    # The pinned NVIDIA image grants group 1234 read/execute access to /isaac-sim.
     exec docker run "${run_args[@]}" "${container_env[@]}" --gpus "$devices" "${isolated[@]}" ${archive[@]+"${archive[@]}"} \
-      --user "$user_id:$(id -g)" --group-add "$(id -g)" -e HOME=/home/simulator -e USER=simulator \
+      --user "$user_id:$(id -g)" --group-add 1234 -e HOME=/home/simulator -e USER=simulator \
       -e CUDA_VISIBLE_DEVICES="$visible" -e NVIDIA_DRIVER_CAPABILITIES=all \
       -v "$result:$result" -w "$root/runtime" "$image" "$@"
     ;;

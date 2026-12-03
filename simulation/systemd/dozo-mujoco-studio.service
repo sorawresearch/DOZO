@@ -7,7 +7,7 @@ Environment=DOZO_ROOT=/opt/dozo/current
 DynamicUser=yes
 LoadCredential=site.json:/opt/dozo/current/configs/project/site.local.json
 WorkingDirectory=/opt/dozo/current/mujoco
-ExecStart=/opt/dozo/current/.mujoco-venv/bin/python -u /opt/dozo/current/mujoco/studio.py
+ExecStart=/opt/dozo/current/.mujoco-venv/bin/python -u /opt/dozo/current/mujoco/studio_listener.py
 Restart=on-failure
 RestartSec=5
 ProtectHome=tmpfs

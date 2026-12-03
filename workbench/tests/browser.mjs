@@ -325,6 +325,7 @@ try {
   const catalogResponse = await ctx.request.get(new URL("/api/sim/catalog", simUrl).href);
   assert.ok(catalogResponse.ok(), "Simulation task catalog must be available");
   const { simulators } = await catalogResponse.json();
+  await sim.locator("#launch-title").click();
   const engine = sim.getByLabel("Simulator", { exact: true });
   const task = sim.getByLabel("Experimental task", { exact: true });
   const selectPreset = async (preset) => {

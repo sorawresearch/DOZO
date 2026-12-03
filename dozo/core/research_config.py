@@ -299,3 +299,16 @@ def save_research_defaults(expected, changes):
         # Freeze the revision from the exact representation that readers will load
         # (e.g. a restored integer-valued default originally written as 1.0).
         return _decode(_canonical(_merge_defaults(base, overrides)))
+
+
+WORKSPACE_TRAINING = ("default_recipe", "default_epochs", "default_learning_rate", "finetune_learning_rate")
+
+
+def workspace_training(config, overrides):
+    if not isinstance(overrides, dict) or overrides.keys() - set(WORKSPACE_TRAINING):
+        raise ValueError("Unknown workspace training default.")
+    if not overrides:
+        return config.training
+    base = config.public()
+    del base["revision"]
+    return _decode(_canonical(_merge_defaults(base, {"training": overrides}))).training

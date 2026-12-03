@@ -1,6 +1,6 @@
 import { siteLabels } from "../site";
 import { useMemo } from "react";
-import { charts, rtxMetrics } from "../Charts";
+import { charts, rtxMetrics } from "../chartSpecs";
 import { Select } from "../ui/Select";
 import { useDeviceParticipation, useInstanceReadings, matchingReading, monitoredState } from "./DeviceParticipation";
 

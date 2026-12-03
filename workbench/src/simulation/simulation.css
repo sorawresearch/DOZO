@@ -61,6 +61,8 @@
   flex-direction: column;
   gap: 16px;
 }
+.sim-setup > section, .sim-setup > details[open] { display: grid; gap: 12px; }
+.sim-setup > details > summary { cursor: pointer; }
 .sim-setup .btn.primary { width: 100%; }
 .task-description {
   margin: 0;

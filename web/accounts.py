@@ -55,6 +55,9 @@ CREATE TABLE IF NOT EXISTS user_grants(workspace TEXT REFERENCES workspaces, use
  role TEXT NOT NULL CHECK(role IN ('viewer','editor')), PRIMARY KEY(workspace,user));
 CREATE TABLE IF NOT EXISTS team_grants(workspace TEXT REFERENCES workspaces, team TEXT REFERENCES teams,
  role TEXT NOT NULL CHECK(role IN ('viewer','editor')), PRIMARY KEY(workspace,team));
+CREATE INDEX IF NOT EXISTS grants_by_user ON user_grants(user,workspace,role);
+CREATE INDEX IF NOT EXISTS teams_by_member ON members(user,team);
+CREATE INDEX IF NOT EXISTS grants_by_team ON team_grants(team,workspace,role);
 CREATE TABLE IF NOT EXISTS sessions(digest TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES accounts,
  expires INTEGER NOT NULL, last_seen INTEGER NOT NULL, workspace TEXT);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user);

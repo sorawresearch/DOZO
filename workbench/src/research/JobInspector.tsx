@@ -194,6 +194,10 @@ export function JobInspector({
               ["Train loss", displayMetric(j.metrics?.train_loss)],
               ["Validation loss", displayMetric(j.metrics?.validation_loss)],
               ["Learning rate", String(j.learning_rate)],
+              ...(j.launch_settings ? [
+                ["Workspace defaults", j.launch_settings.workspace_revision?.slice(0,12) ?? "Site defaults"],
+                ["Run overrides", Object.keys(j.launch_settings.overrides).join(", ") || "None"],
+              ] : []),
             ] as const
           ).map(([label, value]) => (
             <div key={label}>

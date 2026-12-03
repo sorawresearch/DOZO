@@ -1,6 +1,12 @@
+#include "camera_products.h"
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <librealsense2/rs.hpp>
 #include <librealsense2/rsutil.h>
-#include <opencv2/opencv.hpp>
+#include <opencv2/core.hpp>
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -40,6 +46,7 @@ static void point_cloud(const fs::path& output, const rs2::depth_frame& depth, c
             const float pixel[] = {static_cast<float>(x), static_cast<float>(y)};
             std::array<float, 3> point;
             rs2_deproject_pixel_to_point(point.data(), &k, pixel, distance);
+            if (!std::all_of(point.begin(), point.end(), [](float value) { return std::isfinite(value); })) continue;
             const auto color = rgb.at<cv::Vec3b>(y, x);
             points.push_back(point);
             colors.push_back({color[0], color[1], color[2]});
@@ -63,6 +70,10 @@ static void point_cloud(const fs::path& output, const rs2::depth_frame& depth, c
     cv::cvtColor(rgb, bgr, cv::COLOR_RGB2BGR);
     image(output / "cloud-rgb.jpg", bgr);
     cv::FileStorage metadata((output / "cloud-meta.tmp.json").string(), cv::FileStorage::WRITE | cv::FileStorage::FORMAT_JSON);
+    struct stat file {};
+    if (::stat((output / "cloud.ply").c_str(), &file) != 0) throw std::runtime_error("Published cloud disappeared");
+    metadata << "ply_generation" << (std::to_string(file.st_dev) + "/" + std::to_string(file.st_ino) + "/" +
+        std::to_string(file.st_ctim.tv_sec) + "/" + std::to_string(file.st_ctim.tv_nsec) + "/" + std::to_string(file.st_size));
     metadata << "coordinate_frame" << "color_optical" << "units" << "metres"
              << "vertices" << static_cast<double>(points.size()) << "stride" << 4
              << "depth_frame_number" << static_cast<double>(depth.get_frame_number());
@@ -128,7 +139,14 @@ int main(int argc, char** argv) {
         rs2::colorizer colorize;
         for (int i = 0; i < 60; ++i) align.process(pipeline.wait_for_frames(10000));
         const auto started = std::chrono::steady_clock::now();
-        double next_publish_s = 0;
+        double next_publish_s = 0, next_demand_check = 0;
+        const bool live_service = seconds == 0 && argc == 4 && std::string(argv[3]) == "live";
+        const fs::path requests = "/run/dozo-workbench";
+        const int snapshot_lease = live_service ? ::open((output / "snapshot.lease").c_str(),
+            O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0644) : -1;
+        if (live_service && snapshot_lease < 0) throw std::runtime_error("Cannot publish snapshot lease");
+        bool rgb_needed = true, depth_needed = true, raw_needed = true, cloud_needed = true;
+        bool demand_driven = false;
         unsigned long long count = 0, gaps = 0, previous = 0, published = 0;
         double minimum_fill = 1.0, maximum_fill = 0.0, sum_fill = 0.0;
         // Continuous monitoring keeps latest frames only; finite tests retain per-frame metrics.
@@ -149,18 +167,34 @@ int main(int argc, char** argv) {
             cv::Mat rgb(color.get_height(), color.get_width(), CV_8UC3, const_cast<void*>(color.get_data()));
             const double fill = static_cast<double>(cv::countNonZero(raw_depth)) / raw_depth.total();
             minimum_fill = std::min(minimum_fill, fill); maximum_fill = std::max(maximum_fill, fill); sum_fill += fill;
-            csv << count << ',' << depth.get_frame_number() << ',' << color.get_frame_number() << ','
+            if (seconds > 0) csv << count << ',' << depth.get_frame_number() << ',' << color.get_frame_number() << ','
                 << depth.get_timestamp() << ',' << color.get_timestamp() << ',' << elapsed << ',' << fill << '\n';
             if (elapsed >= next_publish_s || (seconds > 0 && elapsed >= seconds)) {
                 ++published;
-                cv::Mat bgr; cv::cvtColor(rgb, bgr, cv::COLOR_RGB2BGR);
-                auto colored = colorize.process(depth).as<rs2::video_frame>();
-                cv::Mat colored_rgb(colored.get_height(), colored.get_width(), CV_8UC3, const_cast<void*>(colored.get_data()));
-                cv::Mat colored_bgr; cv::cvtColor(colored_rgb, colored_bgr, cv::COLOR_RGB2BGR);
-                image(output / "rgb.jpg", bgr);
-                image(output / "depth.jpg", colored_bgr);
-                if (seconds > 0 || published % 15 == 1) image(output / "depth_raw.png", raw_depth);
-                if (published % 15 == 1) point_cloud(output, depth, rgb);
+                const bool had_raw = raw_needed, had_cloud = cloud_needed;
+                if (live_service && elapsed >= next_demand_check) {
+                    next_demand_check = elapsed + 0.2;
+                    demand_driven = fs::is_directory(requests);
+                    rgb_needed = !demand_driven || camera_product_requested(requests, "rgb.request");
+                    depth_needed = !demand_driven || camera_product_requested(requests, "depth.request");
+                    raw_needed = !demand_driven || camera_product_requested(requests, "sample.request");
+                    cloud_needed = !demand_driven || camera_product_requested(requests, "cloud.request") ||
+                        fs::exists(requests / "refit.request") || camera_snapshot_reader(snapshot_lease);
+                }
+                if (rgb_needed) {
+                    cv::Mat bgr;
+                    cv::cvtColor(rgb, bgr, cv::COLOR_RGB2BGR);
+                    image(output / "rgb.jpg", bgr);
+                }
+                if (depth_needed) {
+                    auto colored = colorize.process(depth).as<rs2::video_frame>();
+                    cv::Mat colored_rgb(colored.get_height(), colored.get_width(), CV_8UC3, const_cast<void*>(colored.get_data()));
+                    cv::Mat colored_bgr;
+                    cv::cvtColor(colored_rgb, colored_bgr, cv::COLOR_RGB2BGR);
+                    image(output / "depth.jpg", colored_bgr);
+                }
+                if (raw_needed && (!had_raw || seconds > 0 || published % 15 == 1)) image(output / "depth_raw.png", raw_depth);
+                if (published == 1 || (cloud_needed && (!had_cloud || published % 15 == 1))) point_cloud(output, depth, rgb);
                 std::vector<unsigned short> values;
                 const cv::Rect box(raw_depth.cols/2-20, raw_depth.rows/2-20, 40, 40);
                 for (int y=box.y; y<box.y+box.height; ++y)
@@ -171,6 +205,7 @@ int main(int argc, char** argv) {
                 f << "device" << device.get_info(RS2_CAMERA_INFO_NAME) << "serial" << device.get_info(RS2_CAMERA_INFO_SERIAL_NUMBER)
                   << "width" << raw_depth.cols << "height" << raw_depth.rows << "requested_fps" << sensor_fps
                   << "frames" << static_cast<double>(count) << "elapsed_s" << elapsed
+                  << "demand_driven" << static_cast<int>(demand_driven) << "cloud_requested" << static_cast<int>(cloud_needed)
                   << "published_frames" << static_cast<double>(published) << "preview_fps" << published/std::max(elapsed,0.001)
                   << "published_unix_ms" << std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count()
                   << "delivered_fps" << count/std::max(elapsed,0.001) << "depth_frame_number_gaps" << static_cast<double>(gaps)
@@ -184,6 +219,7 @@ int main(int argc, char** argv) {
             }
             if (seconds > 0 && elapsed >= seconds) break;
         }
+        if (snapshot_lease >= 0) ::close(snapshot_lease);
         pipeline.stop();
         std::cout << "Camera capture completed: " << count << " aligned frames\n";
         return count && maximum_fill > 0 ? 0 : 1;

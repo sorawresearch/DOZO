@@ -12,11 +12,11 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from PIL import Image
 from dozo.data.integrity import digest_json
-from dozo.hardware.deployment.physical_trial import local_stop_signals, run_trial
+from dozo.hardware.deployment.physical_trial import local_stop_signals, measure_latency, run_trial
 from dozo.hardware.deployment.transfer import MessageReader, check_package, checked_action, output, profile, validate_trial
 
 
@@ -34,7 +34,8 @@ class TransferTests(unittest.TestCase):
                             driver_base_from_color=identity, world_from_base=identity, base_registration_sha256="d"*64,
                             policy_initial_state=dict(joint_names=list(POLICY_JOINT_NAMES), joints_rad=[0.0]*6,
                                                       jaw_open_rad=.75, jaw_closed_rad=0.0))
-        self.package["package_sha256"] = digest_json(self.package)
+        from fixture_qualified_handover import qualify
+        qualify(self.package)
         self.station = Mock()
         self.station.observe.side_effect = lambda: {"rgb":Image.new("RGB",(4,3)), "sample_unix_s":time.time(),
                                                     "joints_rad":[0.0]*6}
@@ -55,6 +56,39 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256((self.folder/"rgb-0000.png").read_bytes()).hexdigest(), row["image_sha256"])
         with self.assertRaises(FileExistsError):
             run_trial(self.package, self.station, self.infer, self.folder, 2)
+
+    def test_camera_to_candidate_timing_keeps_expired_and_timed_out_samples_without_motion(self):
+        now = [100.]
+        def observe():
+            now[0] += 1.
+            return {"rgb":Image.new("RGB",(4,3)), "sample_unix_s":now[0], "joints_rad":[0.]*6}
+        def infer(query):
+            if query["step"] == 2:
+                raise TimeoutError("Model timed out")
+            now[0] += .2 if query["step"] == 0 else 4.
+            return self.infer(query)
+        self.station.observe.side_effect = observe
+        with patch("time.time",side_effect=lambda: now[0]), self.assertRaises(TimeoutError):
+            measure_latency(self.package,self.station,infer,self.folder,3)
+        record = json.loads((self.folder/"inference-timing.json").read_bytes())
+        self.assertEqual([r["state"] for r in record["rows"]],["ready","expired","interrupted"])
+        self.assertEqual((record["planned"], record["returned"], record["expired_fraction_of_returned"]), (3,2,.5))
+        self.assertEqual(record["state"], "interrupted")
+        self.assertEqual(record["rows"][1]["exposure_to_candidate_s"], 4.)
+        self.assertFalse((self.folder/"trial.json").exists())
+        self.station.execute.assert_not_called()
+        self.station.close.assert_called_once()
+
+    def test_observational_recorders_never_infer_or_dispatch_a_command(self):
+        for kind in ("human_demonstration", "operator_takeover"):
+            result = run_trial(self.package, self.station, None, self.folder.parent/kind, 2, recording_source=kind)
+            self.assertEqual(result["capture_source"],kind)
+            self.assertEqual((len(result["steps"]),len(result["observations"])),(0,2))
+            self.assertIsNotNone(result["terminal_observation"])
+            self.assertEqual(validate_trial(result,[self.package])["steps_completed"],0)
+        self.station.execute.assert_not_called()
+        with self.assertRaisesRegex(ValueError,"Passive recordings"):
+            run_trial(self.package,self.station,self.infer,self.folder,1,recording_source="human_demonstration")
 
     def test_unknown_dispatch_is_retained_without_retry(self):
         self.station.execute.side_effect = TimeoutError("No terminal feedback")

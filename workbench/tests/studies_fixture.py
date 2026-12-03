@@ -1,4 +1,5 @@
 """Run the Studies page against a loopback gateway, a disposable root and the coin-flip fixture study."""
+import fcntl
 from functools import partial
 import json
 import os
@@ -15,6 +16,7 @@ sys.path[:0] = [str(PROJECT / "web"), str(PROJECT / "tests"), str(PROJECT / "web
 import fixture_study_coin_flip as coin
 from dozo.robot_learning.evaluation import study_registry, study_runs
 from preview_server import Handler
+from study_api import start_dispatcher, stop_dispatcher
 from simulation_profile import configured_catalog
 from workbench_http import WorkbenchHTTPServer
 from workbench.bundle import assets
@@ -55,10 +57,18 @@ def main():
         try:
             with patch.object(study_registry, "SOURCE", registry), patch.dict(os.environ, environment):
                 fixture = {"origin": f"http://127.0.0.1:{server.server_port}"}
-                subprocess.run(["node", str(Path(__file__).with_name("studies.mjs")), json.dumps(fixture)], check=True)
-                for row in study_runs.runs(root, "local"):
-                    if row["state"] in study_runs.ACTIVE:
-                        study_runs.cancel(root, "local", row["id"])
+                start_dispatcher(server)
+                try:
+                    subprocess.run(["node", str(Path(__file__).with_name("studies.mjs")), json.dumps(fixture)], check=True)
+                finally:
+                    stop_dispatcher(server)
+                    for row in study_runs.runs(root, "local"):
+                        if row["state"] in study_runs.ACTIVE or row["state"] == study_runs.WAITING:
+                            study_runs.cancel(root, "local", row["id"])
+                        worker = study_runs.run_folder(root, row["id"]) / "worker.lock"
+                        if worker.is_file():
+                            with worker.open() as lock:
+                                fcntl.flock(lock, fcntl.LOCK_SH)
         finally:
             server.shutdown()
             server.server_close()

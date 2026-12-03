@@ -15,7 +15,7 @@ def bounded(vector, limit):
     return vector * min(1.0, limit / max(np.linalg.norm(vector), np.finfo(float).eps))
 
 
-def joint_command(backend, action, cfg, open_jaw, closed_jaw):
+def joint_command(backend, action, cfg, open_jaw, closed_jaw, *, station=False):
     """Map [dx,dy,dz,wx,wy,wz,gripper] to five arm targets and a jaw target.
 
     Translational Jacobian rows are in m/rad. Angular rows use world-frame
@@ -51,10 +51,14 @@ def joint_command(backend, action, cfg, open_jaw, closed_jaw):
     update = np.linalg.solve(
         jac.T @ jac + cfg["ik_damping_m"] ** 2 * np.eye(5), jac.T @ target
     )
+    jaw = open_jaw if action[6] < 0 else closed_jaw
+    if station:
+        from dozo.robot_learning.robots.station_motion import jaw_target
+        jaw = jaw_target({"gripper_open_rad":open_jaw, "gripper_closed_rad":closed_jaw}, cfg, joints[5], action[6])
     command = np.r_[
         joints[:5]
         + np.clip(update, -cfg["max_joint_step_rad"], cfg["max_joint_step_rad"]),
-        open_jaw if action[6] < 0 else closed_jaw,
+        jaw,
     ]
     return np.clip(command, limits[:, 0], limits[:, 1])
 
@@ -76,12 +80,14 @@ def run_policy(folder, plan, backend):
     travel = excursion = left_excursion = latency = error = 0.0
     images, targets, predicted, measured = [], [], [], []
     metrics = None
+    clipped_steps = 0
     count = cfg["steps"]
     with (
         camera_recording(folder, settings) as publish,
         (folder / "trace.jsonl").open("x") as trace,
     ):
         for step in range(count):
+            observed_at = time.monotonic()
             rgb = publish(backend.frame())
             if hasattr(backend, "inspect"):
                 backend.inspect(rgb, None, step)
@@ -95,7 +101,12 @@ def run_policy(folder, plan, backend):
             )
             response = predict(folder, rgb, step, cfg["response_timeout_s"])
             action = np.asarray(response["action"], dtype=float)
-            command = joint_command(backend, action, cfg, open_jaw, closed_jaw)
+            if "station_budget" in settings:
+                if time.monotonic() - observed_at >= settings["station_budget"]["max_observation_age_s"]:
+                    raise ValueError("Station-budget observation expired before simulated dispatch.")
+                clipped_steps += int(np.linalg.norm(action[:3]) > cfg["max_translation_m"]
+                                     or np.linalg.norm(action[3:6]) > cfg["max_rotation_rad"])
+            command = joint_command(backend, action, cfg, open_jaw, closed_jaw, station="station_budget" in settings)
             before = backend.tcp()
             evidence = {}
             if window is not None:
@@ -132,6 +143,8 @@ def run_policy(folder, plan, backend):
                 "mean_inference_ms": latency / (step + 1),
                 "task_success": None,
             }
+            if "station_budget" in settings:
+                metrics["cartesian_clipped_steps"] = clipped_steps
             if window is not None:
                 metrics.update(window.metrics())
                 if step + 1 < count:

@@ -21,7 +21,10 @@ export type Entry = {
   inputs: Record<string, Tensor>;
   outputs: Record<string, Tensor>;
 };
+export type WheelSet = {digest: string; distribution: string; version: string; runtimes: string[]};
 export type Adapters = {
+  wheel_sets?: WheelSet[];
+  max_wheel_bytes?: number;
   entries: Entry[];
   can_edit: boolean;
   example: Json & { id: string; name: string };

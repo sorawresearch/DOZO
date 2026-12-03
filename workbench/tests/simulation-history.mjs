@@ -18,7 +18,7 @@ try {
   const frame = page.getByAltText("Selected run observation");
   const frameUrl = (id) => origin + "/api/runs/" + encodeURIComponent(id) + "/frame";
   const simulation = origin + "/workbench/#simulation", history = origin + "/workbench/#runs";
-  const setup = page.getByRole("heading", { name: "Experiment setup" });
+  const setup = page.getByRole("heading", { name: "Workspace tasks" });
   // The browser can deliver a second fragment before the application subscribes.
   // Trigger it at the first post-render layout write so the timing is deterministic.
   const opening = await browser.newPage();
@@ -34,7 +34,7 @@ try {
   });
   await opening.goto(history);
   await opening.waitForURL(simulation);
-  await opening.getByRole("heading", {name:"Experiment setup"}).waitFor();
+  await opening.getByRole("heading", {name:"Workspace tasks"}).waitFor();
   await opening.close();
   await page.goto(origin + "/api/sim/catalog");
   await page.evaluate((id) => {
@@ -111,6 +111,7 @@ try {
   }}));
   for (gpuReason of ["GPU busy · 1 compute processes. A simulation requires a free GPU.", "GPU status unavailable"]) {
     await phone.goto(simulation);
+    if (!await phone.locator("details[open] > #launch-title").count()) await phone.locator("#launch-title").click();
     await phone.locator(".page-header [role=status]").getByText("GPU not ready", {exact:true}).waitFor();
     await phone.getByText(gpuReason, {exact:true}).waitFor();
     const widths = await phone.locator("html").evaluate(html => [html.clientWidth, html.scrollWidth]);
@@ -132,6 +133,7 @@ try {
     json:{operator:true, run:{}, gpu:{ready:true, message:"GPU ready"}},
   }));
   await unconfigured.goto(simulation);
+  await unconfigured.locator("#launch-title").click();
   await unconfigured.getByText("No vision model configured", {exact:true}).waitFor();
   assert.ok(await unconfigured.getByRole("button", {name:"Start simulation"}).isDisabled());
   await unconfigured.close();
@@ -260,6 +262,7 @@ try {
   await page.goto(simulation);
   await page.waitForFunction((id) => document.querySelector('[role="combobox"][aria-label="Selected run"]')?.value === id, target);
   await frame.waitFor();
+  await page.locator("#launch-title").click();
   const engine = page.getByLabel("Simulator", { exact: true });
   const task = page.getByLabel("Experimental task", { exact: true });
   await choose(engine, "mujoco");
@@ -267,6 +270,13 @@ try {
   const method = page.getByLabel("Method", { exact: true });
   const model = page.getByLabel("Model", { exact: true });
   await choose(method, "open-jaw");
+  await page.getByLabel("Example template name").fill("Workspace control");
+  await page.getByLabel("Template seed").fill("27");
+  await page.getByRole("button",{name:"Save example template"}).click();
+  await page.getByText("Example template saved.",{exact:true}).waitFor();
+  await page.getByLabel("Saved task template").selectOption({label:"Workspace control"});
+  await page.getByRole("button",{name:"Open saved example"}).click();
+  assert.equal(await page.getByLabel("Template seed").inputValue(),"27");
   await choose(model, "fixture-alternate-vision");
   assert.deepEqual(
     (await choices(task)).map((item) => item.value),
@@ -383,6 +393,7 @@ try {
     });
   });
   await page.goto(simulation);
+  await page.locator("#launch-title").click();
   await setup.waitFor();
   await choose(engine, "mujoco");
   await choose(task, "yellow_cube_grasp");

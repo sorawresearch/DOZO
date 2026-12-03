@@ -43,6 +43,24 @@ class MeasuredReferenceTest(unittest.TestCase):
     def derive(self, parent, annotation="cube_top_face_center", *, calibration=None, revision=1):
         return measured_reference(self.store, parent, annotation, revision, calibration or self.calib)
 
+    def test_independent_observation_checks_xy_without_refitting(self):
+        import base64
+        from io import BytesIO
+        from PIL import Image
+        from dozo.scenes.world_reference import check_position
+        parent = self.family()
+        child, _ = self.derive(parent)
+        with self.assertRaisesRegex(ValueError, "separately captured"):
+            check_position(self.store, child, parent)
+        raw = BytesIO()
+        Image.new("RGB", (3, 2), "blue").save(raw, format="PNG")
+        held = self.family(rgb_png=base64.b64encode(raw.getvalue()).decode(), captured_at="2026-11-27T12:34:56Z")
+        good = check_position(self.store, child, held)
+        self.assertTrue(good["passed"])
+        self.assertAlmostEqual(good["xy_error_m"], 0)
+        self.assertFalse(check_position(self.store, parent, held)["passed"])
+        self.store.bind(child["id"], "position_check", good, child["revision"])
+
     def test_depth_changes_xy_only_supported_height_and_original_pins_survive_retry(self):
         parent = self.family()
         self.assertEqual(parent["grounding"]["status"], "surface_mismatch")
@@ -166,11 +184,11 @@ class MeasuredReferenceTest(unittest.TestCase):
         handler = SimpleNamespace(server=SimpleNamespace(launch_root=self.root, accounts=SimpleNamespace(transaction=lambda **_: db)),
                                   resource_scope=scope, command="POST", operator_request=lambda _: True,
                                   json_reply=lambda status, value:(status,value))
-        def post(body=None):
+        def post(body=None, action="measured-reference"):
             raw = json.dumps(body or dict(annotation="cube_top_face_center", expected_revision=1)).encode()
             handler.rfile = io.BytesIO(raw)
             handler.headers = {"Content-Length":str(len(raw)), "X-Dozo-Config":self.scenes.revision()}
-            return serve_scenes(handler, "/api/scenes/worlds/"+parent["id"]+"/measured-reference", writing=True)
+            return serve_scenes(handler, "/api/scenes/worlds/"+parent["id"]+"/"+action, writing=True)
         self.assertEqual(post()[0], 400)
         self.assertEqual(post({"target_xyz":[.3,0,0]})[0], 400)
         rec["status"] = "accepted"
@@ -189,6 +207,28 @@ class MeasuredReferenceTest(unittest.TestCase):
         self.assertIn(result["scene"]["id"], allowed)
         self.assertEqual(catalog.record.call_count, 1)
         self.assertEqual(WorldStore(self.root, "lab-a").get(result["family"]["id"]), result["family"])
+
+        from dozo.hardware.deployment.station_protocol import report, latest
+        cfg = dict(schema="dozo.physical.ros_station.v1", commissioned=True, device_id="right",
+                   camera_id="rgbd", camera_serial=serial, calibration_id=self.calib["id"])
+        legacy = dict(report(cfg, 1), max_handover_version=1, supported_handover_versions=[1])
+        def upload(protocol, revision):
+            return post({"protocol": protocol, "revision": revision}, "station-protocol")
+        scope.admin = False
+        self.assertEqual(upload(legacy, 1)[0], 403)
+        scope.admin = True
+        self.assertEqual(upload(dict(legacy, camera_serial="wrong"), 1)[0], 400)
+        self.assertIsNone(latest(self.store.get(parent["id"]), "right"))
+        code, row = upload(legacy, 1)
+        self.assertEqual(code, 200, row)
+        self.assertEqual(latest(row, "right")["max_handover_version"], 1)
+        self.assertEqual(upload(legacy, 1), (200, row))
+        modern = report(cfg, 3)
+        code, row = upload(modern, row["revision"])
+        self.assertEqual(code, 200, row)
+        self.assertEqual(latest(row, "right"), modern)
+        self.assertEqual(row["events"][-1]["receipt"]["operator"], "tester")
+        self.assertEqual(upload(dict(legacy, reported_at=2), row["revision"])[0], 409)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Register and test an inference adapter
 
-DOZO's integration registry runs one numerical sample on the research host. Use it to check a model's exported weights or your algorithm's numerical behavior before connecting it to a training, simulation or physical execution path. The registered manifest records input and output semantics, runtime release, creator, creation time and a SHA-256 digest. [Runnable manifest](../configs/integrations/cartesian-gain.json)
+Workspace registrations support offline vector inference and compatible MuJoCo scene tasks. Editors register each controller and scorer independently, then choose the two versions in Scene Studio. The registered manifest records input and output semantics, runtime release, creator, creation time and a SHA-256 digest. [Runnable manifest](../configs/integrations/cartesian-gain.json)
 
 ## Register a first version
 
@@ -104,7 +104,35 @@ All routes start at `/api/integrations/adapters`. Mutations use the session cook
 | POST `/{id}/{version}/archive` or `/restore` | Supply `{}`. Archived versions retain their metadata and parameters. Restore them to run inference again. |
 | POST `/{id}/{version}/delete` | Administrators confirm an archived version with `{"digest":"<full manifest SHA-256>"}`. |
 
-Training recipes and simulated rollouts have separate dataset, action, resource and execution contracts. To connect an adapter to these workflows, validate the relevant observation stream, action ordering, control frequency, unit conversions, coordinate transforms and task evaluation criteria in the corresponding connector. [Recipe registry](../dozo/training/recipes.py) · [Simulation modules](../dozo/simulation)
+## Compose a MuJoCo task in a workspace
+
+1. Under **Integrations → Registered adapters → Register adapter**, register **Affine base-joint servo** and **TCP height score** separately. Both run using the installed NumPy runtime. Edit the ID, name and parameters to register your own variants. An empty workspace starts with no registrations. [Controller manifest](../configs/integrations/servo-affine.json) · [Scorer manifest](../configs/integrations/tcp-height-score.json)
+2. In **Simulation → Scene editor**, place a RoArm-M3 and save the scene. Under **Scene simulation**, choose **MuJoCo → Adapters**, the controlled robot and the two registered versions. For an object-position input, select a placed dynamic box.
+3. Set **Control intervals** (1–256) and **Passing score**. **Run simulation** executes this composition once. **Save as a workspace task template** pins it for future runs. Open or run a saved revision from **Simulation**. Read the terminal score in the run detail and download the physics report, plan and trace.
+
+The `mujoco-vector-v1` contract accepts one named finite float32 vector per adapter. The controller reads the state after native settling and again after each preceding interval. The scorer reads the state after the last interval. Each interval contains `physics_hz / fps` physics steps. Both adapters choose their input independently.
+
+| Tensor | Order | Units and frame |
+| --- | --- | --- |
+| Input `joints`, output `targets` | `link1, link2, link3, link4, link5, gripper_link` | Six radians, `robot_joint`. Controller output is an absolute joint target. |
+| Input `tcp` or `object` | `x, y, z` | Three metres, `world`. Selected robot TCP or selected dynamic box centre. |
+| Output `score` | `score` | One dimensionless scalar, unit `1`, frame `task`. The run passes when the score is at least the threshold. |
+
+For example, the affine controller drives the base towards 0.30 rad by closing half the remaining error each interval. The height scorer returns TCP world height divided by one metre. A threshold of 0.25 asks whether the terminal TCP reached 0.25 m. The trace records the controller observation, requested target, target clipped to native joint limits and resulting measured state for every interval.
+
+### Install an independent Python controller or scorer
+
+Open **Integrations → Registered adapters → Upload Python wheel** in the destination workspace. Choose a primary wheel with `dozo.inference.v1` entry points and any required dependency wheels. The worker resolves Python 3.12 Linux wheels offline against the pinned base NumPy installation. Build the [two-entry example](../examples/adapters/joint-task) with `python -m pip wheel --no-deps ./examples/adapters/joint-task`. Uploading its wheel with **Register included adapter manifests** selected registers the controller and scorer together. Each JSON manifest is packaged under a directory named `dozo_adapters`. An invalid manifest or a version conflict rolls back the whole upload.
+
+For a wheel without embedded manifests, open **Register adapter**, select the installed wheel under **Runtime source**, and supply a manifest naming one of its entry points. The list shows its distribution, version, entry points and digest. Each workspace owns its wheel sets. Editors can remove a set once its adapter registrations are removed. Re-uploading the same bytes against the same image is idempotent.
+
+The research host needs Docker. On first upload DOZO prepares a shared base image from the shipped recipe. Each installation pins the image ID, wheel filenames and SHA-256 digests. Retain that image and the installation database when moving historical experiments. Uploaded code runs as a non-root user in a disposable container with no host mounts or network. Controller and scorer workers start on first use, stay warm across consecutive samples, release their private environment on completion or inactivity, and cold-start from the same pins on next use. Existing site-installed registrations retain their original runtime.
+
+The site profile defaults to 16 MiB per wheel set (up to 32 files), 128 MiB and 32 installations per workspace, eight simultaneous workers, 512 MiB per worker, a 60 s startup deadline, a 10 s call deadline and a 20 s idle timeout. Adjust these values for the host. List installations with authenticated `GET /api/integrations/adapters/wheels`. To install, POST `files` (primary first, each with basename `name` and base64 `data`) and boolean `register_manifests` to that route using the adapter action. Manual registration accepts `{manifest, wheel_digest}` at the adapter base route. [Wheel profile](../configs/project/workspace-wheels.json)
+
+Workspace editors can then register either example or their own compatible manifest. With the **Bounded base-joint servo** and **Terminal base-joint accuracy** examples, try 48 intervals and threshold 0.8. The score is `1 − abs(measured_base_rad − goal_rad) / scale_rad`. [Controller manifest](../configs/integrations/joint-servo.json) · [Scorer manifest](../configs/integrations/joint-accuracy.json)
+
+Authenticated `GET /api/integrations/adapters?view=scene` returns selectable versions in the active workspace. For `POST /api/scenes/runs`, use `mode: "adapter"`, `engine: "mujoco"`, a saved `scene_id`, placed `robot_id` and `adapter_pair`. The pair takes `controller` and `scorer` references (each with `id`, `version` and `digest`), `steps`, `pass_at` and, for an object input, `object_id`. A saved template and the run plan retain the exact manifests and runtime releases. A newer registration leaves the original task pinned. Restore an archived version and install its original runtime to run it again. Completed evidence remains readable in its workspace.
 
 ## Run a custom three-dimensional algorithm
 

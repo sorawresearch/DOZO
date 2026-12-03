@@ -8,13 +8,18 @@ import time
 import traceback
 from PIL import Image
 
-from dozo.scenes.policy_ipc import await_file
+from dozo.scenes.policy_ipc import await_file, notifications, notify
 from dozo.training import vla_runs
 from dozo.robot_learning.deployment.policy import load_policy
 
 
 def serve(folder, checkpoint, expected, instruction, steps, timeout, width, height):
     mailbox = folder / "policy-exchange"
+    with notifications(mailbox):
+        _serve(mailbox, checkpoint, expected, instruction, steps, timeout, width, height)
+
+
+def _serve(mailbox, checkpoint, expected, instruction, steps, timeout, width, height):
     try:
         # Existing admitted jobs retain access if the operator archives the model.
         # Permanent deletion is protected by the persistent scene-run dependency.
@@ -22,7 +27,7 @@ def serve(folder, checkpoint, expected, instruction, steps, timeout, width, heig
         decide = load_policy(vla_runs.snapshot(checkpoint, job), checkpoint)
         for step in range(steps):
             frame = mailbox / f"{step}.png"
-            await_file(frame, timeout)
+            await_file(frame, timeout, hint=mailbox / "frames.ready")
             with (
                 os.fdopen(os.open(frame, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream,
                 Image.open(stream) as image,
@@ -50,10 +55,12 @@ def serve(folder, checkpoint, expected, instruction, steps, timeout, width, heig
                     rgb_sha256=vla_runs.file_digest(frame),
                 ),
             )
+            notify(mailbox / "replies.ready")
     except Exception as exc:
         vla_runs.write(
             mailbox / "error.json", {"error": "Policy inference failed: " + str(exc)}
         )
+        notify(mailbox / "replies.ready")
         traceback.print_exc()
         raise
 
