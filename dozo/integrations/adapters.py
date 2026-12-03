@@ -184,8 +184,8 @@ def runtime_catalog():
     ]
 
 
-def validated(manifest, expected_release=None):
-    cfg, runtimes = profile()
+def manifest_contract(manifest):
+    cfg, _ = profile()
     keys(
         manifest,
         ("schema_version", "id", "version", "name", "kind", "adapter", "inputs", "outputs", "parameters"),
@@ -203,6 +203,16 @@ def validated(manifest, expected_release=None):
         raise ValueError("Enter a name and choose algorithm or model.")
     if not identifier(manifest["adapter"]) or not isinstance(manifest["parameters"], dict):
         raise ValueError("Select a registered runtime and supply a parameters object.")
+    # Check all custom parameter values, including floats parsed from an exponent such as 1e999.
+    json.dumps(manifest["parameters"], allow_nan=False)
+    _, inputs = tensor_spec(manifest["inputs"], cfg, "Input")
+    _, outputs = tensor_spec(manifest["outputs"], cfg, "Output")
+    return inputs, outputs
+
+
+def validated(manifest, expected_release=None):
+    inputs, outputs = manifest_contract(manifest)
+    cfg, runtimes = profile()
     runtime = runtimes.get(manifest["adapter"])
     if not runtime:
         if expected_release is not None:
@@ -212,10 +222,6 @@ def validated(manifest, expected_release=None):
         raise RuntimeUnavailable("The installed runtime version differs from the registered version.")
     if runtime.implementation is None:
         raise RuntimeUnavailable("Install the pinned, reviewed inference plugin on the research host.")
-    # Check all custom parameter values, including floats parsed from an exponent such as 1e999.
-    json.dumps(manifest["parameters"], allow_nan=False)
-    _, inputs = tensor_spec(manifest["inputs"], cfg, "Input")
-    _, outputs = tensor_spec(manifest["outputs"], cfg, "Output")
     validate_io = getattr(runtime.implementation, "validate_io", None)
     if callable(validate_io):
         validate_io(manifest["inputs"], manifest["outputs"])

@@ -56,7 +56,7 @@ def stage(root, target, station=False):
                        and Path(directory, name) != root / "dozo/assistant/runtime"]
         for name in files:
             source = Path(directory) / name
-            if source.suffix == ".py":
+            if source.suffix == ".py" or source == root / "dozo/integrations/WheelRuntime.Dockerfile":
                 copy(source, python_root / source.relative_to(root))
 
     learning = root / "dozo/robot_learning"
