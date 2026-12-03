@@ -1,6 +1,7 @@
 """On the Jetson, write one consistent monitor observation to stdout as a tar file."""
 
 import argparse
+import fcntl
 import io
 import json
 import os
@@ -24,10 +25,21 @@ def versions():
     return [(s.st_ino, s.st_mtime_ns, s.st_size) for s in stats]
 
 
+# Also runs from stdin over SSH, independently of the HTTP preview process.
+try:
+    lease = (root / "snapshot.lease").open("rb")
+except FileNotFoundError:
+    lease = None  # Previous releases publish the cloud continuously.
+if lease is not None:
+    fcntl.flock(lease, fcntl.LOCK_SH)
 for attempt in range(40):
-    before = versions()
-    data = {name: (root / name).read_bytes() for name in names}
-    data["monitor-status.json"] = (root / "monitor-status.json").read_bytes()
+    try:
+        before = versions()
+        data = {name: (root / name).read_bytes() for name in names}
+        data["monitor-status.json"] = (root / "monitor-status.json").read_bytes()
+    except FileNotFoundError:
+        time.sleep(0.07)
+        continue
     now = time.time()
     times = [version[1] / 1e9 for version in before]
     status = json.loads(data["monitor-status.json"])
@@ -43,6 +55,9 @@ for attempt in range(40):
     time.sleep(0.07)
 else:
     sys.exit("No fresh matched RGB-D observation and monitor status")
+
+if lease is not None:
+    lease.close()
 
 data["capture.json"] = json.dumps(
     {"cloud_published_unix_s": times[-1], "snapshot_unix_s": now}

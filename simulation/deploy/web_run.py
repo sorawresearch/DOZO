@@ -46,6 +46,8 @@ def execute(preset, run_id):
         report.update(task=task, method=method["label"], method_id=method["id"],
                       requested_model=plan["requested_model"], catalog_revision=plan["catalog_revision"],
                       launch_digest=digest(plan))
+        if "template_revision" in plan:
+            report["template_revision"] = plan["template_revision"]
         env["DOZO_ROOT"] = str(ROOT)
         config = logs / (run_id + ".config.json")
         save(config, plan["protocol"])

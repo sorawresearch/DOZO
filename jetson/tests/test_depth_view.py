@@ -5,13 +5,14 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from depth_view import camera_image, native_frame
+from depth_view import camera_image, native_frame, request_product
 
 
 class DepthViewTest(unittest.TestCase):
@@ -52,3 +53,40 @@ class DepthViewTest(unittest.TestCase):
             camera_image(stale, root, "sample")
             stale.send_error.assert_called_once()
             self.assertFalse(stale.wfile.getvalue())
+
+    def test_shared_exposure_is_encoded_once_and_invalidated_on_rename(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "rgb.jpg"
+            Image.new("RGB", (32, 32), "red").save(path)
+            original = Image.Image.save
+            def request(method):
+                handler = Mock(wfile=io.BytesIO(), command=method)
+                camera_image(handler, root, "rgb")
+                handler.send_response.assert_called_once_with(200)
+                return handler.wfile.getvalue()
+            with patch.object(Image.Image, "save", autospec=True, side_effect=original) as save:
+                with ThreadPoolExecutor(8) as pool:
+                    bodies = list(pool.map(request, ["GET", "HEAD"] * 4))
+                self.assertEqual(save.call_count, 1)
+                self.assertEqual(len(set(bodies)), 2)
+                self.assertEqual(bodies[1], b"")
+                with (root / "next.jpg").open("wb") as stream:
+                    original(Image.new("RGB", (32, 32), "green"), stream, format="JPEG")
+                (root / "next.jpg").replace(path)
+                self.assertNotEqual(request("GET"), bodies[0])
+                self.assertEqual(save.call_count, 2)
+                os.utime(path, (1, 1))
+                stale = Mock(wfile=io.BytesIO(), command="GET")
+                camera_image(stale, root, "rgb")
+                stale.send_error.assert_called_once()
+                self.assertEqual(save.call_count, 2)
+
+    def test_request_only_renews_the_selected_product(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            request_product(root, "cloud", root / "cloud.ply")
+            self.assertEqual([p.name for p in root.iterdir()], ["cloud.request"])
+            stamp = (root / "cloud.request").stat().st_mtime_ns
+            request_product(root, "cloud", root / "cloud.ply")
+            self.assertEqual((root / "cloud.request").stat().st_mtime_ns, stamp)

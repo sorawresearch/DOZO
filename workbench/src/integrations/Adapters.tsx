@@ -1,3 +1,4 @@
+import { WorkspaceWheels } from "./WorkspaceWheels";
 import { useState } from "react";
 import { ActionDialog, Field } from "../access/ActionDialog";
 import { errorText } from "../access/api";
@@ -271,6 +272,8 @@ export function AdapterList({
           </button>
         )}
       </div>
+      {data && data.max_wheel_bytes !== undefined && <WorkspaceWheels items={data.wheel_sets ?? []}
+        editable={mayEdit} limit={data.max_wheel_bytes} refresh={refresh} />}
       {(error || delayed) && <Banner tone="warn">{data ? "Showing the last verified adapter data." : error}</Banner>}
       {data && !filtered.length ? (
         <EmptyState icon="branch" title="No matching adapters">
@@ -313,7 +316,9 @@ export function AdapterList({
           icon="branch"
           close={() => setRegister(false)}
           submit={async (f) => {
-            await change(adaptersPath, JSON.parse(String(f.get("manifest"))));
+            const manifest=JSON.parse(String(f.get("manifest")));
+            const wheel=f.get("wheel");
+            await change(adaptersPath, wheel ? {manifest,wheel_digest:wheel} : manifest);
             refresh();
           }}
         >
@@ -339,6 +344,13 @@ export function AdapterList({
               </Select>
             </Field>
           )}
+          {!!data.wheel_sets?.length && <Field label="Runtime source">
+            <select name="wheel" defaultValue="">
+              <option value="">Site runtime</option>
+              {data.wheel_sets.map(w=><option key={w.digest} value={w.digest}>
+                {w.distribution} {w.version} · {w.runtimes.join(", ")} · {w.digest.slice(0,12)}
+              </option>)}
+            </select></Field>}
           <Field label="Adapter manifest (JSON)">
             <textarea
               name="manifest"

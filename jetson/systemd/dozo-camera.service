@@ -6,6 +6,8 @@ After=network-online.target
 Environment=DOZO_ROOT=/opt/dozo/current
 Type=simple
 User=dozo
+RuntimeDirectory=dozo-workbench
+RuntimeDirectoryMode=0700
 WorkingDirectory=/opt/dozo/current
 ExecStart=/opt/dozo/current/bin/camera-live
 Restart=on-failure

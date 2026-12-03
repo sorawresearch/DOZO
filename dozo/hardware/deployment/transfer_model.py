@@ -2,7 +2,6 @@
 import argparse
 import base64
 from contextlib import ExitStack, contextmanager, redirect_stdout
-import fcntl
 import hashlib
 from io import BytesIO
 import os
@@ -15,16 +14,30 @@ import time
 from dozo.hardware.deployment.transfer import MessageReader, check_package, profile, output
 from dozo.core.paths import PACKAGE_ROOT
 from dozo.scenes.worlds import WorldStore
-from dozo.training import vla_runs
+from dozo.training import gpu_devices, numerical_cuda, vla_runs
+
+
+def check_live_evidence(family, pkg):
+    from dozo.hardware.deployment.transfer import check_current_measurement
+    from dozo.hardware.deployment.station_protocol import current
+    check_current_measurement(family, pkg)
+    current(family, pkg)
 
 
 def active_package(root, selector):
-    if set(selector) != {"family_id", "workspace", "package_sha256"}:
+    if not isinstance(selector, dict) or "receiver_versions" not in selector:
+        raise ValueError("The connected station did not report a handover protocol. Upgrade the station receiver to v2.")
+    if set(selector) != {"family_id", "workspace", "package_sha256", "receiver_versions"}:
         raise ValueError("Identify one registered transfer package.")
     family = WorldStore(root, selector["workspace"]).get(selector["family_id"])
     pkg = next((entry["receipt"] for entry in family["events"] if entry["event"] == "handover" and
                 entry["receipt"]["package_sha256"] == selector["package_sha256"]), None)
     check_package(pkg)
+    check_live_evidence(family, pkg)
+    versions = selector["receiver_versions"]
+    if (not isinstance(versions, list) or any(type(v) is not int for v in versions)
+            or versions != pkg["station_protocol"]["supported_handover_versions"]):
+        raise ValueError("The connected station receiver differs from the pinned protocol report.")
     if pkg["limits"] != profile():
         raise ValueError("Review this handover again under the current physical limits.")
     return pkg
@@ -65,7 +78,10 @@ def session(root, inp, out, renew):
     accounts = Accounts(root)
     catalog = ResourceCatalog(root, accounts)
 
+    worlds = WorldStore(root, pkg["workspace"])
+
     def active():
+        check_live_evidence(worlds.get(pkg["family_id"]), pkg)
         arm, camera = hardware_pair(accounts, pkg["device_id"], pkg["capture_device_id"])
         if arm["observation"] != pkg["device_binding"]:
             raise ValueError("The physical arm was rebound.")
@@ -85,8 +101,6 @@ def session(root, inp, out, renew):
     folder = vla_runs.run_path(root, pkg["checkpoint_id"])
     renew()
     with ExitStack() as locks:
-        lease = locks.enter_context((root / "logs/simulation-gpu.lock").open("a"))
-        fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
         card = locks.enter_context(vla_guard(folder))
         if card.get("trashed") or card.get("purged"):
             raise ValueError("Restore the selected checkpoint before executing a handover.")
@@ -97,6 +111,12 @@ def session(root, inp, out, renew):
         spec = model["robot_policy"]
         if pkg.get("robot_policy", spec if spec["id"] == "openvla" else None) != spec:
             raise ValueError("The physical handover policy differs from the registered checkpoint.")
+        _, index = numerical_cuda.runtime()
+        cards = gpu_devices.allocation(gpu_devices.inventory(refresh=True), [index], index, distributed=False)
+        uid = cards[0]["uuid"]
+        locks.enter_context(gpu_devices.reservation(root, [uid]))
+        # This one-session SSH process sets the CUDA mask before importing the native model.
+        os.environ["CUDA_VISIBLE_DEVICES"] = uid
         decide = load_policy({"robot_policy": spec}, folder, physical=True)
         output(out, {"ready": True, "package_sha256": pkg["package_sha256"]}, time.monotonic() + timeout)
         limit = pkg["limits"]["max_frame_bytes"]

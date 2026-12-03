@@ -120,6 +120,23 @@ try {
     "roarm-m3-1",
   );
   assert.equal(await button("Run simulation").isEnabled(), true);
+  await simulation.getByRole("group", {name:"Run type"}).getByRole("button",{name:"Preview", exact:true}).click();
+  await simulation.getByText("Save as a workspace task template",{exact:true}).click();
+  await simulation.getByLabel("Template name",{exact:true}).fill("Parcel position");
+  await simulation.getByLabel("Evaluate final position").selectOption("cube-1");
+  await simulation.getByLabel("Minimum (m)").fill("0.01");
+  await simulation.getByLabel("Maximum (m)").fill("0.25");
+  const save = page.waitForResponse(r => r.url().endsWith("/api/scenes/templates") && r.request().method()==="POST");
+  await simulation.getByRole("button",{name:"Save template",exact:true}).click();
+  assert.equal((await save).status(),201);
+  const library = await browser.newPage();
+  await library.goto(origin + "/workbench/#simulation");
+  await library.getByLabel("Saved task template").selectOption("Parcel position");
+  await library.getByRole("link",{name:"Open saved composition"}).click();
+  await library.waitForFunction(() => document.querySelector('input[maxlength="80"]')?.value === "Parcel position");
+  assert.equal(await library.getByLabel("Evaluate final position").inputValue(),"cube-1");
+  assert.equal(await library.getByLabel("Maximum (m)").inputValue(),"0.25");
+  await library.close();
   // A stale editor retains the draft; saving a copy preserves both versions.
   const second = await browser.newPage({viewport:{width:1440, height:920}});
   const latestUrl = new URL(link);

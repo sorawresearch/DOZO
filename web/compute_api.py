@@ -36,6 +36,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from auth_routes import session_token
 from json_request import request_body
+from resource_catalog import ResourceCatalog
 from dozo.compute import agent
 from dozo.compute.registry import EDITABLE, LOCAL, PLACED, Conflict, Registry, save_settings
 from dozo.core.paths import CONFIG_DIR, PACKAGE_ROOT
@@ -81,7 +82,7 @@ def registry(server):
                         if time.time() - accounted >= 60:
                             accounted = time.time()
                             try:
-                                reg.account(jobs(server.launch_root, reg.config))
+                                account_jobs(reg, server.launch_root)
                             except Exception:  # The next minute accounts what this one missed.
                                 pass
                     time.sleep(reg.config["heartbeat_s"])
@@ -114,7 +115,16 @@ def _recent(ts, hours):
     return ts is not None and time.time() - ts < hours * 3600
 
 
-def jobs(root, config):
+def account_jobs(reg, root):
+    """Commit native numerical claims and their event cursor together with the other queues."""
+    from dozo.training.queue import TrainingQueue
+    config = reg.config
+    before = reg.numerical_cursor()
+    attempts, cursor = TrainingQueue(root).usage_attempts(before, time.time() - config["usage_retention_days"] * 86400)
+    reg.account(jobs(root, config, numerical=attempts), numerical_cursor=(before, cursor))
+
+
+def jobs(root, config, *, numerical=None):
     """Every queue's active and recent jobs, each with where it runs and what it asked for."""
     root, out, hours = Path(root), [], config["recent_jobs_h"]
     try:
@@ -154,19 +164,21 @@ def jobs(root, config):
                 continue
             indices = item.get("gpu_indices") or ([item["gpu_index"]] if item.get("gpu_index") is not None else [])
             out.append({"id": item["id"], "source": "vla", "kind": "Benchmark" if item.get("kind") == "benchmark" else "Training",
-                        "title": item.get("label") or item["id"], "workspace": item.get("workspace"), "owner": item.get("owner"),
+                        "title": item.get("label") or item["id"], "_parent": item.get("parent_id") if item.get("kind") == "benchmark" else None,
+                        "workspace": None, "owner": None,
                         "state": "running" if item["state"] in vla_runs.ACTIVE else item["state"], "created_at": item.get("created_at"),
                         "started_at": item.get("started_at"), "finished_at": item.get("updated_at") if item["state"] not in vla_runs.ACTIVE else None,
                         "progress": None, "requests": {"gpus": max(1, len(indices)), "note": None}, "machine": LOCAL,
-                        "gpu_index": indices[0] if indices else None, "href": f"?view=runs&job={item['id']}#training"})
+                        "gpu_indices": indices, "gpu_index": indices[0] if indices else None, "href": f"?view=runs&job={item['id']}#training"})
     try:
         from dozo.training.queue import TrainingQueue
-        for row in TrainingQueue(root).jobs(limit=50):
-            if row["state"] not in ("queued", "running") and not _recent(row.get("updated_at"), hours):
-                continue
+        if numerical is None:
+            numerical = TrainingQueue(root).compute_jobs(time.time() - hours * 3600)
+        for row in numerical:
             out.append({"id": row["id"], "source": "training", "kind": "Training", "title": f'Train {row.get("recipe") or "model"} · {row["epochs"]} epochs',
-                        "workspace": None, "owner": None, "state": row["state"], "created_at": row["created_at"], "started_at": None,
-                        "finished_at": row.get("updated_at") if row["state"] not in ("queued", "running") else None,
+                        "workspace": None, "owner": None, "state": row["state"], "created_at": row["created_at"], "started_at": row.get("meter_start"),
+                        "_meter_id": row.get("meter_id"),
+                        "finished_at": row.get("stop", row.get("updated_at")) if row["state"] not in ("queued", "running") else None,
                         "progress": {"stage": "Epoch", "done": row.get("epoch") or 0, "total": row["epochs"]} if row["state"] == "running" else None,
                         "requests": {"gpus": 0 if row.get("compute_device") == "CPU" else 1, "note": row.get("compute_device")}, "machine": LOCAL,
                         "gpu_index": row.get("gpu_index"), "href": f"?view=runs&job={row['id']}#training"})
@@ -184,8 +196,22 @@ def jobs(root, config):
                         "requests": {"gpus": 1, "note": "exclusive GPU lease"}, "machine": LOCAL, "gpu_index": None, "href": "#runs"})
     except (OSError, ValueError, KeyError, ImportError):
         pass
+    native = [(j, "run" if j["source"] == "simulation" else j["source"])
+              for j in out if j["source"] in ("training", "vla", "simulation") and j.get("id")]
+    if native:
+        keys = {(kind, j["id"]) for j, kind in native}
+        keys.update(("vla", j["_parent"]) for j, _ in native if j.get("_parent"))
+        grants = ResourceCatalog(root).job_grants(keys)
+        for j, kind in native:
+            grant = grants.get((kind, j["id"])) or {}
+            parent_id = j.pop("_parent", None)
+            parent = grants.get(("vla", parent_id)) or {}
+            j.update(workspace=grant.get("workspace"), owner=grant.get("owner"),
+                     _restricted=bool(grant.get("archived") or j["kind"] == "Benchmark" and
+                                      (not parent_id or parent.get("archived") or
+                                       parent.get("workspace") != grant.get("workspace"))))
     order = {"running": 0, "starting": 0, "queued": 1}
-    out.sort(key=lambda j: (order.get(j["state"], 2), -(j.get("created_at") or 0)))
+    out.sort(key=lambda j: (order.get(j["state"], 2), -(j.get("created_at") or 0), j["source"], j.get("id") or ""))
     position = 0
     for j in out:
         if j["state"] == "queued":
@@ -210,21 +236,27 @@ def in_night_window(config, now=None):
     return start <= hour < end if start < end else hour >= start or hour < end
 
 
-def candidates(server, workspace, needs_gpu, job_rows=None, gpu_memory_gb=None, now=None):
-    """Every registered machine, with whether a study run of this workspace can be placed on it now and why not.
-
-    `available` allows choosing the machine by name; `auto` also allows "any free machine". A machine kept
-    for manual use takes runs only when chosen by name. GPU memory is what the fullest-free GPU has left after
-    the machine's per-GPU reserve.
-    """
+def placement_snapshot(server, job_rows=None):
+    """One request's machine rules, samples and occupancy. Actual placement always takes a fresh snapshot."""
     reg = registry(server)
     hold, config = reg.hold()["on"], reg.config
     rows = job_rows if job_rows is not None else jobs(server.launch_root, config)
     active = Counter(j["machine"] for j in rows if j["state"] in ("queued", "running", "starting"))
+    machine_rows = [(m, reg.latest(m["id"])) for m in reg.machines()]
+    return hold, config, active, machine_rows
+
+
+def candidates(server, workspace, needs_gpu, job_rows=None, gpu_memory_gb=None, now=None):
+    return placement_candidates(placement_snapshot(server, job_rows), workspace, needs_gpu, gpu_memory_gb, now)
+
+
+def placement_candidates(snapshot, workspace, needs_gpu, gpu_memory_gb=None, now=None):
+    """Named and automatic placement eligibility for a study in this workspace."""
+    hold, config, active, machine_rows = snapshot
     window = config["night_window"]
     out = []
-    for m in reg.machines():
-        sample, rules = reg.latest(m["id"]), m["rules"]
+    for m, sample in machine_rows:
+        rules = m["rules"]
         gpus = (sample or {}).get("gpus") or []
         status = _status(sample, config, m["paused"])
         reserve = rules["keep_free_gb"] * 2**30
@@ -281,7 +313,7 @@ def bundle(root, module):
     """
     from dozo.robot_learning.evaluation import study_runs
     top = module.split(".")[0]
-    revision = study_runs.code_revision()
+    revision = study_runs.code_revision(module)
     key = (top, revision["revision"]) if revision and not revision["dirty"] else None
     cache = Path(root) / "var/dozo/compute/code"
     if key in _bundles and (cache / f"{_bundles[key]['sha256']}.tar.gz").is_file():
@@ -326,25 +358,42 @@ def bundle(root, module):
 
 def redact(rows, actor):
     """Another workspace's job shows its kind, state and the resources it holds, not its name or owner."""
-    if actor.get("admin"):
-        return rows
-    mine = actor.get("workspace")
-    return [j if j.get("workspace") in (None, mine) else {**j, "title": "Job in another workspace", "owner": None, "id": None, "href": None, "workspace": "other"}
-            for j in rows]
+    projected = []
+    for job in rows:
+        workspace = job.get("workspace")
+        visible = (bool(actor.get("admin")) or workspace == actor.get("workspace")) if workspace else (
+            actor.get("admin") and actor.get("workspace") == "legacy")
+        if visible and not job.get("_restricted") and job.get("id"):
+            projected.append({k: v for k, v in job.items() if not k.startswith("_")})
+        else:
+            projected.append({**{k: job.get(k) for k in ("kind", "source", "state", "machine", "gpu_index")},
+                              "title": "Job in another workspace", "workspace": "other", "owner": None, "id": None,
+                              "href": None, "progress": None, "created_at": None, "started_at": None, "finished_at": None,
+                              "requests": {"gpus": job["requests"]["gpus"], "note": None}})
+    return projected
 
 
-def attach_processes(machine_rows, job_rows):
-    """Name the local GPU processes that belong to a known job, by the run ID in their command line."""
+def attach_processes(machine_rows, job_rows, admin=False):
+    """Project each process into this response without modifying shared telemetry."""
     ids = [j["id"] for j in job_rows if j["state"] in ("running", "starting") and j.get("id")]
-    for m in machine_rows:
-        if m["id"] != LOCAL or not m["sample"]:
+    for machine in machine_rows:
+        sample = machine["sample"]
+        if not sample:
             continue
-        for p in m["sample"]["processes"]:
-            try:
-                cmd = Path(f"/proc/{p['pid']}/cmdline").read_bytes().decode(errors="replace")
-            except OSError:
-                continue
-            p["job"] = next((i for i in ids if i in cmd), None)
+        processes = []
+        for process in sample["processes"]:
+            job = None
+            if machine["id"] == LOCAL and ids:
+                try:
+                    cmd = Path(f"/proc/{process['pid']}/cmdline").read_bytes().decode(errors="replace")
+                    job = next((i for i in ids if i in cmd), None)
+                except OSError:
+                    pass
+            p = {**process, "job": job}
+            if not admin and job is None:
+                p.update(label=None, name=None)
+            processes.append(p)
+        machine["sample"] = {**sample, "processes": processes}
 
 
 USAGE_DAYS = (7, 14, 30)
@@ -362,15 +411,18 @@ def usage_report(reg, days, workspace=None, now=None):
     bounds = [time.mktime(d.timetuple()) for d in dates] + [now]
     names = {LOCAL: "Simulation Computer", **{m["id"]: m["name"] for m in reg.machines()}}
     cells, sampled, busy, idle = {}, 0.0, 0.0, 0.0
-    for r in reg.usage(bounds[0], workspace):
+    legacy = 0
+    for r in reg.usage(bounds[0], workspace, until=now):
+        held_s = (min(r["end"], now) - max(r["start"], bounds[0])) * r["gpus"]
+        legacy += int(r["legacy_record"] and r["sampled_s"] < held_s)
         for i in range(days):
             overlap = min(r["end"], bounds[i + 1]) - max(r["start"], bounds[i])
             if overlap > 0:
                 key = (i, r["workspace"] or "", r["machine"])
                 cells[key] = cells.get(key, 0) + overlap * r["gpus"] / 3600
-        span = r["end"] - r["start"]
-        share = max(0, min(r["end"], now) - max(r["start"], bounds[0])) / span if span > 0 else 0
-        sampled, busy, idle = sampled + r["sampled_s"] * share, busy + r["busy_s"] * share, idle + r["idle_s"] * share
+        sampled += r["sampled_s"]
+        busy += r["busy_s"]
+        idle += r["idle_s"]
     total, by_machine = Counter(), Counter()
     for (_, ws, m), h in cells.items():
         total[ws, m] += h
@@ -383,7 +435,7 @@ def usage_report(reg, days, workspace=None, now=None):
                       "hours": {ws: round(sum(h for (i, w, _), h in cells.items() if i == n and w == ws), 2) for ws in workspaces}}
                      for n, d in enumerate(dates)],
             "cells": [{"workspace": ws, "machine": m, "hours": round(h, 2)} for (ws, m), h in sorted(total.items())],
-            "total_hours": round(sum(by_machine.values()), 2), "sampled_hours": round(sampled / 3600, 2),
+            "total_hours": round(sum(by_machine.values()), 2), "sampled_hours": round(sampled / 3600, 2), "legacy_unverified_jobs": legacy,
             "busy_percent": round(100 * busy / sampled, 1) if sampled else None, "idle_hours": round(idle / 3600, 2),
             "daily": [{"date": dates[i].isoformat(), "workspace": ws, "machine": m, "machine_name": names.get(m, m), "hours": round(h, 3)}
                       for (i, ws, m), h in sorted(cells.items())]}
@@ -411,16 +463,18 @@ def _principal(h):
 def serve(h, path, actor):
     reg = registry(h.server)
     try:
-        current = _principal(h)
+        current = actor if h.command in ("GET", "HEAD") else _principal(h)
+        if not current.get("workspace") and not current.get("admin"):
+            raise PermissionError("Sign in with a workspace to see compute.")
         if current["user"] != actor["user"]:
             raise PermissionError("Sign in again.")
         admin = bool(current.get("admin"))
         if path == "/api/compute/state" and h.command in ("GET", "HEAD"):
             rows, config = machines(reg, admin), reg.config
-            job_rows = jobs(h.server.launch_root, config)
-            attach_processes(rows, job_rows)
+            job_rows = redact(jobs(h.server.launch_root, config), current)
+            attach_processes(rows, job_rows, admin)
             authority, moment = gateway_ca(h.server.launch_root), time.localtime()
-            return h.json_reply(200, {"machines": rows, "jobs": redact(job_rows, current), "can_manage": admin, "now": time.time(), "hold": reg.hold(),
+            return h.json_reply(200, {"machines": rows, "jobs": job_rows, "can_manage": admin, "now": time.time(), "hold": reg.hold(),
                                       "clock": {"weekday": moment.tm_wday, "hour": moment.tm_hour, "minute": moment.tm_min},
                                       "ca_fingerprint": authority["fingerprint"] if authority else None,
                                       "config": {**{k: config[k] for k in ("heartbeat_s", "offline_after_s", "join_code_ttl_s", "kinds", "accepts",
@@ -432,7 +486,6 @@ def serve(h, path, actor):
             days = query.get("days", ["14"])[0]
             if days not in [str(d) for d in USAGE_DAYS]:
                 raise ValueError("Show 7, 14 or 30 days of usage.")
-            reg.account(jobs(h.server.launch_root, reg.config))
             report = usage_report(reg, int(days), None if admin else current["workspace"])
             if query.get("format") == ["csv"]:
                 data = _csv(report)
@@ -490,7 +543,9 @@ def serve(h, path, actor):
             elif action == "remove":
                 if set(body) != {"action", "id", "confirmation"}:
                     raise ValueError("Send the machine and its ID as confirmation.")
+                from dozo.robot_learning.evaluation import study_runs
                 reg.remove(body["id"], body["confirmation"])
+                study_runs.remote_removed(h.server.launch_root, body["id"])
                 result = {}
             else:
                 raise ValueError("Unknown compute action.")
@@ -600,28 +655,39 @@ def _serve_job(h, reg, path):
                 return h.json_reply(405, {"error": "Use PUT."})
             length = int(h.headers.get("Content-Length", "-1"))
             study_runs.remote_file(root, machine, run, name, h.rfile, length, h.headers.get("X-Content-SHA256"), reg.config["max_upload_bytes"])
-            return h.json_reply(201, {"name": name})
+            return h.json_reply(201, {"name": name, "sha256": h.headers.get("X-Content-SHA256"), "size": length})
         if h.command != "POST":
             return h.json_reply(405, {"error": "Use POST."})
         body = request_body(h, 2 << 20)
         if action == "start":
-            spec = study_runs.remote_start(root, machine, run)
+            spec = study_runs.remote_start(root, machine, run, body.get("claim"))
             try:
-                spec["code"] = bundle(root, spec["module"])
+                sha = spec.pop("pinned_bundle")
+                expected = spec.pop("admitted_code") or {}
+                if not sha:
+                    candidate = bundle(root, spec["module"])
+                    if expected.get("source") in ("checkout-runtime", "installed-runtime"):
+                        observed = study_runs.code_revision(spec["module"]) or {}
+                        if observed.get("revision") != expected["revision"]:
+                            raise ValueError("The recipe sources changed after this run was admitted.")
+                    sha = study_runs.remote_code(root, machine, run, candidate["sha256"])
+                path = Path(root) / "var/dozo/compute/code" / f"{sha}.tar.gz"
+                spec["code"] = {"sha256": sha, "size": path.stat().st_size}
             except Exception as exc:  # Without code the run cannot start; say why on the run.
                 study_runs.remote_finish(root, machine, run, None, problem=f"The code bundle could not be built: {exc}")
                 raise ValueError(f"The code bundle could not be built: {exc}") from exc
             return h.json_reply(200, spec)
         if action == "report":
-            if set(body) - {"progress", "log"}:
+            if set(body) - {"progress", "log", "log_offset", "log_b64"}:
                 raise ValueError("Send progress and log output.")
-            return h.json_reply(200, study_runs.remote_report(root, machine, run, body.get("progress"), body.get("log")))
+            return h.json_reply(200, study_runs.remote_report(root, machine, run, body.get("progress"), body.get("log"), body.get("log_offset"), body.get("log_b64")))
         problem = body.get("problem")
-        if set(body) - {"exit_code", "stopped", "problem"} or body.get("stopped") not in (None, "cancelled", "timeout") \
+        if set(body) - {"exit_code", "stopped", "problem", "artifacts", "runtime"} or body.get("stopped") not in (None, "cancelled", "timeout") \
                 or problem is not None and (not isinstance(problem, str) or len(problem) > 300):
             raise ValueError("Send the exit code, stopped when the gateway asked the run to stop, and a short problem when the agent failed.")
-        job = study_runs.remote_finish(root, machine, run, body.get("exit_code"), body.get("stopped"), problem or None)
-        return h.json_reply(200, {"state": job["state"], "reason": job["reason"], "message": job.get("message")})
+        job = study_runs.remote_finish(root, machine, run, body.get("exit_code"), body.get("stopped"), problem or None, body.get("artifacts"), body.get("runtime"))
+        return h.json_reply(200, {"state": job["state"], "reason": job["reason"], "message": job.get("message"),
+                                  "delivery_receipt": job["remote"].get("delivery_receipt")})
     except (KeyError, FileNotFoundError):
         return h.json_reply(404, {"error": "Unknown run or file for this machine."})
     except (ConfigChanged, IntegrityError) as error:

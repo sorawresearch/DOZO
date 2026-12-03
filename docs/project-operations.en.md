@@ -25,6 +25,15 @@ python3 scripts/deploy_project.py simulation --deploy
 
 To inspect the target before deployment, use `--preflight`. The manual staging and recovery procedure follows below. In a development checkout, run `make test` and `make check` to exercise the offline suites and repository checks.
 
+A new research host defaults to all four optional components. For a gateway that schedules remote jobs, select `core` during preflight and deployment. A new core installation runs the HTTPS gateway and CPU training service. Both the builder and a new host still need the standard workbench build and core research dependencies.
+
+```bash
+python3 scripts/deploy_project.py simulation --preflight --research-components core
+python3 scripts/deploy_project.py simulation --deploy --research-components core
+```
+
+Use `full` or a comma-separated selection of `studio` (MuJoCo and the Studio listener), `usd` (OpenUSD and OpenCV), `assistant` (Node worker) and `astra` (pinned world tools). Each explicit selection replaces the previous set. Omitting the option retains the deployed selection. Older installations default to full. For example, `--research-components studio,usd` enables those two components. An upgrade retains existing environments, data and account settings. The candidate installs and probes the selected runtimes before exchanging the release. A failed check restores the previous service set. **Settings → Devices & access** shows the published selection.
+
 A research deployment normally requires an idle GPU. If another project is running independent Python GPU jobs, identify its physical directory explicitly. Run the same command with `--deploy` after reviewing `gpu_processes.exempt`, `gpu_processes.blocking` and `pending_work`. Each exempt PID must have its working directory and Python entry script inside that project. An ambiguous process, DOZO service, job or held DOZO lease still blocks publication. The deployment leaves external jobs running.
 
 ```bash
@@ -46,6 +55,8 @@ python3 scripts/deploy_project.py simulation --stage-only --preserve-owners
 ```
 
 Staging verifies files and returns a private temporary directory on the research host plus an `activate_on_host` command. The active service continues serving while that upload runs. For the short maintenance window, drain accepted jobs, confirm no other experiment writers, and stop the active research viewer, training supervisor and MuJoCo Studio units. Record which units were active so you restart exactly those units afterward. On a mixed-owner installation, run `sudo -v` in the same research-host terminal as activation. The installer uses sudo for filesystem copies and cleanup. Dependency installation and account provisioning run as the service user.
+
+The Studio service holds only its loopback listener until the first connection. It loads the native viewer for that session, advances replay while browsers watch the state stream, and reclaims the renderer after 60 seconds without viewers. A later connection on the same tunnel wakes it again. The release check deliberately opens the real Studio page once.
 
 Create a protected backup on the research host. The following example uses the scripts in the uploaded overlay. Set `stage` to the unique directory printed during staging. The create operation prints a SHA-256 of the manifest. Retain it separately from the backup, which contains account and private key material.
 
@@ -76,3 +87,5 @@ The [recovery regression](../tests/test_research_recovery.py) exercises these ap
 ## Migrate an earlier source layout
 
 Preflight, publication and backup check for installations that stored experiment runs beneath a source checkout. A partial migration can leave those runs on disk even after the old Python package and release receipt have been removed. If this check stops the operation, keep the original installation intact. Stop its writers and use the backup tool from that installed release. Restore to a separate directory and verify its manifest. Copy each native run into the new installation’s `var/runs/`, preserving run IDs, nested directories and bytes. Retain the sealed backup and original receipts. Verify replay hashes, account access, dataset paths and checkpoint bindings on the migrated copy before switching services. Historical configuration or records containing absolute paths may need an explicit site-specific mapping.
+
+To audit older installations, run `python3 scripts/check_publications.py --root /path/to/install` from your checkout. It lists active dataset and job grants whose native object is missing, together with pending or failed publications; it changes no records. Current failed publications are recorded in the administrator audit log.

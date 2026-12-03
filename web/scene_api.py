@@ -7,6 +7,9 @@ from subprocess import TimeoutExpired
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
+from dozo.core.workspace_settings import WorkspaceSettings
+from dozo.core.research_config import ConfigChanged
+from dozo.data.integrity import IntegrityError
 from dozo.scenes.library import FileConflict
 from dozo.scenes import SceneStore
 from dozo.scenes.assets import material_url, validate_identity
@@ -98,6 +101,51 @@ def serve_scenes(handler, path, writing=False):
             store.check_revision(revision)
             body = read_body(handler, store.limits['request_bytes'])
             dependencies(handler, path, body)
+        template_detail = re.fullmatch(BASE + r"/templates/([0-9a-f]{64})", path)
+        if (template_detail and not writing) or path == BASE + '/templates' or (writing and path == BASE + '/runs' and 'template_revision' in body):
+            from dozo.scenes.templates import compose
+            scope = getattr(handler, "resource_scope", None)
+            versions = WorkspaceSettings(handler.server.launch_root, scope.workspace if scope else "legacy")
+            if template_detail:
+                try:
+                    saved = versions.get("simulation", template_detail[1])
+                except KeyError:
+                    return handler.json_reply(404, {"error": "Unknown workspace template."})
+                if "example" in saved:
+                    return handler.json_reply(200, {"example": saved["example"]})
+                dependencies(handler, BASE + "/runs", saved["inputs"])
+                return handler.json_reply(200, {"inputs": saved["inputs"], "goal": saved["goal"]})
+            if path.endswith("/templates"):
+                if not writing:
+                    return handler.json_reply(200, {"templates": versions.heads("simulation")})
+                if set(body) == {"name", "expected", "example", "catalog_revision"}:
+                    from simulation_catalog import compose_example, get_catalog
+                    if body["catalog_revision"] != get_catalog()["revision"]:
+                        raise ConfigChanged("The example catalog changed. Review the available choices.")
+                    value = compose_example(body["example"])
+                    revision = versions.save("simulation", body["name"], value, body["expected"])
+                    return handler.json_reply(201, {"revision": revision})
+                if set(body) != {"name", "expected", "inputs", "goal"} or not isinstance(body["inputs"], dict):
+                    raise ValueError("Supply a template name, previous revision, run inputs and optional position goal.")
+                dependencies(handler, BASE + "/runs", body["inputs"])
+                value = compose(handler.server.launch_root, body["inputs"], body["goal"], workspace=versions.workspace)
+                revision = versions.save("simulation", body["name"], value, body["expected"])
+                return handler.json_reply(201, {"revision": revision})
+            if body.keys() - {"template_revision", "request_id"}:
+                raise ValueError("A saved template already binds the complete scene run.")
+            revision = body["template_revision"]
+            if not isinstance(revision, str) or not re.fullmatch("[0-9a-f]{64}", revision):
+                raise ValueError("Choose a saved template revision.")
+            try:
+                saved = versions.get("simulation", revision)
+            except KeyError:
+                return handler.json_reply(404, {"error": "Unknown workspace template."})
+            if "example" in saved:
+                raise ValueError("Launch a built-in example through the Simulation launcher.")
+            body = {**saved["inputs"], **{k:v for k,v in body.items() if k == "request_id"}}
+            dependencies(handler, BASE + "/runs", body)
+            from scene_run_api import serve_scene_runs
+            return serve_scene_runs(handler, path, writing=True, body=body, template=(revision, saved))
         if path == BASE + '/runs' or path.startswith(BASE + '/runs/'):
             from scene_run_api import serve_scene_runs
             return serve_scene_runs(handler, path, writing=writing, body=body)
@@ -197,7 +245,7 @@ def serve_scenes(handler, path, writing=False):
         return handler.json_reply(404, {"error":"Resource unavailable in the selected workspace."})
     except PreviewAbandoned:
         return
-    except FileConflict as exc:
+    except (FileConflict, ConfigChanged, IntegrityError) as exc:
         return handler.json_reply(409, {'error': str(exc)})
     except CatalogChanged as exc:
         return handler.json_reply(428, {'error': str(exc)})

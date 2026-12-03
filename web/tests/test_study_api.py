@@ -1,5 +1,6 @@
 """Exercise the HTTP ownership boundary of registered study runs as a viewer, an editor and another workspace."""
 import copy
+import fcntl
 import hashlib
 import json
 import os
@@ -172,6 +173,11 @@ class StudyApiTests(unittest.TestCase):
         self.assertNotIn("coin-lab", [s["id"] for s in self.request(self.alice, BASE + "/catalog").body["studies"]])
         self.assertEqual(self.request(self.alice, BASE + "/runs", {"study_id": "coin-lab", "phase": "pilot"}).status, 404)
         self.request(self.alice, BASE + "/runs/" + run.body["id"] + "/cancel", {})
+        # The cancellation is asynchronous. Wait for the supervisor's final writes before deleting its root.
+        folder = study_runs.run_folder(self.root, run.body["id"])
+        with (folder / "worker.lock").open() as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+        self.assertEqual(self.finished(run.body["id"])["state"], "cancelled")
 
     def test_module_check_imports_and_reads_the_entry_point(self):
         good = self.request(self.alice, BASE + "/registry", {"action": "check", "module": "fixture_study_coin_flip"}).body

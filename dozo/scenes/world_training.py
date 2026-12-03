@@ -24,8 +24,8 @@ def pin_recordings(root, workspace, rows, target):
             source_dir = Path(tmp)
             source = vla_runs.pin_scene_recording(root, row["run_id"], source_dir)
             if (source["scene_id"] != expected or source["task_id"] != family["task_id"]
-                    or any(s["scene_id"] == expected or s["run_id"] == row["run_id"] for s in sources)):
-                raise ValueError("Each recording must belong to a different chosen world with the same task.")
+                    or any(s["run_id"] == row["run_id"] for s in sources)):
+                raise ValueError("Select distinct recordings bound to the chosen world and task.")
             folder = root / "var/dozo/scenes/runs" / row["run_id"]
             plan = vla_runs.read(folder / "plan.json")
             job = vla_runs.read(folder / "job.json")

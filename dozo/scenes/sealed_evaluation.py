@@ -26,7 +26,10 @@ def validate(root, family, plan):
     if plan["mode"] != "policy" or plan["world_binding"]["family_id"] != family["id"]:
         raise ValueError("Select a world-bound policy trial to reserve an evaluation.")
     model = plan["checkpoint"]
-    if any(event["event"] in {"evaluation_reserved", "evaluation"} and event["receipt"]["world_id"] == world
+    from .evaluation_matrix import blocked_pairs
+    if "matrix_cell" not in plan and (world, model["digest"]) in blocked_pairs(family):
+        raise WorldConflict("Select the preregistered matrix cell for this world and checkpoint.")
+    if "matrix_cell" not in plan and any(event["event"] in {"evaluation_reserved", "evaluation", "development_started"} and event["receipt"]["world_id"] == world
            and event["receipt"]["checkpoint_digest"] == model["digest"] for event in family["events"]):
         raise WorldConflict("This world already has an evaluation or reservation for this checkpoint.")
     sources = model["source"].get("sources", [model["source"]])
@@ -46,4 +49,6 @@ def reserve(store, family, plan, job):
                                          "engine", "plan_digest")}
     receipt.update(run_id=job["id"], world_id=plan["world_binding"]["world_id"],
                    layout_sha256=plan["sealed_evaluation"]["layout_sha256"])
+    if "matrix_cell" in plan:
+        receipt["matrix_cell"] = plan["matrix_cell"]
     store.bind(family["id"], "evaluation_reserved", receipt, family["revision"])

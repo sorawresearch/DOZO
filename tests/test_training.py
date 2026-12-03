@@ -26,6 +26,23 @@ from dozo.training.worker import run_once
 from numerical_gpu_fixture import gpu_double
 
 
+def _supervise_with_long_fallback(root, ready):
+    from dozo.training import worker
+    original = worker._file_event_wait
+    def explicitly_wait(path, handles):
+        native = original(path, handles)
+        def long_wait(interval):
+            ready.touch()
+            native(30)
+        return long_wait
+    with patch.object(worker, "_file_event_wait", explicitly_wait):
+        worker.supervise(TrainingQueue(root), 2)
+
+
+def _submit_from_gateway(root, version, receipt):
+    receipt.write_text(TrainingQueue(root).enqueue(version, epochs=1)["id"])
+
+
 class TrainingTests(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
@@ -46,6 +63,49 @@ class TrainingTests(unittest.TestCase):
             (folder/"trajectory.jsonl").write_text("".join(json.dumps(x)+"\n" for x in readings))
             sources.append((row, folder))
         return self.store.create("unit", sources)["id"]
+
+    def test_workspace_defaults_replay_and_one_run_override(self):
+        from dozo.core.workspace_settings import WorkspaceSettings
+        versions = WorkspaceSettings(self.root, "alpha")
+        first = versions.save("training", "defaults", {"default_epochs":2,"default_learning_rate":0.04}, None)
+        version = self.version(2)
+        def enqueue(key, **options):
+            return self.queue.enqueue(version, request_scope=("alpha","alice"), request_id=key, **options)
+        original = enqueue("one", learning_rate=0.02)
+        self.assertEqual((original["epochs"], original["learning_rate"]), (2, 0.02))
+        self.assertEqual(original["launch_settings"]["overrides"], {"learning_rate":0.02})
+        versions.save("training", "defaults", {"default_epochs":3}, first)
+        self.assertEqual(enqueue("one", learning_rate=0.02)["id"], original["id"])
+        with self.assertRaisesRegex(ValueError, "different training configuration"):
+            enqueue("one", learning_rate=0.03)
+        repeated = enqueue("two", workspace_revision=first, learning_rate=0.02)
+        for job in (original, repeated):
+            self.assertTrue(run_once(self.queue, "cpu"))
+            self.assertEqual(self.queue.get(job["id"])["state"], "completed")
+        def measurements(job):
+            return [{k:v for k,v in row.items() if k != "recorded_at"} for row in self.queue.metrics(job["id"])]
+        self.assertEqual(measurements(original), measurements(repeated))
+        self.assertEqual(enqueue("three")["epochs"], 3)
+
+    def test_pre_workspace_request_keeps_site_defaults_after_upgrade(self):
+        from dozo.core.workspace_settings import WorkspaceSettings
+        version = self.version()
+        submitted = self.queue.enqueue(version,request_scope=("alpha","alice"),request_id="before-upgrade")
+        with self.queue._db(write=True) as db:
+            db.execute("UPDATE jobs SET launch_settings=NULL WHERE id=?", (submitted["id"],))
+        WorkspaceSettings(self.root,"alpha").save("training","defaults",{"default_epochs":2},None)
+        replay = self.queue.enqueue(version,request_scope=("alpha","alice"),request_id="before-upgrade")
+        self.assertEqual(replay["id"], submitted["id"])
+        self.assertEqual(replay["epochs"], self.queue.config.training.default_epochs)
+
+    def test_cpu_zero_keep_warm_retires_after_job(self):
+        from dozo.core.node_policy import read_policy, save_policy
+        from dozo.training import worker
+        save_policy(self.root, read_policy(self.root)["revision"], {"cpu_keep_warm_s":0,"studio_idle_s":2})
+        job = self.queue.enqueue(self.version(), epochs=1)
+        with patch.object(worker, "shutdown_requested", return_value=lambda:False):
+            worker.consume(self.root, self.queue.config.revision, "retire")
+        self.assertEqual(self.queue.get(job["id"])["state"], "completed")
 
     @gpu_double()
     def test_measured_training_holdout_and_parent_weights(self):
@@ -111,7 +171,7 @@ class TrainingTests(unittest.TestCase):
         with (self.root/"dummy-lease").open("w") as lease, patch.object(worker.subprocess, "Popen") as child_process:
             child_process.return_value.__enter__.return_value.poll.return_value = 0
             child_process.return_value.__enter__.return_value.returncode = 0
-            worker.run_cuda_claim(self.queue, "local", args[2], lease, None)
+            worker.run_cuda_claim(self.queue, "local", args[2], (lease.fileno(),), None)
             self.assertEqual(child_process.call_args.kwargs["env"]["CUDA_VISIBLE_DEVICES"], "GPU-fixture-2")
 
     def test_legacy_jobs_get_one_observed_snapshot(self):
@@ -389,7 +449,7 @@ class TrainingTests(unittest.TestCase):
             self.assertEqual(store.detail(job["id"])["history"][-1]["epoch"], 1)
             self.assertIsNone(store.get(job["id"])["config_revision"])
         with closing(sqlite3.connect(self.queue.path)) as db, db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 7)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], TrainingQueue.schema_version)
 
     def test_interrupted_training_releases_lease_for_immediate_restart(self):
         job = self.queue.enqueue(self.version(), epochs=3)
@@ -423,6 +483,126 @@ class TrainingTests(unittest.TestCase):
             if proc.poll() is None:
                 os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait(timeout=3)
+
+    def test_notifications_follow_commit_and_skip_failed_or_duplicate_writes(self):
+        from dozo.training import worker
+        version = self.version()
+        states = []
+        # An independent connection sees the committed state when the hint is sent.
+        def observed():
+            with self.queue._db() as db:
+                states.append(tuple(r[0] for r in db.execute("SELECT state FROM jobs")))
+        with patch.object(self.queue, "_signal_demand", side_effect=observed):
+            job = self.queue.enqueue(version, request_id="one", epochs=1)
+            self.queue.enqueue(version, request_id="one", epochs=1)
+            def rollback(_):
+                raise RuntimeError("caller rejected publication")
+            with self.assertRaises(RuntimeError):
+                self.queue.enqueue(version, on_create=rollback)
+            self.queue.cancel(job["id"])
+            self.queue.retry(job["id"])
+            self.queue.claim("local-owner")
+            self.queue.disconnect("local-owner")
+        self.assertEqual(states, [("queued",)] * 3)
+        with (patch.object(worker, "_file_event_wait", side_effect=OSError("listener unavailable")),
+              patch.object(worker.time, "sleep") as sleep, worker.demand_wait(self.queue.lock_path) as wait):
+            wait(0.25)
+            sleep.assert_called_once_with(0.25)
+
+    def test_two_gateway_processes_wake_a_parked_supervisor_before_its_fallback(self):
+        from contextlib import ExitStack
+        import multiprocessing
+        import stat
+        from dozo.training import worker
+        try:
+            with ExitStack() as handles:
+                if worker._file_event_wait(self.queue.lock_path, handles) is time.sleep:
+                    self.skipTest("Native filesystem events unavailable")
+        except (OSError, AttributeError):
+            self.skipTest("Native filesystem events unavailable")
+        ctx = multiprocessing.get_context("spawn")
+        version = self.version()
+        ready = self.root / "supervisor-waiting"
+        supervisor = ctx.Process(target=_supervise_with_long_fallback, args=(self.root, ready))
+        supervisor.start()
+        writers = []
+        try:
+            end = time.monotonic() + 10
+            while not ready.exists() and time.monotonic() < end:
+                time.sleep(.02)
+            self.assertTrue(ready.is_file())
+            receipts = [self.root / f"receipt-{i}" for i in range(2)]
+            for receipt in receipts:
+                process = ctx.Process(target=_submit_from_gateway, args=(self.root, version, receipt))
+                process.start()
+                writers.append(process)
+            for process in writers:
+                process.join(10)
+                self.assertEqual(process.exitcode, 0)
+            ids = [p.read_text() for p in receipts]
+            end = time.monotonic() + 8
+            while time.monotonic() < end and not all(self.queue.get(i)["state"] == "completed" for i in ids):
+                time.sleep(.02)
+            self.assertEqual([self.queue.get(i)["state"] for i in ids], ["completed", "completed"])
+            self.assertTrue(all(stat.S_ISREG(p.lstat().st_mode) for p in self.queue.path.parent.iterdir() if not p.is_dir()))
+        finally:
+            for process in writers:
+                if process.is_alive():
+                    process.terminate()
+                    process.join(5)
+            supervisor.terminate()
+            os.utime(self.queue.lock_path)
+            supervisor.join(5)
+            if supervisor.is_alive():
+                supervisor.kill()
+                supervisor.join(5)
+
+    def test_adjacent_jobs_reuse_cpu_pid_then_reclaim_it_and_restart(self):
+        version = self.version()
+        proc = subprocess.Popen([sys.executable, "-m", "dozo.training.worker",
+                                 "--workers", "1", "--root", str(self.root)])
+        def wait_for(predicate):
+            deadline = time.monotonic() + 10
+            while not predicate() and time.monotonic() < deadline:
+                time.sleep(.03)
+            self.assertTrue(predicate())
+        def parked():
+            return [row["pid"] for row in self.queue.health()["workers"]] == [proc.pid]
+        def submit(notify):
+            with patch.object(self.queue, "_signal_demand", notify):
+                job = self.queue.enqueue(version, epochs=1)
+            wait_for(lambda: self.queue.get(job["id"])["state"] == "completed")
+            worker, = self.queue.health()["workers"]
+            self.assertIsNone(worker["job_id"])
+            self.assertNotEqual(worker["pid"], proc.pid)
+            return worker["pid"]
+        try:
+            wait_for(parked)
+            first = submit(self.queue._signal_demand)
+            time.sleep(.15)
+            self.assertEqual(submit(self.queue._signal_demand), first)
+            wait_for(parked)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(first, 0)
+            # A fresh child must still start when a legacy writer omits the native hint.
+            self.assertNotEqual(submit(lambda: None), first)
+        finally:
+            proc.terminate()
+            proc.wait(timeout=8)
+
+    def test_empty_executor_probe_is_read_only_and_busy_gpu_still_backs_off(self):
+        from unittest.mock import Mock
+        from dozo.training import worker
+        with patch.object(self.queue, "_db", wraps=self.queue._db) as connection:
+            self.assertEqual(worker._run_one(self.queue, "parked"), "empty")
+            self.assertTrue(all(not call.kwargs.get("write") for call in connection.call_args_list))
+        with (patch.object(worker, "TrainingQueue", return_value=self.queue),
+              patch.object(worker, "shutdown_requested", return_value=lambda: False),
+              patch.object(worker, "_run_one", side_effect=["completed_cpu", "busy"]),
+              patch.object(worker, "_file_event_wait", return_value=Mock(side_effect=AssertionError("waited for busy GPU"))),
+              self.assertRaises(SystemExit) as backoff):
+            worker.consume(self.root, self.queue.config.revision, "parked")
+        self.assertEqual(backoff.exception.code, os.EX_TEMPFAIL)
 
     def test_worker_service_stops_after_two_processes_heartbeat(self):
         self.check_worker_shutdown(whole_group=False)

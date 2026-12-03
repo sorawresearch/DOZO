@@ -15,6 +15,10 @@ from dozo.data import DatasetStore
 from dozo.data.integrity import IntegrityError
 
 
+def _create_frozen(root, rows):
+    return DatasetStore(root).create("Race", rows, workspace="lab")["id"]
+
+
 class DatasetStoreTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -57,6 +61,85 @@ class DatasetStoreTests(unittest.TestCase):
             _, rows = DatasetStore(self.root).episodes(pinned["id"], summaries_only=True)
             self.assertEqual([r["facts_loaded"] for r in rows], [True, False])
             self.assertEqual(opened.call_count, 1)
+
+    def test_reuse_numeric_projection_rechecks_native_result_and_workspace(self):
+        from dozo.data import trajectory
+        source, folder = self.source("A")
+        with patch.object(trajectory, "capture", wraps=trajectory.capture) as project:
+            first = self.store.create("Study", [(source, folder)], workspace="lab")
+            self.store.save_annotation(first["id"], "A", {"outcome": "success"}, "labeled", None)
+            self.assertEqual(first["id"], DatasetStore(self.root).create("Study", [(source, folder)], workspace="lab")["id"])
+            self.assertEqual(project.call_count, 1)
+            # Current result and run metadata are captured even when the projection is identical.
+            result = folder / "result.json"
+            result.write_text('{"status":"succeeded","model":"new"}')
+            source["method"] = "new procedure"
+            updated = self.store.create("Study", [(source, folder)], workspace="lab", labels_from=first["id"])
+            self.assertEqual(project.call_count, 1)
+            self.assertEqual(updated["sources"][0]["model"], "new")
+            self.assertEqual(updated["sources"][0]["method"], "new procedure")
+            self.assertEqual(self.store.annotations(updated["id"]), [])
+            self.assertEqual(first["sources"][0]["channel_sha256"], updated["sources"][0]["channel_sha256"])
+            source["result_sha256"] = "0" * 64
+            with self.assertRaisesRegex(ValueError, "result differs"):
+                self.store.create("Study", [(source, folder)], workspace="lab")
+            del source["result_sha256"]
+            self.store.create("Study", [(source, folder)], workspace="other")
+            self.assertEqual(project.call_count, 2)
+            # A genuinely changed legacy recording, with no trusted native manifest, gets projected anew.
+            trajectory_file = folder / "trajectory.jsonl"
+            trajectory_file.write_bytes(trajectory_file.read_bytes().replace(b'"lift_mm": 0', b'"lift_mm": 9'))
+            self.store.create("Study", [(source, folder)], workspace="lab")
+            self.assertEqual(project.call_count, 3)
+            source.update(recording_sha256="recorded", trajectory_sha256=first["sources"][0]["sha256"])
+            with self.assertRaisesRegex(ValueError, "trajectory differs"):
+                self.store.create("Study", [(source, folder)], workspace="lab")
+            self.assertTrue(self.store.verify(first["id"])["ok"])
+
+    def test_native_source_and_result_share_a_directory_snapshot(self):
+        from dozo.data import trajectory, trajectory_projection
+        from dozo.data.native import snapshot_result
+        for reuse in (False, True):
+            source, folder = self.source("source-" + str(reuse))
+            other, replacement = self.source("replacement-" + str(reuse), offset=50)
+            (replacement / "result.json").write_text('{"status":"different-folder"}')
+            if reuse:
+                self.store.create("Preload", [(source, folder)])
+            def rotate(*args, **kwargs):
+                folder.rename(folder.with_suffix(".finished"))
+                replacement.rename(folder)
+                return snapshot_result(*args, **kwargs)
+            module = trajectory_projection if reuse else trajectory
+            with patch.object(module, "snapshot_result", side_effect=rotate):
+                frozen = self.store.create("Capture", [(source, folder)])
+            self.assertEqual(frozen["sources"][0]["outcome"], "grasp_failed")
+            self.assertTrue(self.store.verify(frozen["id"])["ok"])
+
+    def test_projection_migration_recovery_and_process_race(self):
+        from concurrent.futures import ProcessPoolExecutor
+        import multiprocessing
+        from dozo.data import trajectory
+        rows = [self.source("A"), self.source("B", offset=4)]
+        with ProcessPoolExecutor(2, mp_context=multiprocessing.get_context("spawn")) as workers:
+            futures = [workers.submit(_create_frozen, self.root, rows) for _ in range(2)]
+            first, second = [f.result() for f in futures]
+        self.assertEqual(first, second)
+        frozen = self.store.get(first)
+        with closing(self.store._connect()) as db, db:
+            db.execute("DROP TABLE trajectory_projections")
+        with patch.object(trajectory, "capture", wraps=trajectory.capture) as project:
+            self.assertEqual(_create_frozen(self.root, rows), first)
+            self.assertEqual(project.call_count, 2)
+            with closing(self.store._connect()) as db, db:
+                db.execute("UPDATE trajectory_projections SET seal='damaged'")
+            self.assertEqual(_create_frozen(self.root, rows), first)
+            self.assertEqual(project.call_count, 4)
+            (self.store.objects / frozen["sources"][0]["channel_sha256"]).unlink()
+            self.assertEqual(_create_frozen(self.root, rows), first)
+            self.assertEqual(project.call_count, 5)
+            self.assertTrue(self.store.verify(first)["ok"])
+            self.assertEqual(_create_frozen(self.root, rows), first)
+            self.assertEqual(project.call_count, 5)
 
     def test_verified_preview_seeks_only_to_the_requested_shard_blocks(self):
         from dozo.data import preview_pages

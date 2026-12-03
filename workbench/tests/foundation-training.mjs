@@ -143,7 +143,10 @@ export async function checkFoundationTraining(browser, { origin, profile, resear
     }), steps.fill("2")]);
     await start.click();
     await page.waitForURL(url => url.searchParams.get("job") === submittedId);
-    assert.deepEqual(starts, [{ kind: "foundation", recipe: "dual.pretrain", dataset_id: dataId, parameters: { steps: 2 }, gpu_indices: [0, 2], wall_time_s: 300 }]);
+    assert.equal(starts.length, 1);
+    const { request_id, ...request } = starts[0];
+    assert.match(request_id, /^[a-f0-9]{32}$/);
+    assert.deepEqual(request, { kind: "foundation", recipe: "dual.pretrain", dataset_id: dataId, parameters: { steps: 2 }, gpu_indices: [0, 2], wall_time_s: 300 });
     await page.reload();
     const inspector = page.getByRole("article", {name:"VLA run details"});
     await inspector.getByRole("button", {name: "Run details", exact:true}).waitFor();

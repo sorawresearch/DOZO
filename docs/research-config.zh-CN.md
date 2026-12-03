@@ -28,7 +28,7 @@
 | `training.default_epochs`、`max_epochs` | `12`、`500` | 新作业的默认更新轮数和最大可用轮数。 |
 | `training.default_learning_rate`、`finetune_learning_rate`、`max_learning_rate` | `0.03`、`0.01`、`1` | 从头训练和微调的默认学习率，以及允许的最大正学习率。 |
 | `training.workers` | `2` | 服务启动的进程数和同时运行的作业上限。单独启动工作进程时可指定更少的数量。 |
-| `training.heartbeat_seconds`、`lease_seconds`、`idle_seconds` | `4`、`30`、`0.25` | 心跳间隔、任务占用有效期和空队列轮询间隔。心跳和空闲间隔都应短于有效期。 |
+| `training.heartbeat_seconds`、`lease_seconds`、`idle_seconds` | `4`、`30`、`0.25` | 心跳间隔、任务占用有效期以及两次队列检查间的最长等待时间。本机提交可提前唤醒管理进程。心跳和空闲间隔都应短于有效期。 |
 | `training.shutdown_grace_seconds` | `4` | 所有子进程正常结束的总等待时间，应小于 systemd 服务停止超时。 |
 | `training.jobs_per_page`、`max_jobs_per_page` | `100`、`1000` | 作业列表默认返回的最近记录数和数量上限。 |
 | `loader.batch_size`、`max_batch_size` | `64`、`4096` | PyTorch 每个批次读取的默认样本数和上限。 |

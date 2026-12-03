@@ -11,18 +11,22 @@ import {
 import { SceneCheckpoint, PolicyResult } from "./SceneCheckpoint";
 import { GraspScore, OpenJawComparison } from "./SceneGraspScore";
 import { graspTask, sweepTask, type TransferTab } from "./worldTransfer";
+import { adapterForm, adapterInputs, SceneAdapterFields } from "./SceneAdapterFields";
+import { adaptersPath } from "../integrations/api";
 import { SceneTraining } from "./SceneTraining";
 import {
   experimentNames,
   liveRun,
   sceneApi,
   sceneRequest,
+  type AdapterChoice,
   type Asset,
   type Catalog,
   type Engine,
   type GraspMetrics,
   type SceneObject,
   type SceneRun,
+  type TaskTemplate,
 } from "./sceneApi";
 
 // Source: design/prototype/SceneSim.dc.html.
@@ -31,6 +35,7 @@ const runTypes = [
   ["demonstrate", "Demonstrations"],
   ["policy", "Policy test"],
   ["control", "Open-jaw"],
+  ["adapter", "Adapters"],
 ] as const;
 const engineNames: Record<Engine, string> = { isaac: "Isaac Sim", mujoco: "MuJoCo" };
 
@@ -62,9 +67,10 @@ export function SceneRuns({
     });
   const [taskId, setTask] = useState(() => new URLSearchParams(location.search).get("sceneTask") === graspTask ? graspTask : sweepTask);
   const [sealed, setSealed] = useState(false);
+  const [stationBudget, setStationBudget] = useState(false);
   const context = new URLSearchParams(location.search);
   const family = context.get("sceneFamily"), world = context.get("sceneWorld");
-  const familyBinding = family && world && context.get("sceneTask") === graspTask && context.get("scene") === sceneId
+  const familyBinding = family && world && [graspTask, sweepTask].includes(context.get("sceneTask") || "") && context.get("scene") === sceneId
     ? { family_id: family, world_id: world } : undefined;
   const usesFamily = Boolean(familyBinding);
   const [target, setTarget] = useState(context.get("sceneTarget") || "");
@@ -107,7 +113,19 @@ export function SceneRuns({
   const targets = objects.filter(o => o.asset_id === "cube");
   const activeTarget = targets.find(o => o.id === target)?.id ?? targets[0]?.id;
   // Without a robot only a physics preview runs. The open-jaw control needs a cube to grasp.
-  const currentMode = !robots.length ? "preview" : mode === "control" && !activeTarget ? "demonstrate" : mode;
+  const effectiveMode = !robots.length ? "preview" : mode === "control" && !activeTarget ? "demonstrate" : mode;
+  const engines = (["isaac", "mujoco"] as const).filter(e =>
+    objects.every(o => assets.find(a => a.id === o.asset_id)?.engines.includes(e)));
+  const activeEngine = engines.includes(engine) ? engine : engines[0];
+  const allowAdapters = activeEngine === "mujoco" && !usesFamily;
+  const currentMode = effectiveMode === "adapter" && !allowAdapters ? "preview" : effectiveMode;
+  const isAdapter = currentMode === "adapter";
+  const builtInTask = currentMode !== "preview" && !isAdapter;
+  const [form, setForm] = useState(() => adapterForm());
+  const registry = usePoll<{adapters: AdapterChoice[]}>(isAdapter ? adaptersPath + "?view=scene" : null, site.ui.catalog_poll_ms, revision);
+  const choices = registry.data?.adapters ?? [];
+  const boxes = objects.filter(o => assets.find(a => a.id === o.asset_id)?.kind === "box").map(o => o.id);
+  const pair = isAdapter ? adapterInputs(form, choices, boxes) : null;
   const activeTask = currentMode === "control" ? graspTask : taskId;
   const models = usePoll<Checkpoints>(
     currentMode === "policy" ? checkpointPath : null,
@@ -117,16 +135,10 @@ export function SceneRuns({
   const checkpoint = models.data?.checkpoints.find(
     (c) =>
       c.id === model &&
-      c.scene_policy?.compatible &&
+      c.scene_policy?.compatible && (!c.scene_policy.task_id || c.scene_policy.task_id === activeTask) &&
       !c.card.trashed &&
       !c.card.purged,
   );
-  const engines = (["isaac", "mujoco"] as const).filter((e) =>
-    objects.every((o) =>
-      assets.find((a) => a.id === o.asset_id)?.engines.includes(e),
-    ),
-  );
-  const activeEngine = engines.includes(engine) ? engine : engines[0];
   const activeRobot = robots.some((r) => r.id === robot)
     ? robot
     : robots[0]?.id;
@@ -141,7 +153,7 @@ export function SceneRuns({
   useEffect(() => {
     fail("");
   }, [sceneId, runId]);
-  const locked =
+  const launchLocked =
     archived ||
     !sceneId ||
     dirty ||
@@ -149,32 +161,69 @@ export function SceneRuns({
     !activeEngine ||
     !catalog.operator ||
     !list.data || Boolean(list.error) || list.delayed ||
-    hasActive || (currentMode !== "preview" && activeTask === graspTask && !activeTarget) ||
+    hasActive;
+  const locked = launchLocked || (isAdapter && (!pair || Boolean(registry.error) || registry.delayed)) ||
+    (builtInTask && activeTask === graspTask && !activeTarget) ||
     (currentMode === "policy" &&
       (!checkpoint || !activeRobot || Boolean(models.error) || models.delayed));
-  async function launch() {
-    if (locked) return;
+  const [templateName, nameTemplate] = useState("");
+  const [goalObject, setGoalObject] = useState("");
+  const [axis, setAxis] = useState("z");
+  const [lower, setLower] = useState("");
+  const [upper, setUpper] = useState("");
+  const templates = usePoll<{templates: Record<string,string>}>(sceneId ? sceneApi + "/templates" : null, site.ui.catalog_poll_ms, revision);
+  const linkedRevision = context.get("scene") === sceneId ? context.get("templateRevision") : null;
+  const linkedName = context.get("templateName") ?? "";
+  const [loaded, setLoaded] = useState<{name:string;revision:string} | null>(null);
+  const [opening, setOpening] = useState(Boolean(linkedRevision));
+  useEffect(() => {
+    if (!linkedRevision) return;
+    const ctrl = new AbortController();
+    setOpening(true);
+    sceneRequest<TaskTemplate>(sceneApi + "/templates/" + encodeURIComponent(linkedRevision), undefined, undefined, ctrl.signal)
+      .then(({inputs, goal}) => {
+        if (ctrl.signal.aborted) return;
+        if (inputs.scene_id !== sceneId) throw Error("The template belongs to a different scene.");
+        setForm(adapterForm(inputs.adapter_pair));
+        setEngine(inputs.engine); setMode(inputs.mode); setTask(inputs.task_id ?? sweepTask);
+        setRobot(inputs.robot_id ?? ""); setTarget(inputs.target_id ?? ""); setModel(inputs.checkpoint_id ?? "");
+        nameTemplate(linkedName); setLoaded({name:linkedName,revision:linkedRevision});
+        setGoalObject(goal?.object ?? ""); setAxis(goal?.axis ?? "z");
+        setLower(goal ? String(goal.min_m) : ""); setUpper(goal ? String(goal.max_m) : "");
+        setOpening(false);
+      }).catch(e => { if (!ctrl.signal.aborted) { fail(String(e)); setOpening(false); } });
+    return () => ctrl.abort();
+  }, [linkedRevision, linkedName, sceneId]);
+  const inputs = {
+    scene_id: sceneId, engine: activeEngine, mode: currentMode,
+    ...(currentMode !== "preview" && {robot_id: activeRobot}),
+    ...(builtInTask && {task_id: activeTask}),
+    ...(isAdapter && pair && {adapter_pair: pair}),
+    ...(builtInTask && activeTask === graspTask && {target_id: activeTarget}),
+    ...(usesFamily && {family_id: family, world_id: world}),
+    ...(usesFamily && currentMode === "policy" && stationBudget && {station_budget: true}),
+    ...(usesFamily && currentMode === "policy" && sealed && {sealed_evaluation: true}),
+    ...(currentMode === "policy" && checkpoint && {checkpoint_id: checkpoint.id, checkpoint_digest: checkpoint.digest}),
+  };
+  async function saveTemplate() {
+    setBusy("save"); fail("");
+    try {
+      const name = templateName.trim();
+      const saved = await sceneRequest<{revision:string}>(sceneApi + "/templates", catalog.revision, {
+        name, expected: loaded?.name === name ? loaded.revision : templates.data?.templates[name] ?? null, inputs,
+        goal: currentMode === "preview" && goalObject ? {object: goalObject, axis, min_m: Number(lower), max_m: Number(upper)} : null,
+      });
+      setLoaded({name,revision:saved.revision});
+      refresh(v => v + 1);
+    } catch (e) { fail(String(e)); } finally { setBusy(""); }
+  }
+  async function launch(saved?: string) {
+    if (saved ? launchLocked : locked) return;
     setBusy("run");
     fail("");
     try {
-      const record = await sceneRequest<SceneRun>(
-        sceneApi + "/runs",
-        catalog.revision,
-        {
-          scene_id: sceneId,
-          engine: activeEngine,
-          mode: currentMode,
-          ...(currentMode !== "preview" && { robot_id: activeRobot }),
-          ...(currentMode !== "preview" && activeTask !== sweepTask && {task_id: activeTask, target_id: activeTarget}),
-          ...(usesFamily && {family_id: family, world_id: world}),
-          ...(usesFamily && currentMode === "policy" && sealed && {sealed_evaluation: true}),
-          ...(currentMode === "policy" &&
-            checkpoint && {
-              checkpoint_id: checkpoint.id,
-              checkpoint_digest: checkpoint.digest,
-            }),
-        },
-      );
+      const record = await sceneRequest<SceneRun>(sceneApi + "/runs", catalog.revision,
+        saved ? {template_revision: saved} : inputs);
       focusResult.current = record.id;
       setSubmitted(record);
       selectRun(record.id);
@@ -185,7 +234,7 @@ export function SceneRuns({
       setBusy("");
     }
   }
-  const robotLabel = currentMode === "policy" ? "Policy robot" : currentMode === "control" ? "Control robot" : "Demonstration robot";
+  const robotLabel = isAdapter ? "Controlled robot" : currentMode === "policy" ? "Policy robot" : currentMode === "control" ? "Control robot" : "Demonstration robot";
   const grasping = run && (run.mode === "policy" || run.mode === "control") && run.task_id === graspTask;
   return (
     <section className="card studio-runs" aria-label="Scene simulation">
@@ -201,6 +250,11 @@ export function SceneRuns({
                   <code>{run.id}</code>
                   {liveRun(run) && <progress value={run.progress} max={1} />}
                 </div>
+                {run.adapter_versions && <p>Controller {run.adapter_versions.controller.id} v{run.adapter_versions.controller.version}
+                  {" · "}Scorer {run.adapter_versions.scorer.id} v{run.adapter_versions.scorer.version}</p>}
+                {run.adapter_result && <p>Terminal score {run.adapter_result.score.toPrecision(6)} · Passing score ≥ {run.adapter_result.pass_at} · {run.adapter_result.passed ? "Passed" : "Failed"}</p>}
+                {run.goal_result && <p>Position goal {run.goal_result.passed ? "passed" : "failed"} · {run.goal_result.position_m.toPrecision(5)} m</p>}
+                {run.template_revision && <button className="btn" disabled={launchLocked} onClick={() => launch(run.template_revision)}>Repeat original template revision</button>}
                 {run.error && <Banner tone="danger">{run.error}</Banner>}
                 {run.replay ? (
                   <VideoPlayer
@@ -257,6 +311,7 @@ export function SceneRuns({
                     [run.inspection, "Inspect objects"],
                     [run.visibility, "Object visibility"],
                     [run.native_scene, "Native scene"],
+                    ...(run.mode === "adapter" ? [[run.plan, "Pinned plan"], [run.trace, "Controller trace"]] : []),
                   ].map(
                     ([file, label]) =>
                       file && (
@@ -304,26 +359,26 @@ export function SceneRuns({
                 ? <span className="sr-chip v-pass"><Icon name="ok" size={12} />Revision saved</span>
                 : <span className="sr-chip">{archived ? "In Trash" : "Not saved"}</span>}
             </header>
-            {currentMode !== "preview" && <label className="field"><span>Task</span>
+            {builtInTask && <label className="field"><span>Task</span>
               <Select aria-label="Simulation task" value={activeTask} onValueChange={setTask} disabled={usesFamily || currentMode === "control"}>
                 <option value={sweepTask}>Sweep left and return</option>
                 <option value={graspTask} disabled={!activeTarget}>Grasp and hold the yellow cube</option>
               </Select></label>}
-            {currentMode !== "preview" && activeTask === graspTask && <label className="field">
+            {builtInTask && activeTask === graspTask && <label className="field">
               <span>Grasp target</span><Select aria-label="Simulation grasp target" value={activeTarget || ""} disabled={usesFamily} onValueChange={setTarget}>
                 {targets.map(t => <option key={t.id}>{t.id}</option>)}
               </Select></label>}
             <div className="field">
               <span>Physics engine</span>
               {engines.length
-                ? <Segmented label="Physics engine" className="sr-seg" value={activeEngine!} onChange={setEngine}
+                ? <Segmented label="Physics engine" className="sr-seg" value={activeEngine!} onChange={next => { setEngine(next); if (mode === "adapter" && next !== "mujoco") setMode("preview"); }}
                     options={engines.map((e) => [e, engineNames[e]] as const)} />
                 : <span className="label">No engine supports every placed asset.</span>}
             </div>
             <div className="field">
               <span>Run</span>
-              <Segmented label="Run type" className="sr-seg" value={currentMode} onChange={setMode} options={runTypes}
-                disabled={!robots.length ? ["demonstrate", "policy", "control"] : !activeTarget ? ["control"] : []} />
+              <Segmented label="Run type" className="sr-seg" value={currentMode} onChange={setMode} options={runTypes.filter(([key]) => key !== "adapter" || allowAdapters)}
+                disabled={!robots.length ? ["demonstrate", "policy", "control", "adapter"] : !activeTarget ? ["control"] : []} />
             </div>
             {currentMode !== "preview" && (
               <label className="field">
@@ -335,8 +390,11 @@ export function SceneRuns({
                 </Select>
               </label>
             )}
+            {isAdapter && <SceneAdapterFields form={form} set={setForm} boxes={boxes} choices={choices}
+              error={registry.error || ""} loaded={!!registry.data} />}
             {currentMode === "policy" && (
               <SceneCheckpoint
+                taskId={activeTask}
                 catalog={models.data}
                 error={models.error}
                 sceneId={sceneId}
@@ -345,6 +403,10 @@ export function SceneRuns({
                 select={setModel}
               />
             )}
+            {currentMode === "policy" && usesFamily && <label className="sr-seal">
+              <input type="checkbox" checked={stationBudget} onChange={e => setStationBudget(e.target.checked)} />
+              Apply station action, timing and step limits
+            </label>}
             {currentMode === "policy" && usesFamily && <label className={"sr-seal" + (sealed ? " on" : "")}>
               <input type="checkbox" checked={sealed} onChange={e => setSealed(e.target.checked)} />
               <span>
@@ -361,6 +423,22 @@ export function SceneRuns({
               <Icon name={busy === "run" ? "running" : "play"} />
               {currentMode === "policy" ? "Run policy test" : currentMode === "control" ? "Run open-jaw control" : "Run simulation"}
             </button>
+            {!usesFamily && <details open={linkedRevision ? true : undefined}><summary>Save as a workspace task template</summary>
+              <label className="field">Template name<input value={templateName} maxLength={80} onChange={e => nameTemplate(e.target.value)} /></label>
+              {currentMode === "preview" && <label className="field">Evaluate final position
+                <select value={goalObject} onChange={e => setGoalObject(e.target.value)}>
+                  <option value="">No position goal</option>
+                  {objects.filter(o => assets.find(a => a.id === o.asset_id)?.kind === "box").map(o => <option key={o.id}>{o.id}</option>)}
+                </select></label>}
+              {currentMode === "preview" && goalObject && <><label>World axis <select value={axis} onChange={e => setAxis(e.target.value)}>
+                {["x","y","z"].map(a => <option key={a}>{a}</option>)}</select></label>
+                <label>Minimum (m) <input type="number" step="any" value={lower} onChange={e => setLower(e.target.value)} /></label>
+                <label>Maximum (m) <input type="number" step="any" value={upper} onChange={e => setUpper(e.target.value)} /></label></>}
+              <button className="btn" disabled={opening || locked || !templates.data || !!templates.error || !templateName.trim() ||
+                (currentMode === "preview" && !!goalObject && (!lower || !upper))} onClick={saveTemplate}>
+                {templates.data?.templates[templateName.trim()] ? "Save new revision" : "Save template"}</button>
+              {templates.data?.templates[templateName.trim()] && <p>Saved revision <code>{templates.data.templates[templateName.trim()].slice(0,12)}</code>. Launch it from Simulation.</p>}
+            </details>}
             {archived && (
               <p className="label">
                 Restore this file from Trash to run a new simulation.
@@ -423,7 +501,7 @@ function RecordedRuns({ runs, selected, select }: { runs: SceneRun[]; selected: 
       <div className="sr-tr head" aria-hidden="true"><span>Run</span><span>World</span><span>Verdict</span><span className="num">Lift · contact</span></div>
       <ul>
         {runs.map((r) => {
-          const m = r.metrics, scored = (r.mode === "policy" || r.mode === "control") ? m?.task_success : undefined;
+          const m = r.metrics, scored = (r.mode === "policy" || r.mode === "control") ? m?.task_success : r.adapter_result?.passed;
           return (
             <li key={r.id}>
               <button type="button" className="sr-tr" aria-pressed={r.id === selected} onClick={() => select(r.id)}>

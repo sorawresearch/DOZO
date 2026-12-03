@@ -2,6 +2,11 @@
 
 A study is a Python recipe that the research host runs in ordered phases, for example a pilot, a development phase and a sealed phase. The **Studies** page starts a phase, follows its progress and shows the report the recipe wrote. Each run keeps its parameters, its parent runs, the code revision and a SHA-256 digest of every file it produced. The instructions below use DOZO's English navigation labels.
 
+A launch with an unacknowledged response can be retried using the same `request_id` (16–96 letters, digits, underscores or hyphens). The gateway scopes it to the workspace, actor and operation. Repeating the same payload returns the reserved run ID. Changing a pinned request while reusing the key returns a conflict. The workbench keeps the key until a response arrives. After acknowledgement another launch creates a new experiment.
+
+The code revision hashes the executed project sources and configuration. Installed runs also identify the active release receipt when available. The local recipe guard records the interpreter and installed runtime versions. If its supervisor disappears, it stops the owned recipe group before releasing the run and device leases. Historical UI-bundle revisions remain labeled in the run details.
+
+
 ## Run a phase and read its report
 
 1. Choose your workspace and open [Studies](/workbench/#studies). With several registered studies, pick one in the header. The card states whether the study uses the research GPU. A CPU study runs with the GPU hidden from its process, so it can run beside a GPU job.

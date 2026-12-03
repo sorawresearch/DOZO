@@ -181,10 +181,10 @@ def evaluate_openvla(runner, dataset, stage, output):
     return {**summarize(rows), "by_task": {name:summarize(samples) for name,samples in groups.items()}}
 
 
-def openvla_dataset(config, run_directory):
+def openvla_dataset(config, run_directory, *, shared=None, world_size=1):
     if config.get("input") == "scene_demonstrations":
         from .openvla_scene import OpenVLASceneEpisodes
-        return OpenVLASceneEpisodes(config, Path(run_directory) / "inputs")
+        return OpenVLASceneEpisodes(config, Path(run_directory) / "inputs", shared=shared, world_size=world_size)
     return OpenVLALiberoEpisodes(config)
 
 
@@ -253,7 +253,7 @@ def optimize_adapter(config, output, dataset, runner, rank, world_size, device, 
         runner.model = runner.model.module
 
 
-def train_rank(config, output, rank, world_size):
+def train_rank(config, output, rank, world_size, shared=None):
     import torch
     from peft import LoraConfig, PeftModel, get_peft_model
     from transformers import set_seed
@@ -266,7 +266,7 @@ def train_rank(config, output, rank, world_size):
     set_seed(config["seed"])
     if rank == 0:
         save(output / "profile.json", config)
-    dataset = openvla_dataset(config, output)
+    dataset = openvla_dataset(config, output, shared=shared, world_size=world_size)
     if rank == 0:
         save(output / "dataset.json", dataset.manifest)
         save(output / "normalization.json", dataset.stats)
@@ -305,15 +305,17 @@ def train_rank(config, output, rank, world_size):
     load_openvla_checkpoint(output)
 
 
-def distributed_rank(rank, world_size, rendezvous, config, output):
+def distributed_rank(rank, world_size, rendezvous, config, output, shared=None):
     import torch
     from torch import distributed as dist
     torch.cuda.set_device(rank)
     dist.init_process_group("nccl", init_method=rendezvous, rank=rank, world_size=world_size,
                             timeout=timedelta(seconds=int(os.environ["DOZO_TRAINING_TIMEOUT_S"])))
     try:
-        train_rank(config, output, rank, world_size)
+        train_rank(config, output, rank, world_size, shared)
     finally:
+        if shared is not None:
+            shared.close()
         dist.destroy_process_group()
 
 
@@ -332,8 +334,10 @@ def finetune_openvla(config, output):
     # file rendezvous also avoids exposing a TCP initialization port on this host.
     with TemporaryDirectory(dir=output) as temp:
         rendezvous = (Path(temp).resolve() / "rendezvous").as_uri()
-        torch.multiprocessing.spawn(distributed_rank, args=(world_size, rendezvous, config, output),
-                                    nprocs=world_size, join=True)
+        from dozo.robot_learning.datasets.shared_scene_frames import prepare_shared_scene_frames
+        with prepare_shared_scene_frames(config, output, temp, world_size) as shared:
+            torch.multiprocessing.spawn(distributed_rank, args=(world_size, rendezvous, config, output, shared),
+                                        nprocs=world_size, join=True)
 
 
 def main():

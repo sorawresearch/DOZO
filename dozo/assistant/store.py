@@ -711,7 +711,11 @@ def start_catalog_maintenance(root):
         threading.Event: Set it to ask the loop to stop after the current wait
         or between providers.
     """
+    from dozo.core.research_components import installed
     stop = threading.Event()
+    if "assistant" not in installed(root):
+        return stop
+
     def maintain():
         """Scan due catalogs until ``stop`` is set.
 

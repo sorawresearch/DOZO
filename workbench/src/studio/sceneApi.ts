@@ -88,11 +88,22 @@ export type GraspMetrics = {
   table_contact_steps?: number;
   hold_seconds?: number;
 };
+type AdapterRef = { id: string; version: string; digest: string };
+export type AdapterChoice = AdapterRef & { name: string; role: "controller" | "scorer"; observation: "joints" | "tcp" | "object" };
+export type AdapterPair = { controller: AdapterRef; scorer: AdapterRef; steps: number; pass_at: number; object_id?: string };
+export type TaskTemplate = {
+  inputs: {scene_id: string; engine: Engine; mode: SceneRun["mode"]; robot_id?: string; task_id?: string; target_id?: string; checkpoint_id?: string; adapter_pair?: AdapterPair};
+  goal: {object: string; axis: string; min_m:number; max_m:number} | null;
+};
 export type SceneRun = {
+  template_revision?: string;
+  adapter_versions?: Pick<AdapterPair, "controller" | "scorer">;
+  adapter_result?: {score: number; pass_at: number; passed: boolean};
+  goal_result?: { passed: boolean; position_m: number };
   id: string;
   state: string;
   engine: Engine;
-  mode: "preview" | "demonstrate" | "policy" | "control";
+  mode: "preview" | "demonstrate" | "policy" | "control" | "adapter";
   robot_id?: string | null;
   checkpoint_id?: string | null;
   checkpoint_digest?: string | null;
@@ -143,7 +154,7 @@ export type SceneRun = {
 };
 
 export const experimentNames: Record<SceneRun["mode"], string> = {
-  preview: "Physics preview", demonstrate: "Demonstrations", policy: "Policy test", control: "Open-jaw control",
+  preview: "Physics preview", demonstrate: "Demonstrations", policy: "Policy test", control: "Open-jaw control", adapter: "Workspace adapters",
 };
 
 export function policyOutcome(run: SceneRun) {
@@ -156,6 +167,8 @@ export function policyOutcome(run: SceneRun) {
   return run.state === "completed" ? "Task unscored" : "";
 }
 
+import { submitRun } from "../runSubmission";
+
 export const sceneApi = "/api/scenes";
 export const liveRun = (run: SceneRun) =>
   run.state === "starting" || run.state === "running";
@@ -165,6 +178,9 @@ export async function sceneRequest<T>(
   body?: object,
   signal?: AbortSignal,
 ): Promise<T> {
+  if (path === sceneApi + "/runs" && body && !("request_id" in body)) {
+    return submitRun("scene", revision, body, key => sceneRequest<T>(path, revision, {...body, request_id: key}, signal));
+  }
   // Discovery and publisher previews may wait for upstream assets; preserve their
   // caller-controlled lifetime. Local metadata uses the shared, conditional reader.
   if (body === undefined && !/^\/api\/scenes\/(discover|asset-preview)\?/.test(path)) {
@@ -226,7 +242,7 @@ export function rememberOnlineLibrary(open: boolean, search?: AssetSearch) {
 export function rememberStudio(scene?: string, run?: string) {
   const url = new URL(location.href);
   if (url.searchParams.get("scene") !== (scene || null)) {
-    for (const key of ["worldExperiment", "world", "transfer", "transferTab", "sceneTask", "sceneMode", "sceneFamily", "sceneWorld", "sceneRobot", "sceneTarget"])
+    for (const key of ["templateRevision", "templateName", "worldExperiment", "world", "transfer", "transferTab", "sceneTask", "sceneMode", "sceneFamily", "sceneWorld", "sceneRobot", "sceneTarget"])
       url.searchParams.delete(key);
   }
   for (const [key, value] of [

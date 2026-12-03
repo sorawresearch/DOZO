@@ -1,3 +1,4 @@
+import { EvaluationMatrix } from "./EvaluationMatrix";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "../auth";
 import { usePoll } from "../data";
@@ -10,6 +11,7 @@ import { Select } from "../ui/Select";
 import { useWorkbenchPrompt } from "../ui/useWorkbenchPrompt";
 import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
 import { sceneApi, sceneRequest, type Catalog, type SceneRecord, type SceneRun } from "./sceneApi";
+import { PhysicalEpisodes } from "./PhysicalEpisodes";
 import { PhysicalAssessment } from "./PhysicalAssessment";
 import { ObservationReconstruction } from "./ObservationReconstruction";
 import { PhysicsMeasurements } from "./PhysicsMeasurements";
@@ -20,6 +22,8 @@ import { WorldCaptureForm } from "./WorldCaptureForm";
 import { WorldMap } from "./WorldMap";
 import {
   eligibleEvaluation,
+  handoverStatus,
+  stationProtocol,
   examplePath,
   latestTraining,
   rememberTransfer,
@@ -82,6 +86,7 @@ export function WorldTransferDialog({
     [busy, setBusy] = useState(""),
     [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [checkFamily, setCheckFamily] = useState("");
   const [confirmedPixel, setConfirmedPixel] = useState(false);
   const [calibration, setCalibration] = useState("");
   const [trial, setTrial] = useState<File | null>(null);
@@ -243,20 +248,23 @@ export function WorldTransferDialog({
   } : { evidence: ["", false], worlds: ["", false], training: ["", false], transfer: ["", false] };
   const shown = detail?.worlds.filter((w) => filter === "all" || w.accepted === (filter === "accepted")) ?? [];
   const reserved = run && events.some((e) => e.event === "evaluation_reserved" && e.receipt.run_id === run.id);
-  const handedOver = run && prepared.find((e) => e.receipt.run_id === run.id);
+  const receiver = detail ? stationProtocol(detail, device || detail.capture.robot_device_id) : undefined;
+  const executable = prepared.filter(e => detail && handoverStatus(detail, e) === null);
+  const handedOver = run && executable.find(e => e.receipt.run_id === run.id);
   const trials = events.filter((e) => e.event === "physical_trial" && e.receipt.trial_id);
-  const assessed = events.some((e) => e.event === "physical_assessment");
+  const matchingTrials = trials.filter(e => handedOver && e.receipt.package_sha256 === handedOver.receipt.package_sha256);
+  const assessed = events.some(e => e.event === "physical_assessment" && matchingTrials.some(t => t.receipt.trial_id === e.receipt.trial_id));
   const chain: [string, "done" | "active" | "todo"][] = detail && world ? [
     ["Capture " + detail.capture.rgb.sha256.slice(0, 4), "done"],
     ["World " + world.id, "done"],
     [run?.checkpoint_id ? "Checkpoint " + run.checkpoint_id.slice(-6) : "Checkpoint", run ? "done" : "todo"],
     [run ? (reserved ? "Sealed trial " : "Development trial ") + run.id.slice(-6) : "Policy trial", run ? "done" : "todo"],
     ["Simulation evaluation", evaluated ? "done" : "todo"],
-    [handedOver ? "Handover " + handedOver.receipt.device_id : "Handover", handedOver ? (trials.length ? "done" : "active") : "todo"],
-    ["Physical assessment", assessed ? "done" : trials.length ? "active" : "todo"],
+    [handedOver ? "Handover " + handedOver.receipt.device_id : "Handover", handedOver ? (matchingTrials.length ? "done" : "active") : "todo"],
+    ["Physical assessment", assessed ? "done" : matchingTrials.length ? "active" : "todo"],
   ] : [];
   const chainIcon: Record<string, IconName> = { done: "ok", active: "running", todo: "clock" };
-  const waiting = prepared.length > 0 && !trials.length ? prepared[prepared.length - 1] : null;
+  const waiting = handedOver && !matchingTrials.length ? handedOver : null;
   const scored = run?.metrics?.task_success;
   return (
     <Dialog
@@ -572,6 +580,24 @@ export function WorldTransferDialog({
               </section>
             ) : (
               <section className="wt-section" aria-label="Evaluation and handover step">
+                <EvaluationMatrix key={detail.id} family={detail} revision={catalog.revision} writable={writable} busy={!!busy} updated={setConfirmed} perform={perform} />
+                {detail.capture.origin === "measured" && <div>
+                  <label className="field">Independent measured capture
+                    <select value={checkFamily} onChange={e => setCheckFamily(e.target.value)}>
+                      <option value="">Select another top-face measurement</option>
+                      {all.data?.experiments.filter(f => f.id !== detail.id && f.capture_origin === "measured")
+                        .map(f => <option key={f.id} value={f.id}>{f.name} · {f.id.slice(-8)}</option>)}
+                    </select>
+                  </label>
+                  <button className="btn" disabled={!writable || !checkFamily || !!busy} onClick={() => perform("position check", async signal => {
+                    const updated = await sceneRequest<Transfer>(transferPath + "/" + detail.id + "/position-check", catalog.revision,
+                      {revision: detail.revision, observation_family_id: checkFamily, annotation: "cube_top_face_center"}, signal);
+                    if (!signal.aborted) setConfirmed(updated);
+                  })}>Confirm top-face centre and check position</button>
+                  {detail.events.filter(e => e.event === "position_check").slice(-1).map(e =>
+                    <p className="label" key={e.created_at}>Independent position {e.receipt.passed ? "passed" : "outside tolerance"} ·
+                      XY {(e.receipt.xy_error_m == null ? "—" : (e.receipt.xy_error_m * 1000).toFixed(1))} mm · Z {(e.receipt.z_error_m == null ? "—" : (e.receipt.z_error_m * 1000).toFixed(1))} mm</p>)}
+                </div>}
                 <div className="wt-eval">
                   <div className="wt-eval-col">
                     <span className="cap">Simulation evaluation</span>
@@ -668,8 +694,23 @@ export function WorldTransferDialog({
                       plan and recorded evaluation for supervised use. Physical execution requires a passing test on the
                       measured reference layout and accepted calibration for the selected arm and camera.
                     </p>
+                    <p className="label">Station receiver · {receiver ? `v${receiver.max_handover_version} · ${receiver.supported_handover_versions.includes(2) ? "supports this handover" : "upgrade the receiver to support v2"}` : "Unknown · import a commissioning capability report to qualify a v2 handover."}</p>
                     {canPrepare && catalog.operator && (
                       <>
+                        <label className="field">Commissioning capability report
+                          <input type="file" accept=".json,application/json" disabled={!writable || !!busy}
+                            onChange={e => {
+                              const file = e.currentTarget.files?.[0];
+                              e.currentTarget.value = "";
+                              if (file) void perform("station capability report", async signal => {
+                                if (file.size > 8192) throw new Error("Station capability reports must fit within 8 KiB.");
+                                const protocol: unknown = JSON.parse(await file.text());
+                                const result = await sceneRequest<Transfer>(path + "/station-protocol", catalog.revision,
+                                  {revision: detail.revision, protocol}, signal);
+                                if (!signal.aborted) setConfirmed(result);
+                              });
+                            }} />
+                        </label>
                         <label className="field">
                           Physical arm
                           <Select
@@ -727,16 +768,16 @@ export function WorldTransferDialog({
                     {prepared.map((e) => (
                       <a
                         className="btn sm"
-                        key={e.receipt.run_id + "/" + e.receipt.device_id}
+                        key={e.receipt.package_sha256}
                         href={
                           path +
                           "/handover?" +
-                          new URLSearchParams({ run_id: e.receipt.run_id!, device_id: e.receipt.device_id! })
+                          new URLSearchParams({ package_sha256: e.receipt.package_sha256! })
                         }
                         download
                       >
                         <Icon name="download" size={14} /> Handover · {e.receipt.device_id} ·{" "}
-                        {e.receipt.run_id?.slice(-8)}
+                        {e.receipt.run_id?.slice(-8)} · {handoverStatus(detail, e) ?? "Qualified for trial"}
                       </a>
                     ))}
                     {waiting && (
@@ -745,6 +786,9 @@ export function WorldTransferDialog({
                         {waiting.created_at ? " prepared " + new Date(waiting.created_at * 1000).toLocaleString() : ""}
                       </p>
                     )}
+                    <PhysicalEpisodes key={detail.id} family={detail} path={path} revision={catalog.revision}
+                      canEdit={writable && canPrepare} busy={!!busy} maxBytes={profile?.limits.max_capture_bytes ?? 0}
+                      perform={perform} updated={setConfirmed} />
                     {trials.map((e) => (
                       <div key={e.receipt.trial_id} className="world-evaluation">
                         <p className="label">

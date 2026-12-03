@@ -55,6 +55,19 @@ class SealedWorldTests(unittest.TestCase):
                          task_id=GraspYellowCube.id, checkpoint_id=self.model["id"], checkpoint_digest=self.model["digest"])
         self.binding = {"family_id": self.family["id"], "world_id": "reference"}
 
+    def test_station_limits_are_applied_to_the_native_plan(self):
+        from dozo.hardware.deployment.transfer import profile
+        normal = runtime.plan_run(self.root, self.body)
+        station = runtime.plan_run(self.root, dict(self.body, station_budget=True))
+        cfg = profile()
+        self.assertNotIn("station_budget", normal["settings"])
+        self.assertEqual(station["settings"]["station_budget"], cfg)
+        self.assertEqual(station["settings"]["policy"]["steps"], cfg["max_steps"])
+        self.assertGreaterEqual(1 / station["settings"]["fps"], cfg["min_motion_time_s"])
+        for k in ("max_translation_m", "max_rotation_rad", "max_joint_step_rad"):
+            self.assertLessEqual(station["settings"]["policy"][k], cfg[k])
+        self.assertLessEqual(station["settings"]["policy"]["response_timeout_s"], cfg["max_observation_age_s"])
+
     def test_source_geometry_including_validation_is_rejected(self):
         plan = runtime.plan_run(self.root,self.body)
         plan.update(world_binding=self.binding, checkpoint=self.model)
@@ -75,10 +88,10 @@ class SealedWorldTests(unittest.TestCase):
                 rgb_png=base64.b64encode(rgb).decode())))
         request = dict(mode="demonstrate", scene_id=self.unseen["id"], engine="mujoco",
                        family_id=family["id"], world_id="reference")
-        scope = SimpleNamespace(workspace="legacy", require=lambda *args: None)
+        scope = SimpleNamespace(workspace="legacy", user="alice", require=lambda *args: None)
         handler = SimpleNamespace(server=SimpleNamespace(launch_root=self.root), command="POST",
                                   resource_scope=scope, gpu_status=None, json_reply=lambda code, value: (code, value))
-        with patch.object(runtime, "launch", side_effect=lambda root, body, *args, **kwargs: runtime.plan_run(root, body)):
+        with patch.object(runtime, "launch", side_effect=lambda root, body, *args, **kwargs: dict(runtime.plan_run(root, body), id="scene-run-" + "f" * 32)):
             status, plan = serve_scene_runs(handler, "/api/scenes/runs", True, request)
         self.assertEqual(status, 202, plan)
         self.assertEqual(plan["settings"]["task_id"], SweepLeftReturn.id)
@@ -104,12 +117,35 @@ class SealedWorldTests(unittest.TestCase):
         self.assertEqual(initial, report["object_state_initial"]["joints_rad"]["arm"])
         self.assertIs(receipt["task_success"], True)
 
+    def test_paired_native_launch_keeps_failed_slot_per_engine(self):
+        from dozo.scenes.evaluation_matrix import commit, report
+        weights = [{"checkpoint_id":self.model["id"], "checkpoint_digest":self.model["digest"]}]
+        matrix = commit(self.family, ["reference"], weights, ["isaac","mujoco"], [12], False)
+        f = self.store.bind(self.family["id"], "matrix", matrix, self.family["revision"])
+        def launch(index, engine):
+            return runtime.launch(self.root, dict(self.body, engine=engine, matrix_cell={"matrix_id":matrix["matrix_id"],"index":index}),
+                                  lambda refresh: {"ready":True}, sealed_store=self.store, world_binding=self.binding)
+        with (patch("dozo.training.gpu_devices.inventory",return_value=[]),
+              patch("dozo.scenes.policy_registry.pin",return_value=self.model),
+              patch("dozo.scenes.runtime.subprocess.Popen",side_effect=OSError("Test runner stopped"))):
+            for i, e in enumerate(("isaac","mujoco")):
+                with self.assertRaises(OSError):
+                    launch(i,e)
+                with self.assertRaises(WorldConflict):
+                    launch(i,e)
+        f = self.store.get(f["id"])
+        summary = report(f,matrix["matrix_id"], lambda r:runtime.status(runtime.run_folder(self.root,r))["state"])
+        self.assertEqual((summary["planned"],summary["attempted"],summary["interrupted"],summary["scored"]),(2,2,2,0))
+        plans = [runtime.read(runtime.run_folder(self.root,r["run_id"])/"plan.json") for r in summary["rows"]]
+        self.assertEqual(plans[0]["grasp"]["scene"]["home_arm_rad"],plans[1]["grasp"]["scene"]["home_arm_rad"])
+
     def test_failed_worker_consumes_immutable_slot_for_only_that_checkpoint(self):
         def launch():
             return runtime.launch(self.root, self.body, lambda refresh: {"ready":True},
                                   sealed_store=self.store, world_binding=self.binding)
 
-        with (patch("dozo.scenes.policy_registry.pin",return_value=self.model),
+        with (patch("dozo.training.gpu_devices.inventory", return_value=[]),
+              patch("dozo.scenes.policy_registry.pin",return_value=self.model),
               patch("dozo.scenes.runtime.subprocess.Popen",side_effect=OSError("Worker not installed")) as worker):
             with self.assertRaises(OSError):
                 launch()

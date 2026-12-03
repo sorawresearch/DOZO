@@ -18,12 +18,26 @@ import sys
 import tempfile
 import time
 
+# Remote preflight ships this stdlib module beside the script; installed releases also have it under runtime/.
+try:
+    import research_components
+except ModuleNotFoundError:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from dozo.core import research_components
+
 UNITS = ("dozo-sim-viewer.service", "dozo-training.service", "dozo-mujoco-studio.service")
-LIVE_STATES = {"queued", "starting", "running", "cancelling", "downloading", "reading"}
+LIVE_STATES = {"waiting", "queued", "starting", "running", "cancelling", "downloading", "reading"}
 
 
 def command(*args, **kwargs):
     return subprocess.run(list(map(str, args)), check=True, **kwargs)
+
+
+def unit_enabled(name):
+    result = subprocess.run(["systemctl", "is-enabled", "--quiet", name])
+    if result.returncode not in (0, 1, 4):
+        result.check_returncode()
+    return result.returncode == 0
 
 
 def units(root):
@@ -265,11 +279,13 @@ def tls_ready(root, managed):
                            "--check-only"], stdout=sys.stderr).returncode == 0
 
 
-def check_units(root, overlay):
+def check_units(root, overlay, selected=research_components.NAMES):
     # A local customization must be reviewed before replacing the unit. systemd drop-ins remain independent.
     changed = []
     for name in UNITS:
         unit = Path("/etc/systemd/system") / name
+        if name == UNITS[2] and "studio" not in selected and not unit.exists() and not unit.is_symlink():
+            continue
         want = (overlay / "environment" / name).read_bytes()
         if unit.is_symlink():
             raise ValueError(f"Inspect existing unit link before deployment: {unit}")
@@ -337,7 +353,7 @@ def backup_directory(root, stage, location):
     return backups
 
 
-def deploy(raw, stage, external_gpu_root=None, backup_dir=None):
+def deploy(raw, stage, external_gpu_root=None, backup_dir=None, requested=None):
     from deploy_project import activate, check_files, check_single_filesystem, release_lock, validate_managed_paths
     from research_backup import backup, check_continuity, restore
 
@@ -362,26 +378,43 @@ def deploy(raw, stage, external_gpu_root=None, backup_dir=None):
         base = inspect_host(raw, external_gpu_root)
         if base["pending_work"]:
             raise RuntimeError("Drain pending work: " + ", ".join(base["pending_work"]))
-        changed = check_units(root, overlay)
+        previous = research_components.installed(root)
+        selected = previous if requested is None else research_components.selection(requested)
         check_single_filesystem(root)
         fresh = base["new_install"]
-        if base["required_commands_missing"] or fresh:
+        marker = root.parent / ".dozo-research-maintenance.json"
+        resume = json.loads(marker.read_bytes()) if marker.exists() else None
+        if resume and requested is None and "selected_components" in resume:
+            selected = research_components.selection(resume["selected_components"])
+        changed = check_units(root, overlay, selected)
+        if base["required_commands_missing"] or fresh or (set(selected) - set(previous)) & {"studio", "usd"}:
             command(*sudo, "apt-get", "update")
-            command(*sudo, "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "--no-install-recommends", "ca-certificates", "git", "rsync", "ffmpeg", "curl", "xz-utils", "libgl1", "libegl1")
+            command(*sudo, "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "--no-install-recommends", "ca-certificates", "git", "rsync", "ffmpeg", "curl", "xz-utils",
+                    *(("libgl1", "libegl1") if set(selected) & {"studio", "usd"} else ()))
         if fresh:
             root.mkdir(mode=0o755, exist_ok=True)
         # This marker is independent of directory exchange and records exactly which stopped units to recover on retry.
-        marker = root.parent / ".dozo-research-maintenance.json"
-        resume = json.loads(marker.read_bytes()) if marker.exists() else None
         current = root / "var/dozo/releases/simulation.json"
         active = base["active_services"]
-        desired = list(UNITS) if fresh else active
-        if resume:
-            desired = sorted(set(desired) | set(resume["restart_services"]))
-            if any(name not in UNITS for name in desired):
-                raise ValueError("Unexpected unit in pending research maintenance.")
-        if not fresh and not resume and not changed and not base["required_commands_missing"] and current.is_file():
-            if json.loads(current.read_bytes())["files"] == managed and all(base["runtime_paths_present"].values()):
+        saved_services = (resume or {}).get("restart_services", [])
+        before = list(dict.fromkeys([*active, *(resume or {}).get("previous_services", saved_services)]))
+        if any(name not in UNITS for name in before):
+            raise ValueError("Unexpected unit in pending research maintenance.")
+        studio = UNITS[2]
+        first_install = fresh or bool(resume and resume.get("new_install"))
+        desired = list(UNITS) if first_install else list(dict.fromkeys([*before, *saved_services]))
+        if any(name not in UNITS for name in desired):
+            raise ValueError("Unexpected unit in pending research maintenance.")
+        if "studio" not in selected:
+            desired = [name for name in desired if name != studio]
+        elif "studio" not in previous and studio not in desired:
+            desired.append(studio)
+        toggle_studio = not first_install and ("studio" in previous) != ("studio" in selected)
+        old_enabled = (resume or {}).get("studio_was_enabled")
+        if toggle_studio and old_enabled is None:
+            old_enabled = unit_enabled(studio)
+        if not fresh and not resume and previous == selected and not changed and not base["required_commands_missing"] and current.is_file():
+            if json.loads(current.read_bytes())["files"] == managed:
                 try:
                     installed = activate("simulation", root, locked=True)
                 except (ValueError, OSError, subprocess.CalledProcessError):
@@ -391,7 +424,8 @@ def deploy(raw, stage, external_gpu_root=None, backup_dir=None):
                         https_entry(root, managed)
                     if "dozo-mujoco-studio.service" in active:
                         verify_studio(root)
-                    return {**base, "result": "already_installed", "installed": installed}
+                    return {**base, "research_components": research_components.flags(selected),
+                            "result": "already_installed", "installed": installed}
         backups = backup_directory(root, stage, backup_dir)
         if not fresh:
             from research_backup import STATE
@@ -401,7 +435,9 @@ def deploy(raw, stage, external_gpu_root=None, backup_dir=None):
             if copy_bytes > shutil.disk_usage(backups).free:
                 raise RuntimeError(f"The backup and restored copy need approximately {copy_bytes} bytes. Free space on {backups} before deploying.")
         journal = Path(tempfile.mkdtemp(prefix="release-", dir=backups))
-        report = {"root": str(root), "restart_services": desired, "journal": str(journal),
+        report = {"root": str(root), "restart_services": desired, "previous_services": before,
+                  "studio_was_enabled": old_enabled, "selected_components": list(selected),
+                  "research_components": research_components.flags(selected), "journal": str(journal),
                   "new_install": fresh, "optional_components_present": base["optional_components_present"]}
         print(f"Protected release record: {journal}", file=sys.stderr, flush=True)
         write_report(marker, report)
@@ -425,6 +461,11 @@ def deploy(raw, stage, external_gpu_root=None, backup_dir=None):
                 report["backup"] = backup(root, archive, locked=True)
                 report["restore"] = restore(archive, journal / "restore", report["backup"]["manifest_sha256"])
             def components(candidate, physical):
+                receipt = candidate / research_components.RECEIPT
+                if receipt.parent.resolve() != receipt.parent:
+                    raise ValueError("Research component receipts must remain in the candidate.")
+                receipt.parent.mkdir(parents=True, exist_ok=True)
+                write_report(receipt, {"schema_version": 1, "enabled": list(selected)})
                 command("bash", candidate / "deploy/install_research_components.sh", candidate, physical, stdout=sys.stderr)
             gate = Path("var/dozo/releases/.https-acceptance")
             acceptance = journal.name
@@ -444,9 +485,12 @@ def deploy(raw, stage, external_gpu_root=None, backup_dir=None):
                         command(*sudo, "install", "-m", "644", root / "environment" / name, unit_dir)
                     if changed:
                         command(*sudo, "systemctl", "daemon-reload")
-                    if fresh or (resume and resume.get("new_install")):
+                    if first_install:
                         enable_attempted = True
-                        command(*sudo, "systemctl", "enable", *UNITS)
+                        command(*sudo, "systemctl", "enable", *desired)
+                    elif toggle_studio and old_enabled != ("studio" in selected):
+                        enable_attempted = True
+                        command(*sudo, "systemctl", "enable" if "studio" in selected else "disable", studio)
                     if desired:
                         start_attempted = True
                         command(*sudo, "systemctl", "start", *desired)
@@ -462,8 +506,11 @@ def deploy(raw, stage, external_gpu_root=None, backup_dir=None):
                 except BaseException:
                     if start_attempted:
                         command(*sudo, "systemctl", "stop", *desired)
-                    if enable_attempted and fresh:
-                        command(*sudo, "systemctl", "disable", *UNITS)
+                    if enable_attempted:
+                        if first_install:
+                            command(*sudo, "systemctl", "disable", *desired)
+                        else:
+                            command(*sudo, "systemctl", "enable" if old_enabled else "disable", studio)
                     for name in changed:
                         saved = journal / name
                         if saved.is_file():
@@ -483,8 +530,8 @@ def deploy(raw, stage, external_gpu_root=None, backup_dir=None):
             try:
                 write_report(journal / "maintenance.json", report)
             finally:
-                if not published and not fresh and desired:
-                    command(*sudo, "systemctl", "start", *desired)
+                if not published and not first_install and before:
+                    command(*sudo, "systemctl", "start", *before)
         report["result"] = "deployed"
         write_report(journal / "maintenance.json", report)
         marker.unlink()
@@ -496,6 +543,7 @@ if __name__ == "__main__":
     cli.add_argument("action", choices=("preflight", "deploy"))
     cli.add_argument("root")
     cli.add_argument("stage", nargs="?", type=Path)
+    cli.add_argument("--research-components", metavar="SELECTION", help="core, full, or comma-separated studio,usd,assistant,astra")
     cli.add_argument("--external-gpu-root", metavar="PROJECT", help="Allow positively attributed independent Python GPU scripts in this physical project")
     cli.add_argument("--backup-dir", type=Path, help="Private backup destination on this host")
     options = cli.parse_args()
@@ -505,4 +553,12 @@ if __name__ == "__main__":
         cli.error("deploy requires a verified stage")
     for sig in (signal.SIGHUP, signal.SIGTERM):
         signal.signal(sig, lambda signum, frame: sys.exit(128 + signum))
-    print(json.dumps(inspect_host(options.root, options.external_gpu_root) if options.action == "preflight" else deploy(options.root, options.stage, options.external_gpu_root, options.backup_dir)))
+    if options.action == "preflight":
+        report = inspect_host(options.root, options.external_gpu_root)
+        installed = research_components.installed(options.root)
+        selected = installed if options.research_components is None else research_components.selection(options.research_components)
+        report.update(configured_components=None if report["new_install"] else research_components.flags(installed),
+                      selected_components=research_components.flags(selected))
+    else:
+        report = deploy(options.root, options.stage, options.external_gpu_root, options.backup_dir, options.research_components)
+    print(json.dumps(report))

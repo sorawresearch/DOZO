@@ -2,6 +2,7 @@
 from functools import partial
 import http.client
 import json
+import gzip
 from pathlib import Path
 import sys
 import tempfile
@@ -138,10 +139,31 @@ class ArenaHttpTest(unittest.TestCase):
         self.assertEqual(response.status, 200)
         tag = response.getheader("ETag")
         self.assertTrue(tag)
-        response.read()
-        connection.request("GET", "/api/arena", headers={"If-None-Match": tag})
+        identity = response.read()
+        connection.request("GET", "/api/arena", headers={"Accept-Encoding": "br, gzip;q=0.7"})
+        compressed = connection.getresponse()
+        self.assertEqual((compressed.getheader("Content-Encoding"), compressed.getheader("Vary")), ("gzip", "Accept-Encoding"))
+        wire = compressed.read()
+        self.assertEqual(gzip.decompress(wire), identity)
+        self.assertLess(len(wire), len(identity) // 2)
+        connection.request("HEAD", "/api/arena", headers={"Accept-Encoding": "gzip"})
+        head = connection.getresponse()
+        self.assertEqual((head.status, int(head.getheader("Content-Length")), head.read()), (200, len(wire), b""))
+        connection.request("GET", "/api/arena", headers={"Accept-Encoding": "gzip;q=0, *;q=1"})
+        declined = connection.getresponse()
+        self.assertIsNone(declined.getheader("Content-Encoding"))
+        self.assertEqual(declined.read(), identity)
+        connection.request("GET", "/api/arena", headers={"Accept-Encoding": "identity;q=1, gzip;q=0.5"})
+        preferred = connection.getresponse()
+        self.assertIsNone(preferred.getheader("Content-Encoding"))
+        self.assertEqual(preferred.read(), identity)
+        connection.request("GET", "/api/arena", headers={"Accept-Encoding": "*;q=0"})
+        unavailable = connection.getresponse()
+        self.assertEqual((unavailable.status, unavailable.read()), (406, b""))
+        connection.request("GET", "/api/arena", headers={"If-None-Match": '"other", ' + tag.removeprefix("W/"),
+                                                        "Accept-Encoding": "gzip"})
         fresh = connection.getresponse()
-        self.assertEqual((fresh.status, fresh.read()), (304, b""))
+        self.assertEqual((fresh.status, fresh.getheader("Vary"), fresh.read()), (304, "Accept-Encoding", b""))
         # The production gateway enforces its own cache policy after the file handler.
         self.server.gateway_role = "research"
         self.server.approved_tls_origins = {f"http://127.0.0.1:{self.server.server_port}"}

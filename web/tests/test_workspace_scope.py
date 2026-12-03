@@ -104,6 +104,31 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(self.scene(actor(role="viewer"), "/api/scenes", "POST", raw).status, 403)
         self.assertEqual(self.scene(actor("alice", "unassigned"), "/api/scenes/unknown").status, 403)
 
+    def test_resource_pages_follow_workspace_owner_and_native_sort_before_offset(self):
+        n = limits()["inventory_page_size"]
+        with self.catalog.db(True) as db:
+            for i in range(2 * n + 5):
+                key = "file-" + format(i, "032x")
+                foreign = i < n
+                db.execute("INSERT INTO files VALUES(?,?,0,x'')", (key, "A" if foreign else "ß"))
+                db.execute("INSERT INTO resources VALUES('file',?,?,?,?)",
+                           (key, "beta" if foreign else "alpha", "bob" if foreign else "alice", int(i == n)))
+            db.execute("INSERT INTO resources VALUES('file','missing','alpha','alice',0)")
+            db.execute("INSERT INTO pending_resources VALUES('file',?,'failed')", ("file-" + format(n+1, "032x"),))
+        url = "/api/access/resources?kind=file&owner=alice&q=SS"
+        first = self.management(actor(), url).body
+        second = self.management(actor(), url + "&offset=" + str(first["next_offset"])).body
+        self.assertEqual((first["total"], len(first["resources"]), len(second["resources"])), (n + 4, n, 4))
+        rows = first["resources"] + second["resources"]
+        self.assertEqual([r["id"] for r in rows], sorted({r["id"] for r in rows}))
+        self.assertEqual(rows[0]["state"], "archived")
+        self.assertTrue(all(r["workspace"] == "alpha" for r in rows))
+        self.assertIsNone(second["next_offset"])
+        self.catalog.change("file", rows[0]["id"], "assign", user="bob", workspace="alpha", target="beta", admin=True)
+        refreshed = self.management(actor(), url).body
+        self.assertEqual(refreshed["total"], n + 3)
+        self.assertNotIn(rows[0]["id"], [r["id"] for r in refreshed["resources"]])
+
     def test_files_quota_membership_archiving_and_audit(self):
         a, b, admin = actor(), actor("bob", "beta"), actor("admin", "legacy", admin=True)
         # The bytes are kept behind an opaque ID. An operator-provided name never becomes a filesystem path.

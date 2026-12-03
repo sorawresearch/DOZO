@@ -46,6 +46,7 @@ test-python:
 test-browser: build
 	node workbench/tests/response-cache.mjs
 	node workbench/tests/auth-observation-order.mjs
+	node workbench/tests/run-submission.mjs
 	PYTHONPATH="$(CURDIR)" $(PYTHON) workbench/tests/arena_fixture.py --test
 	PYTHONPATH="$(CURDIR)" $(PYTHON) workbench/tests/simulation_fixture.py
 	PYTHONPATH="$(CURDIR)" $(PYTHON) workbench/tests/studies_fixture.py

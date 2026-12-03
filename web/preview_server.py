@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 import argparse
 import fcntl
+import gzip
 import json
 import os
 import re
@@ -24,6 +25,26 @@ load_project()
 
 HARDWARE_PACKAGE_MEDIA = re.compile(r"/api/hardware/library/packages/[a-f0-9]{64}/files/.+\Z")
 SCENE_PREVIEW_MEDIA = re.compile(r"/api/scenes/(?:asset-(?:material|mesh|thumbnail)|(?:scene-[0-9a-f]{64}/)?assets/[a-z][a-z0-9_-]{0,63}/thumbnail)\Z")
+
+def arena_encoding(header, size):
+    weights = {}
+    for offer in header.lower().split(","):
+        coding, *params = offer.strip().split(";")
+        quality = 1.0
+        for param in params:
+            name, sep, value = param.strip().partition("=")
+            if name == "q" and sep:
+                try:
+                    quality = float(value)
+                except ValueError:
+                    quality = 0.0
+        weights[coding.strip()] = quality if 0 <= quality <= 1 else 0
+    gzip_weight = weights.get("gzip", weights.get("*", 0))
+    identity_weight = weights.get("identity", 0 if weights.get("*") == 0 else 1)
+    if gzip_weight and (not identity_weight or size >= 4096 and gzip_weight >= weights.get("identity", 0)):
+        return "gzip"
+    return "identity" if identity_weight else None
+
 
 def publish_submission(logs, run):
     """Keep each accepted run's chosen task even if its child never starts."""
@@ -208,14 +229,44 @@ class Handler(SimpleHTTPRequestHandler):
             import hashlib
             payload = json.dumps(data).encode()
             tag = '"' + hashlib.sha256(payload).hexdigest() + '"'
-        if tag and self.headers.get("If-None-Match") == tag:
+        negotiates = path == "/api/arena" and status == 200 and self.command in ("GET", "HEAD")
+        encoding = None
+        if negotiates:
+            if payload is None:
+                payload = json.dumps(data).encode()
+            encoding = arena_encoding(self.headers.get("Accept-Encoding", ""), len(payload))
+            if not encoding:
+                self.send_response(406)
+                self.send_header("Vary", "Accept-Encoding")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+        if negotiates and tag:
+            # Both encodings represent the same authorized document. Weak validation avoids
+            # compressing a body on conditional reads and permits byte differences between encoders.
+            tag = "W/" + tag if not tag.startswith("W/") else tag
+        validators = self.headers.get("If-None-Match", "")
+        matches = validators == tag
+        if negotiates and tag:
+            matches = any(v.strip().removeprefix("W/") in ("*", tag.removeprefix("W/"))
+                          for v in validators.split(","))
+        if tag and matches:
             self.send_response(304)
+            if negotiates:
+                self.send_header("Vary", "Accept-Encoding")
             self.send_header("ETag", tag)
             self.end_headers()
             return
         if payload is None:
             payload = json.dumps(data).encode()
+        compressed = encoding == "gzip"
+        if compressed:
+            payload = gzip.compress(payload, compresslevel=4, mtime=0)
         self.send_response(status)
+        if negotiates:
+            self.send_header("Vary", "Accept-Encoding")
+        if compressed:
+            self.send_header("Content-Encoding", "gzip")
         if tag:
             self.send_header('ETag', tag)
         self.send_header('Content-Type', 'application/json')
@@ -345,12 +396,30 @@ class Handler(SimpleHTTPRequestHandler):
             if revision != get_catalog()["revision"]:
                 return self.json_reply(409 if revision else 428, {"error": "Reload the simulation catalog and review the current settings."})
             body = json.loads(self.rfile.read(int(length)))
-            if not isinstance(body, dict) or body.keys() - {"preset", "task", "method", "model"}:
-                raise ValueError("Unknown launch parameter")
-            preset = body['preset']
-            task = resolve_task(preset, body.get('task'))
-            model = body.get('model')
-            plan = launch_plan(preset, task, body.get('method'), model)
+            if isinstance(body, dict) and set(body) == {"template_revision"}:
+                from dozo.core.workspace_settings import WorkspaceSettings
+                from dozo.data.integrity import IntegrityError
+                from simulation_catalog import saved_example_plan
+                ctx = getattr(self, "resource_scope", None)
+                versions = WorkspaceSettings(root, ctx.workspace if ctx else "legacy")
+                template_revision = body["template_revision"]
+                if not isinstance(template_revision, str) or not re.fullmatch("[0-9a-f]{64}", template_revision):
+                    raise ValueError("Invalid example revision")
+                try:
+                    saved = versions.get("simulation", template_revision)
+                except KeyError:
+                    return self.json_reply(404, {"error":"Unknown workspace template."})
+                except IntegrityError as exc:
+                    return self.json_reply(409, {"error":str(exc)})
+                plan = saved_example_plan(saved, template_revision)
+                preset, task, model = plan["preset"], plan["task"], plan["requested_model"]
+            else:
+                if not isinstance(body, dict) or body.keys() - {"preset", "task", "method", "model"}:
+                    raise ValueError("Unknown launch parameter")
+                preset = body['preset']
+                task = resolve_task(preset, body.get('task'))
+                model = body.get('model')
+                plan = launch_plan(preset, task, body.get('method'), model)
             method = plan['method']
         except ModelConfigurationError as exc:
             return self.json_reply(400, {'error': str(exc)})
@@ -385,7 +454,9 @@ class Handler(SimpleHTTPRequestHandler):
                 log = stack.enter_context(log_path.open('x'))
                 run = dict(id=run_id, preset=preset, task=task, method_id=method['id'],
                            method=method['label'], requested_model=model, model=plan['protocol']['model'], state='starting', log=str(log_path))
-                run.update(catalog_revision=revision, launch_digest=digest(plan))
+                run.update(catalog_revision=plan["catalog_revision"], launch_digest=digest(plan))
+                if "template_revision" in plan:
+                    run["template_revision"] = plan["template_revision"]
                 with (logs / (run_id + '.launch.json')).open('x') as pin:
                     json.dump(plan, pin, allow_nan=False)
                     pin.flush()
@@ -571,6 +642,8 @@ if __name__ == '__main__':
         server.instance_collector.thread.start()
         from notification_api import ensure_watcher
         ensure_watcher(server)
+        from study_api import start_dispatcher, stop_dispatcher
+        start_dispatcher(server)
     serve = server.serve_forever
     if args.site_service == "research" and args.launch_root:
         from listener_settings import ListenerControl
@@ -582,6 +655,8 @@ if __name__ == '__main__':
     except KeyboardInterrupt:
         pass
     finally:
+        if args.launch_root:
+            stop_dispatcher(server)
         if getattr(server, "package_maintenance", None):
             server.package_maintenance.set()
         if getattr(server, "arena_snapshot", None):
