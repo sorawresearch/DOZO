@@ -1,5 +1,8 @@
 """Run independently registered numerical adapters against native MuJoCo measurements."""
+from contextlib import ExitStack
 import json
+from pathlib import Path
+import os
 
 import numpy as np
 
@@ -8,9 +11,16 @@ from .capture import camera_recording, camera_report, write_json
 
 
 def record_adapters(folder, plan, backend):
+    with ExitStack() as resources:
+        root = Path(os.environ["DOZO_SCENE_ROOT"]) if "DOZO_SCENE_ROOT" in os.environ else None
+        pair = plan["adapter_pair"]
+        predict, score = (prepare_pin(pair[role],resources,root) for role in ("controller","scorer"))
+        return _record(folder,plan,backend,predict,score)
+
+
+def _record(folder,plan,backend,predict,score):
     pair, cfg, robot = plan["adapter_pair"], plan["settings"], plan["robot_id"]
     controller, scorer = pair["controller"], pair["scorer"]
-    predict, score = prepare_pin(controller), prepare_pin(scorer)
     bounds = backend.control_bounds()
     backend.reset(np.array([*plan["grasp"]["scene"]["home_arm_rad"], plan["grasp"]["motion"]["open_jaw_rad"]]))
 

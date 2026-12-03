@@ -388,7 +388,7 @@ def _launch(root,body,gpu_status,on_create,sealed_store,world_binding,capture_ca
                 raise
         output=stack.enter_context((folder/'runtime.log').open('ab'))
         fds = (*gpu_fds, owner.fileno())
-        env = {**os.environ, 'DOZO_SCENE_RUN_ID': identity}
+        env = {**os.environ, 'DOZO_SCENE_RUN_ID': identity, 'DOZO_SCENE_ROOT': str(root.resolve())}
         if renderer == "isaac" and uuids:
             env["DOZO_GPU_UUID"] = uuids[0]
         try:

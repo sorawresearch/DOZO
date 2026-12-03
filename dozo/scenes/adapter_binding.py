@@ -5,7 +5,7 @@ import re
 
 from dozo.core.research_config import ConfigChanged
 from dozo.data.integrity import IntegrityError, digest_json
-from dozo.integrations import adapters, catalog
+from dozo.integrations import adapters, catalog, wheels
 
 JOINTS = ["link1", "link2", "link3", "link4", "link5", "gripper_link"]
 
@@ -32,12 +32,14 @@ def choices(root, workspace):
         return []
     with catalog.store(root) as db:
         rows = catalog.entries(db, workspace)
+        installed = {wheels.PREFIX + i["digest"]: i["runtimes"] for i in wheels.inventory(db,workspace)}
     if not rows:
         return []
     available = {r["id"]: r["release"] for r in adapters.runtime_catalog() if r["available"]}
     return [dict(id=row["id"], version=row["version"], digest=row["digest"], name=row["name"],
                  role=binding, observation=next(iter(row["inputs"])))
-            for row in rows if not row["archived"] and available.get(row["adapter"]) == row["runtime_release"]
+            for row in rows if not row["archived"] and (available.get(row["adapter"]) == row["runtime_release"]
+                or row["adapter"] in installed.get(row["runtime_release"], ()))
             and (binding := role(row))]
 
 
@@ -71,10 +73,19 @@ def pin(root, workspace, selection, scene):
             if role(entry) != key:
                 raise ValueError(f"The selected adapter has no compatible {key} contract.")
             try:
-                adapters.validated(manifest, entry["runtime_release"])
+                release = entry["runtime_release"]
+                if release.startswith(wheels.PREFIX):
+                    info = wheels.get(db,workspace,release.removeprefix(wheels.PREFIX))
+                    if manifest["adapter"] not in info["runtimes"]:
+                        raise ConfigChanged("The installed wheel has no matching entry point.")
+                    adapters.manifest_contract(manifest)
+                else:
+                    adapters.validated(manifest,release)
             except adapters.RuntimeUnavailable as exc:
                 raise ConfigChanged(str(exc)) from exc
             result[key] = dict(**ref, manifest=manifest, runtime_release=entry["runtime_release"])
+            if release.startswith(wheels.PREFIX):
+                result[key]["wheel_workspace"] = workspace
             needs_object |= "object" in entry["inputs"]
     if needs_object:
         obj = selection.get("object_id")
@@ -87,11 +98,17 @@ def pin(root, workspace, selection, scene):
     return result
 
 
-def prepare_pin(pin):
+def prepare_pin(pin, resources=None, root=None):
     manifest = pin["manifest"]
     if digest_json(manifest) != pin["digest"]:
         raise IntegrityError("Pinned adapter manifest failed its digest check.")
-    return adapters.prepare(manifest, pin["runtime_release"])
+    release = pin["runtime_release"]
+    if release.startswith(wheels.PREFIX):
+        from dozo.integrations.wheel_worker import Prediction
+        predictor = Prediction(root,pin["wheel_workspace"],release,manifest)
+        resources.callback(predictor.close)
+        return predictor
+    return adapters.prepare(manifest, release)
 
 
 def observation(pin, state, robot_id, object_id):
