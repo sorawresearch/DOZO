@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -95,6 +96,25 @@ class DatasetStoreTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "trajectory differs"):
                 self.store.create("Study", [(source, folder)], workspace="lab")
             self.assertTrue(self.store.verify(first["id"])["ok"])
+
+    def test_capture_threads_open_the_catalog_one_at_a_time(self):
+        # SQLite 3.51.0 deadlocks when several threads open and close one WAL catalog at once.
+        opened, peak = [], []
+
+        class Tracked(sqlite3.Connection):
+            def close(self):
+                opened.pop()
+                super().close()
+
+        def connect():
+            opened.append(1)
+            peak.append(len(opened))
+            time.sleep(0.01)  # Long enough for another capture thread to reach its lookup.
+            return sqlite3.connect(self.store.database, factory=Tracked)
+
+        with patch.object(self.store, "_connect", connect):
+            self.store.create("Serial", [self.source(str(i), offset=i) for i in range(8)], workspace="lab")
+        self.assertEqual(max(peak), 1)
 
     def test_native_source_and_result_share_a_directory_snapshot(self):
         from dozo.data import trajectory, trajectory_projection
