@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+import types
 import unittest
 from unittest.mock import patch
 import urllib.error
@@ -139,6 +140,22 @@ with study_runs._launch_lock(Path(root)):
         self.runner(confirm["id"]).run()
         self.assertEqual(self.state(confirm["id"])["state"], "completed", self.state(confirm["id"]))
         self.assertFalse((self.work / "runs").exists() and any((self.work / "runs").iterdir()))
+
+    def test_agent_clock_ahead_of_gateway_keeps_the_run_budget(self):
+        job = self.launch(self.id)
+        skewed = types.SimpleNamespace(time=lambda: time.time() + 86400, monotonic=time.monotonic, sleep=time.sleep)
+        with patch.object(agent, "time", skewed):
+            self.runner(job["id"]).run()
+        done = self.state(job["id"])
+        self.assertEqual(done["state"], "completed", done)
+
+    def test_blocked_runs_do_not_pause_new_assignments(self):
+        run = self.work / "runs" / ("study-run-" + "a" * 32)
+        run.mkdir(parents=True)
+        (run / "result.bin").write_bytes(b"x" * 64)
+        for journal, admitted in (({"phase": "deliver"}, False), ({"blocked": "Gateway returned HTTP 409."}, True)):
+            agent._save_state(run / "delivery.json", journal)
+            self.assertEqual(agent._admission_space(self.work, 32), admitted)
 
     def test_durable_delivery_resumes_without_reexecuting_after_lost_requests_or_replies(self):
         for fault in ("committed_file_reply", "last_file_request", "finish_reply"):

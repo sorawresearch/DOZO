@@ -91,7 +91,11 @@ def main():
                         or len(manifests) >= 16
                     ):
                         raise ValueError("Embedded adapter manifests exceed the limit.")
-                    manifests.append(json.loads(source.read(file)))
+                    manifest = json.loads(source.read(file))
+                    # Bound the form the host receives and registers, not just the file in the wheel.
+                    if len(json.dumps(manifest, allow_nan=False, separators=(",", ":"))) > boot["limits"]["max_manifest_bytes"]:
+                        raise ValueError("Embedded adapter manifests exceed the limit.")
+                    manifests.append(manifest)
         for path in paths:
             path.unlink()
         del item

@@ -184,7 +184,8 @@ def worker(root, image, files):
             proc,
             dict(files=files, limits=limits),
             cfg["startup_s"],
-            2 * limits["max_manifest_bytes"],
+            # The guest admits 16 compact manifests within the limit, plus wheel names and entry points.
+            16 * limits["max_manifest_bytes"] + 65536,
         )
         del files
         yield proc, info

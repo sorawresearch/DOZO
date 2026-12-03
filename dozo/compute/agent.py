@@ -315,15 +315,25 @@ def _pending(work, server, key):
 
 
 def _admission_space(work, limit):
-    """Check retained run bytes and free space without opening any result files."""
-    base = work / "runs"
+    """Count bytes still awaiting delivery, and free space, without opening any result files.
+
+    A blocked run never delivers; it waits for an operator, so it must not pause new work.
+    The free-space floor still applies to every retained byte."""
     held = 0
-    for path in base.rglob("*"):
+    for run in (work / "runs").glob("*"):
+        if run.is_symlink():
+            continue
         try:
-            if path.is_file() and not path.is_symlink():
-                held += path.stat().st_size
-        except FileNotFoundError:
-            continue  # Another runner just received its receipt and removed these files.
+            if json.loads((run / "delivery.json").read_bytes()).get("blocked"):
+                continue
+        except (OSError, ValueError, AttributeError):
+            pass  # No journal yet, or a directory mid-cleanup: count what is there.
+        for path in run.rglob("*"):
+            try:
+                if path.is_file() and not path.is_symlink():
+                    held += path.stat().st_size
+            except FileNotFoundError:
+                continue  # Another runner just received its receipt and removed these files.
     return held < limit and shutil.disk_usage(work).free >= min(limit, 1 << 30)
 
 
@@ -387,6 +397,8 @@ class Runner(threading.Thread):
             print(f"{self.id}: {error}; local files retained.", file=sys.stderr)
 
     def _execute(self, spec, state, lock):
+        # The gateway sends the remaining budget, not its wall-clock deadline: machine clocks may disagree.
+        stop_at = time.monotonic() + spec.get("timeout_s", float("inf"))
         if not MODULE.fullmatch(spec.get("module") or ""):
             raise ValueError("The gateway named an invalid recipe module.")
         code = _code(self.server, self.key, self.ca, self.work, spec["code"], self.base / "code")
@@ -431,7 +443,7 @@ class Runner(threading.Thread):
                         reply = {}
                     except (OSError, ValueError):
                         reply = {}
-                    if reply.get("stop") or time.time() >= spec["deadline"]:
+                    if reply.get("stop") or time.monotonic() >= stop_at:
                         stopped = "cancelled" if reply.get("reason") == "cancelled" else "timeout"
                         self._stop_child(child)
                     else:

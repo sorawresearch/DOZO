@@ -1027,7 +1027,7 @@ def remote_start(root, machine, identity, claim=None):
         job["remote"]["reported_at"] = now
         _save(folder, job)
     return {"id": identity, "delivery": "outbox-v1" if claim else None, "max_log_bytes": MAX_REMOTE_LOG, "module": job["module"], "phase": job["phase"], "params": job["params"], "needs_gpu": job["needs_gpu"],
-            "deadline": job["deadline"], "seed_note": SEED_NOTE, "study_id": job["study_id"],
+            "deadline": job["deadline"], "timeout_s": max(0.0, job["deadline"] - now), "seed_note": SEED_NOTE, "study_id": job["study_id"],
             "admitted_code": job.get("code_revision"), "pinned_bundle": job["remote"].get("code_sha256"),
             "parents": {phase: {"run_id": p["run_id"], "files": p["artifact_sha256"]} for phase, p in job["parents"].items()}}
 

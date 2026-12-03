@@ -1,5 +1,7 @@
 import base64
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -44,6 +46,22 @@ class WorkspaceWheels(unittest.TestCase):
                 wheels.get(db, "a", key, files=True)
             wheels.remove(db, "a", key)
         self.assertFalse(catalog.has_entries(self.root, "a"))
+
+    def test_boot_reply_admits_sixteen_maximal_manifests(self):
+        from dozo.integrations import adapters, wheel_worker
+        guest = """
+import json, sys
+size = json.loads(sys.stdin.readline())["limits"]["max_manifest_bytes"]
+manifests = [{"pad": "x" * (size - 10)}] * 16  # Each compact manifest is exactly the limit.
+print(json.dumps(dict(distribution="demo", version="1", runtimes=["demo"], manifests=manifests), separators=(",", ":")), flush=True)
+sys.stdin.read()
+"""
+        popen = subprocess.Popen
+        with patch.object(adapters, "profile", return_value=({"max_manifest_bytes": 1000}, {})), \
+             patch.object(wheel_worker.subprocess, "Popen",
+                          side_effect=lambda cmd, **kwargs: popen([sys.executable, "-c", guest], **kwargs)):
+            with wheel_worker.worker(self.root, "sha256:" + "a" * 64, self.files) as (_, info):
+                self.assertEqual(len(info["manifests"]), 16)
 
     def test_bounded_input(self):
         for bad in (
