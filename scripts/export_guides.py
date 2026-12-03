@@ -1,11 +1,16 @@
 """Export standalone English and Chinese manuals from the maintained documentation."""
 import argparse
+import json
 from pathlib import Path
 import posixpath
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SOURCE_BASE = "https://github.com/ray-ruisun/DOZO/blob/main/"
+# Each repository names itself once, in the workbench package metadata.
+REPOSITORY = json.loads((ROOT / "workbench/package.json").read_text(encoding="utf-8"))["repository"]["url"]
+DEFAULT_SOURCE_BASE = REPOSITORY + "/blob/main/"
+# The tracked compilation lives in docs/, so relative links resolve in whichever repository holds it.
+TRACKED_SOURCE_BASE = "../"
 # A topic name selects both translations. Pairs specify language-specific source files.
 CHAPTERS = (
     ("deployment.md", None),
@@ -93,7 +98,7 @@ def main():
 
     manuals = {lang: render(lang, source_base) for lang in ("en", "zh-CN")}
     if args.check:
-        if (ROOT / "docs/deployment-guide.en.md").read_text(encoding="utf-8") != manuals["en"]:
+        if (ROOT / "docs/deployment-guide.en.md").read_text(encoding="utf-8") != render("en", TRACKED_SOURCE_BASE):
             raise SystemExit("English deployment guide is stale. Run make refresh-guide.")
         print("Both deployment guides render. The checked-in English guide matches its sources.")
     if args.output:

@@ -2,6 +2,10 @@
   "name": "@cyphai/dozo-workbench",
   "version": "0.0.1",
   "description": "Browser workbench for DOZO, an open platform for physical AI research.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sorawresearch/DOZO"
+  },
   "scripts": {
     "test": "node tests/browser.mjs",
     "test:settings": "python3 tests/settings_fixture.py",
