@@ -34,7 +34,7 @@ Hub 导入可以按精确提交保存受支持格式的模型分片及配置文�
 
 ## 导入自己训练的 PyTorch 模型
 
-在 DOZO 检出仓库内，从训练进程将已拟合的内存模型交给[导出函数](../examples/adapters/export_torch_dense.py)。支持 float32 的单层 Linear，或由 Linear 构成的平铺 Sequential 多层感知器，每层后可选 ReLU 或 Tanh。无偏置层会导出全零偏置。导出的清单包含训练得到的权重，3090 端使用 NumPy 推理，PyTorch 只在导出端使用。导出器会拒绝带前向 hook 或含不支持变换的模型。
+在 DOZO 检出仓库内，从训练进程将已拟合的内存模型交给[导出函数](../examples/adapters/export_torch_dense.py)。支持 float32 的单层 Linear，或由 Linear 构成的平铺 Sequential 多层感知器，每层后可选 ReLU 或 Tanh。无偏置层会导出全零偏置。导出的清单包含训练得到的权重，研究主机端使用 NumPy 推理，PyTorch 只在导出端使用。导出器会拒绝带前向 hook 或含不支持变换的模型。
 
 下例假设模型输入和输出各有两个分量。导出前请按训练约定修改模板中的形状、特征顺序、单位和坐标系。对于需要归一化的输入，请先执行训练时相同的预处理，或将相应变换合并到全连接参数中。
 
@@ -64,7 +64,7 @@ python -m pip wheel --no-deps --no-build-isolation \
   --wheel-dir /tmp/dozo-reviewed-wheels ./examples/adapters/band-controller
 ```
 
-3. 将 wheel 复制到 3090 后，装入工作台实际使用的解释器。在受版本控制的配置中，在 `enabled_plugins` 中追加下方条目，再按项目部署流程更新 研究主机的 simulation 角色并重启 `dozo-sim-viewer.service`。在接入列表中确认该运行时可用。[适配器配置](../configs/project/adapter-registry.json) · [部署流程](project-operations.zh-CN.md)
+3. 将 wheel 复制到研究主机后，装入工作台实际使用的解释器。在受版本控制的配置中，在 `enabled_plugins` 中追加下方条目，再按项目部署流程更新研究主机的 simulation 角色并重启 `dozo-sim-viewer.service`。在接入列表中确认该运行时可用。[适配器配置](../configs/project/adapter-registry.json) · [部署流程](project-operations.zh-CN.md)
 
 ```bash
 /opt/dozo/current/runtime/.venv/bin/python -m pip install --no-deps \
@@ -144,4 +144,4 @@ python -m pip wheel --no-deps --no-build-isolation \
 
 该 Python 插件使用球形死区，沿误差方向输出位移。误差长度为 `r` 时，输出长度为 `min(max_step_m, gain * max(r - deadband_m, 0))`。默认死区 2 毫米，增益 0.5，总步长上限 10 毫米。示例输出约为 `[0.006,0.008,0]` 米；仅沿 X 偏差 8 毫米时输出 3 毫米，落入死区时输出零。输入输出都是机器人底座坐标系的 float32 三维 XYZ 向量。插件的可选 `validate_io(inputs, outputs)` 接口在注册和推理时校验名字、特征顺序、坐标系及单位。这里执行一次数值计算，供检查算法输出。
 
-3090 发布时将已审查的源代码放入 `deploy/plugins/radial-step`，把固定版本的包安装到工作台虚拟环境，并检查入口和源文件摘要。研究主机上的示例清单位于 `configs/integrations/radial-step.json`。在网页点击注册后，版本属于当前选定的工作区。[算法源码](../examples/adapters/radial-step/dozo_radial_step.py) · [可编辑的清单](../examples/adapters/radial-step/manifest.json)
+研究主机发布时将已审查的源代码放入 `deploy/plugins/radial-step`，把固定版本的包安装到工作台虚拟环境，并检查入口和源文件摘要。研究主机上的示例清单位于 `configs/integrations/radial-step.json`。在网页点击注册后，版本属于当前选定的工作区。[算法源码](../examples/adapters/radial-step/dozo_radial_step.py) · [可编辑的清单](../examples/adapters/radial-step/manifest.json)

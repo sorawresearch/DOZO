@@ -1,8 +1,8 @@
 """Summarize the platform's recorded simulation outcomes and measured fields.
 
 One observation is one visible run, addressed by its immutable run ID. The
-archive schema adapts PAI's scored-trial denominator and PAIDataHub's
-per-column population statistics to our named simulator measurements.
+archive scores trials with a known outcome and reports per-column
+population statistics for the named simulator measurements.
 """
 
 import math

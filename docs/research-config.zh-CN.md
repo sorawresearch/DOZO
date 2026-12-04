@@ -1,15 +1,15 @@
 # 数据与训练工作台配置
 
 
-在侧栏或手机菜单点击 **Settings**。弹窗会保留当前场景或训练工作区。进入 **Research defaults**，调整训练、数据集、加载器或刷新默认值，点 **Save changes** 手动保存。3090 返回此次保存的配置版本。另一位操作员先保存时，当前草稿保留，并提示冲突；**Reload shared defaults** 会用服务器最新值替换共享配置草稿。既有记录保留原始配置版本。在打开较早的工作区中，点 **Reload workspace defaults** 可加载最新默认值后再发起作业。
+在侧栏或手机菜单点击 **Settings**。弹窗会保留当前场景或训练工作区。进入 **Research defaults**，调整训练、数据集、加载器或刷新默认值，点 **Save changes** 手动保存。研究主机返回此次保存的配置版本。另一位操作员先保存时，当前草稿保留，并提示冲突；**Reload shared defaults** 会用服务器最新值替换共享配置草稿。既有记录保留原始配置版本。在打开较早的工作区中，点 **Reload workspace defaults** 可加载最新默认值后再发起作业。
 
 **Preferences** 用于当前浏览器的外观、时钟和通知，同样需要手动保存。从关闭按钮、遮罩、Escape 或浏览器返回键退出时，有未保存修改会提示 **Keep editing** 或 **Discard changes**。**Devices & access** 显示实时设备状态、连接地址和标定信息。
 
-3090 服务根据部署上限校验修改，然后原子替换 `configs/research/workbench.overrides.json`。该文件只记录与 `workbench.json` 的差异，代码重新部署后继续生效。HTTP 写入使用 `PUT /api/research/config`、动作头 `settings` 和当前 `X-Dozo-Config` 版本。获授权的浏览器可从任一工作台入口操作。
+研究主机服务根据部署上限校验修改，然后原子替换 `configs/research/workbench.overrides.json`。该文件只记录与 `workbench.json` 的差异，代码重新部署后继续生效。HTTP 写入使用 `PUT /api/research/config`、动作头 `settings` 和当前 `X-Dozo-Config` 版本。获授权的浏览器可从任一工作台入口操作。
 
 ## 修改示例
 
-把 `training.default_epochs` 改为 `24`，新作业就会预填 24 轮。该值须小于等于 `training.max_epochs`。在 3090 同目录修改一个副本，再重命名覆盖配置文件。刷新网页后核对新值。HTTP 服务在下一次请求时读取并检查整个文件。工作进程发现版本变化后会释放作业，由管理进程重新加载配置。配置无效时研究接口返回 HTTP 503，可查看服务日志指明的字段，修正文件或恢复上一份有效配置。
+把 `training.default_epochs` 改为 `24`，新作业就会预填 24 轮。该值须小于等于 `training.max_epochs`。在研究主机同目录修改一个副本，再重命名覆盖配置文件。刷新网页后核对新值。HTTP 服务在下一次请求时读取并检查整个文件。工作进程发现版本变化后会释放作业，由管理进程重新加载配置。配置无效时研究接口返回 HTTP 503，可查看服务日志指明的字段，修正文件或恢复上一份有效配置。
 
 训练作业保存生效的配方、轮次、学习率、数据摘要和父作业。续跑使用当时保存的参数。每个数据版本记录全部来源的实际划分。同名、来源及分配完全相同的发布会返回原有版本，保留它首次发布时的配置来源。
 

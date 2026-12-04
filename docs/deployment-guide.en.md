@@ -166,7 +166,7 @@ Use the HTTPS origin for your configured research host, followed by `/workbench/
 
 # Live arm and camera monitor
 
-Open the [workbench and depth camera guide](#chapter-workbench) for navigation, capture modes, window controls, software versions and build paths. The camera maintains aligned RGB/depth and a measured point cloud. The telemetry collector queries both USB serial ports at 115200 baud. Each port uses exclusive ownership and a five-second wait after opening. By default it sends the read-only T=105 command every half second. Arm B is camera left and Arm A is camera right. The native camera executable and the collector have independent services.
+Open the [workbench and depth camera guide](#chapter-workbench) for navigation, capture modes, window controls, software versions and build paths. The camera maintains aligned RGB/depth and a measured point cloud. The telemetry collector queries both USB serial ports at 115200 baud. Each port uses exclusive ownership and a five-second wait after opening. By default it sends the read-only T=105 command every half second. The site profile labels each arm's position relative to the camera. The native camera executable and the collector have independent services.
 
 ## Daily operation
 
@@ -185,7 +185,7 @@ sudo systemctl stop dozo-camera dozo-monitor
 sudo systemctl start dozo-camera dozo-monitor
 ```
 
-Two independent programs must not read/write the same serial port. Future simultaneous control/monitoring should have one backend own the port and publish telemetry. The current monitor does not provide a motion API.
+Two independent programs must not read or write the same serial port. The monitor is read-only and provides no motion API.
 
 ```bash
 sudo systemctl disable --now dozo-camera dozo-monitor
@@ -193,23 +193,19 @@ sudo systemctl disable --now dozo-camera dozo-monitor
 sudo systemctl enable --now dozo-camera dozo-monitor
 ```
 
-Camera failures trigger service restart. Serial disconnection triggers reconnect attempts. An exclusively occupied port is reported rather than taken from another program. A USB device listing orHTTP 200 alone does not prove valid arm feedback. See [deployment](#chapter-deployment) for source synchronization and compilation.
+Camera failures trigger service restart. Serial disconnection triggers reconnect attempts. An exclusively occupied port is reported rather than taken from another program. A USB device listing or HTTP 200 alone does not prove valid arm feedback. See [deployment](#chapter-deployment) for source synchronization and compilation.
 
-## Camera adjustments and observed performance
+## Camera behaviour
 
-The earlier source is retained on the Jetson as `src/camera_probe.cpp.pre-live-20261117`. The optional preview-fps argument accepts a positive value up to 30(default 5). The persistent launcher requests 15.
+The optional preview-fps argument accepts a positive value up to 30 (default 5). The persistent launcher requests 15.
 
-1. Continuous capture uses `captures/monitor`; earlier finite tests remain in `captures/initial-30s` and `captures/live`.
-2. Warm-up also aligns depth to color. A fixed publication time grid avoids degrading 15 fps toward 10 fps due to capture jitter.
-3. Full JPEG quality is 80 and the smaller remote stream uses 76. Raw depth is lossless 16-bit PNG.
-4. Writing raw PNG on every preview initially reduced capture toward 24 fps. When a depth inspector holds a request, continuous mode writes a raw frame on wake and every 15 publications thereafter. It is not necessarily synchronized to an arbitrary latest RGB JPEG; finite capture should be used for quantitative paired-frame recording.
-5. Continuous mode overwrites/atomically replaces files instead of writing unbounded frame logs/video. Finite mode retains per-frame CSV with 17-digit timestamps.
-6. Status separates capture FPS, publication FPS, native frame-number gaps, and GUI frame counts. Point clouds use native SDK deprojection; details are in the scene guide.
-
-A short earlier window measured 29.9 fps capture/15.0 fps publication. At167.40 seconds, 29.35/14.95 fps and 102 depth-frame gaps were recorded; at 28.54 seconds, 2 gaps. After adding point clouds, a 1580-second snapshot measured 27.71/14.46 fps and 3567 gaps. These are cumulative observed windows, not a zero-loss or constant 30 fps claim. File freshness is not a synchronized browser end-to-end latency measurement.
-
-
-The live service continues measuring camera health. Its RGB preview, colorized depth, raw-depth sample and point-cloud products have independent eight-second demand windows. Opening a view or taking a snapshot renews its product. A new station publishes an initial cloud for table fitting. Finite diagnostic captures retain their normal evidence. A Jetson release rebuilds the camera executable in the staged candidate when the producer changes, using a C++17 compiler and the installed realsense2 and opencv4 pkg-config files.
+1. Continuous capture writes to `captures/monitor`. Warm-up aligns depth to color, and a fixed publication time grid keeps the preview rate steady under capture jitter.
+2. Full JPEG quality is 80 and the smaller remote stream uses 76. Raw depth is lossless 16-bit PNG.
+3. While a depth inspector holds a request, continuous mode writes a raw depth frame on wake and every 15 publications thereafter. That frame is not necessarily paired with the latest RGB JPEG, so use finite capture for quantitative paired-frame recording.
+4. Continuous mode atomically replaces its files instead of writing unbounded frame logs or video. Finite mode keeps a per-frame CSV with 17-digit timestamps.
+5. Status separates capture FPS, publication FPS, native frame-number gaps and GUI frame counts. Point clouds use native SDK deprojection; details are in the scene guide.
+6. The RGB preview, colorized depth, raw-depth sample and point-cloud products have independent eight-second demand windows. Opening a view or taking a snapshot renews its product. A new station publishes an initial cloud for table fitting.
+7. A station release rebuilds the camera executable when its source changes, using a C++17 compiler and the installed realsense2 and opencv4 pkg-config files.
 
 ## Operational charts
 
@@ -1422,7 +1418,7 @@ A research deployment normally requires an idle GPU. If another project is runni
 python3 scripts/deploy_project.py simulation --preflight --external-gpu-root /srv/experiments/other-training
 ```
 
-The separate `jetson` role is for device-service changes. A 3090 platform release uses the existing account database and requires no Jetson installation.
+The separate `jetson` role is for device-service changes. A research host platform release uses the existing account database and requires no Jetson installation.
 
 An existing SSH multiplex connection can be selected with `--ssh-control /path/to/socket`. Use `--user` or `--root` for a different deployment account or existing install root. Local development installs Node dependencies in `workbench/node_modules/` and builds into `workbench/dist/`. The research host receives the packaged UI at `/opt/dozo/current/workbench/`. The Jetson receives the device service. The three new locked dependencies are Radix Select 2.4.1 for fixed choices, Downshift 9.5.0 for editable suggestions and Media Chrome 4.19.5 for playback. [Radix Select](https://www.radix-ui.com/primitives/docs/components/select) · [Downshift](https://www.downshift-js.com/use-combobox/) · [Media Chrome](https://www.media-chrome.org/docs/en/react/get-started)
 
@@ -1531,7 +1527,7 @@ The **Device connections** sidebar and the workcell **Status** panel show the la
 
 Each machine stores its archive at `/opt/dozo/current/var/telemetry/observations.sqlite3` under its local runtime root. The Jetson task feed and the RTX research preview service each own their writer. On a Jetson upgrade, install the shipped `environment/dozo-task-feed.service` to `/etc/systemd/system/`, run `sudo systemctl daemon-reload` and restart `dozo-task-feed`. Its write permission is limited to the new archive directory within the protected filesystem. Sampling begins with service startup and continues with all browsers closed. The first installation starts a new archive. SQLite commits each measurement with its device states in one transaction. The last known device timestamps survive expiration of raw samples.
 
-On the signed-in 3090 origin, read `GET /api/telemetry` for Jetson measurements or `GET /api/sim/telemetry` for 3090 measurements. Query `?seconds=3600&before=1795600000` for an hour ending at that Unix timestamp. With `has_more: true`, repeat with the same `before` and `seconds` plus `after=<last sample time>`. Use `?status_only=1` to retrieve current recorded device states. For journal entries request `?device=arm_B&limit=8` on Jetson or `?device=research&limit=8` on RTX. To read the next older page, append `before=<oldest event time>`. Sampling gaps remain absent and unavailable numeric measurements are JSON `null`.
+On the signed-in research host origin, read `GET /api/telemetry` for Jetson measurements or `GET /api/sim/telemetry` for research host measurements. Query `?seconds=3600&before=1795600000` for an hour ending at that Unix timestamp. With `has_more: true`, repeat with the same `before` and `seconds` plus `after=<last sample time>`. Use `?status_only=1` to retrieve current recorded device states. For journal entries request `?device=arm_B&limit=8` on Jetson or `?device=research&limit=8` on RTX. To read the next older page, append `before=<oldest event time>`. Sampling gaps remain absent and unavailable numeric measurements are JSON `null`.
 
 ## Workspace resource storage
 
@@ -1877,15 +1873,15 @@ The loader yields float32 `state[B,D]`, `next_state[B,D]`, `dt_s[B,1]`, and `act
 
 ## Persistence and extension points
 
-For comparison we inspected PAI at `3e48067b` and PAIDataHub at `d6448028`. PAI’s `visualization/dashboard.py` gathers an experiment’s metrics, plots and artifacts on one run page. DOZO uses that organization in job details, with an interactive curve and navigable data and checkpoint lineage.
+Job details gather an experiment's metrics, plots and artifacts on one run page, with an interactive curve and navigable data and checkpoint lineage.
 
-| Design studied | DOZO implementation | Present scope and extension |
+| Area | DOZO implementation | Present scope and extension |
 | --- | --- | --- |
-| PAIDataHub `versioning/cas.py`, pinning, splitters and lineage | Content-addressed raw/result/channel objects, immutable manifests, deduplicated publication and episode splits in the [dataset store](../dozo/data/store.py). | Four shared capture threads per API process parse files outside the write transaction. SQLite WAL serializes short commits. Use a Linux local filesystem with hard links and advisory locks. Multi-host storage and replication need a different storage backend. |
-| PAIDataHub Versions, Lineage, Jobs and EpisodePlayer views | [Data and Training workspaces](../workbench/src/research) connect samples, source replays, version changes, learning curves, parent jobs and downloadable checkpoints. | Numerical previews, per-episode frames and replays, episode labels and augmentation recipes are available. Approval workflows require additional modules. |
-| PAI research runs, checkpoint provenance and Torch VLA data contracts | [Job registry](../dozo/training/queue.py), leased workers, committed epoch checkpoints, compatible fine-tunes and a worker-sharded loader. | Two CPU recipes fit numerical dynamics. The GPU training workspace fine-tunes OpenVLA on hash-pinned LIBERO RGB, instructions and Cartesian actions. [OpenVLA training and task benchmarks](#chapter-training-benchmarks) |
+| Versioning, pinning, splits and lineage | Content-addressed raw/result/channel objects, immutable manifests, deduplicated publication and episode splits in the [dataset store](../dozo/data/store.py). | Four shared capture threads per API process parse files outside the write transaction. SQLite WAL serializes short commits. Use a Linux local filesystem with hard links and advisory locks. Multi-host storage and replication need a different storage backend. |
+| Versions, lineage, jobs and episode playback | [Data and Training workspaces](../workbench/src/research) connect samples, source replays, version changes, learning curves, parent jobs and downloadable checkpoints. | Numerical previews, per-episode frames and replays, episode labels and augmentation recipes are available. Approval workflows require additional modules. |
+| Research runs, checkpoint provenance and Torch VLA data contracts | [Job registry](../dozo/training/queue.py), leased workers, committed epoch checkpoints, compatible fine-tunes and a worker-sharded loader. | Two CPU recipes fit numerical dynamics. The GPU training workspace fine-tunes OpenVLA on hash-pinned LIBERO RGB, instructions and Cartesian actions. [OpenVLA training and task benchmarks](#chapter-training-benchmarks) |
 
-The PAIDataHub workflow editor also supports editable graphs. DOZO currently connects recording, pinning, training and fine-tuning through typed fixed stages. Arbitrary workflow graphs, multi-GPU scheduling, RLDS/LeRobot import and applying augmentation recipes during training are open extensions.
+DOZO connects recording, pinning, training and fine-tuning through typed fixed stages. Arbitrary workflow graphs, multi-GPU scheduling, RLDS/LeRobot import and applying augmentation recipes during training are open extensions.
 
 The deployment root is `/opt/dozo/current`. Dataset bytes are in `var/dozo/datasets/objects/<sha256>`, manifests in `var/dozo/datasets/catalog.sqlite3`, and job state, epoch metrics and small JSON checkpoints in `var/dozo/training/queue.sqlite3`. Back up these directories and `var/dozo/config` at a consistent point, including SQLite's live WAL state if using a filesystem snapshot. Never copy only the main database file while a writer is active.
 
@@ -1956,7 +1952,7 @@ Open **Experiments → Training** on the research host workbench. The research h
 | OpenVLA benchmark | One selected GPU per benchmark job. |
 | Numerical dynamics models | Initial fitting runs on CPU. A numerical fine-tune takes a parent checkpoint and one selected CUDA GPU. |
 
-On the lab RTX 3090 select **Single GPU → GPU 0**. On a multi-card host, selecting physical indices 1 and 3 for LoRA creates two ranks. The launcher pins the cards by UUID, preserves their selected order, and uses one rank per card. The current trainer consumes one example per rank and microstep, so the effective global batch size is `participating GPUs × accumulation_steps`. With two cards and two accumulation steps, each optimizer update uses four examples. Rank 0 publishes the checkpoint and metrics reduced across ranks. To compare runs at the same effective batch size, adjust the per-rank accumulation in the recipe. Jobs on distinct GPU UUIDs can run together. Legacy workers and renderers that require the entire host take an exclusive host reservation.
+On a single-GPU host select **Single GPU → GPU 0**. On a multi-card host, selecting physical indices 1 and 3 for LoRA creates two ranks. The launcher pins the cards by UUID, preserves their selected order, and uses one rank per card. The current trainer consumes one example per rank and microstep, so the effective global batch size is `participating GPUs × accumulation_steps`. With two cards and two accumulation steps, each optimizer update uses four examples. Rank 0 publishes the checkpoint and metrics reduced across ranks. To compare runs at the same effective batch size, adjust the per-rank accumulation in the recipe. Jobs on distinct GPU UUIDs can run together. Legacy workers and renderers that require the entire host take an exclusive host reservation.
 
 Scene, world and physical demonstrations are prepared on the run volume before allocating GPUs. The launcher checks available bytes and file entries, checks each archived file before copying it and rechecks space for the launch configuration after preparing the inputs. A full volume or a filesystem quota error during preparation releases the staging directory.
 
