@@ -14,6 +14,8 @@ Process reports carry a short label (a module or script name), never full comman
 The gateway imports `sample` and `hardware` to measure its own host.
 """
 import argparse
+import base64
+import fcntl
 import csv
 import json
 import os
@@ -29,11 +31,12 @@ import sys
 import tarfile
 import threading
 import time
+import uuid
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 KEY_FILE = Path.home() / ".config/dozo-agent/key.json"
 WORK_DIR = Path.home() / ".cache/dozo-agent"
 MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
@@ -217,27 +220,33 @@ def _download(server, path, key, ca, target, expected):
     os.replace(partial, target)
 
 
-def _code(server, key, ca, work, code):
-    """Unpack the named code bundle once; later runs of the same code reuse it."""
+def _code(server, key, ca, work, code, folder):
+    """Share the SHA-verified archive; each recipe executes its own clean copy."""
     sha = code["sha256"]
     if not re.fullmatch(r"[0-9a-f]{64}", sha):
         raise ValueError("The gateway named an invalid code bundle.")
-    folder = work / "code" / sha
-    if (folder / ".complete").is_file():
-        return folder
-    archive = work / "code" / f"{sha}.tar.gz"
-    _download(server, f"/api/compute/agent/code/{sha}.tar.gz", key, ca, archive, sha)
-    shutil.rmtree(folder, ignore_errors=True)
+    directory = work / "code"
+    directory.mkdir(parents=True, exist_ok=True)
+    archive = directory / f"{sha}.tar.gz"
+    with (directory / (sha + ".lock")).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        cached = False
+        if archive.is_file() and not archive.is_symlink():
+            with archive.open("rb") as stream:
+                cached = _digest_file(stream) == sha
+        if not cached:
+            _download(server, f"/api/compute/agent/code/{sha}.tar.gz", key, ca, archive, sha)
+    # An interrupted setup may have left a partial extraction in this run's private staging directory.
+    if folder.exists():
+        shutil.rmtree(folder)
     with tarfile.open(archive, "r:gz") as tar:
         for member in tar:
             if not member.isfile() or not CODE_NAME.fullmatch(member.name) or ".." in member.name.split("/"):
                 raise ValueError(f"The code bundle holds an unexpected entry: {member.name}")
             target = folder / member.name
             target.parent.mkdir(parents=True, exist_ok=True)
-            with tar.extractfile(member) as source, target.open("wb") as out:
+            with tar.extractfile(member) as source, target.open("xb") as out:
                 shutil.copyfileobj(source, out)
-    (folder / ".complete").touch()
-    archive.unlink()
     return folder
 
 
@@ -247,6 +256,85 @@ def _free_gpu():
     if rows:
         return str(max(rows, key=lambda r: (_num(r[2], int) or 0) - (_num(r[1], int) or 0))[0])
     return "0" if Path("/etc/nv_tegra_release").exists() else None
+
+
+def _digest_file(stream):
+    digest = hashlib.sha256()
+    for block in iter(lambda: stream.read(1 << 20), b""):
+        digest.update(block)
+    return digest.hexdigest()
+
+
+def _save_state(path, state):
+    temp = path.with_suffix(".tmp")
+    with temp.open("w") as stream:
+        json.dump(state, stream, separators=(",", ":"))
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temp, path)
+    _sync_directory(path.parent)
+
+
+def _sync_directory(directory):
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _remove_delivered(path):
+    try:
+        # A scanner may arrive directly after rename. Persist the name before unlinking any files.
+        _sync_directory(path.parent)
+        shutil.rmtree(path)
+    except FileNotFoundError:
+        pass  # A concurrent agent already removed this acknowledged directory.
+    except OSError as error:
+        print(f"Result cleanup will retry for {path.name}: {error}", file=sys.stderr)
+
+
+def _pending(work, server, key):
+    """Recover only runs belonging to this gateway and these machine credentials."""
+    owner = hashlib.sha256(key.encode()).hexdigest()
+    pending = []
+    base = work / "runs"
+    for path in base.glob(".delivered-study-run-*"):
+        if RUN_ID.fullmatch(path.name.removeprefix(".delivered-")) and not path.is_symlink():
+            _remove_delivered(path)
+    for path in sorted(base.glob("study-run-*/delivery.json")):
+        if not RUN_ID.fullmatch(path.parent.name):
+            continue
+        try:
+            state = json.loads(path.read_bytes())
+            if state["server"] == server and state["owner"] == owner and not state.get("blocked"):
+                pending.append(path.parent.name)
+        except (KeyError, ValueError, OSError):
+            continue
+    return pending
+
+
+def _admission_space(work, limit):
+    """Count bytes still awaiting delivery, and free space, without opening any result files.
+
+    A blocked run never delivers; it waits for an operator, so it must not pause new work.
+    The free-space floor still applies to every retained byte."""
+    held = 0
+    for run in (work / "runs").glob("*"):
+        if run.is_symlink():
+            continue
+        try:
+            if json.loads((run / "delivery.json").read_bytes()).get("blocked"):
+                continue
+        except (OSError, ValueError, AttributeError):
+            pass  # No journal yet, or a directory mid-cleanup: count what is there.
+        for path in run.rglob("*"):
+            try:
+                if path.is_file() and not path.is_symlink():
+                    held += path.stat().st_size
+            except FileNotFoundError:
+                continue  # Another runner just received its receipt and removed these files.
+    return held < limit and shutil.disk_usage(work).free >= min(limit, 1 << 30)
 
 
 class Runner(threading.Thread):
@@ -262,25 +350,66 @@ class Runner(threading.Thread):
         return _post(self.server, f"/api/compute/agent/jobs/{self.id}/{action}", body, self.key, self.ca)
 
     def run(self):
+        self.base.mkdir(parents=True, exist_ok=True)
+        self.journal = self.base / "delivery.json"
         try:
-            self.result = self._run()
+            with (self.base / "worker.lock").open("a") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return
+                owner = hashlib.sha256(self.key.encode()).hexdigest()
+                if self.journal.exists():
+                    state = json.loads(self.journal.read_bytes())
+                    if state["server"] != self.server or state["owner"] != owner or state.get("blocked"):
+                        return
+                else:
+                    state = {"run_id": self.id, "server": self.server, "owner": owner,
+                             "claim": uuid.uuid4().hex, "phase": "claim", "log_offset": 0}
+                    _save_state(self.journal, state)
+                if state["phase"] == "executing":
+                    # The previous supervisor never recorded an exit status. Preserve any output;
+                    # the lock was inherited by the recipe and becomes available only after it exits.
+                    self._queue_delivery(state, None, None, "Agent stopped before recording the recipe exit status.")
+                if state["phase"] == "claim":
+                    spec = self._call("start", {"claim": state["claim"]})
+                    if spec.get("delivery") != "outbox-v1":
+                        raise ValueError("Update the gateway to receive durable study results.")
+                    state["log_limit"] = spec["max_log_bytes"]
+                    try:
+                        rc, stopped = self._execute(spec, state, lock)
+                    except (FileNotFoundError, PermissionError, ValueError, subprocess.SubprocessError) as error:
+                        self._queue_delivery(state, None, None, str(error)[:300])
+                    else:
+                        self._queue_delivery(state, rc, stopped, None)
+                self.result = self._deliver(state)
+                if self.result is not None:
+                    # Atomic rename makes even a half-removed directory discoverable after a crash.
+                    delivered = self.base.with_name(".delivered-" + self.id)
+                    self.base.rename(delivered)
+                    _remove_delivered(delivered)
         except urllib.error.HTTPError as error:
-            print(f"{self.id}: gateway answered HTTP {error.code}.", file=sys.stderr)
-        except Exception as error:  # Close the run with a reason rather than leave it running.
-            print(f"{self.id}: {error}", file=sys.stderr)
-            try:
-                self._call("report", {"log": f"\n[dozo-agent] {error}\n"})
-                self.result = self._call("finish", {"exit_code": None, "problem": f"The agent could not run the phase: {error}"[:300]})
-            except (OSError, ValueError):
-                pass
-        finally:
-            shutil.rmtree(self.base, ignore_errors=True)
+            if error.code in (400, 401, 403, 404, 409) and self.journal.is_file():
+                state["blocked"] = f"Gateway returned HTTP {error.code}; retained for inspection."
+                _save_state(self.journal, state)
+            print(f"{self.id}: gateway returned HTTP {error.code}; local files retained.", file=sys.stderr)
+        except (OSError, ValueError, KeyError) as error:
+            print(f"{self.id}: {error}; local files retained.", file=sys.stderr)
 
-    def _run(self):
-        spec = self._call("start", {})
+    def _execute(self, spec, state, lock):
+        # The gateway sends the remaining budget, not its wall-clock deadline: machine clocks may disagree.
+        stop_at = time.monotonic() + spec.get("timeout_s", float("inf"))
         if not MODULE.fullmatch(spec.get("module") or ""):
             raise ValueError("The gateway named an invalid recipe module.")
-        code = _code(self.server, self.key, self.ca, self.work, spec["code"])
+        code = _code(self.server, self.key, self.ca, self.work, spec["code"], self.base / "code")
+        runtime = subprocess.run([self.python, "-c",
+            "import importlib.metadata as m,json,platform,sys;"
+            "v={d.metadata['Name'].lower():d.version for d in m.distributions() if d.metadata['Name']};"
+            "print(json.dumps(dict(python=platform.python_version(),os=platform.system(),kernel=platform.release(),"
+            "architecture=platform.machine(),dependencies={k:v[k] for k in ('numpy','torch','mujoco','scipy','transformers') if k in v})))"],
+            capture_output=True, text=True, check=True, timeout=30)
+        state["runtime"] = {**json.loads(runtime.stdout), "code_sha256": spec["code"]["sha256"]}
+        _save_state(self.journal, state)
         out, parents = self.base / "out", {}
         out.mkdir(parents=True, exist_ok=True)
         for phase, parent in spec["parents"].items():
@@ -297,58 +426,109 @@ class Runner(threading.Thread):
         if gpu is None:
             raise ValueError("This study needs a GPU and none is visible.")
         env = {**os.environ, "PYTHONPATH": str(code), "PYTHONUNBUFFERED": "1", "CUDA_VISIBLE_DEVICES": gpu}
-        log, sent, stopped = self.base / "log.txt", 0, None
+        log, stopped = self.base / "log.txt", None
+        state["phase"] = "executing"
+        _save_state(self.journal, state)
         with log.open("wb") as stream:
             child = subprocess.Popen([self.python, "-m", spec["module"], "--phase", spec["phase"], "--out", str(out),
                                       "--request", str(out / "request.json")], cwd=code, env=env, stdin=subprocess.DEVNULL,
-                                     stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+                                     stdout=stream, stderr=subprocess.STDOUT, start_new_session=True, pass_fds=(lock.fileno(),))
+            try:
+                while child.poll() is None:
+                    try:
+                        reply = self._report(state)
+                    except urllib.error.HTTPError as error:
+                        if error.code in (400, 401, 403, 404, 409):
+                            raise
+                        reply = {}
+                    except (OSError, ValueError):
+                        reply = {}
+                    if reply.get("stop") or time.monotonic() >= stop_at:
+                        stopped = "cancelled" if reply.get("reason") == "cancelled" else "timeout"
+                        self._stop_child(child)
+                    else:
+                        time.sleep(self.interval)
+            finally:
+                if child.poll() is None:
+                    self._stop_child(child)
+        return child.returncode, stopped
+
+    def _report(self, state):
+        offset = state["log_offset"]
+        block = b""
+        log = self.base / "log.txt"
+        if log.is_file():
+            with log.open("rb") as stream:
+                stream.seek(offset)
+                block = stream.read(max(0, min(256 << 10, state["log_limit"] - offset)))
+        body = {"log_offset": offset, "log_b64": base64.b64encode(block).decode("ascii")}
+        try:
+            body["progress"] = json.loads((self.base / "out/progress.json").read_text())
+        except (OSError, ValueError):
+            pass
+        reply = self._call("report", body)
+        if reply.get("log_offset") != offset + len(block):
+            if reply.get("stop"):
+                return reply
+            raise ValueError("Gateway acknowledged a different log offset.")
+        if block:
+            state["log_offset"] = reply["log_offset"]
+            _save_state(self.journal, state)
+        return reply
+
+    def _queue_delivery(self, state, rc, stopped, problem):
+        files = {}
+        out = self.base / "out"
+        for path in sorted(out.rglob("*")):
+            name = path.relative_to(out).as_posix()
+            if path.is_symlink() or (not path.is_file() and not path.is_dir()) or not FILE_NAME.fullmatch(name):
+                problem = f"Recipe left an unsupported output: {name}"[:300]
+                continue
+            if path.is_dir() or name in ("request.json", "progress.json"):
+                continue
+            with path.open("rb") as stream:
+                sha = _digest_file(stream)
+            files[name] = {"size": path.stat().st_size, "sha256": sha}
+        state.update(phase="deliver", files=files, exit_code=rc, stopped=stopped, problem=problem)
+        _save_state(self.journal, state)
+
+    def _deliver(self, state):
+        log = self.base / "log.txt"
+        log_end = min(log.stat().st_size if log.exists() else 0, state["log_limit"])
+        if not state.get("log_complete"):
             while True:
-                exited = child.poll() is not None
-                with log.open("rb") as reader:
-                    reader.seek(sent)
-                    chunk = reader.read(1 << 20)
-                sent += len(chunk)
-                body = {"log": chunk.decode("utf-8", "replace")}
-                try:
-                    body["progress"] = json.loads((out / "progress.json").read_text())
-                except (OSError, ValueError):
-                    pass
-                try:
-                    reply = self._call("report", body)
-                except urllib.error.HTTPError as error:
-                    if error.code in (401, 403, 404):  # The machine or the run is gone: stop without closing it.
-                        self._stop(child)
-                        return None
-                    reply = {}
-                except (OSError, ValueError):
-                    reply = {}  # The gateway is unreachable; keep running and report later.
-                if reply.get("stop") and stopped is None:
-                    stopped = reply.get("reason") if reply.get("reason") in ("cancelled", "timeout") else "cancelled"
-                    self._stop(child)
-                    continue
-                if exited and len(chunk) < 1 << 20:
+                reply = self._report(state)
+                if reply.get("stop") and reply.get("log_offset") is None:
+                    state["blocked"] = "Gateway closed the run before delivery. Local files are retained for inspection."
+                    _save_state(self.journal, state)
+                    raise ValueError(state["blocked"])
+                if state["log_offset"] >= log_end:
                     break
-                if not exited:
-                    time.sleep(self.interval)
-        if stopped is None:
-            for path in sorted(out.rglob("*")):
-                name = path.relative_to(out).as_posix()
-                if path.is_dir() or name in ("request.json", "progress.json"):
-                    continue
-                if path.is_symlink() or not path.is_file():
-                    raise ValueError(f"The recipe left a symbolic link or special file: {name}.")
-                sha = hashlib.sha256()
-                with path.open("rb") as stream:
-                    for block in iter(lambda: stream.read(1 << 20), b""):
-                        sha.update(block)
-                with path.open("rb") as stream:
-                    _open(self.server, f"/api/compute/agent/jobs/{self.id}/files/{name}", self.key, self.ca, "PUT", stream,
-                          {"Content-Length": str(path.stat().st_size), "X-Content-SHA256": sha.hexdigest(),
-                           "Content-Type": "application/octet-stream"}, timeout=120).close()
-        return self._call("finish", {"exit_code": child.returncode, "stopped": stopped})
+            state["log_complete"] = True
+            _save_state(self.journal, state)
+        for name, file in state["files"].items():
+            if file.get("received"):
+                continue
+            with (self.base / "out" / name).open("rb") as stream:
+                with _open(self.server, f"/api/compute/agent/jobs/{self.id}/files/{name}", self.key, self.ca, "PUT", stream,
+                           {"Content-Length": str(file["size"]), "X-Content-SHA256": file["sha256"],
+                            "Content-Type": "application/octet-stream"}, timeout=120) as response:
+                    ack = json.loads(response.read())
+            if ack != {"name": name, "sha256": file["sha256"], "size": file["size"]}:
+                raise ValueError(f"Invalid upload receipt for {name}.")
+            file["received"] = True
+            _save_state(self.journal, state)
+        finish = {key: state[key] for key in ("exit_code", "stopped", "problem")}
+        finish["artifacts"] = {name: f["sha256"] for name, f in state["files"].items()}
+        finish["runtime"] = state.get("runtime")
+        payload = json.dumps(dict(run_id=self.id, **finish), sort_keys=True, separators=(",", ":")).encode()
+        ack = self._call("finish", finish)
+        if ack.get("delivery_receipt") != hashlib.sha256(payload).hexdigest():
+            raise ValueError("The gateway did not acknowledge this delivery manifest.")
+        return ack
 
     @staticmethod
-    def _stop(child):
+    def _stop_child(child):
         for sig, wait in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
             try:
                 os.killpg(child.pid, sig)
@@ -371,7 +551,10 @@ def main(argv=None):
     parser.add_argument("--no-jobs", action="store_true", help="Report measurements only; never run placed study phases")
     parser.add_argument("--python", default=sys.executable, help="Interpreter for study recipes (needs their packages, e.g. NumPy)")
     parser.add_argument("--work", type=Path, default=WORK_DIR, help="Folder for code bundles and running phases")
+    parser.add_argument("--outbox-bytes", type=int, default=10 << 30, help="Pause new assignments above this many retained run bytes (default 10 GiB)")
     args = parser.parse_args(argv)
+    if args.outbox_bytes <= 0:
+        parser.error("--outbox-bytes must be positive")
     # Recipes run with the code bundle as their working directory, so every path they receive is absolute.
     args.work = args.work.expanduser().resolve()
     args.python = shutil.which(args.python) or args.python
@@ -395,7 +578,16 @@ def main(argv=None):
         try:
             reply = _post(args.server, "/api/compute/agent/heartbeat", body, saved["key"], args.ca)
             interval, sent_hardware = float(reply.get("interval_s", interval)), True
-            for run_id in [] if args.no_jobs or args.once else reply.get("jobs", []):
+            assignments = []
+            if not args.no_jobs and not args.once:
+                args.work.mkdir(parents=True, exist_ok=True)
+                runners = {identity: runner for identity, runner in runners.items() if runner.is_alive()}
+                assignments.extend(_pending(args.work, args.server, saved["key"]))
+                if _admission_space(args.work, args.outbox_bytes):
+                    assignments.extend(reply.get("jobs", []))
+                elif reply.get("jobs"):
+                    print("Local result storage is full; pausing new assignments until delivery or cleanup.", file=sys.stderr)
+            for run_id in dict.fromkeys(assignments):
                 if RUN_ID.fullmatch(run_id) and not (run_id in runners and runners[run_id].is_alive()):
                     runners[run_id] = Runner(args.server, saved["key"], args.ca, run_id, args.work, args.python)
                     runners[run_id].start()

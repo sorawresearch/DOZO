@@ -36,12 +36,14 @@ The earlier source is retained on the Jetson as `src/camera_probe.cpp.pre-live-2
 1. Continuous capture uses `captures/monitor`; earlier finite tests remain in `captures/initial-30s` and `captures/live`.
 2. Warm-up also aligns depth to color. A fixed publication time grid avoids degrading 15 fps toward 10 fps due to capture jitter.
 3. Full JPEG quality is 80 and the smaller remote stream uses 76. Raw depth is lossless 16-bit PNG.
-4. Writing raw PNG on every preview initially reduced capture toward 24 fps. Continuous mode now writes it every 15 publications, about once per second. It is not necessarily synchronized to an arbitrary latest RGB JPEG; finite capture should be used for quantitative paired-frame recording.
+4. Writing raw PNG on every preview initially reduced capture toward 24 fps. When a depth inspector holds a request, continuous mode writes a raw frame on wake and every 15 publications thereafter. It is not necessarily synchronized to an arbitrary latest RGB JPEG; finite capture should be used for quantitative paired-frame recording.
 5. Continuous mode overwrites/atomically replaces files instead of writing unbounded frame logs/video. Finite mode retains per-frame CSV with 17-digit timestamps.
 6. Status separates capture FPS, publication FPS, native frame-number gaps, and GUI frame counts. Point clouds use native SDK deprojection; details are in the scene guide.
 
 A short earlier window measured 29.9 fps capture/15.0 fps publication. At167.40 seconds, 29.35/14.95 fps and 102 depth-frame gaps were recorded; at 28.54 seconds, 2 gaps. After adding point clouds, a 1580-second snapshot measured 27.71/14.46 fps and 3567 gaps. These are cumulative observed windows, not a zero-loss or constant 30 fps claim. File freshness is not a synchronized browser end-to-end latency measurement.
 
+
+The live service continues measuring camera health. Its RGB preview, colorized depth, raw-depth sample and point-cloud products have independent eight-second demand windows. Opening a view or taking a snapshot renews its product. A new station publishes an initial cloud for table fitting. Finite diagnostic captures retain their normal evidence. A Jetson release rebuilds the camera executable in the staged candidate when the producer changes, using a C++17 compiler and the installed realsense2 and opencv4 pkg-config files.
 
 ## Operational charts
 

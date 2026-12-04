@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""Compile into the candidate so a failed native build leaves the installed camera intact."""
+from pathlib import Path
+import os
+import shlex
+import subprocess
+from tempfile import TemporaryDirectory
+
+root = Path(__file__).resolve().parents[1]
+flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", "realsense2", "opencv4"], text=True)
+with TemporaryDirectory(dir=root / "bin") as tmp:
+    output = Path(tmp) / "camera-probe"
+    subprocess.run(["c++", "-std=c++17", "-O2", root / "src/camera_probe.cpp", "-o", output,
+                    *shlex.split(flags)], check=True)
+    os.replace(output, root / "bin/camera-probe")

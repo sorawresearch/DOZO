@@ -11,6 +11,8 @@
 | 仿真 | [仿真目录](../configs/simulation/workbench.json) 定义实际可运行的引擎、任务、方法和可选模型。 |
 | 科研助手 | [助手配置](../configs/assistant/assistant.json)接受整数 `schema_version` 1。`worker.minimum_node_version` 指定最低稳定版 Node（主版本.次版本.补丁，默认 `22.19.0`，例如 `22.23.1`）。站点可以提高随包 Pi SDK 要求的最低版本。解释器版本不足时助手无法运行。新工作区使用配置中的默认值。每次保存须提交所改作用域的完整设置和修订号。 |
 
+数值训练服务上报可用执行名额。空闲名额共享管理进程的 PID。本机入队事务提交后会唤醒管理进程。即使没有收到通知，管理进程也会按配置的空闲间隔检查 SQLite。出现可认领作业时启动执行进程。完成 CPU 作业后，执行进程最多等待一个心跳周期以复用相邻任务，队列保持空闲就退出。
+
 
 ## 页面布局和实验参数
 
@@ -169,3 +171,15 @@ Spatial 页面读取 Jetson 的归档。Simulation Computer 面板读取 研究�
 网关把个人选列保存于 `var/dozo/arena/preferences.sqlite3`，导入榜单及源文件历史保存在 `var/dozo/arena/leaderboards.sqlite3`。[矩阵和导入操作手册](workbench.zh-CN.md#模型榜model-arena)
 
 `configs/model_arena/matrix.json` 中的 `local_snapshot_seconds`（默认 30）和 `source_refresh_seconds`（默认 86400）为正整数，单位为秒，分别控制本地评测索引和登记来源的刷新间隔。例如 3600 表示每小时检查一次来源。`tracked_models` 把指定登记 ID 加入默认模型列表，初始包含 `openvla`。重启网关后时间设置生效，既有结果及账户偏好保留。
+
+### 工作区仿真任务模板
+
+从 Simulation 打开 Scene Studio，摆放资产、保存场景，再选择引擎和运行模式。在 **Save as a workspace task template** 中为组合命名。物理预览可以选择一个动态盒子，以米为单位设定最终世界坐标 X、Y 或 Z 的合格区间。演示、对照和策略测试可选择已注册的任务与机器人。回到 Simulation 即可启动已保存的任务。同名保存会创建新版本。历史运行中的 **Repeat original template revision** 会复用原场景、实验设置和目标。内置抓取和相机示例位于 **Built-in example tasks**。选择 **Open saved composition** 可以在 Scene Studio 重新打开、检查和编辑已保存的任务组合。
+
+要复制内置示例，在 **Built-in example tasks** 下选择方法和模型，填写名称并点击 **Save example template**。MuJoCo 示例还支持指定随机种子。示例与自建任务使用同一个工作区模板列表。未安装视觉模型时也可以先保存，配置模型后重新打开并保存新版本。相机示例启动时会重新检查工作区和设备权限。
+
+在 Settings → Research defaults 中，工作区编辑者可以指定数值训练配方、轮数、训练和微调学习率。留空的字段继承站点值。并发修改导致版本过期时，需重新载入。站点上限仍然生效，其他工作区和已有任务保留各自设置。
+
+数值训练表单以当前工作区的有效值初始化。提交后记录站点版本、工作区版本、单次覆盖值以及实际训练参数。API 客户端可向 `POST /api/training/jobs` 提交历史 `workspace_revision`、原数据版本、配方和覆盖值。使用相同请求 ID 重试会返回原作业，新执行使用新的请求 ID。
+
+管理员在 Settings → Devices & access 设置研究节点回收策略，同一节点上的工作区共享它。每次 CPU 作业完成后，工作进程读取保温时长，默认 4 秒，设为 0 可立即退出。Studio 子进程启动时读取断开后的空闲时长，默认 60 秒，最短 1 秒。浏览器首次载入至少有 60 秒建立连接。观看期间保留渲染器，回收后监听器可再启动子进程。两项上限均为 86400 秒。节点仅将这两个时间存入 `var/node-reclamation.json`。

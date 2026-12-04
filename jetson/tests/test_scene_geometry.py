@@ -3,9 +3,28 @@ from pathlib import Path
 import json,sys,tempfile,unittest
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
-from scene_geometry import VERTEX,read_cloud,table_frame,transform_points,load_extrinsics
+from scene_geometry import cloud_count,VERTEX,read_cloud,table_frame,transform_points,load_extrinsics
 
 class GeometryTest(unittest.TestCase):
+    def test_fast_count_binds_size_header_and_finite_producer_generation(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cloud.ply"
+            raw = np.zeros(3, dtype=VERTEX)
+            header = b"ply\nformat binary_little_endian 1.0\nelement vertex 3\nend_header\n"
+            path.write_bytes(header + raw.tobytes())
+            info = path.stat()
+            gen = f"{info.st_dev}/{info.st_ino}/{info.st_ctime_ns // 10**9}/{info.st_ctime_ns % 10**9}/{info.st_size}"
+            path.with_name("cloud-meta.json").write_text(json.dumps({"vertices": 3, "ply_generation": gen}))
+            with patch("scene_geometry.read_cloud", side_effect=AssertionError):
+                self.assertEqual(cloud_count(path), 3)
+            raw["x"][0] = float("nan")
+            other = path.with_suffix(".new")
+            other.write_bytes(header + raw.tobytes())
+            other.replace(path)
+            with self.assertRaisesRegex(ValueError, "Non-finite"):
+                cloud_count(path)
+
     def test_table_frame_places_camera_above_measured_table(self):
         rng=np.random.default_rng(3)
         points=np.column_stack([rng.uniform(-.5,.5,1800),rng.uniform(-.5,.5,1800),.5+rng.normal(0,.0005,1800)])

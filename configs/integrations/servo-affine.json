@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "id": "servo-affine",
+  "version": "1.0.0",
+  "name": "Affine base-joint servo",
+  "kind": "algorithm",
+  "adapter": "dense_numpy_v1",
+  "inputs": {"joints": {"dtype": "float32", "shape": [6], "features": ["link1", "link2", "link3", "link4", "link5", "gripper_link"], "units": ["rad", "rad", "rad", "rad", "rad", "rad"], "frame": "robot_joint"}},
+  "outputs": {"targets": {"dtype": "float32", "shape": [6], "features": ["link1", "link2", "link3", "link4", "link5", "gripper_link"], "units": ["rad", "rad", "rad", "rad", "rad", "rad"], "frame": "robot_joint"}},
+  "parameters": {"layers": [{"weights": [[0.5, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 1.0]], "bias": [0.15, 0, 0, 0, 0, 0], "activation": "identity"}]}
+}

@@ -252,6 +252,7 @@ export function StudyRun({
       <div className="study-run-body">
         {(error || delayed) && <Banner tone="warn">Showing the last verified reading of this run. {error}</Banner>}
         {problem && <Banner tone="danger">{problem}</Banner>}
+        {running && run.remote?.connection === "offline" && <Banner tone="warn">{run.message}</Banner>}
         {running && (
           <div className="study-progress">
             {run.progress ? (
@@ -334,7 +335,7 @@ export function StudyRun({
               <summary>Provenance</summary>
               <Facts empty="" entries={[["Run ID", run.id], ["Module", run.module],
                 run.remote ? ["Machine", machineName(run.remote.machine)] : ["Interpreter", run.python],
-                ["Code revision", run.code_revision ? run.code_revision.source + " " + short(run.code_revision.revision) + (run.code_revision.dirty ? " with local changes" : "") : "Not recorded"],
+                ["Code revision", run.code_revision ? (run.code_revision.source === "release" ? "Legacy UI bundle" : run.code_revision.source) + " " + short(run.code_revision.revision) + (run.code_revision.dirty ? " with local changes" : "") : "Not recorded"],
                 ["Registry revision", short(run.registry_revision)], ["Study entry digest", short(run.entry_digest)]]} />
             </details>
           </aside>

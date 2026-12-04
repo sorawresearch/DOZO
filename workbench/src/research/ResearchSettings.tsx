@@ -14,6 +14,7 @@ import { Banner, Icon } from "../ui";
 type Settings = {
   schema_version: 1;
   revision: string;
+  workspace_revision?: string | null;
   dataset: {
     max_name_length: number;
     max_sources: number;
@@ -48,11 +49,11 @@ export function useResearchSettings() {
 export function ResearchSettings({ children }: { children: ReactNode }) {
   const [pinned, setPinned] = useState<Settings | null>(null);
   const [attempt, retry] = useState(0);
-  const {data, error, unavailable} = usePoll<Settings>("/api/research/config", site.ui.catalog_poll_ms, attempt);
+  const {data, error, unavailable} = usePoll<Settings>("/api/research/workspace-defaults", site.ui.catalog_poll_ms, attempt);
   const valid = data?.schema_version === 1 && data.revision && data.dataset && data.training && data.ui;
   const failure = error || (data && !valid ? "Unsupported research settings format." : "");
   const settings = unavailable ? null : pinned ?? (valid ? data : null);
-  const updated = !!settings && valid && data.revision !== settings.revision;
+  const updated = !!settings && valid && (data.revision !== settings.revision || data.workspace_revision !== settings.workspace_revision);
   useEffect(() => {
     if (unavailable && pinned) setPinned(null);
     else if (valid && !pinned) setPinned(data);
@@ -88,7 +89,7 @@ export function ResearchSettings({ children }: { children: ReactNode }) {
         )}
       </>
     );
-  return <Context.Provider key={settings.revision} value={settings}>
+  return <Context.Provider key={settings.revision + (settings.workspace_revision ?? "")} value={settings}>
     {failure && <Banner tone="warn" action={<button className="btn sm" onClick={() => retry(n => n + 1)}>Retry</button>}>
       {failure} Showing the last verified workspace defaults.
     </Banner>}

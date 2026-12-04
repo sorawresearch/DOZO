@@ -184,8 +184,8 @@ def runtime_catalog():
     ]
 
 
-def validated(manifest, expected_release=None):
-    cfg, runtimes = profile()
+def manifest_contract(manifest):
+    cfg, _ = profile()
     keys(
         manifest,
         ("schema_version", "id", "version", "name", "kind", "adapter", "inputs", "outputs", "parameters"),
@@ -203,6 +203,16 @@ def validated(manifest, expected_release=None):
         raise ValueError("Enter a name and choose algorithm or model.")
     if not identifier(manifest["adapter"]) or not isinstance(manifest["parameters"], dict):
         raise ValueError("Select a registered runtime and supply a parameters object.")
+    # Check all custom parameter values, including floats parsed from an exponent such as 1e999.
+    json.dumps(manifest["parameters"], allow_nan=False)
+    _, inputs = tensor_spec(manifest["inputs"], cfg, "Input")
+    _, outputs = tensor_spec(manifest["outputs"], cfg, "Output")
+    return inputs, outputs
+
+
+def validated(manifest, expected_release=None):
+    inputs, outputs = manifest_contract(manifest)
+    cfg, runtimes = profile()
     runtime = runtimes.get(manifest["adapter"])
     if not runtime:
         if expected_release is not None:
@@ -212,10 +222,6 @@ def validated(manifest, expected_release=None):
         raise RuntimeUnavailable("The installed runtime version differs from the registered version.")
     if runtime.implementation is None:
         raise RuntimeUnavailable("Install the pinned, reviewed inference plugin on the research host.")
-    # Check all custom parameter values, including floats parsed from an exponent such as 1e999.
-    json.dumps(manifest["parameters"], allow_nan=False)
-    _, inputs = tensor_spec(manifest["inputs"], cfg, "Input")
-    _, outputs = tensor_spec(manifest["outputs"], cfg, "Output")
     validate_io = getattr(runtime.implementation, "validate_io", None)
     if callable(validate_io):
         validate_io(manifest["inputs"], manifest["outputs"])
@@ -223,23 +229,27 @@ def validated(manifest, expected_release=None):
     return runtime
 
 
-def predict(manifest, release, inputs):
-    """One sample enters and leaves the same tagged coordinate frames declared in the manifest."""
+def prepare(manifest, release):
+    """Check the manifest once. Each call still validates the sample and the plugin output."""
     runtime = validated(manifest, expected_release=release)
     name, spec = next(iter(manifest["inputs"].items()))
-    keys(inputs, (name,), "Inference inputs")
-    state = vector(inputs[name], spec["shape"][0], name)
-    with np.errstate(over="raise", invalid="raise", divide="raise"):
-        try:
-            result = runtime.implementation.predict(manifest["parameters"], state)
-        except FloatingPointError as error:
-            raise ValueError("Inference overflowed or produced an undefined value.") from error
-    name, expected = next(iter(manifest["outputs"].items()))
-    if (
-        not isinstance(result, np.ndarray)
-        or result.dtype != np.float32
-        or list(result.shape) != expected["shape"]
-        or not np.isfinite(result).all()
-    ):
-        raise ValueError("Runtime output violates its finite float32 tensor contract.")
-    return {name: result.tolist()}
+    output, expected = next(iter(manifest["outputs"].items()))
+
+    def sample(inputs):
+        keys(inputs, (name,), "Inference inputs")
+        state = vector(inputs[name], spec["shape"][0], name)
+        with np.errstate(over="raise", invalid="raise", divide="raise"):
+            try:
+                result = runtime.implementation.predict(manifest["parameters"], state)
+            except FloatingPointError as error:
+                raise ValueError("Inference overflowed or produced an undefined value.") from error
+        if (not isinstance(result, np.ndarray) or result.dtype != np.float32
+                or list(result.shape) != expected["shape"] or not np.isfinite(result).all()):
+            raise ValueError("Runtime output violates its finite float32 tensor contract.")
+        return {output: result.tolist()}
+
+    return sample
+
+
+def predict(manifest, release, inputs):
+    return prepare(manifest, release)(inputs)

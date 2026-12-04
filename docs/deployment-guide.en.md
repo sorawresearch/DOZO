@@ -202,12 +202,14 @@ The earlier source is retained on the Jetson as `src/camera_probe.cpp.pre-live-2
 1. Continuous capture uses `captures/monitor`; earlier finite tests remain in `captures/initial-30s` and `captures/live`.
 2. Warm-up also aligns depth to color. A fixed publication time grid avoids degrading 15 fps toward 10 fps due to capture jitter.
 3. Full JPEG quality is 80 and the smaller remote stream uses 76. Raw depth is lossless 16-bit PNG.
-4. Writing raw PNG on every preview initially reduced capture toward 24 fps. Continuous mode now writes it every 15 publications, about once per second. It is not necessarily synchronized to an arbitrary latest RGB JPEG; finite capture should be used for quantitative paired-frame recording.
+4. Writing raw PNG on every preview initially reduced capture toward 24 fps. When a depth inspector holds a request, continuous mode writes a raw frame on wake and every 15 publications thereafter. It is not necessarily synchronized to an arbitrary latest RGB JPEG; finite capture should be used for quantitative paired-frame recording.
 5. Continuous mode overwrites/atomically replaces files instead of writing unbounded frame logs/video. Finite mode retains per-frame CSV with 17-digit timestamps.
 6. Status separates capture FPS, publication FPS, native frame-number gaps, and GUI frame counts. Point clouds use native SDK deprojection; details are in the scene guide.
 
 A short earlier window measured 29.9 fps capture/15.0 fps publication. At167.40 seconds, 29.35/14.95 fps and 102 depth-frame gaps were recorded; at 28.54 seconds, 2 gaps. After adding point clouds, a 1580-second snapshot measured 27.71/14.46 fps and 3567 gaps. These are cumulative observed windows, not a zero-loss or constant 30 fps claim. File freshness is not a synchronized browser end-to-end latency measurement.
 
+
+The live service continues measuring camera health. Its RGB preview, colorized depth, raw-depth sample and point-cloud products have independent eight-second demand windows. Opening a view or taking a snapshot renews its product. A new station publishes an initial cloud for table fitting. Finite diagnostic captures retain their normal evidence. A Jetson release rebuilds the camera executable in the staged candidate when the producer changes, using a C++17 compiler and the installed realsense2 and opencv4 pkg-config files.
 
 ## Operational charts
 
@@ -619,7 +621,7 @@ See the [robot-learning guide](https://github.com/ray-ruisun/DOZO/blob/main/dozo
 
 # Register and test an inference adapter
 
-DOZO's integration registry runs one numerical sample on the research host. Use it to check a model's exported weights or your algorithm's numerical behavior before connecting it to a training, simulation or physical execution path. The registered manifest records input and output semantics, runtime release, creator, creation time and a SHA-256 digest. [Runnable manifest](https://github.com/ray-ruisun/DOZO/blob/main/configs/integrations/cartesian-gain.json)
+Workspace registrations support offline vector inference and compatible MuJoCo scene tasks. Editors register each controller and scorer independently, then choose the two versions in Scene Studio. The registered manifest records input and output semantics, runtime release, creator, creation time and a SHA-256 digest. [Runnable manifest](https://github.com/ray-ruisun/DOZO/blob/main/configs/integrations/cartesian-gain.json)
 
 ## Register a first version
 
@@ -723,7 +725,35 @@ All routes start at `/api/integrations/adapters`. Mutations use the session cook
 | POST `/{id}/{version}/archive` or `/restore` | Supply `{}`. Archived versions retain their metadata and parameters. Restore them to run inference again. |
 | POST `/{id}/{version}/delete` | Administrators confirm an archived version with `{"digest":"<full manifest SHA-256>"}`. |
 
-Training recipes and simulated rollouts have separate dataset, action, resource and execution contracts. To connect an adapter to these workflows, validate the relevant observation stream, action ordering, control frequency, unit conversions, coordinate transforms and task evaluation criteria in the corresponding connector. [Recipe registry](https://github.com/ray-ruisun/DOZO/blob/main/dozo/training/recipes.py) · [Simulation modules](https://github.com/ray-ruisun/DOZO/blob/main/dozo/simulation)
+## Compose a MuJoCo task in a workspace
+
+1. Under **Integrations → Registered adapters → Register adapter**, register **Affine base-joint servo** and **TCP height score** separately. Both run using the installed NumPy runtime. Edit the ID, name and parameters to register your own variants. An empty workspace starts with no registrations. [Controller manifest](https://github.com/ray-ruisun/DOZO/blob/main/configs/integrations/servo-affine.json) · [Scorer manifest](https://github.com/ray-ruisun/DOZO/blob/main/configs/integrations/tcp-height-score.json)
+2. In **Simulation → Scene editor**, place a RoArm-M3 and save the scene. Under **Scene simulation**, choose **MuJoCo → Adapters**, the controlled robot and the two registered versions. For an object-position input, select a placed dynamic box.
+3. Set **Control intervals** (1–256) and **Passing score**. **Run simulation** executes this composition once. **Save as a workspace task template** pins it for future runs. Open or run a saved revision from **Simulation**. Read the terminal score in the run detail and download the physics report, plan and trace.
+
+The `mujoco-vector-v1` contract accepts one named finite float32 vector per adapter. The controller reads the state after native settling and again after each preceding interval. The scorer reads the state after the last interval. Each interval contains `physics_hz / fps` physics steps. Both adapters choose their input independently.
+
+| Tensor | Order | Units and frame |
+| --- | --- | --- |
+| Input `joints`, output `targets` | `link1, link2, link3, link4, link5, gripper_link` | Six radians, `robot_joint`. Controller output is an absolute joint target. |
+| Input `tcp` or `object` | `x, y, z` | Three metres, `world`. Selected robot TCP or selected dynamic box centre. |
+| Output `score` | `score` | One dimensionless scalar, unit `1`, frame `task`. The run passes when the score is at least the threshold. |
+
+For example, the affine controller drives the base towards 0.30 rad by closing half the remaining error each interval. The height scorer returns TCP world height divided by one metre. A threshold of 0.25 asks whether the terminal TCP reached 0.25 m. The trace records the controller observation, requested target, target clipped to native joint limits and resulting measured state for every interval.
+
+### Install an independent Python controller or scorer
+
+Open **Integrations → Registered adapters → Upload Python wheel** in the destination workspace. Choose a primary wheel with `dozo.inference.v1` entry points and any required dependency wheels. The worker resolves Python 3.12 Linux wheels offline against the pinned base NumPy installation. Build the [two-entry example](https://github.com/ray-ruisun/DOZO/blob/main/examples/adapters/joint-task) with `python -m pip wheel --no-deps ./examples/adapters/joint-task`. Uploading its wheel with **Register included adapter manifests** selected registers the controller and scorer together. Each JSON manifest is packaged under a directory named `dozo_adapters`. An invalid manifest or a version conflict rolls back the whole upload.
+
+For a wheel without embedded manifests, open **Register adapter**, select the installed wheel under **Runtime source**, and supply a manifest naming one of its entry points. The list shows its distribution, version, entry points and digest. Each workspace owns its wheel sets. Editors can remove a set once its adapter registrations are removed. Re-uploading the same bytes against the same image is idempotent.
+
+The research host needs Docker. On first upload DOZO prepares a shared base image from the shipped recipe. Each installation pins the image ID, wheel filenames and SHA-256 digests. Retain that image and the installation database when moving historical experiments. Uploaded code runs as a non-root user in a disposable container with no host mounts or network. Controller and scorer workers start on first use, stay warm across consecutive samples, release their private environment on completion or inactivity, and cold-start from the same pins on next use. Existing site-installed registrations retain their original runtime.
+
+The site profile defaults to 16 MiB per wheel set (up to 32 files), 128 MiB and 32 installations per workspace, eight simultaneous workers, 512 MiB per worker, a 60 s startup deadline, a 10 s call deadline and a 20 s idle timeout. Adjust these values for the host. List installations with authenticated `GET /api/integrations/adapters/wheels`. To install, POST `files` (primary first, each with basename `name` and base64 `data`) and boolean `register_manifests` to that route using the adapter action. Manual registration accepts `{manifest, wheel_digest}` at the adapter base route. [Wheel profile](https://github.com/ray-ruisun/DOZO/blob/main/configs/project/workspace-wheels.json)
+
+Workspace editors can then register either example or their own compatible manifest. With the **Bounded base-joint servo** and **Terminal base-joint accuracy** examples, try 48 intervals and threshold 0.8. The score is `1 − abs(measured_base_rad − goal_rad) / scale_rad`. [Controller manifest](https://github.com/ray-ruisun/DOZO/blob/main/configs/integrations/joint-servo.json) · [Scorer manifest](https://github.com/ray-ruisun/DOZO/blob/main/configs/integrations/joint-accuracy.json)
+
+Authenticated `GET /api/integrations/adapters?view=scene` returns selectable versions in the active workspace. For `POST /api/scenes/runs`, use `mode: "adapter"`, `engine: "mujoco"`, a saved `scene_id`, placed `robot_id` and `adapter_pair`. The pair takes `controller` and `scorer` references (each with `id`, `version` and `digest`), `steps`, `pass_at` and, for an object input, `object_id`. A saved template and the run plan retain the exact manifests and runtime releases. A newer registration leaves the original task pinned. Restore an archived version and install its original runtime to run it again. Completed evidence remains readable in its workspace.
 
 ## Run a custom three-dimensional algorithm
 
@@ -1091,7 +1121,15 @@ A workcell editor or platform administrator can prepare a handover for a registe
 
 The browser prepares the package. The station owns the action controllers and the local hold-to-run switch. Consult the [commissioning guide](#chapter-physical-station) before enabling this stage.
 
-Return the resulting `trial.json` to **Evaluation & handover**. The trial stores original image hashes, model proposals, bounded actions, and encoder readings before and after each acknowledged step. The raw per-step images stay in the station's trial directory. An interrupted command can have an unknown dispatch outcome. The operator assessment records a separate grasp verdict, a supporting PNG, a note and reviewer identity. Completing a motion horizon alone leaves task success unknown.
+In **Evaluation & handover → Physical trial register**, register each intended trial with a batch, purpose, criterion, handover and step horizon. Download its plan and supply `--plan plan.json --output /path/to/station-outbox` to the supervised station command. Each plan uses its own directory in that outbox. Keep the directory after an interruption. A locally assigned trial without a plan appears separately from planned trials and is ineligible for development release.
+
+Import the finished `trial.json`, then choose the station's `rgb-*.png` and `terminal.png` files in **Station frames → Resume and confirm delivery**. Reopening the browser or repeating this upload only transfers missing frames. The register counts plans awaiting return, reported and interrupted executions, outstanding frame confirmations and assessments. A lost acknowledgement stays unknown. A missing terminal exposure retains its reason. Downloaded v1 trial records retain their original trace-only status.
+
+Record the task verdict separately with an independent PNG and review note. An editor can choose **Station frames → Release for development** once all expected frames have arrived. **Data → Reviewed physical development episodes** provides the immutable plan, trace, assessment, frame digests and measured learning views. Independent evaluation remains in the trial register. On a reviewed development failure, record a new measured placement for the same target and device and use **Link target remeasurement** to preserve the operator’s hypothesis and the new scene revision.
+
+Select **Recording source** during preregistration. For a human demonstration, let the on-site operator perform the motion through the commissioned interface. Invoke the normal trial command with the downloaded plan, the matching step count and `--observe-only human_demonstration`. For an externally performed takeover use `--observe-only operator_takeover`. Both modes record time-stamped RGB, joints and measured TCP at the handover’s minimum motion interval without dispatching a command or opening an inference connection. The training manifest retains the actual exposure intervals. The final observation supplies the endpoint for the last motion label.
+
+Under **Data → Reviewed physical development episodes → Fine-tune on human demonstrations**, select two successful, reviewed human demonstration episodes for the same task. Place a given workcell batch and a given device’s UTC capture day entirely in one split. Select the GPU and start fine-tuning. The research server pins RGB with measured world-frame TCP motion and measured jaw state into the existing OpenVLA recipe. The launch checks every transition for synchronized TCP observations and the terminal exposure. Autonomous outcomes and operator takeovers support analysis. Joint-target and state-transition views require the acknowledged joint targets and measured feedback of an executed step.
 
 ## Configuration and reproducibility
 
@@ -1163,6 +1201,28 @@ cd /opt/dozo/current/runtime
 ```
 
 The checkout is pinned to `b329d852320776aadfd41ad806c0f7075c2d2f7f` in `tools/world_transfer/` beside the active release. For `/srv/research/current` the tool store is `/srv/research/tools/world_transfer/`. A directory left at `tools/real2worlds2real/` from an earlier install is used until `tools/world_transfer/` exists. A source checkout uses the DOZO directory under `XDG_DATA_HOME` (default `~/.local/share`).
+
+## Qualify a checkpoint for the station
+
+On the fixed reference family, select a second measured capture of the same stationary cube, target instance and calibrated device. Confirm the centre of its top face. The checker evaluates planar and vertical error against the archived scene tolerance; it does not refit the position. Both the calibration and fresh image provenance are checked. A failed later check supersedes a previous pass for new packages.
+
+Evaluate the same frozen weights on the measured reference with **Apply station action, timing and step limits**, record the result, and record a passing prospective evaluation on a different layout. A v2 package pins the independent observation, checkpoint, simulation receipts and current station profile. Draft packages show their outstanding conditions. Historical v1 packages remain downloadable and their existing trials can be imported; a new physical trial needs v2. The simulation checks the action envelope, control interval, observation age and horizon. ROS/MoveIt planning performance, actual frame timing and measured hardware tracking still need a commissioned station.
+
+At the commissioned station, use the normal inference connection and add `--latency-only` with a fresh output directory and a sample count. Omit the trial plan. This command reads the real camera and model and checks the returned candidate without sending a motion command. Open `inference-timing.json` to inspect each original exposure, model return time, candidate age, interruptions and the expired fraction among returned candidates.
+
+## Compare native evaluations and skill reuse
+
+In the transfer panel, **Paired native evaluations** freezes a matrix of materialized worlds, checkpoint digests, native engines and reset seeds before results arrive. Select an unused world and checkpoint combination. Rows share a deterministic initial joint offset for each seed. Run each cell and record its native verdict; a failed start consumes its cell. The JSON report includes all planned rows, attempts, interrupted runs, scored verdicts and successes. Unscored rows stay in the report. The historical single-reservation protocol keeps its original semantics.
+
+In Research Studies, open the study that used a prior card and select a matched no-card control. The comparison checks the committed protocol, base demonstrations and actual demonstration counts. It reports each held-out layout's success rates with the card, without it and under random corrective selection, then the average paired difference across layouts. A qualified development card alone has no independent effect measurement. Scene Studio lists each checkpoint's verified task, observation, action convention and control clock. Trajectory policies use their dedicated MuJoCo study executor; state-dynamics predictors require a controller for closed-loop decisions.
+
+Handover uses the earliest independent reservation or matrix for these weights in the family. For a matrix, set the required success fraction before running. Every non-reference cell for the checkpoint must be scored. The package pins the plan ID, denominator, success count and all contributing report digests. An interrupted or incomplete matrix cannot qualify a checkpoint through a different successful cell.
+
+### Reporting the station receiver version
+
+From the installed station directory (`/opt/dozo/current/workcell-policy` by default), run `python -m dozo.hardware.deployment.station_protocol --commissioning /path/to/station.local.json > station-capability.json` with the installed receiver and commissioned profile. This command works offline. Import the JSON under **Evaluation & handover → Physical handover → Commissioning capability report** for the measured family. The report includes the maximum and supported executable versions, device and calibration identifiers, and a digest of the local configuration. The operator who imported it is recorded.
+
+An unreported station displays **Unknown**. A v1-only report identifies the receiver upgrade needed for v2. Research-side simulation and export of pending handovers remain available in both cases. A v2 report covers protocol compatibility. On execution, the station checks its installed receiver and exact local profile against the pinned report. Reissue the package after receiver or commissioning changes. Previously issued v1 packages remain available for historical review.
 
 
 ---
@@ -1347,6 +1407,15 @@ python3 scripts/deploy_project.py simulation --deploy
 
 To inspect the target before deployment, use `--preflight`. The manual staging and recovery procedure follows below. In a development checkout, run `make test` and `make check` to exercise the offline suites and repository checks.
 
+A new research host defaults to all four optional components. For a gateway that schedules remote jobs, select `core` during preflight and deployment. A new core installation runs the HTTPS gateway and CPU training service. Both the builder and a new host still need the standard workbench build and core research dependencies.
+
+```bash
+python3 scripts/deploy_project.py simulation --preflight --research-components core
+python3 scripts/deploy_project.py simulation --deploy --research-components core
+```
+
+Use `full` or a comma-separated selection of `studio` (MuJoCo and the Studio listener), `usd` (OpenUSD and OpenCV), `assistant` (Node worker) and `astra` (pinned world tools). Each explicit selection replaces the previous set. Omitting the option retains the deployed selection. Older installations default to full. For example, `--research-components studio,usd` enables those two components. An upgrade retains existing environments, data and account settings. The candidate installs and probes the selected runtimes before exchanging the release. A failed check restores the previous service set. **Settings → Devices & access** shows the published selection.
+
 A research deployment normally requires an idle GPU. If another project is running independent Python GPU jobs, identify its physical directory explicitly. Run the same command with `--deploy` after reviewing `gpu_processes.exempt`, `gpu_processes.blocking` and `pending_work`. Each exempt PID must have its working directory and Python entry script inside that project. An ambiguous process, DOZO service, job or held DOZO lease still blocks publication. The deployment leaves external jobs running.
 
 ```bash
@@ -1368,6 +1437,8 @@ python3 scripts/deploy_project.py simulation --stage-only --preserve-owners
 ```
 
 Staging verifies files and returns a private temporary directory on the research host plus an `activate_on_host` command. The active service continues serving while that upload runs. For the short maintenance window, drain accepted jobs, confirm no other experiment writers, and stop the active research viewer, training supervisor and MuJoCo Studio units. Record which units were active so you restart exactly those units afterward. On a mixed-owner installation, run `sudo -v` in the same research-host terminal as activation. The installer uses sudo for filesystem copies and cleanup. Dependency installation and account provisioning run as the service user.
+
+The Studio service holds only its loopback listener until the first connection. It loads the native viewer for that session, advances replay while browsers watch the state stream, and reclaims the renderer after 60 seconds without viewers. A later connection on the same tunnel wakes it again. The release check deliberately opens the real Studio page once.
 
 Create a protected backup on the research host. The following example uses the scripts in the uploaded overlay. Set `stage` to the unique directory printed during staging. The create operation prints a SHA-256 of the manifest. Retain it separately from the backup, which contains account and private key material.
 
@@ -1399,6 +1470,8 @@ The [recovery regression](https://github.com/ray-ruisun/DOZO/blob/main/tests/tes
 
 Preflight, publication and backup check for installations that stored experiment runs beneath a source checkout. A partial migration can leave those runs on disk even after the old Python package and release receipt have been removed. If this check stops the operation, keep the original installation intact. Stop its writers and use the backup tool from that installed release. Restore to a separate directory and verify its manifest. Copy each native run into the new installation’s `var/runs/`, preserving run IDs, nested directories and bytes. Retain the sealed backup and original receipts. Verify replay hashes, account access, dataset paths and checkpoint bindings on the migrated copy before switching services. Historical configuration or records containing absolute paths may need an explicit site-specific mapping.
 
+To audit older installations, run `python3 scripts/check_publications.py --root /path/to/install` from your checkout. It lists active dataset and job grants whose native object is missing, together with pending or failed publications; it changes no records. Current failed publications are recorded in the administrator audit log.
+
 
 ---
 
@@ -1416,6 +1489,8 @@ Create a private `configs/project/site.local.json` with the setup tool. See `pyt
 | World action models and shared workers | [Training settings](https://github.com/ray-ruisun/DOZO/blob/main/configs/research/workbench.json) control recipe admission, queue parameters and budgets. |
 | Simulation | The [simulation catalog](https://github.com/ray-ruisun/DOZO/blob/main/configs/simulation/workbench.json) declares supported engine/task/method combinations and allowed model choices. |
 | Research assistant | The [assistant profile](https://github.com/ray-ruisun/DOZO/blob/main/configs/assistant/assistant.json) accepts integer `schema_version` 1. Set the supported stable Node floor with `worker.minimum_node_version` (major.minor.patch, default `22.19.0`, for example `22.23.1`). A site can raise the minimum above the bundled Pi SDK’s floor. An incompatible interpreter makes the worker unavailable. New workspaces use the profile defaults. Each settings save submits the complete values and revision for each changed scope. |
+
+The numerical training service advertises ready execution slots. Idle slots share the supervisor PID. A local queue submission wakes the supervisor after the SQLite commit. The configured idle interval also bounds how long it waits before checking for changes when a notification is unavailable. It starts executors for eligible work. After completing a CPU job, an executor waits up to one heartbeat interval for nearby submissions and then exits if the queue stays empty.
 
 
 ## What the browser remembers
@@ -1576,6 +1651,18 @@ The gateway stores preferences in `var/dozo/arena/preferences.sqlite3` and impor
 
 In `configs/model_arena/matrix.json`, `local_snapshot_seconds` (default 30) and `source_refresh_seconds` (default 86400) are positive intervals in seconds for the native evaluation index and registered source checks. For example, 3600 schedules hourly source checks. `tracked_models` adds registry IDs to the default list, initially `openvla`. A gateway restart applies interval changes and retains saved results and account preferences.
 
+### Workspace simulation templates
+
+In Simulation, open Scene Studio, place the assets, save the scene and choose the engine and run mode. Under **Save as a workspace task template**, name the composition. A physics preview can score the final world X, Y or Z coordinate of a chosen dynamic box against a range in metres. Demonstrations, controls and policy tests use their registered task and robot. Launch the saved task from Simulation. Saving the same name creates a revision. **Repeat original template revision** reuses the archived scene, experiment settings and goal. The built-in grasp and camera examples remain available under **Built-in example tasks**. Choose **Open saved composition** to review or edit its engine, placements and position goal in Scene Studio.
+
+To copy a built-in example, select its method and model under **Built-in example tasks**, enter a workspace name, then choose **Save example template**. The MuJoCo example also accepts a seed. Saved examples share the workspace template list. An example saved before a vision model is installed can be reopened and versioned once the model is available. Camera examples use the existing workcell admission checks.
+
+Under Settings → Research defaults, workspace editors can set the numerical training recipe, epochs and learning rates for training and fine-tuning. Empty fields inherit the site values. A stale edit is rejected. Site maxima still apply. Other workspaces and existing jobs keep their own settings.
+
+The numerical training form starts with the effective workspace values. A launch records the site revision, workspace revision, submitted overrides and effective hyperparameters. API clients may send a previously recorded `workspace_revision` to `POST /api/training/jobs` along with the original dataset, recipe and overrides. A repeated request ID returns its original job. Use a fresh request ID for a new execution.
+
+In Settings → Devices & access, administrators set the research node idle policy for all its workspaces. A CPU worker reads its keep-warm duration after each completed CPU job (default 4 s, zero retires immediately). A new Studio child reads its idle timeout (default 60 s, minimum 1 s). Initial browser startup gets at least 60 s to connect. A connected viewer keeps the renderer alive. After retirement the listener can start a new child. Both timers accept up to 86400 s. The node stores only these timers in `var/node-reclamation.json`.
+
 
 ---
 
@@ -1611,7 +1698,7 @@ Examples below are values in the shipped file. The server rejects duplicate keys
 | `training.default_epochs`, `max_epochs` | `12`, `500` | Number of updates in a new job and the largest accepted count. |
 | `training.default_learning_rate`, `finetune_learning_rate`, `max_learning_rate` | `0.03`, `0.01`, `1` | Initial values for training and fine-tuning and the highest accepted positive rate. |
 | `training.workers` | `2` | Service process count and concurrent job limit. A standalone worker may request fewer processes. |
-| `training.heartbeat_seconds`, `lease_seconds`, `idle_seconds` | `4`, `30`, `0.25` | Worker heartbeat interval, claim lifetime and delay between empty queue polls. Heartbeat and idle intervals must be shorter than the lease. |
+| `training.heartbeat_seconds`, `lease_seconds`, `idle_seconds` | `4`, `30`, `0.25` | Worker heartbeat interval, claim lifetime and maximum wait between queue checks. A local submission can wake the supervisor early. Heartbeat and idle intervals must be shorter than the lease. |
 | `training.shutdown_grace_seconds` | `4` | Time for all child processes to close cooperatively. Keep this below the service stop timeout. |
 | `training.jobs_per_page`, `max_jobs_per_page` | `100`, `1000` | Default and maximum number of recent records returned by the job list. |
 | `loader.batch_size`, `max_batch_size` | `64`, `4096` | Default and maximum transitions in a PyTorch batch. |
@@ -1729,7 +1816,9 @@ In **Samples**, choose an episode, move between pages, hover over a named signal
 
 Time uses the simulation clock in seconds. The grasp adapter retains the original trajectory file. The RoboDojo native download is JSONL with a relative `path` and source `raw` text per record, preserving the terminal native result, state, command and clock records. A separate `Result` link returns the archived outer result. Acquisition rejects missing measured aperture, invalid timestamps and misaligned RoboDojo episode or step IDs. The channel never substitutes a target position for a measurement. [Grasp adapter](https://github.com/ray-ruisun/DOZO/blob/main/dozo/data/trajectory.py) · [Joint-control adapter](https://github.com/ray-ruisun/DOZO/blob/main/dozo/data/joint_control.py)
 
-**Read the split before interpreting performance.** A whole projected episode belongs to one split. Exact duplicate projected episodes stay together, including copies with different run IDs. One distinct episode content group supplies training only. For two or more distinct groups the first `max(1, floor(groups × validation_fraction))` sorted channel hashes are held out. Counts in the UI count transitions, so unequal episode lengths change the sample ratio. Adding sources can move a group between splits in the new version. For generalization to unseen tasks, seeds or physical layouts, build and evaluate a separately designed test set.
+**Train and validation groups.** In **Data → Create dataset**, give recordings from the same session the same capture label. A recorded capture-session ID takes precedence, and matching projected bytes always stay together. The target validation fraction is applied to independent groups. Counts in the inspector are transitions, so groups of unequal length can yield a different transition fraction. Extending a published version keeps previous assignments. The inspector shows the split plan ID and each declared session. To resample these groups for a separate experiment, choose **Start a split plan with a new seed** and enter a different integer. The new version keeps the session labels and records its own plan ID.
+
+API clients can extend a particular same-workspace dataset version with `split_from`, optionally pass `split_groups` keyed by selected run ID, or use an integer `split_seed` from 0 to 2147483647 to begin a fresh plan. A request that joins historical training and validation groups is rejected. Historical versions keep their original assignments and digests. A single independent group supplies training only.
 
 **Version details → Download pinned labels** returns the exact published label bytes identified by the displayed SHA-256. **Annotation → Export labels** includes subsequent working edits. Carry-over requires an unchanged native recording, numeric channel and terminal result. If another editor saves an augmentation recipe while your draft is open, your changes stay visible. **Discard draft and load saved recipe** loads their confirmed version.
 
@@ -1867,7 +1956,9 @@ Open **Experiments → Training** on the research host workbench. The research h
 | OpenVLA benchmark | One selected GPU per benchmark job. |
 | Numerical dynamics models | Initial fitting runs on CPU. A numerical fine-tune takes a parent checkpoint and one selected CUDA GPU. |
 
-On the lab RTX 3090 select **Single GPU → GPU 0**. On a multi-card host, selecting physical indices 1 and 3 for LoRA creates two ranks. The launcher pins the cards by UUID, preserves their selected order, and uses one rank per card. The current trainer consumes one example per rank and microstep, so the effective global batch size is `participating GPUs × accumulation_steps`. With two cards and two accumulation steps, each optimizer update uses four examples. Rank 0 publishes the checkpoint and metrics reduced across ranks. To compare runs at the same effective batch size, adjust the per-rank accumulation in the recipe. Training and simulation share one host-wide reservation. If admission reports a busy device or lease, wait for the owning job or choose a free device when only an external process is using a card.
+On the lab RTX 3090 select **Single GPU → GPU 0**. On a multi-card host, selecting physical indices 1 and 3 for LoRA creates two ranks. The launcher pins the cards by UUID, preserves their selected order, and uses one rank per card. The current trainer consumes one example per rank and microstep, so the effective global batch size is `participating GPUs × accumulation_steps`. With two cards and two accumulation steps, each optimizer update uses four examples. Rank 0 publishes the checkpoint and metrics reduced across ranks. To compare runs at the same effective batch size, adjust the per-rank accumulation in the recipe. Jobs on distinct GPU UUIDs can run together. Legacy workers and renderers that require the entire host take an exclusive host reservation.
+
+Scene, world and physical demonstrations are prepared on the run volume before allocating GPUs. The launcher checks available bytes and file entries, checks each archived file before copying it and rechecks space for the launch configuration after preparing the inputs. A full volume or a filesystem quota error during preparation releases the staging directory.
 
 The deployment profile [vla-monitor.json](https://github.com/ray-ruisun/DOZO/blob/main/configs/research/vla-monitor.json) defines the following fields. An admitted VLA run keeps its deadline when the profile changes.
 
@@ -1968,11 +2059,14 @@ HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false "$P" -m dozo.robot_learning.polici
 | `dataset_root`, `dataset_revision`, `dataset_sha256`, `tasks` | Native HDF5 root, public release commit, per-task file digests and selected LIBERO task names. `task` resolves to `<task>_demo.hdf5`. |
 | `train_episodes`, `validation_episodes` | Demo indices for each selected task. The shipped split uses 0 and 1 for training, 2 for evaluation. Overlap is rejected. |
 | `train_frames_per_episode`, `validation_frames_per_episode` | Evenly spaced frame indices including endpoints, six training and three evaluation frames per demonstration in the shipped profile. |
+| `scene_frame_cache_bytes` | Temporary disk budget for selected RGB frames for a single reader or one local DDP job. Scene/World recipes default to 134217728 bytes (128 MiB). Set 0 to disable. A reader retains up to 32 episode indices and evicts least recently used entries. An episode that exceeds the budget uses a single full-episode scratch file. Source verification and legacy Fortran decoding may use additional short-lived scratch space. Existing frozen profiles without the field use the single-episode reader. The single-node DDP supervisor first builds one read-only selection for training episodes that fit the budget; local ranks share its file descriptor. Remaining budget is divided among ranks for private fallback and validation. The operating system releases the unlinked file after the last reader exits. |
 | `quantile_bounds` | Fit lower and upper quantiles of all six Cartesian components from the training episodes only. The 0.01 and 0.99 quantiles map to −1 and +1; the gripper has its own binary convention. |
 | `seed` | Sets model initialization and shuffled sample order, for example 17. |
 | `steps`, `accumulation_steps` | Optimizer update count and gradient accumulation steps per GPU. For a completed run, the total number of examples processed is `steps × accumulation_steps × world_size`, where `world_size` is the number of participating GPUs. With 12 updates and accumulation of 2, one GPU processes 24 examples and two GPUs process 48 in total. |
 | `learning_rate`, `max_grad_norm` | AdamW step size and global gradient clipping threshold, for example 0.0002 and 1. The chart reports the norm before clipping. |
 | `lora_rank`, `lora_alpha`, `lora_dropout`, `lora_targets` | Rank 8, scale 16, dropout 0 and query/value projections in the shipped adapter. Hardware memory requirements change with the selection. |
+
+The scene reader retains selected action labels and computes exact quantiles from every training action. RGB frames are read on demand. Each loader process keeps at most one decoded episode in a temporary file and reads the current frame by offset. The reader retains zero RGB images in memory between calls. Allow temporary disk space for one full episode per process. Switching episodes verifies and expands the pinned archive again. Size memory for decoding and converting the current frame, training batches, exact action quantiles and the system’s reclaimable file cache.
 
 ## Read a run
 

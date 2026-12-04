@@ -33,10 +33,25 @@ export type World = {
   checks: Record<string, boolean>;
   target_position_m?: number[];
 };
+export type StationProtocol = {
+  device_id: string; camera_id: string; camera_serial: string; calibration_id: string;
+  supported_handover_versions: number[]; max_handover_version: number; commissioning_sha256: string;
+};
 export type WorldEvent = {
   event: string;
   created_at?: number;
   receipt: {
+    schema?: string;
+    package_sha256?: string;
+    batch?: string;
+    purpose?: string;
+    recording_source?: string;
+    protocol?: StationProtocol;
+    station_protocol?: StationProtocol;
+    execution_blockers?: string[];
+    limits?: { max_steps: number };
+    files?: Record<string, string>;
+    trial?: { schema: string };
     scene_id?: string;
     world_id?: string;
     run_id?: string;
@@ -48,6 +63,12 @@ export type WorldEvent = {
     outcome?: string;
     steps_completed?: number;
     source?: string;
+    passed?: boolean;
+    matrix_id?: string;
+    position_check?: {observation_digest:string};
+    observation_digest?: string;
+    xy_error_m?: number;
+    z_error_m?: number;
     verdict?: string;
     note?: string;
     reviewer?: string;
@@ -79,6 +100,24 @@ export type Transfer = WorldSummary & {
   worlds: World[];
   events: WorldEvent[];
 };
+
+export function stationProtocol(family: Transfer, arm?: string) {
+  return family.events.filter(e => e.event === "station_protocol" && e.receipt.protocol?.device_id === arm).at(-1)?.receipt.protocol;
+}
+
+export function handoverStatus(family: Transfer, row: WorldEvent): string | null {
+  const pkg = row.receipt;
+  if (pkg.schema !== "dozo.physical.handover.v2") return "Historical v1";
+  if (pkg.execution_blockers?.length) return pkg.execution_blockers.join(" ");
+  if (pkg.world_id !== "reference" || !pkg.execution_blockers) return "Recheck reference qualification";
+  const measurement = family.events.filter(e => e.event === "position_check" && e.receipt.world_id === "reference").at(-1)?.receipt;
+  if (!measurement?.passed || !measurement.observation_digest || measurement.observation_digest !== pkg.position_check?.observation_digest) return "Recheck position evidence";
+  const latest = stationProtocol(family, pkg.device_id), pinned = pkg.station_protocol;
+  if (!latest || !pinned || !latest.supported_handover_versions.includes(2)
+      || latest.supported_handover_versions.join(",") !== pinned.supported_handover_versions.join(",")
+      || latest.commissioning_sha256 !== pinned.commissioning_sha256) return "Recheck station receiver and commissioning configuration";
+  return null;
+}
 
 export function worldScene(experiment: Transfer, world: World) {
   if (world.id === "reference") return experiment.scene_id;

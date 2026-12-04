@@ -148,10 +148,17 @@ class SceneStore:
             raise FileNotFoundError("Asset not registered.")
         return self._asset(row)
 
+    @property
+    def inspector_python(self):
+        from dozo.core.research_components import installed
+        if "usd" not in installed(self.root):
+            raise ValueError("The USD/OpenCV runtime is disabled on this research host.")
+        return self.root / self.config['inspector_python']
+
     def install(self, asset_id):
         row = self.asset(asset_id)
         if 'source' in row:
-            interpreter = self.root / self.config['inspector_python']
+            interpreter = self.inspector_python
             packages.install(self.cache, row['source'], self.limits, interpreter, self.base / 'discovery' / 'blobs')
         return self.asset(asset_id)
 

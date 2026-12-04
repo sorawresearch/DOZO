@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "id": "joint-accuracy",
+  "version": "1.1.0",
+  "name": "Terminal base-joint accuracy",
+  "kind": "algorithm",
+  "adapter": "joint_accuracy_v1",
+  "inputs": {
+    "joints": {
+      "dtype": "float32",
+      "shape": [
+        6
+      ],
+      "features": [
+        "link1",
+        "link2",
+        "link3",
+        "link4",
+        "link5",
+        "gripper_link"
+      ],
+      "units": [
+        "rad",
+        "rad",
+        "rad",
+        "rad",
+        "rad",
+        "rad"
+      ],
+      "frame": "robot_joint"
+    }
+  },
+  "outputs": {
+    "score": {
+      "dtype": "float32",
+      "shape": [
+        1
+      ],
+      "features": [
+        "score"
+      ],
+      "units": [
+        "1"
+      ],
+      "frame": "task"
+    }
+  },
+  "parameters": {
+    "goal_rad": 0.3,
+    "scale_rad": 0.1
+  }
+}

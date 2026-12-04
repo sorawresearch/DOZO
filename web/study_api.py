@@ -16,6 +16,7 @@ POST /api/studies/sweeps/<sweep>/<action>       pause · resume · cancel · sto
 POST /api/studies/registry                      {"action": "save" | "archive" | "check", ...}
 Every POST needs editor access, a same-origin request and the current catalog revision in X-Dozo-Study-Config.
 """
+import logging
 import os
 from pathlib import Path
 import re
@@ -59,42 +60,75 @@ def _placer(server):
     return lambda workspace: (lambda entry, choice: compute_api.place(server, workspace, entry, choice))
 
 
-def _ensure_dispatcher(server):
-    """One thread per listening gateway starts waiting runs as their sweep, study or machine has room."""
+def start_dispatcher(server):
+    """The research gateway owns one dispatcher across listener rebinds."""
+    from site_config import site
     with _lock:
-        if getattr(server, "study_dispatcher", None) is not None:
+        if getattr(server, "study_dispatcher", None):
             return
-        def listening():
-            try:
-                return server.socket.fileno() != -1
-            except (AttributeError, OSError):
-                return False
-        if not listening():
-            server.study_dispatcher = False
-            return
+        root = server.launch_root
+        live = study_runs.directory(root).parent / "live-runs-v1"
         placer = _placer(server)
+        stop = server.study_dispatch_stop = threading.Event()
+        wake = server.study_dispatch_wake = threading.Event()
+        reconcile_s = site()["ui"]["history_reconcile_s"]
+
         def loop():
-            missed = 0  # A listener rebind closes the socket for a moment; a closed gateway stays closed.
-            while missed < 3:
-                missed = 0 if listening() else missed + 1
-                if not missed:
+            next_reconcile = retry_at = 0
+            previous = None
+            while not stop.is_set():
+                notified = wake.is_set()
+                wake.clear()
+                now = time.monotonic()
+                try:
                     try:
-                        study_runs.dispatch(server.launch_root, placer)
-                    except Exception:  # One unreadable record must not stop later runs from starting.
-                        pass
-                time.sleep(3)
+                        generation = live.stat().st_mtime_ns
+                    except FileNotFoundError:
+                        generation = None
+                    repair = now >= next_reconcile
+                    # Local supervisors and other gateways change the directory when a slot opens.
+                    if repair or notified or generation != previous or now >= retry_at and next(live.glob("study-run-*"), None):
+                        previous = generation
+                        study_runs.dispatch(root, placer, reconcile=repair, stop=stop)
+                        if repair:
+                            next_reconcile = time.monotonic() + reconcile_s
+                    if now >= retry_at:
+                        retry_at = now + 3  # External GPU and machine availability can change independently.
+                except Exception:
+                    logging.getLogger(__name__).exception("Study dispatch failed")
+                wake.wait(0.5)
         server.study_dispatcher = threading.Thread(target=loop, daemon=True, name="study-dispatcher")
         server.study_dispatcher.start()
+
+
+def stop_dispatcher(server):
+    thread = getattr(server, "study_dispatcher", None)
+    if thread:
+        server.study_dispatch_stop.set()
+        server.study_dispatch_wake.set()
+        thread.join()
+
+
+def _queue_reply(handler, status, value):
+    wake = getattr(handler.server, "study_dispatch_wake", None)
+    if wake is not None:
+        wake.set()
+    return handler.json_reply(status, value)
 
 
 def _machines(handler, workspace, studies):
     """Registered machines a run of this workspace could go to, with each study's availability on each machine."""
     try:
         import compute_api
-        jobs = compute_api.jobs(handler.server.launch_root, compute_api.registry(handler.server).config)
-        per_study = {s["id"]: {m["id"]: m for m in compute_api.candidates(
-            handler.server, workspace, s["needs_gpu"], jobs, s.get("gpu_memory_gb"))} for s in studies}
-        machines = compute_api.candidates(handler.server, workspace, False, jobs)
+        snapshot = compute_api.placement_snapshot(handler.server)
+        machines = compute_api.placement_candidates(snapshot, workspace, False)
+        groups = {(False, None): {m["id"]: m for m in machines}}
+        per_study = {}
+        for study in studies:
+            requirement = (study["needs_gpu"], study.get("gpu_memory_gb"))
+            if requirement not in groups:
+                groups[requirement] = {m["id"]: m for m in compute_api.placement_candidates(snapshot, workspace, *requirement)}
+            per_study[study["id"]] = groups[requirement]
     except Exception:  # Compute is optional: without it every run stays on this host.
         return []
     return [{**{k: m[k] for k in ("id", "name", "kind", "gpus", "active", "max_jobs", "load", "availability", "gpu_memory")},
@@ -134,7 +168,6 @@ def serve_studies(handler, path, writing=False):
         return handler.json_reply(403, {"error": "Select an authenticated research workspace."})
     workspace, user, editor = session
     root = handler.server.launch_root
-    _ensure_dispatcher(handler.server)
     try:
         studies, limits, revision = study_registry.catalog(root, workspace)
         run, sweep = RUN.fullmatch(path), SWEEP.fullmatch(path)
@@ -147,9 +180,9 @@ def serve_studies(handler, path, writing=False):
                 return handler.json_reply(409 if sent else 428, {"error": "Reload the study catalog and review the current settings."})
             place = _placer(handler.server)(workspace)
             if path == BASE + "/runs":
-                return handler.json_reply(202, study_runs.launch(root, workspace, user, read_body(handler, limits["max_request_bytes"]), place))
+                return _queue_reply(handler, 202, study_runs.launch(root, workspace, user, read_body(handler, limits["max_request_bytes"]), place, request_revision=revision))
             if path == BASE + "/sweeps":
-                return handler.json_reply(202, study_runs.create_sweep(root, workspace, user, read_body(handler, limits["max_request_bytes"]), place))
+                return _queue_reply(handler, 202, study_runs.create_sweep(root, workspace, user, read_body(handler, limits["max_request_bytes"]), place))
             if path == BASE + "/registry":
                 body = read_body(handler, limits["max_request_bytes"])
                 action = body.get("action") if isinstance(body, dict) else None
@@ -167,13 +200,13 @@ def serve_studies(handler, path, writing=False):
             if sweep and sweep[2]:
                 if handler.headers.get("Content-Length", "0") != "0" and read_body(handler, 64) != {}:
                     raise ValueError("This action takes no request body.")
-                return handler.json_reply(200, study_runs.control_sweep(root, workspace, sweep[1], sweep[2]))
+                return _queue_reply(handler, 200, study_runs.control_sweep(root, workspace, sweep[1], sweep[2]))
             if run and run[2] == "notes":
                 return handler.json_reply(200, study_runs.save_notes(root, workspace, run[1], user, read_body(handler, 8192)))
             if run and run[2] == "cancel":
                 if handler.headers.get("Content-Length", "0") != "0":
                     raise ValueError("This action takes no request body.")
-                return handler.json_reply(200, study_runs.cancel(root, workspace, run[1]))
+                return _queue_reply(handler, 200, study_runs.cancel(root, workspace, run[1]))
             return handler.json_reply(404, {"error": "Unknown study operation."})
         if path == BASE + "/catalog":
             python = study_runs.interpreter(root)

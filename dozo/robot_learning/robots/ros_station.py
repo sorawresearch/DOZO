@@ -162,6 +162,8 @@ class RosStation:
         if (tf.child_frame_id != child or tf.header.frame_id != parent or (fixed_only and _stamp(tf) != 0)
                 or not (static_allowed and _stamp(tf) == 0 or 0 <= age <= self.cfg["feedback_max_age_s"])):
             raise RuntimeError("Missing, stale or incorrectly bound TF for " + child)
+        if not static_allowed:
+            self.tcp_sample_unix_s = _stamp(tf)
         p, q = tf.transform.translation, tf.transform.rotation
         result = np.eye(4)
         quat = [q.x,q.y,q.z,q.w]
@@ -244,6 +246,9 @@ class RosStation:
         self.last_frame_time = stamp
         self.last_observation = dict(sample_unix_s=stamp, rgb=Image.fromarray(pixels.copy()),
                                      joints_rad=values, tcp_base=tf.tolist(), deadman_epoch=epoch)
+        tcp_stamp = getattr(self, "tcp_sample_unix_s", None)
+        if tcp_stamp is not None:
+            self.last_observation.update(tcp_unix_s=tcp_stamp, sync_tolerance_s=self.cfg["sync_tolerance_s"])
         return self.last_observation
 
     def _state(self, angles):
@@ -313,6 +318,7 @@ class RosStation:
         if observation is not self.last_observation or observation is None or package != self.package:
             raise ValueError("Physical actions require this station's latest single-use observation and handover.")
         self.last_observation = None
+        self.acknowledged_target_rad = None
         check_action(approved_action, self.limits)
         epoch = observation["deadman_epoch"]
         deadline = time.monotonic() + self.limits["control_timeout_s"]
@@ -378,6 +384,7 @@ class RosStation:
         tol = self.cfg["joint_tolerance_rad"]
         if not min(before[5], jaw)-tol <= actual[5] <= max(before[5], jaw)+tol:
             raise RuntimeError("Measured jaw displacement left the approved direction or envelope.")
+        self.acknowledged_target_rad = list(target)
         return actual
 
     def _await_cancellation(self):

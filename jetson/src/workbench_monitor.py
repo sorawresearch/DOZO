@@ -8,7 +8,7 @@ from pathlib import Path
 
 from arm_telemetry import CAPTURE, PORTS, ROOT, STOP, serial_worker, snapshot
 from monitor_metrics import MetricHistory, SystemStats
-from scene_geometry import read_cloud, table_frame, load_extrinsics
+from scene_geometry import cloud_count, read_cloud, table_frame, load_extrinsics
 
 
 def main():
@@ -45,8 +45,9 @@ def main():
             stat = path.stat()
             scene["cloud_status"] = "Live" if 0 <= now - stat.st_mtime < 3 else "Stale"
             if last_cloud != stat.st_mtime_ns and scene["cloud_status"] == "Live":
-                pts, colors, _ = read_cloud(path)
                 if scene["T_world_color_optical"] is None or refit.exists():
+                    pts, colors, _ = read_cloud(path)
+                    count = len(pts)
                     transform, plane = table_frame(pts, colors)
                     refit.unlink(missing_ok=True)
                     scene.update(
@@ -59,10 +60,15 @@ def main():
                             if v and v.get("status") == "calibrated"
                         ],
                     )
-                scene.update(points=len(pts), cloud_stamp=stat.st_mtime_ns // 1000000)
+                else:
+                    count = cloud_count(path)
+                scene.update(points=count, cloud_stamp=stat.st_mtime_ns // 1000000)
                 last_cloud = stat.st_mtime_ns
         except (OSError, ValueError, StopIteration):
             scene["cloud_status"] = "Unavailable"
+        if (camera.get("online") and camera.get("demand_driven") and not camera.get("cloud_requested")
+                and scene.get("cloud_status") != "Live"):
+            scene["cloud_status"] = "Idle"
         if clock >= next_sample:
             metrics = history.sample(
                 now, clock, camera, arms, scene, system.read()

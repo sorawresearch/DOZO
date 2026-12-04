@@ -74,7 +74,7 @@ export default function IntegrationsPage() {
             <dd>
               Register a versioned manifest with an installed inference runtime.
               Declare ordered features, shapes, units and coordinate frames. Run
-              a numerical example from the version details.
+              a numerical example from the version details. Scene Studio lists compatible workspace controllers and terminal scorers under MuJoCo → Adapters.
             </dd>
             <dt>Model weights or dataset</dt>
             <dd>

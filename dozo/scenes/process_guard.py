@@ -98,6 +98,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("id")
-    parser.add_argument("leases", nargs=2, type=int)
+    parser.add_argument("leases", nargs="+", type=int)
     args = parser.parse_args()
     supervise(args.root, args.id, tuple(args.leases))

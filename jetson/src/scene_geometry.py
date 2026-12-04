@@ -1,22 +1,47 @@
 """RGB-D geometry in metres; camera/table frames are independent of robot extrinsics."""
+import json
+import os
 from pathlib import Path
 import numpy as np
 
 VERTEX=np.dtype([('x','<f4'),('y','<f4'),('z','<f4'),('red','u1'),('green','u1'),('blue','u1'),('u','<u2'),('v','<u2')])
 
 
+def _vertex_count(stream):
+    header=[]
+    for _ in range(32):
+        line=stream.readline(256)
+        header.append(line)
+        if line==b'end_header\n':break
+    else:raise ValueError('Invalid PLY header')
+    if header[:2]!=[b'ply\n',b'format binary_little_endian 1.0\n']:
+        raise ValueError('Unsupported cloud format')
+    count=int(next(line for line in header if line.startswith(b'element vertex ')).split()[-1])
+    if not 0<count<=30000:raise ValueError('Cloud vertex count outside expected bounds')
+    return count
+
+
+def cloud_count(path):
+    """Use the native producer's finite-point count only for the exact published inode."""
+    with path.open("rb") as stream:
+        info = os.fstat(stream.fileno())
+        generation = f"{info.st_dev}/{info.st_ino}/{info.st_ctime_ns // 10**9}/{info.st_ctime_ns % 10**9}/{info.st_size}"
+        try:
+            meta = json.loads(path.with_name("cloud-meta.json").read_bytes())
+        except (FileNotFoundError, ValueError):
+            meta = {}
+        if isinstance(meta, dict) and meta.get("ply_generation") == generation:
+            count = _vertex_count(stream)
+            if count != meta.get("vertices") or stream.tell() + count * VERTEX.itemsize != info.st_size:
+                raise ValueError("Cloud metadata and payload disagree")
+            return count
+    # Older captures and publication races still get the full payload validation.
+    return len(read_cloud(path)[0])
+
+
 def read_cloud(path):
     with Path(path).open('rb') as stream:
-        header=[]
-        for _ in range(32):
-            line=stream.readline(256)
-            header.append(line)
-            if line==b'end_header\n':break
-        else:raise ValueError('Invalid PLY header')
-        if header[:2]!=[b'ply\n',b'format binary_little_endian 1.0\n']:
-            raise ValueError('Unsupported cloud format')
-        count=int(next(line for line in header if line.startswith(b'element vertex ')).split()[-1])
-        if not 0<count<=30000:raise ValueError('Cloud vertex count outside expected bounds')
+        count = _vertex_count(stream)
         payload=stream.read(count*VERTEX.itemsize+1)
     if len(payload)!=count*VERTEX.itemsize:raise ValueError('Incomplete cloud')
     raw=np.frombuffer(payload,dtype=VERTEX)

@@ -1,3 +1,4 @@
+import { submitRun } from "../runSubmission";
 import { Select } from "../ui/Select";
 import { useComputeAllocation, type ComputeRequest } from "./ComputeAllocation";
 import { useId, useState } from "react";
@@ -7,23 +8,26 @@ import { suitesForRun, vlaRunsPath, type VlaIndex, type VlaRun } from "./vlaApi"
 
 /** Submit a VLA run. The service accepts exactly these fields. */
 export async function submitVlaRun(
-  body: ComputeRequest & ({ kind: "finetune"; recipe: string; scene_run_id?: string; world_sources?: Array<{family_id:string; world_id:string; run_id:string; split:"train"|"validation"}> } | { kind: "benchmark"; suite: string; parent_id: string } | { kind: "foundation"; recipe: string; dataset_id: string; parameters?: Record<string, string | number> }),
+  body: ComputeRequest & ({ kind: "finetune"; recipe: string; scene_run_id?: string; physical_sources?: Array<{family_id:string;trial_id:string;episode_sha256:string;split:"train"|"validation"}>; world_sources?: Array<{family_id:string; world_id:string; run_id:string; split:"train"|"validation"}> } | { kind: "benchmark"; suite: string; parent_id: string } | { kind: "foundation"; recipe: string; dataset_id: string; parameters?: Record<string, string | number> }),
   revisions: { settings: string; vla: string },
 ): Promise<VlaRun> {
-  const response = await fetch(vlaRunsPath, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Workcell-Action": "train",
-      "X-Dozo-Config": revisions.settings,
-      "X-Dozo-VLA-Config": revisions.vla,
-    },
-    body: JSON.stringify(body),
+  return submitRun("vla", revisions, body, async key => {
+    const response = await fetch(vlaRunsPath, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Workcell-Action": "train",
+        "X-Dozo-Config": revisions.settings,
+        "X-Dozo-VLA-Config": revisions.vla,
+      },
+      body: JSON.stringify({...body, request_id: key}),
+    });
+    if (!response.ok) {
+      const failure = await response.json().catch(() => ({}));
+      throw new Error(failure?.error || "Submission failed (HTTP " + response.status + ")");
+    }
+    return response.json();
   });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok)
-    throw new Error(result.error || "Submission failed (HTTP " + response.status + ")");
-  return result;
 }
 
 /** Run benchmark dialog (or a recipe-only fine-tune) on the GPU runner. */

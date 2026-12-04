@@ -27,6 +27,7 @@ export function SceneCheckpoint({
   checkpoint,
   selectedId,
   select,
+  taskId,
 }: {
   catalog: Catalog | null;
   error: string;
@@ -34,10 +35,11 @@ export function SceneCheckpoint({
   checkpoint?: Checkpoint;
   selectedId: string;
   select: (id: string) => void;
+  taskId:string;
 }) {
   const records = catalog?.checkpoints.filter((c) => !c.card.trashed && !c.card.purged) ?? [];
-  const compatible = records.filter((c) => c.scene_policy?.compatible);
-  const unavailable = records.filter((c) => !c.scene_policy?.compatible);
+  const compatible = records.filter(c => c.scene_policy?.compatible && (!c.scene_policy.task_id || c.scene_policy.task_id === taskId));
+  const unavailable = records.filter(c => !compatible.includes(c));
   const source = checkpoint?.scene_input;
   const sourceRun = usePoll<SceneRun>(
     source ? sceneApi + "/runs/" + source.run_id : null,
@@ -123,6 +125,12 @@ export function SceneCheckpoint({
             <dl>
               <dt>Action schema</dt>
               <dd>{checkpoint.scene_policy?.action_schema || "Unavailable"}</dd>
+              {checkpoint.scene_policy?.contract && <>
+                <dt>Observation</dt><dd>{checkpoint.scene_policy.contract.observer}</dd>
+                <dt>Control clock</dt><dd>{checkpoint.scene_policy.contract.clock || "Unavailable"}</dd>
+                <dt>Task scorer</dt><dd>{checkpoint.scene_policy.contract.scorer || "Verified at launch"}</dd>
+                <dt>Physical station</dt><dd>{checkpoint.scene_policy.contract.station ? "Eligible for qualification" : "Unavailable"}</dd>
+              </>}
               <dt>Checkpoint SHA-256</dt>
               <dd>
                 <code>{checkpoint.digest}</code>
@@ -189,7 +197,7 @@ export function SceneCheckpoint({
             {unavailable.map((c) => (
               <li key={c.id}>
                 <strong>{checkpointTitle(c)}</strong> ·{" "}
-                {c.scene_policy?.reason || "Scene action compatibility has not been verified."}
+                {c.scene_policy?.reason || (c.scene_policy?.task_id && c.scene_policy.task_id !== taskId ? "Trained for "+c.scene_policy.task_id : "Scene action compatibility has not been verified.")}
               </li>
             ))}
           </ul>

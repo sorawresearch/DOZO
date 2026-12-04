@@ -18,14 +18,20 @@ try {
     if (/^https?:/.test(req.url())) requestOrigins.add(new URL(req.url()).origin);
   });
   page.on("response", response => {if (new URL(response.url()).pathname === "/api/data/versions") versions.push(response.status());});
+  const settingsRead = page.waitForResponse(r => r.url().endsWith("/api/research/workspace-defaults") && r.ok());
   const first = page.waitForResponse(r => r.url().endsWith("/api/data/versions") && r.status()===200);
   await page.goto(base + "/workbench/#data");
-  await first;
+  await (await first).finished();
+  await page.locator("header").getByRole("button", {name:"Create dataset", exact:true, disabled:false}).waitFor();
+  const {ui} = await (await settingsRead).json();
+  const requestTimeout = await page.evaluate(() => window.dozoSite.ui.request_timeout_ms);
   const nav = page.locator(".app-sidebar");
   const marker = await page.evaluate(() => performance.timeOrigin);
   await nav.getByRole("link",{name:"Run history",exact:true}).click();
   await page.waitForURL("**/#runs");
-  const revalidated=page.waitForResponse(r => r.url().endsWith("/api/data/versions") && r.status()===304);
+  // A warm return reuses the catalog until its configured next poll.
+  const revalidated = page.waitForResponse(r => r.url().endsWith("/api/data/versions") && r.status() === 304,
+    {timeout: ui.versions_poll_ms + requestTimeout});
   await nav.getByRole("link",{name:"Datasets",exact:true}).click();
   await revalidated;
   await nav.getByRole("link",{name:"Metrics",exact:true}).click();

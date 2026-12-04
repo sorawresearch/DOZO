@@ -284,5 +284,12 @@ if __name__ == "__main__":
                 replay_sources["archive"] = servers["workcell"].telemetry
             if suite == "notifications-centre.mjs":
                 seed_notifications(gateway, password)
-            subprocess.run(["node", str(Path(__file__).with_name(suite)), json.dumps(hosts)], check=True,
-                           env={**os.environ, "DOZO_TEST_ACCOUNT_PASSWORD":password, "DOZO_HARDWARE_ARCHIVE":str(archive), "DOZO_SENSOR_ARCHIVE":str(sensor_archive)})
+            with ExitStack() as scenario:
+                if suite == "settings.mjs":
+                    from dozo.core.research_components import RECEIPT
+                    receipt = research / RECEIPT
+                    receipt.parent.mkdir(parents=True, exist_ok=True)
+                    receipt.write_text(json.dumps({"schema_version": 1, "enabled": ["usd"]}))
+                    scenario.callback(receipt.unlink)
+                subprocess.run(["node", str(Path(__file__).with_name(suite)), json.dumps(hosts)], check=True,
+                               env={**os.environ, "DOZO_TEST_ACCOUNT_PASSWORD":password, "DOZO_HARDWARE_ARCHIVE":str(archive), "DOZO_SENSOR_ARCHIVE":str(sensor_archive)})

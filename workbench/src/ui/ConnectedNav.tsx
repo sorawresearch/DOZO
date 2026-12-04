@@ -34,12 +34,13 @@ export function Stamp({label, at, utc}: {label: string; at?: number | null; utc:
 }
 
 export function ConnectedNav({active}: {active: RouteId | null}) {
-  const device = useDeviceConnections();
   const allowed = useWorkcellAccess();
   const { admin } = useAuth();
   const [externalOpen, showExternal] = useState(false);
   const [inventory, showInventory] = useState(false);
   const [open, setOpen] = useState(false);
+  const [footerVisible, setFooterVisible] = useState(false);
+  const device = useDeviceConnections(footerVisible || open);
   const [history, setHistory] = useState<[DeviceId,string] | null>(null);
   const [preferences] = usePreferences();
   const participation = useDeviceParticipation();
@@ -68,7 +69,7 @@ export function ConnectedNav({active}: {active: RouteId | null}) {
   // The compact sidebar shows one line: the least healthy of the three.
   const worst = (["bad", "warn", "unknown", "ok"] as const).find((tone) => lines.some((line) => line[2] === tone)) ?? "unknown";
   return <>
-    <AppNav active={active} footer={<button className="device-card" title="Device connections"
+    <AppNav active={active} onFooterVisibility={setFooterVisible} footer={<button className="device-card" title="Device connections"
       aria-expanded={open} aria-controls="devices" onClick={() => setOpen(!open)}>
       <span className="visually-hidden">Device connections</span>
       <Icon name="chip" size={18} className="device-shortcut" />

@@ -465,7 +465,7 @@ function UsageView({ days }: { days: number }) {
         </section>
         <div className="cp-usage-tiles">
           <Stat k={`GPU-hours · ${days} days`} v={u ? hours(u.total_hours) : "—"} u="h" d={u ? `${hours(u.total_hours / days)} h a day across ${u.machines.length} machine${u.machines.length === 1 ? "" : "s"}` : "reading"} />
-          <Stat k="Utilization while held" v={u?.busy_percent != null ? Math.round(u.busy_percent) + "%" : "—"} d={u && u.sampled_hours ? `mean GPU use over ${hours(u.sampled_hours)} sampled h` : "no telemetry while a run held a GPU"} />
+          <Stat k="Utilization while held" v={u?.busy_percent != null ? Math.round(u.busy_percent) + "%" : "—"} d={u && u.sampled_hours ? `mean GPU use over ${hours(u.sampled_hours)} sampled h` : u?.legacy_unverified_jobs ? "legacy intervals without verified samples" : "no telemetry while a run held a GPU"} />
           <Stat k="Held but idle" v={u ? hours(u.idle_hours) : "—"} u="h" d="runs holding a GPU below 5% use" />
           <Stat k="Busiest machine" v={busiest?.name ?? "—"} d={busiest && u ? `${hours(busiest.hours)} h · ${Math.round(busiest.hours / u.total_hours * 100)}% of all` : "no GPU time yet"} />
         </div>

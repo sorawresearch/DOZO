@@ -16,7 +16,7 @@ import { STLLoader } from "three/addons/loaders/STLLoader.js";
 import { site, siteLabels } from "../site";
 import URDFLoader, { URDFRobot } from "urdf-loader";
 import { Icon, type IconName } from "../ui";
-import { useThemeKey } from "../Charts";
+import { useThemeKey } from "../ui/useThemeKey";
 import { arms, joints, type Monitor, type ArmId } from "../data";
 
 const noReadings:InstanceReading[] = [];
@@ -613,8 +613,9 @@ const SceneSurface = memo(function SceneSurface({
       const state = current?.scene, geometryAtCapture = evidence.current?.scene,
         world = geometryAtCapture?.T_world_color_optical,
         stamp = state?.cloud_stamp ?? current?.camera.published_frames ?? 0;
-      if (!active || document.hidden || readingCloud || !enabled.current || !world ||
-          !current?.camera.online || state?.cloud_status !== "Live" || stamp === lastStamp) return;
+      const waking = state?.cloud_status === "Idle";
+      if (!active || document.hidden || readingCloud || !enabled.current || !current?.camera.online ||
+          (!waking && (!world || state?.cloud_status !== "Live" || stamp === lastStamp))) return;
       const delay = nextCloudRead - performance.now();
       if (delay > 0) {
         timer ??= setTimeout(() => { timer = undefined; void fetchCloud(); }, Math.ceil(delay));
@@ -623,6 +624,7 @@ const SceneSurface = memo(function SceneSurface({
       readingCloud = true;
       try {
         const r = await fetch("/api/cloud.ply", {
+          method: waking ? "HEAD" : "GET",
           signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(site.ui.request_timeout_ms)]),
           cache: "no-store",
         });
@@ -633,6 +635,7 @@ const SceneSurface = memo(function SceneSurface({
           }
           throw new Error("Depth cloud unavailable");
         }
+        if (waking || !world) return;
         const buffer = await r.arrayBuffer();
         const usable = () => {
           const latest = currentMonitor(feed.current);

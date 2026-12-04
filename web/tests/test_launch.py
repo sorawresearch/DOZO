@@ -33,14 +33,14 @@ class LaunchTest(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def submit(self, preset="mujoco", origin=None, revision="current"):
+    def submit(self, preset="mujoco", origin=None, revision="current", *, body=None):
         port = self.server.server_port
         client = http.client.HTTPConnection("127.0.0.1", port)
         try:
             from simulation_catalog import get_catalog
             if revision == "current":
                 revision = get_catalog()["revision"]
-            client.request("POST", "/api/launch", json.dumps({"preset": preset}), {
+            client.request("POST", "/api/launch", json.dumps({"preset": preset} if body is None else body), {
                 **({"X-Dozo-Sim-Config": revision} if revision else {}),
                 "Origin": origin or f"http://127.0.0.1:{port}", "X-Workcell-Action": "launch",
             })
@@ -48,6 +48,21 @@ class LaunchTest(unittest.TestCase):
             return response.status, response.read()
         finally:
             client.close()
+
+    def test_saved_example_uses_its_original_method_and_seed(self):
+        from dozo.core.workspace_settings import WorkspaceSettings
+        from simulation_catalog import compose_example
+        versions = WorkspaceSettings(self.root, "legacy")
+        choice = dict(preset="mujoco", task="yellow_cube_grasp", method="open-jaw", model=None, seed=27)
+        first = versions.save("simulation", "Control", compose_example(choice), None)
+        versions.save("simulation", "Control", compose_example(dict(choice,seed=88)), first)
+        with patch.object(Handler, "gpu_status", return_value={"ready": True}), patch("preview_server.subprocess.Popen"):
+            status, response = self.submit(body={"template_revision":first})
+        self.assertEqual(status,202,response)
+        job = json.loads(response)
+        plan = json.loads((self.root/"logs"/(job["id"]+".launch.json")).read_bytes())
+        self.assertEqual((plan["method"]["id"], plan["execution"]["seed"], job["template_revision"]), ("open-jaw",27,first))
+        self.assertEqual(self.submit(body={"template_revision":"a"*64})[0],404)
 
     def test_stale_or_missing_simulation_config_cannot_launch(self):
         self.assertEqual(self.submit(revision="stale")[0], 409)
