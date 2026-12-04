@@ -87,15 +87,15 @@ The loader yields float32 `state[B,D]`, `next_state[B,D]`, `dt_s[B,1]`, and `act
 
 ## Persistence and extension points
 
-For comparison we inspected PAI at `3e48067b` and PAIDataHub at `d6448028`. PAI’s `visualization/dashboard.py` gathers an experiment’s metrics, plots and artifacts on one run page. DOZO uses that organization in job details, with an interactive curve and navigable data and checkpoint lineage.
+Job details gather an experiment's metrics, plots and artifacts on one run page, with an interactive curve and navigable data and checkpoint lineage.
 
-| Design studied | DOZO implementation | Present scope and extension |
+| Area | DOZO implementation | Present scope and extension |
 | --- | --- | --- |
-| PAIDataHub `versioning/cas.py`, pinning, splitters and lineage | Content-addressed raw/result/channel objects, immutable manifests, deduplicated publication and episode splits in the [dataset store](../dozo/data/store.py). | Four shared capture threads per API process parse files outside the write transaction. SQLite WAL serializes short commits. Use a Linux local filesystem with hard links and advisory locks. Multi-host storage and replication need a different storage backend. |
-| PAIDataHub Versions, Lineage, Jobs and EpisodePlayer views | [Data and Training workspaces](../workbench/src/research) connect samples, source replays, version changes, learning curves, parent jobs and downloadable checkpoints. | Numerical previews, per-episode frames and replays, episode labels and augmentation recipes are available. Approval workflows require additional modules. |
-| PAI research runs, checkpoint provenance and Torch VLA data contracts | [Job registry](../dozo/training/queue.py), leased workers, committed epoch checkpoints, compatible fine-tunes and a worker-sharded loader. | Two CPU recipes fit numerical dynamics. The GPU training workspace fine-tunes OpenVLA on hash-pinned LIBERO RGB, instructions and Cartesian actions. [OpenVLA training and task benchmarks](training-benchmarks.en.md) |
+| Versioning, pinning, splits and lineage | Content-addressed raw/result/channel objects, immutable manifests, deduplicated publication and episode splits in the [dataset store](../dozo/data/store.py). | Four shared capture threads per API process parse files outside the write transaction. SQLite WAL serializes short commits. Use a Linux local filesystem with hard links and advisory locks. Multi-host storage and replication need a different storage backend. |
+| Versions, lineage, jobs and episode playback | [Data and Training workspaces](../workbench/src/research) connect samples, source replays, version changes, learning curves, parent jobs and downloadable checkpoints. | Numerical previews, per-episode frames and replays, episode labels and augmentation recipes are available. Approval workflows require additional modules. |
+| Research runs, checkpoint provenance and Torch VLA data contracts | [Job registry](../dozo/training/queue.py), leased workers, committed epoch checkpoints, compatible fine-tunes and a worker-sharded loader. | Two CPU recipes fit numerical dynamics. The GPU training workspace fine-tunes OpenVLA on hash-pinned LIBERO RGB, instructions and Cartesian actions. [OpenVLA training and task benchmarks](training-benchmarks.en.md) |
 
-The PAIDataHub workflow editor also supports editable graphs. DOZO currently connects recording, pinning, training and fine-tuning through typed fixed stages. Arbitrary workflow graphs, multi-GPU scheduling, RLDS/LeRobot import and applying augmentation recipes during training are open extensions.
+DOZO connects recording, pinning, training and fine-tuning through typed fixed stages. Arbitrary workflow graphs, multi-GPU scheduling, RLDS/LeRobot import and applying augmentation recipes during training are open extensions.
 
 The deployment root is `/opt/dozo/current`. Dataset bytes are in `var/dozo/datasets/objects/<sha256>`, manifests in `var/dozo/datasets/catalog.sqlite3`, and job state, epoch metrics and small JSON checkpoints in `var/dozo/training/queue.sqlite3`. Back up these directories and `var/dozo/config` at a consistent point, including SQLite's live WAL state if using a filesystem snapshot. Never copy only the main database file while a writer is active.
 

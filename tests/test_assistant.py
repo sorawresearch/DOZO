@@ -28,37 +28,37 @@ class SettingsTest(unittest.TestCase):
         self.root = Path(tmp.name)
 
     def test_launcher_figure_requires_complete_scoped_settings(self):
-        values = store.personal_settings(self.root, "ray", "lab")["values"]
+        values = store.personal_settings(self.root, "alex", "lab")["values"]
         self.assertEqual(values["launcher"].pop("mark"), "arm")
         with self.assertRaisesRegex(ValueError, "launcher"):
-            store.save_batch(self.root, "ray", "lab", {"account": {"values": values, "revision": 0}})
+            store.save_batch(self.root, "alex", "lab", {"account": {"values": values, "revision": 0}})
         values["launcher"]["mark"] = "antenna"
-        saved = store.save_batch(self.root, "ray", "lab", {"account": {"values": values, "revision": 0}})["personal"]
+        saved = store.save_batch(self.root, "alex", "lab", {"account": {"values": values, "revision": 0}})["personal"]
         self.assertEqual(saved["values"]["launcher"]["mark"], "antenna")
-        for user, workspace in (("ana", "lab"), ("ray", "other")):
+        for user, workspace in (("ana", "lab"), ("alex", "other")):
             self.assertEqual(store.personal_settings(self.root, user, workspace)["values"]["launcher"]["mark"], "arm")
         values["launcher"]["mark"] = "unregistered"
         with self.assertRaises(ValueError):
-            store.save_batch(self.root, "ray", "lab", {"account": {"values": values, "revision": 1}})
-        self.assertEqual(store.personal_settings(self.root, "ray", "lab")["revision"], 1)
+            store.save_batch(self.root, "alex", "lab", {"account": {"values": values, "revision": 1}})
+        self.assertEqual(store.personal_settings(self.root, "alex", "lab")["revision"], 1)
 
     def test_scopes_revisions_and_validation(self):
-        first = store.settings(self.root, "ray", "lab")
+        first = store.settings(self.root, "alex", "lab")
         self.assertEqual(first["workspace"]["revision"], 0)
         values = {**first["personal"]["values"], "thinking": "high"}
-        saved = store.save_batch(self.root, "ray", "lab", {"account": {"values": values, "revision": 0}})
+        saved = store.save_batch(self.root, "alex", "lab", {"account": {"values": values, "revision": 0}})
         self.assertEqual(saved["personal"]["values"]["thinking"], "high")
         self.assertEqual(store.settings(self.root, "ana", "lab")["personal"]["values"]["thinking"], "medium")
         with self.assertRaises(RuntimeError):
-            store.save_batch(self.root, "ray", "lab", {"account": {"values": values, "revision": 0}})
+            store.save_batch(self.root, "alex", "lab", {"account": {"values": values, "revision": 0}})
         team = {**first["workspace"]["values"], "tools": {**first["workspace"]["values"]["tools"], "web_fetch": "off"}}
         store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 0}})
-        self.assertEqual(store.settings(self.root, "ray", "lab")["workspace"]["values"]["tools"]["web_fetch"], "off")
-        self.assertEqual(store.settings(self.root, "ray", "other")["workspace"]["values"]["tools"]["web_fetch"], "ask")
+        self.assertEqual(store.settings(self.root, "alex", "lab")["workspace"]["values"]["tools"]["web_fetch"], "off")
+        self.assertEqual(store.settings(self.root, "alex", "other")["workspace"]["values"]["tools"]["web_fetch"], "ask")
         for bad in ({"thinking": "max"}, {"surprise": 1}, {"models": {"chat": {"provider": "nobody", "model": "x"}}},
                     {"launcher": {"visible": "yes", "side": "right", "selection": True}}):
             with self.assertRaises(ValueError):
-                store.save_batch(self.root, "ray", "lab", {"account": {"values": {**values, **bad}, "revision": 1}})
+                store.save_batch(self.root, "alex", "lab", {"account": {"values": {**values, **bad}, "revision": 1}})
         team["providers"]["local"] = {"enabled": True, "base_url": "file:///etc"}
         with self.assertRaises(ValueError):
             store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 1}})
@@ -76,13 +76,13 @@ class SettingsTest(unittest.TestCase):
             store.set_key(self.root, "ana", "lab", "anthropic", "two words")
 
     def test_provider_settings_require_all_providers_and_restrict_endpoint_overrides(self):
-        team = store.settings(self.root, "ray", "lab")["workspace"]["values"]
+        team = store.settings(self.root, "alex", "lab")["workspace"]["values"]
         flock = team["providers"].pop("flock")
         with self.assertRaisesRegex(ValueError, "every provider"):
-            store.save_batch(self.root, "ray", "lab", {"workspace": {"values": team, "revision": 0}})
+            store.save_batch(self.root, "alex", "lab", {"workspace": {"values": team, "revision": 0}})
         team["providers"]["flock"] = {**flock, "base_url": "https://example.invalid/v1"}
         with self.assertRaisesRegex(ValueError, "workspace server URL"):
-            store.save_batch(self.root, "ray", "lab", {"workspace": {"values": team, "revision": 0}})
+            store.save_batch(self.root, "alex", "lab", {"workspace": {"values": team, "revision": 0}})
 
     def test_listing_uses_small_private_summaries_after_restart_and_append(self):
         with TemporaryDirectory() as temp:
@@ -117,20 +117,20 @@ class SettingsTest(unittest.TestCase):
             self.assertFalse(path.exists())
 
     def test_conversations_are_private_and_branch(self):
-        mine = conversations.create(self.root, "ray", "lab", "Mine", "page")
+        mine = conversations.create(self.root, "alex", "lab", "Mine", "page")
         with self.assertRaises(KeyError):
             conversations.read(self.root, "ana", "lab", mine["id"])
         with self.assertRaises(KeyError):
-            conversations.read(self.root, "ray", "other", mine["id"])
+            conversations.read(self.root, "alex", "other", mine["id"])
         with self.assertRaises(KeyError):
-            conversations.read(self.root, "ray", "lab", "../../keys")
-        stored = conversations.append(self.root, "ray", "lab", mine["id"], [{"type": "user", "text": "first"}, {"type": "turn", "state": "done"},
+            conversations.read(self.root, "alex", "lab", "../../keys")
+        stored = conversations.append(self.root, "alex", "lab", mine["id"], [{"type": "user", "text": "first"}, {"type": "turn", "state": "done"},
                                                                     {"type": "user", "text": "second"}])
         self.assertEqual([e["seq"] for e in stored], [1, 2, 3])
-        branch, message = conversations.fork(self.root, "ray", "lab", mine["id"], 3)
+        branch, message = conversations.fork(self.root, "alex", "lab", mine["id"], 3)
         self.assertEqual(message["text"], "second")
-        self.assertEqual([e["text"] for e in conversations.read(self.root, "ray", "lab", branch["id"])[1] if e["type"] == "user"], ["first"])
-        self.assertEqual({s["id"] for s in conversations.sessions(self.root, "ray", "lab", 180)}, {mine["id"], branch["id"]})
+        self.assertEqual([e["text"] for e in conversations.read(self.root, "alex", "lab", branch["id"])[1] if e["type"] == "user"], ["first"])
+        self.assertEqual({s["id"] for s in conversations.sessions(self.root, "alex", "lab", 180)}, {mine["id"], branch["id"]})
         self.assertEqual(conversations.sessions(self.root, "ana", "lab", 180), [])
 
 
@@ -145,12 +145,12 @@ class TurnTest(unittest.TestCase):
         env = patch.dict(os.environ, {"DOZO_RA_FAUX": str(script), "DOZO_RA_WORKER": str(WORKER)})
         env.start()
         self.addCleanup(env.stop)
-        current = store.settings(self.root, "ray", "lab")
+        current = store.settings(self.root, "alex", "lab")
         self.team, self.personal = current["workspace"]["values"], current["personal"]["values"]
 
     def turn(self, text, editor=True, team=None, answer=None):
-        sid = conversations.create(self.root, "ray", "lab", "Test", "page")["id"]
-        turn = runner.start(tools.Caller(self.root, "ray", "lab", editor, None), sid, team or self.team, self.personal,
+        sid = conversations.create(self.root, "alex", "lab", "Test", "page")["id"]
+        turn = runner.start(tools.Caller(self.root, "alex", "lab", editor, None), sid, team or self.team, self.personal,
                             "chat", text, {"label": "Model arena", "items": []}, None)
         if answer:
             for _ in range(200):
@@ -160,7 +160,7 @@ class TurnTest(unittest.TestCase):
             turn.decide(next(iter(turn.approvals)), answer)
         turn.join(60)
         self.assertFalse(turn.is_alive())
-        return [e for e in conversations.read(self.root, "ray", "lab", sid)[1] if e["type"] != "agent"]
+        return [e for e in conversations.read(self.root, "alex", "lab", sid)[1] if e["type"] != "agent"]
 
     def test_tools_parts_and_answer(self):
         events = self.turn("How does pi0.5 do on LIBERO?")

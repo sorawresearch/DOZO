@@ -87,15 +87,15 @@ for batch in loader:
 
 ## 持久化与扩展边界
 
-本次对照的源码为 PAI `3e48067b` 和 PAIDataHub `d6448028`。PAI 的 `visualization/dashboard.py` 在一次实验下统一展示指标、图和产物。DOZO 的作业详情沿用这个组织方式，可以直接查看交互曲线、回溯数据版本和父检查点。
+作业详情在一次实验下统一展示指标、图和产物，可以直接查看交互曲线、回溯数据版本和父检查点。
 
-| 参考的原项目设计 | 在 DOZO 中的落点 | 当前能力与扩展条件 |
+| 方面 | 在 DOZO 中的实现 | 当前能力与扩展条件 |
 | --- | --- | --- |
-| PAIDataHub 的 `versioning/cas.py`、数据固定、划分及来源关系 | [数据仓库](../dozo/data/store.py)按内容哈希存原始数据、实验结果和训练通道。清单不可变，发布去重，并按完整轨迹划分。 | 每个 API 进程共享四个采集线程，在写事务外解析数据。SQLite WAL 串行完成短写事务。当前适用支持硬链接和文件锁的 Linux 本地文件系统。跨服务器复制和对象存储需要新的存储后端。 |
-| PAIDataHub 的 Versions、Lineage、Jobs 和 EpisodePlayer 页面 | [数据与训练工作区](../workbench/src/research)连接样本预览、源实验回放、版本差异、学习曲线、父作业和权重下载。 | 数值样本预览、逐轨迹画面与回放、轨迹标注和数据增强配方均可使用。审批流程仍需要对应模块。 |
-| PAI 的研究运行记录、检查点来源及 Torch VLA 数据接口 | [作业注册表](../dozo/training/queue.py)、工作进程租约、按轮提交的检查点、兼容性微调和分片加载器。 | 两个 CPU 配方训练数值动力学。GPU 训练工作区使用摘要固定的 LIBERO 彩色图像、指令和末端动作微调 OpenVLA。[OpenVLA 训练和任务评测](training-benchmarks.zh-CN.md) |
+| 版本、数据固定、划分及来源关系 | [数据仓库](../dozo/data/store.py)按内容哈希存原始数据、实验结果和训练通道。清单不可变，发布去重，并按完整轨迹划分。 | 每个 API 进程共享四个采集线程，在写事务外解析数据。SQLite WAL 串行完成短写事务。当前适用支持硬链接和文件锁的 Linux 本地文件系统。跨服务器复制和对象存储需要新的存储后端。 |
+| 版本、来源关系、作业和轨迹回放 | [数据与训练工作区](../workbench/src/research)连接样本预览、源实验回放、版本差异、学习曲线、父作业和权重下载。 | 数值样本预览、逐轨迹画面与回放、轨迹标注和数据增强配方均可使用。审批流程仍需要对应模块。 |
+| 研究运行记录、检查点来源及 Torch VLA 数据接口 | [作业注册表](../dozo/training/queue.py)、工作进程租约、按轮提交的检查点、兼容性微调和分片加载器。 | 两个 CPU 配方训练数值动力学。GPU 训练工作区使用摘要固定的 LIBERO 彩色图像、指令和末端动作微调 OpenVLA。[OpenVLA 训练和任务评测](training-benchmarks.zh-CN.md) |
 
-PAIDataHub 还包含可视化工作流编辑器。DOZO 当前把记录、固化、训练和微调组织为固定步骤；任意工作流图、多 GPU 调度、RLDS/LeRobot 导入以及在训练中应用数据增强配方仍待接入。
+DOZO 当前把记录、固化、训练和微调组织为固定步骤；任意工作流图、多 GPU 调度、RLDS/LeRobot 导入以及在训练中应用数据增强配方仍待接入。
 
 部署根目录是 `/opt/dozo/current`。数据对象位于 `var/dozo/datasets/objects/<sha256>`，版本清单位于 `var/dozo/datasets/catalog.sqlite3`，作业状态、逐轮指标和小型 JSON 检查点位于 `var/dozo/training/queue.sqlite3`。在同一时间点备份这两个目录和 `var/dozo/config`。若用文件系统快照，需要把 SQLite 当前 WAL 一并纳入；运行期间只复制主数据库文件可能漏掉已提交数据。
 

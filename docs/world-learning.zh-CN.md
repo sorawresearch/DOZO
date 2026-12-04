@@ -11,7 +11,7 @@
 
 ## 运行与复用
 
-在新的私有目录保存原生 MuJoCo 抓取场景的 `reference-plan.json`，复制 `configs/robot_learning/policies/agentic_robotics/world_learning/world-learning.json` 到该目录。3090 需要原生 MuJoCo 环境、FFmpeg、Torch CUDA 和已经登录的 Agent 客户端。依次执行 `commit`、`develop`、`heldout`。第一个阶段封存划分、配置与参考场景。开发阶段保存模型和技能，评测阶段只允许启动一次。中断的评测保留预留记录。每个试次包含真实原生回放、关节动作、接触轨迹及抬升指标。
+在新的私有目录保存原生 MuJoCo 抓取场景的 `reference-plan.json`，复制 `configs/robot_learning/policies/agentic_robotics/world_learning/world-learning.json` 到该目录。研究主机需要原生 MuJoCo 环境、FFmpeg、Torch CUDA 和已经登录的 Agent 客户端。依次执行 `commit`、`develop`、`heldout`。第一个阶段封存划分、配置与参考场景。开发阶段保存模型和技能，评测阶段只允许启动一次。中断的评测保留预留记录。每个试次包含真实原生回放、关节动作、接触轨迹及抬升指标。
 
 复用时载入已冻结、通过开发集门槛的权重，在新的输出目录产生独立记录。请查看封存评测成功率，再判断技能适合哪些新布局。
 
@@ -30,7 +30,7 @@
 
 技能复用借鉴 Real2Worlds2Real 的策略工作站：开发证据、复核技能、冻结模型和封存评测是分开的。DOZO 里这条回路叫 World transfer。[借鉴的策略工作站](https://github.com/real2worlds2real/real2worlds2real/tree/b329d852320776aadfd41ad806c0f7075c2d2f7f/policy_development)
 
-## 科研主机命令
+## 研究主机命令
 
 ```bash
 research=/opt/dozo/current

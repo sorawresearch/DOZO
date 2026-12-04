@@ -47,7 +47,7 @@
 
 ## 重现实验
 
-从网页提交可预留 GPU，并绑定父检查点、配置和文件哈希。在评测详情可逐任务查看成绩、回放和动作。仿真侧写入 `benchmark.json`、`episodes.jsonl`、`actions.jsonl` 和 `replays/*.mp4`。离线套件的 `actions.jsonl` 含帧号、基础或微调标签、目标/预测动作及 token。若需在空闲的 3090 上用脚本单独复现，将 `parent` 改为已完成的训练作业目录，输出选择一个新目录。
+从网页提交可预留 GPU，并绑定父检查点、配置和文件哈希。在评测详情可逐任务查看成绩、回放和动作。仿真侧写入 `benchmark.json`、`episodes.jsonl`、`actions.jsonl` 和 `replays/*.mp4`。离线套件的 `actions.jsonl` 含帧号、基础或微调标签、目标/预测动作及 token。若需在空闲的 GPU 上用脚本单独复现，将 `parent` 改为已完成的训练作业目录，输出选择一个新目录。
 
 ```bash
 cd /opt/dozo/current/runtime

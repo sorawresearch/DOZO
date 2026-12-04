@@ -40,7 +40,7 @@ A research deployment normally requires an idle GPU. If another project is runni
 python3 scripts/deploy_project.py simulation --preflight --external-gpu-root /srv/experiments/other-training
 ```
 
-The separate `jetson` role is for device-service changes. A 3090 platform release uses the existing account database and requires no Jetson installation.
+The separate `jetson` role is for device-service changes. A research host platform release uses the existing account database and requires no Jetson installation.
 
 An existing SSH multiplex connection can be selected with `--ssh-control /path/to/socket`. Use `--user` or `--root` for a different deployment account or existing install root. Local development installs Node dependencies in `workbench/node_modules/` and builds into `workbench/dist/`. The research host receives the packaged UI at `/opt/dozo/current/workbench/`. The Jetson receives the device service. The three new locked dependencies are Radix Select 2.4.1 for fixed choices, Downshift 9.5.0 for editable suggestions and Media Chrome 4.19.5 for playback. [Radix Select](https://www.radix-ui.com/primitives/docs/components/select) · [Downshift](https://www.downshift-js.com/use-combobox/) · [Media Chrome](https://www.media-chrome.org/docs/en/react/get-started)
 

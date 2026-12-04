@@ -37,14 +37,14 @@ class ArenaTest(unittest.TestCase):
         openvla = [p for p in data["published"] if p["model"] == "openvla"]
         self.assertTrue(openvla and all(p["status"] == "unconfirmed" for p in openvla))
         self.assertEqual(next(s for s in data["sources"] if s["id"] == "1")["unconfirmed"], 10)
-        data = arena.review(self.root, [{"id": "seed:1", "accept": True}], "ray")
+        data = arena.review(self.root, [{"id": "seed:1", "accept": True}], "alex")
         statuses = {p["status"] for p in data["published"] if p["source"] == "1"}
         self.assertEqual(statuses, {"confirmed"})
-        self.assertEqual(data["log"][0]["by"], "ray")
+        self.assertEqual(data["log"][0]["by"], "alex")
         with self.assertRaises(ValueError):
-            arena.review(self.root, [{"id": "seed:1"}], "ray")
+            arena.review(self.root, [{"id": "seed:1"}], "alex")
         with self.assertRaises(KeyError):
-            arena.review(self.root, [{"id": "missing", "accept": True}], "ray")
+            arena.review(self.root, [{"id": "missing", "accept": True}], "alex")
 
     def test_pull_records_versions_then_flags_a_new_version_for_review(self):
         pages = {
@@ -54,7 +54,7 @@ class ArenaTest(unittest.TestCase):
             "https://huggingface.co/api/models/": {"sha": "0" * 40},
             "https://x2robot.com/": b"<html>release</html>",
         }
-        arena.start_pull(self.root, "ray", fake_fetch(pages), background=False)
+        arena.start_pull(self.root, "alex", fake_fetch(pages), background=False)
         data = arena.overview(self.root)
         self.assertEqual(data["pull"]["state"], "done")
         states = {s["id"]: s["state"] for s in data["sources"]}
@@ -66,15 +66,15 @@ class ArenaTest(unittest.TestCase):
         # A new paper version and an unreachable model card on the next pull.
         pages["https://arxiv.org/abs/2410.24164"] = b'<a href="https://arxiv.org/html/2410.24164v4">HTML</a>'
         pages["https://huggingface.co/api/models/XiaomiMiMo/"] = OSError("HTTP 404")
-        arena.start_pull(self.root, "ray", fake_fetch(pages), background=False)
+        arena.start_pull(self.root, "alex", fake_fetch(pages), background=False)
         data = arena.overview(self.root)
         self.assertEqual(data["pull"]["sources"]["7"]["state"], "unreachable")
         version = next(p for p in data["pending"] if p["kind"] == "version" and p["source"] == "8")
         self.assertEqual((version["was"], version["now"]), ("arXiv v3", "arXiv v4"))
         # Keeping a version stops it being raised again; accepting a value applies it.
-        data = arena.review(self.root, [{"id": version["id"], "accept": False}, {"id": params[0]["id"], "accept": True}], "ray")
+        data = arena.review(self.root, [{"id": version["id"], "accept": False}, {"id": params[0]["id"], "accept": True}], "alex")
         self.assertEqual(next(m for m in data["models"] if m["id"] == "gr00t-n15")["params"]["value"], 2.7)
-        arena.start_pull(self.root, "ray", fake_fetch(pages), background=False)
+        arena.start_pull(self.root, "alex", fake_fetch(pages), background=False)
         self.assertFalse([p for p in arena.overview(self.root)["pending"] if p["source"] == "8"])
         self.assertEqual(len(arena.overview(self.root)["history"]), 3)
 

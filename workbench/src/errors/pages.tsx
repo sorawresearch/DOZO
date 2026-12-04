@@ -93,9 +93,9 @@ export function ErrorPreview({ kind }: { kind: string }) {
   const pages: Record<SceneKind, ReactNode> = {
     notFound: <NotFoundPage />,
     serverError: <CrashPage error={new Error("Preview of the crash page")} />,
-    forbidden: <ForbiddenPage user="ray" role="viewer" workspace="research" />,
+    forbidden: <ForbiddenPage user="alex" role="viewer" workspace="research" />,
     offline: <WorkcellOfflinePage lastSeen="2 minutes ago" onRetry={() => undefined} />,
-    signedOut: <SessionEndedPage user="ray" onSignIn={() => undefined} />,
+    signedOut: <SessionEndedPage user="alex" onSignIn={() => undefined} />,
     updating: <UpdatingPage />,
   };
   return <>{pages[kind as SceneKind] ?? pages.notFound}</>;

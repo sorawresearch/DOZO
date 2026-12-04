@@ -11,7 +11,7 @@
 | 场景库，`dozo/scenes/` | 场景文件指向不可变的布局版本和固定的资产版本。每次启动将场景、引擎、选中的机械臂、参数和检查点摘要保存在 `var/dozo/scenes/runs/<run-id>/`。图像和物理状态来自 `simulation/isaac/` 或 `simulation/mujoco/`。 |
 | 数据与训练，`dozo/data/` 与 `dozo/training/` | `var/dozo/datasets/catalog.sqlite3` 管理数据集索引。`var/dozo/training/queue.sqlite3` 管理 CPU 训练队列，提交时保存增强配方或明确的空值。`var/dozo/vla/runs/<id>/` 保存 VLA 作业、模型和评测。数据版本、输入清单和检查点摘要串联这三类记录。 |
 | 三条研究方向 | `dozo/robot_learning/policies/vla/` 实现 OpenVLA 微调与推理，`dozo/robot_learning/policies/agentic_robotics/` 管理调用工具的策略，`dozo/robot_learning/world_models/` 读取动作条件转移数据。共用场景运行时验证模型适配性，向所选仿真引擎请求图像和动作执行。 |
-| HTTP 服务与 Jetson | 研究主机的 `web/` 提供研究 API，并保存仿真和训练状态。3090 提供网页和登录，并向 Jetson 设备服务请求相机和机械臂观测。场景模型测试下发的关节指令只作用于 研究主机的仿真模型。 |
+| HTTP 服务与 Jetson | 研究主机的 `web/` 提供研究 API，并保存仿真和训练状态。研究主机提供网页和登录，并向 Jetson 设备服务请求相机和机械臂观测。场景模型测试下发的关节指令只作用于研究主机的仿真模型。 |
 | 安装与持久文件 | 两台主机的统一安装路径为 `/opt/dozo/current`。按角色部署项目源代码、网页、默认配置和手册。发布清单位于 `var/dozo/releases/`。下载的资产、模型缓存、采集录像、作业数据库和操作员配置独立保存。 |
 
 ## 构建、测试和发布
@@ -39,9 +39,9 @@ python3 scripts/deploy_project.py simulation --deploy --research-components core
 python3 scripts/deploy_project.py simulation --preflight --external-gpu-root /srv/experiments/other-training
 ```
 
-独立的 `jetson` 角色用于更新设备服务。仅更新 3090 平台会沿用现有账号数据库，无需在 Jetson 上执行部署。
+独立的 `jetson` 角色用于更新设备服务。仅更新研究主机平台会沿用现有账号数据库，无需在 Jetson 上执行部署。
 
-已有 SSH 复用连接时，可加 `--ssh-control /path/to/socket`。部署账户和已有安装目录可用 `--user`、`--root` 覆盖。开发机将前端依赖安装到 `workbench/node_modules/`，构建产物放在 `workbench/dist/`。3090 从 `/opt/dozo/current/workbench/` 提供发布版，Jetson 安装设备服务。新增并锁定的组件为 Radix Select 2.4.1（固定选项）、Downshift 9.5.0（可自行输入的建议栏）、Media Chrome 4.19.5（录像播放）。[Radix Select](https://www.radix-ui.com/primitives/docs/components/select) · [Downshift](https://www.downshift-js.com/use-combobox/) · [Media Chrome](https://www.media-chrome.org/docs/en/react/get-started)
+已有 SSH 复用连接时，可加 `--ssh-control /path/to/socket`。部署账户和已有安装目录可用 `--user`、`--root` 覆盖。开发机将前端依赖安装到 `workbench/node_modules/`，构建产物放在 `workbench/dist/`。研究主机从 `/opt/dozo/current/workbench/` 提供发布版，Jetson 安装设备服务。新增并锁定的组件为 Radix Select 2.4.1（固定选项）、Downshift 9.5.0（可自行输入的建议栏）、Media Chrome 4.19.5（录像播放）。[Radix Select](https://www.radix-ui.com/primitives/docs/components/select) · [Downshift](https://www.downshift-js.com/use-combobox/) · [Media Chrome](https://www.media-chrome.org/docs/en/react/get-started)
 
 同一台主机有独立系统盘时，可在发布命令后加 `--backup-dir $HOME/dozo-backups`，把本次备份和恢复演练存放在系统盘。默认备份位于安装目录旁的 `dozo-backups`。发布结果会给出实际保存路径。
 
