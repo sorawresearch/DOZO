@@ -11,6 +11,8 @@ Create a private `configs/project/site.local.json` with the setup tool. See `pyt
 | Simulation | The [simulation catalog](../configs/simulation/workbench.json) declares supported engine/task/method combinations and allowed model choices. |
 | Research assistant | The [assistant profile](../configs/assistant/assistant.json) accepts integer `schema_version` 1. Set the supported stable Node floor with `worker.minimum_node_version` (major.minor.patch, default `22.19.0`, for example `22.23.1`). A site can raise the minimum above the bundled Pi SDK’s floor. An incompatible interpreter makes the worker unavailable. New workspaces use the profile defaults. Each settings save submits the complete values and revision for each changed scope. |
 
+The numerical training service advertises ready execution slots. Idle slots share the supervisor PID. A local queue submission wakes the supervisor after the SQLite commit. The configured idle interval also bounds how long it waits before checking for changes when a notification is unavailable. It starts executors for eligible work. After completing a CPU job, an executor waits up to one heartbeat interval for nearby submissions and then exits if the queue stays empty.
+
 
 ## What the browser remembers
 
@@ -169,3 +171,15 @@ The research gateway reads the following positive integers from `configs/model_a
 The gateway stores preferences in `var/dozo/arena/preferences.sqlite3` and imported source history in `var/dozo/arena/leaderboards.sqlite3`. [Matrix and import workflows](workbench.en.md#model-arena)
 
 In `configs/model_arena/matrix.json`, `local_snapshot_seconds` (default 30) and `source_refresh_seconds` (default 86400) are positive intervals in seconds for the native evaluation index and registered source checks. For example, 3600 schedules hourly source checks. `tracked_models` adds registry IDs to the default list, initially `openvla`. A gateway restart applies interval changes and retains saved results and account preferences.
+
+### Workspace simulation templates
+
+In Simulation, open Scene Studio, place the assets, save the scene and choose the engine and run mode. Under **Save as a workspace task template**, name the composition. A physics preview can score the final world X, Y or Z coordinate of a chosen dynamic box against a range in metres. Demonstrations, controls and policy tests use their registered task and robot. Launch the saved task from Simulation. Saving the same name creates a revision. **Repeat original template revision** reuses the archived scene, experiment settings and goal. The built-in grasp and camera examples remain available under **Built-in example tasks**. Choose **Open saved composition** to review or edit its engine, placements and position goal in Scene Studio.
+
+To copy a built-in example, select its method and model under **Built-in example tasks**, enter a workspace name, then choose **Save example template**. The MuJoCo example also accepts a seed. Saved examples share the workspace template list. An example saved before a vision model is installed can be reopened and versioned once the model is available. Camera examples use the existing workcell admission checks.
+
+Under Settings → Research defaults, workspace editors can set the numerical training recipe, epochs and learning rates for training and fine-tuning. Empty fields inherit the site values. A stale edit is rejected. Site maxima still apply. Other workspaces and existing jobs keep their own settings.
+
+The numerical training form starts with the effective workspace values. A launch records the site revision, workspace revision, submitted overrides and effective hyperparameters. API clients may send a previously recorded `workspace_revision` to `POST /api/training/jobs` along with the original dataset, recipe and overrides. A repeated request ID returns its original job. Use a fresh request ID for a new execution.
+
+In Settings → Devices & access, administrators set the research node idle policy for all its workspaces. A CPU worker reads its keep-warm duration after each completed CPU job (default 4 s, zero retires immediately). A new Studio child reads its idle timeout (default 60 s, minimum 1 s). Initial browser startup gets at least 60 s to connect. A connected viewer keeps the renderer alive. After retirement the listener can start a new child. Both timers accept up to 86400 s. The node stores only these timers in `var/node-reclamation.json`.

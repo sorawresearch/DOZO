@@ -1,7 +1,8 @@
 """Authenticated 3090 API for registering immutable adapters and running an offline vector sample."""
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from functools import lru_cache
+from urllib.parse import urlsplit
 import json
 import logging
 import re
@@ -11,7 +12,7 @@ import time
 from access_capabilities import effective_access
 from auth_routes import session_token
 from json_request import request_body
-from dozo.integrations import adapters, catalog
+from dozo.integrations import adapters, catalog, wheels
 from dozo.core.paths import CONFIG_DIR
 
 
@@ -40,7 +41,10 @@ def authorized(handler, actor, permission):
 
 def serve(h, path, actor):
     match = ROUTE.fullmatch(path)
-    if path != BASE and not match:
+    from wheel_api import DELETE, serve as serve_wheels
+    delete_wheel = DELETE.fullmatch(path)
+    wheel_route = path == BASE + "/wheels" or bool(delete_wheel)
+    if path != BASE and not match and not wheel_route:
         return h.json_reply(404, {"error": "Unknown adapter operation."})
     root, workspace = h.server.launch_root, actor["workspace"]
     access = effective_access(actor)
@@ -49,6 +53,12 @@ def serve(h, path, actor):
     if not access["workspace_view"]:
         return h.json_reply(403, {"error": "Select an authorized workspace."})
     try:
+        if wheel_route:
+            return serve_wheels(h, actor, authorized, delete_wheel[1] if delete_wheel else None)
+        if read and path == BASE and urlsplit(h.path).query == "view=scene":
+            from dozo.scenes.adapter_binding import choices
+            with authorized(h, actor, "workspace_view"):
+                return h.json_reply(200, {"adapters": choices(root, workspace)})
         limits, _ = adapters.profile()
         if read and not action:
             with authorized(h, actor, "workspace_view"), catalog.store(root) as db:
@@ -61,6 +71,8 @@ def serve(h, path, actor):
                     templates = [m for m in shipped_examples() if m["adapter"] in available]
                     result = {
                         "workspace": workspace,
+                        "wheel_sets": wheels.inventory(db, workspace),
+                        "max_wheel_bytes": wheels.settings()["max_bundle_bytes"],
                         "can_edit": access["workspace_edit"],
                         "entries": catalog.entries(db, workspace),
                         "runtimes": runtimes,
@@ -88,9 +100,24 @@ def serve(h, path, actor):
                 )
                 if provenance["kind"] != "model":
                     raise ValueError("Select a ready model import containing an adapter manifest.")
-            runtime = adapters.validated(body)
+            release = None
+            if set(body) == {"wheel_digest", "manifest"}:
+                from dozo.integrations import wheel_worker
+                key, body = body["wheel_digest"], body["manifest"]
+                adapters.manifest_contract(body)
+                with authorized(h,actor,permission), catalog.store(root) as db:
+                    info, files = wheels.get(db,workspace,key,files=True)
+                if body["adapter"] not in info["runtimes"]:
+                    raise ValueError("Choose an entry point from the selected wheel set.")
+                with wheel_worker.worker(root,info["image"],files) as (proc,_):
+                    wheel_worker.select(proc,body)
+                release = wheels.PREFIX + key
+            else:
+                release = adapters.validated(body).release
             with authorized(h, actor, permission) as auth, catalog.store(root, True) as db:
-                entry, created = catalog.register(db, actor, body, runtime.release, provenance)
+                if release.startswith(wheels.PREFIX):
+                    wheels.get(db,workspace,release.removeprefix(wheels.PREFIX))
+                entry, created = catalog.register(db, actor, body, release, provenance)
                 if created:
                     h.server.accounts._audit(
                         auth,
@@ -107,7 +134,13 @@ def serve(h, path, actor):
             if entry["archived"]:
                 raise catalog.Conflict("Restore this version before running inference.")
             start = time.perf_counter()
-            outputs = adapters.predict(manifest, entry["runtime_release"], body["inputs"])
+            release = entry["runtime_release"]
+            if release.startswith(wheels.PREFIX):
+                from dozo.integrations.wheel_worker import Prediction
+                with closing(Prediction(root,workspace,release,manifest)) as predict:
+                    outputs = predict(body["inputs"])
+            else:
+                outputs = adapters.predict(manifest, release, body["inputs"])
             elapsed = (time.perf_counter() - start) * 1000
             with authorized(h, actor, permission), catalog.store(root) as db:
                 checked, _ = catalog.get(db, workspace, key, version)

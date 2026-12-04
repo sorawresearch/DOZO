@@ -1,5 +1,7 @@
 import { readJson } from "../../access/api";
 
+import { submitRun } from "../../runSubmission";
+
 export const studiesPath = "/api/studies";
 export const catalogPath = studiesPath + "/catalog";
 export const runsPath = studiesPath + "/runs";
@@ -78,7 +80,7 @@ export type Run = {
   python: string;
   code_revision: { source: string; revision: string; dirty: boolean } | null;
   /** Set when the run was placed on a registered machine instead of this host. */
-  remote?: { machine: string; silence_s: number; assigned_at: number; reported_at: number | null } | null;
+  remote?: { machine: string; silence_s: number; assigned_at: number; reported_at: number | null; connection?: "offline" } | null;
   placement?: string;
   sweep?: string | null;
   position?: number | null;
@@ -172,7 +174,7 @@ export function launchRun(
   revision: string,
   body: { study_id: string; phase: string; params: Record<string, number | string>; parents: Record<string, string>; placement: string; queue?: boolean },
 ) {
-  return write<Run>(runsPath, revision, body);
+  return submitRun("study", revision, body, key => write<Run>(runsPath, revision, {...body, request_id: key}));
 }
 export function createSweep(
   revision: string,

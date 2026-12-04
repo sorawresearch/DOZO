@@ -122,7 +122,6 @@ class Backend:
         ET.ElementTree(template).write(folder/'scene.xml')
         self.model=mujoco.MjModel.from_xml_path(str(folder/'scene.xml'))
         self.data=mujoco.MjData(self.model)
-        self.renderer=mujoco.Renderer(self.model,height=height,width=width)
         self.controls={}
         self.joints={}
         for name,prefix in self.prefixes.items():
@@ -137,6 +136,8 @@ class Backend:
             self.support_geoms = {self.model.geom('floor').id}
             self.support_geoms.update(self.model.geom(self.geoms[item['object_id']]).id
                                       for item in self.summary if item['kind'] == 'table')
+
+        self.renderer=mujoco.Renderer(self.model,height=height,width=width)
 
     def reset(self,active):
         mujoco.mj_resetData(self.model,self.data)

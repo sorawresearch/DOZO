@@ -11,22 +11,24 @@ from dozo.scenes import runtime
 from dozo.scenes.library import FileConflict
 from dozo.scenes.tasks import GraspYellowCube
 from workbench_http import send_file
-from workspace_scope import record_created
+from workspace_scope import native_publication
 
 
-def serve_scene_runs(handler,path,writing=False,body=None):
+def serve_scene_runs(handler,path,writing=False,body=None,template=None):
     root=handler.server.launch_root
     bits=urlsplit(path).path.rstrip('/').split('/')[4:]
     try:
         if writing:
             if bits or handler.command!='POST':
                 return handler.json_reply(404,{'error':'Unknown scene operation'})
-            options = {}
+            options = {"template": template} if template else {}
             sealed = body.pop("sealed_evaluation", False)
             if type(sealed) is not bool or (sealed and (body.get("mode") != "policy" or
                                                         not body.get("family_id") or not body.get("world_id"))):
                 raise ValueError("Only a world-bound policy run can be prospectively sealed.")
             if "family_id" in body or "world_id" in body:
+                if body.get("mode") == "adapter":
+                    raise ValueError("Workspace adapter tasks run on an authored scene.")
                 from dozo.scenes.worlds import WorldStore, selected_scene
                 from dozo.scenes.world_camera import camera_spec
                 from dozo.scenes import SceneStore
@@ -50,7 +52,14 @@ def serve_scene_runs(handler,path,writing=False,body=None):
                            "capture_camera": camera_spec(family, scene)}
                 if sealed:
                     options["sealed_store"] = store
-            job = runtime.launch(root,body,handler.gpu_status,**options,on_create=lambda key: record_created(handler,"scene-run",key))
+                elif body["mode"] == "policy":
+                    options["development_store"] = store
+            scope = getattr(handler, "resource_scope", None)
+            with native_publication(handler, "scene-run") as reserve:
+                job = runtime.launch(root,body,handler.gpu_status,**options,on_create=reserve,
+                                     workspace=scope.workspace if scope else "legacy", actor=scope.user if scope else None)
+            if scope:
+                scope.require("scene-run", job["id"])
             return handler.json_reply(202,job)
         if not bits:
             scope = getattr(handler, "resource_scope", None)

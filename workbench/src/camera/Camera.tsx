@@ -4,7 +4,8 @@ import { site, siteLabels } from "../site";
 import { retryDelay } from "../catalogReads";
 import { useState, useEffect, useRef } from "react";
 import { Banner, Icon, PageHeader, Segmented, Skeleton, StatusBadge } from "../ui";
-import { Chart, useThemeKey } from "../Charts";
+import { Chart } from "../Charts";
+import { useThemeKey } from "../ui/useThemeKey";
 import { fmt, usePoll, type Metric, type Monitor } from "../data";
 type Mode = "rgb" | "depth";
 type Intrinsics = {

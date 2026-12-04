@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "id": "tcp-height-score",
+  "version": "1.0.0",
+  "name": "TCP height score",
+  "kind": "algorithm",
+  "adapter": "dense_numpy_v1",
+  "inputs": {"tcp": {"dtype": "float32", "shape": [3], "features": ["x", "y", "z"], "units": ["m", "m", "m"], "frame": "world"}},
+  "outputs": {"score": {"dtype": "float32", "shape": [1], "features": ["score"], "units": ["1"], "frame": "task"}},
+  "parameters": {"layers": [{"weights": [[0, 0, 1]], "bias": [0], "activation": "identity"}]}
+}

@@ -67,6 +67,12 @@ def commissioned(cfg, package):
             or max(cfg["deadman_timeout_s"], cfg["feedback_max_age_s"]) > package["limits"]["max_observation_age_s"]):
         raise ValueError("Local tolerances exceed the handover limits.")
 
+    from dozo.hardware.deployment import station_protocol
+    local = station_protocol.report(cfg)
+    pinned = package["station_protocol"]
+    if any(local[k] != pinned[k] for k in local if k != "reported_at"):
+        raise ValueError("The installed station receiver or local commissioning profile differs from the capability report.")
+
 
 def verify_initial_joints(cfg, start, measured):
     # World-delta actions use vendor joint axis signs and zero points. The

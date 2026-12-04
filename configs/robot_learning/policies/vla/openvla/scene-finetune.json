@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "scene_frame_cache_bytes": 134217728,
   "input": "scene_demonstrations",
   "tasks": ["scene_motion"],
   "train_frames_per_episode": 6,

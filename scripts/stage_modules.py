@@ -18,7 +18,7 @@ STATION_MODULES = {
     "dozo/core": ("__init__", "observation", "paths", "records"),
     "dozo/data": ("__init__", "integrity", "native"),
     "dozo/hardware": ("__init__",),
-    "dozo/hardware/deployment": ("__init__", "physical_trial", "transfer"),
+    "dozo/hardware/deployment": ("__init__", "physical_trial", "transfer", "station_protocol"),
     "dozo/scenes": ("__init__", "action_schema", "base_registration", "world_camera", "world_geometry"),
 }
 
@@ -56,7 +56,7 @@ def stage(root, target, station=False):
                        and Path(directory, name) != root / "dozo/assistant/runtime"]
         for name in files:
             source = Path(directory) / name
-            if source.suffix == ".py":
+            if source.suffix == ".py" or source == root / "dozo/integrations/WheelRuntime.Dockerfile":
                 copy(source, python_root / source.relative_to(root))
 
     learning = root / "dozo/robot_learning"

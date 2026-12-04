@@ -21,7 +21,8 @@ export type Checkpoint = {
   saved_at: number;
   dataset: string | null;
   scene_input?: { scene_id: string; run_id: string; scene_revision: string; manifest_sha256: string } | null;
-  scene_policy?: { compatible: boolean; reason: string | null; action_schema: string | null };
+  scene_policy?: { compatible: boolean; reason: string | null; action_schema: string | null; task_id?:string | null;
+    contract?:{observer:string;clock:string|null;tasks:string[];engines:string[];executor:string|null;station:boolean;scorer:string|null} };
   parent_id: string | null;
   base_model: string | null;
   digest: string;

@@ -145,6 +145,15 @@ class ScenePolicyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 joint_command(arm, invalid, cfg, 0.75, 0.0)
 
+    def test_station_budget_bounds_jaw_in_both_directions(self):
+        arm = ProbeArm()
+        normal = dict(orientation_weight_m=.08, ik_damping_m=.01, max_translation_m=.005,
+                      max_rotation_rad=.04, max_joint_step_rad=.08)
+        output = joint_command(arm, [0,0,0,0,0,0,-1], normal, .75, 0, station=True)
+        self.assertAlmostEqual(output[5], .08)
+        arm.control_joints = lambda: output.copy()
+        self.assertAlmostEqual(joint_command(arm,[0,0,0,0,0,0,1], normal,.75,0,station=True)[5],0)
+
     def test_model_dependencies_survive_terminal_runs_and_archiving(self):
         row = {
             "kind": "adapter",

@@ -19,6 +19,7 @@ import {
   type SimulationCatalog,
 } from "../research/recordings/RunHistory";
 import "./simulation.css";
+import { WorkspaceTemplates, SaveExample, launchExample, type ExampleChoice } from "./WorkspaceTemplates";
 
 type RunSelector = {
   records: (RunIdentity & {id: string})[];
@@ -221,6 +222,7 @@ function RunFiles({ run }: { run: Run }) {
 
 function StudioNote({ run }: { run: Run }) {
   if (run.preset !== "mujoco") return null;
+  if (site.research_components?.studio === false) return <p>MuJoCo Studio is disabled on this research host.</p>;
   const studioAddress = `127.0.0.1:${site.studio_port}`;
   return (
     <details className="run-details">
@@ -325,6 +327,8 @@ export function Simulation() {
   const [pendingLaunch, setPendingLaunch] = useState("");
   const [revision, refresh] = useState(0);
   const [sending, send] = useState(false);
+  const examples = useRef<HTMLDetailsElement>(null);
+  const [exampleDraft, editExample] = useState<{name:string;revision:string;choice:ExampleChoice}>();
   const [notice, setNotice] = useState("");
   const [replayAt, setReplayAt] = useState<number | null>(null);
   const { data: catalog, error: catalogError } = usePoll<SimulationCatalog>(
@@ -393,23 +397,9 @@ export function Simulation() {
     send(true);
     setNotice("");
     try {
-      const response = await fetch("/api/launch", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Workcell-Action": "launch",
-          "X-Dozo-Sim-Config": catalog.revision,
-        },
-        body: JSON.stringify({
-          preset: method.preset,
-          task: task.id,
-          method: method.id || method.preset,
-          model: model || undefined,
-        }),
-        signal: AbortSignal.timeout(site.ui.action_timeout_ms),
+      const job = await launchExample(catalog.revision, {
+        preset:method.preset, task:task.id, method:method.id || method.preset, model:model || undefined,
       });
-      const job = await response.json();
-      if (!response.ok) throw Error(job.error || "Launch failed");
       setPendingLaunch(job.id);
       choose(job.id);
       refresh((v) => v + 1);
@@ -639,9 +629,15 @@ export function Simulation() {
       </header>
       <div className="sim-layout">
         <section className="card sim-setup" aria-labelledby="launch-title">
-          <h2 className="h2" id="launch-title">
-            Experiment setup
-          </h2>
+          <WorkspaceTemplates operator={Boolean(server?.operator)} catalogRevision={catalog?.revision} refresh={revision}
+            editExample={(choice,draft) => {
+              const sim = simulators.find(s => s.tasks.some(t => t.id === choice.task && t.methods.some(m => m.preset === choice.preset)));
+              if (!sim) return;
+              selectConfig(sim.id,choice.task,choice.method,choice.model ?? "");
+              editExample({...draft,choice});
+              if (examples.current) { examples.current.open = true; examples.current.scrollIntoView({block:"nearest"}); }
+            }}/>
+          <details ref={examples}><summary id="launch-title">Built-in example tasks</summary>
           <label className="field">
             <span>Simulator</span>
             <span className="sim-select">
@@ -760,6 +756,10 @@ export function Simulation() {
               <span className="banner-note">{server.gpu.message || "The Simulation Computer has not reported a free GPU."}</span>
             </Banner>
           ) : null}
+          {server?.operator && catalog && task && method && <SaveExample key={exampleDraft?.revision ?? "new"}
+            choice={{preset:method.preset, task:task.id, method:method.id || method.preset, model:model || null, seed:exampleDraft?.choice.seed}}
+            catalogRevision={catalog.revision} draft={exampleDraft} saved={() => refresh(n=>n+1)}/>}
+        </details>
         </section>
 
         <div className="sim-main">

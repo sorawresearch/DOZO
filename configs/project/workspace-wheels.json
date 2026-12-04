@@ -1,0 +1,11 @@
+{
+  "image": "dozo-workspace-wheels:v1",
+  "max_bundle_bytes": 16777216,
+  "max_workspace_bytes": 134217728,
+  "max_bundles": 32,
+  "workers": 8,
+  "idle_s": 20,
+  "startup_s": 60,
+  "call_s": 10,
+  "memory_mb": 512
+}

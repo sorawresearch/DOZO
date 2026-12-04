@@ -240,7 +240,7 @@ class Directory:
 
                 if has_entries(self.root, id_) or has_imports(self.root, id_):
                     raise ValueError(
-                        "This workspace owns integrations. Remove its adapter versions and Hub imports before retiring it."
+                        "This workspace owns integrations. Remove its adapter versions, wheel sets and Hub imports before retiring it."
                     )
                 if ResourceCatalog(self.root).has_resources(id_):
                     raise ValueError(

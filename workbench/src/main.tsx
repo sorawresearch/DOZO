@@ -7,9 +7,8 @@ import React, { useEffect, useState } from "react";
 import { useAuth, useWorkcellAccess } from "./auth";
 const IntegrationsPage = React.lazy(() => import("./integrations/IntegrationsPage"));
 const AccessPage = React.lazy(() => import("./access/AccessPage"));
-import Grid, { type Layout } from "react-grid-layout";
-import "react-grid-layout/css/styles.css";
-import "react-resizable/css/styles.css";
+import type { Layout } from "react-grid-layout";
+const Grid = React.lazy(() => import("./spatial/WindowGrid"));
 import {
   arms,
   fmt,
@@ -21,12 +20,15 @@ import {
   type Monitor,
   type Task,
 } from "./data";
-import { Chart, ChartPath, ResearchChart } from "./Charts";
+import { ChartPath } from "./chartSpecs";
+const Chart = React.lazy(() => import("./Charts").then(m => ({default: m.Chart})));
+const ResearchChart = React.lazy(() => import("./Charts").then(m => ({default: m.ResearchChart})));
 import { DeviceSelect, InstanceMeasurements, instanceForMetric, isDevicePanel, metricGroups, spatialMetricNames, useMonitoringSources, type MonitoringCatalog } from "./hardware/SpatialMonitoring";
 const Scene = React.lazy(() =>
   import("./spatial/Scene").then((module) => ({ default: module.Scene })),
 );
-import { Camera, DepthCamera } from "./camera/Camera";
+const Camera = React.lazy(() => import("./camera/Camera").then(m => ({default: m.Camera})));
+const DepthCamera = React.lazy(() => import("./camera/Camera").then(m => ({default: m.DepthCamera})));
 const DataWorkspace = React.lazy(() => import("./research/DataWorkspace"));
 const AnnotationWorkspace = React.lazy(() => import("./research/AnnotationWorkspace"));
 const AugmentationWorkspace = React.lazy(() => import("./research/AugmentationWorkspace"));
@@ -826,7 +828,7 @@ function Workbench() {
   };
   const solo = new URLSearchParams(location.search).get("panel");
   const spatial = page === "spatial";
-  const content = (id: string) =>
+  const panelContent = (id: string) =>
     id === "scene" ? (
       <React.Suspense fallback={<div className="stage scene-loading" role="status">Loading scene…</div>}>
         <WorkcellScene
@@ -876,6 +878,9 @@ function Workbench() {
     ) : (
       <HistoryChart id={id.slice(5)} />
     );
+  const content = (id: string) => <React.Suspense fallback={<div role="status">Loading panel…</div>}>
+    {panelContent(id)}
+  </React.Suspense>;
   const glyph = (id: string) => (
     <Icon name={panelIcons[id.replace(/^plot-/, "")] ?? "activity"} size={15} />
   );
@@ -1144,7 +1149,7 @@ function Workbench() {
             <PageBoundary key={page}><LocalPage key={page === "simulation" ? new URLSearchParams(viewQuery).get("studio") : undefined} /></PageBoundary>
           </React.Suspense>
         )}
-        {page === "depth" && <WorkcellDepth />}
+        {page === "depth" && <React.Suspense fallback={<PageLoading title="Camera measurements" />}><WorkcellDepth /></React.Suspense>}
         <div
           className="flight-deck"
           onDragOver={(e) => {
@@ -1200,7 +1205,7 @@ function Workbench() {
                     .map(panel)}
                 </div>
               ) : overlaySize.width > 0 && (
-                <Grid
+                <React.Suspense fallback={null}><Grid
                   width={overlaySize.width}
                   cols={12}
                   allowOverlap
@@ -1230,7 +1235,7 @@ function Workbench() {
                   onResizeStop={(l) => saveWindows(l)}
                 >
                   {instruments.map(panel)}
-                </Grid>
+                </Grid></React.Suspense>
               )}
             </div>
           )}

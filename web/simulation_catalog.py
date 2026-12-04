@@ -98,14 +98,44 @@ def resolve_method(preset, task, method_id=None, model=None):
     return method
 
 
-def launch_plan(preset, task, method_id, model):
+def launch_plan(preset, task, method_id, model, *, require_model=True):
     method = resolve_method(preset, task, method_id, model)
     protocol = dict(POLICY)
     protocol["model"] = model or method["default_model"]
-    if not protocol["model"]:
+    if require_model and not protocol["model"]:
         raise ModelConfigurationError("Configure a vision model in the agentic policy profile or select a model before launching.")
     plan = dict(catalog_revision=CATALOG["revision"], preset=preset, task=task, method=method,
                 requested_model=model, execution=EXECUTION, protocol=protocol)
     if preset in ("isaac-grasp", "mujoco"):
         plan["grasp"] = GRASP
     return plan
+
+def compose_example(choice):
+    if not isinstance(choice, dict) or not {"preset", "task", "method", "model"} <= choice.keys() <= {
+            "preset", "task", "method", "model", "seed"}:
+        raise ValueError("Select an installed example, task, method and model.")
+    if not all(isinstance(choice[k], str) and choice[k] for k in ("preset", "task", "method")):
+        raise ValueError("Choose an installed executor, task and method.")
+    preset = choice["preset"]
+    task = resolve_task(preset, choice["task"])
+    plan = launch_plan(preset, task, choice["method"], choice["model"], require_model=False)
+    if "seed" in choice:
+        seed = choice["seed"]
+        if preset != "mujoco" or type(seed) is not int or not 0 <= seed < 2**32:
+            raise ValueError("Choose an unsigned 32-bit seed for the MuJoCo grasp executor.")
+        plan["execution"] = {**plan["execution"], "seed": seed}
+    return {"example": {**choice, "model": plan["protocol"]["model"]}, "plan": plan}
+
+
+def saved_example_plan(saved, revision):
+    if "example" not in saved:
+        raise ValueError("Use Scene Studio to launch this template.")
+    plan = saved["plan"]
+    model = plan["protocol"]["model"]
+    if not model:
+        raise ModelConfigurationError("Select a configured vision model and save a new template revision.")
+    if any(plan["protocol"].get(key) != POLICY.get(key) for key in ("provider", "codex_bin")):
+        raise ModelConfigurationError("The site changed its model provider or executable. Review and save a new revision.")
+    # Admission still checks installed capabilities and the current model allowlist.
+    resolve_method(plan["preset"], plan["task"], plan["method"]["id"], model)
+    return {**plan, "template_revision": revision}

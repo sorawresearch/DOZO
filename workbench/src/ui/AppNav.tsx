@@ -49,13 +49,23 @@ function Bell({ active }: { active: boolean }) {
 export function AppNav({
   active,
   footer,
+  onFooterVisibility,
   counts = {},
 }: {
   active: RouteId | null;
   footer?: ReactNode;
+  onFooterVisibility?: (visible: boolean) => void;
   counts?: Partial<Record<RouteId, number>>;
 }) {
   const [menu, setMenu] = useState(false);
+  useEffect(() => {
+    if (!onFooterVisibility) return;
+    const phone = window.matchMedia("(max-width: 719px)");
+    const sync = () => onFooterVisibility(!phone.matches || menu);
+    sync();
+    phone.addEventListener("change", sync);
+    return () => phone.removeEventListener("change", sync);
+  }, [menu, onFooterVisibility]);
   const [collapsed, setCollapsed] = useState(() => loadSetting<boolean>(sidebarKey, false) === true);
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   function toggleSidebar() {

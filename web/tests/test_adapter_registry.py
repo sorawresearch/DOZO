@@ -37,6 +37,48 @@ class RegistryTests(unittest.TestCase):
         )
         return status, json.loads(raw)
 
+    def test_wheel_upload_requires_editor_and_commits_manifest_batch_atomically(self):
+        from contextlib import contextmanager
+        from dozo.integrations import wheel_worker
+        import base64
+        files=[dict(name="demo-1-py3-none-any.whl",data=base64.b64encode(b"fixture").decode())]
+        upload={"files":files,"register_manifests":True}
+        self.assertEqual(self.api("/wheels","POST",upload,token="")[0],401)
+        self.assertEqual(self.api("/wheels","POST",upload,**{"X-Workcell-Action":"wrong"})[0],403)
+        self.assertEqual(self.api("/wheels")[1]["installations"],[])
+        manifests=[{**SAMPLE,"adapter":"example_v1"}]
+        @contextmanager
+        def worker(*args):
+            yield None,dict(distribution="demo",version="1.0",runtimes=["example_v1"],manifests=manifests)
+        with patch.object(wheel_worker,"image_id",return_value="sha256:"+"a"*64), \
+             patch.object(wheel_worker,"worker",worker),patch.object(wheel_worker,"select"):
+            self.assertEqual(self.api("", "POST", SAMPLE)[0],201)
+            self.assertEqual(self.api("/wheels","POST",upload)[0],409)
+            self.assertEqual(self.api("/wheels")[1]["installations"],[])
+            manifests[0]["id"]="workspace-example"
+            status,result=self.api("/wheels","POST",upload)
+            self.assertEqual(status,201,result)
+            key=result["installation"]["digest"]
+            self.assertEqual(self.api("/wheels","POST",upload)[0],200)
+            self.assertEqual(self.api("/wheels/"+key+"/delete","POST",{"digest":key})[0],409)
+            self.assertEqual(self.api("", "POST", {"manifest":manifests[0],"wheel_digest":"0"*64})[0],404)
+
+    def test_scene_choices_require_registered_compatible_active_versions(self):
+        from dozo.scenes.adapter_binding import JOINT_SPEC, OUTPUTS
+        controller = {**copy.deepcopy(SAMPLE), "inputs": {"joints": JOINT_SPEC}, "outputs": OUTPUTS["controller"]}
+        controller["parameters"]["layers"] = [
+            {"weights": np.eye(6).tolist(), "bias": [0] * 6, "activation": "identity"}]
+        self.assertEqual(self.api("?view=scene")[1], {"adapters": []})
+        entry = self.api("", "POST", controller)[1]["entry"]
+        choice, = self.api("?view=scene")[1]["adapters"]
+        self.assertEqual((choice["digest"], choice["role"], choice["observation"]),
+                         (entry["digest"], "controller", "joints"))
+        other = {**controller, "id": "other", "inputs": {"joints": {**JOINT_SPEC, "frame": "world"}}}
+        self.assertEqual(self.api("", "POST", other)[0], 201)
+        self.assertEqual(self.api("?view=scene")[1]["adapters"], [choice])
+        self.assertEqual(self.api(RESOURCE + "/archive", "POST", {})[0], 200)
+        self.assertEqual(self.api("?view=scene")[1], {"adapters": []})
+
     def test_lifecycle_and_semantic_integrity(self):
         self.assertEqual(self.api(token="")[0], 401)
         status, inventory = self.api()

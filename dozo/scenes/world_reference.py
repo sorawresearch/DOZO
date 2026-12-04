@@ -94,3 +94,40 @@ def measured_reference(store, family, annotation, revision, calibration, *, on_c
                                     "variation_profile", "physics_observations") if k in family}
     child = store.create(saved, dict(body, name=name, capture=source), measured_parent=lineage, parent_revision=revision)
     return child, saved
+
+
+def check_position(store, family, observation):
+    """Validate the held-out exposure against a fixed top-face centre in scene coordinates."""
+    import math
+    source, held = family["capture"], observation["capture"]
+    scene = SceneStore(store.root).get(family["scene_id"])
+    roles = role_objects(scene, family)
+    target = roles["target_id"]
+    if (source["origin"] != "measured" or held["origin"] != "measured" or not held.get("base_registration")
+            or target["asset_id"] != "cube" or any(abs(v) > 1e-8 for v in target["rotation_deg"][:2])
+            or any(family[k] != observation[k] for k in ("robot_id", "target_id", "task_id"))
+            or observation["scene_id"] not in (scene["id"], family.get("measured_parent", {}).get("scene_id"))
+            or any(not source.get(k) or held.get(k) != source[k] for k in
+                   ("device_id", "camera_serial", "robot_device_id", "calibration_id", "base_from_color", "base_registration"))
+            or source["captured_at"] == held["captured_at"] or source["rgb"]["sha256"] == held["rgb"]["sha256"]
+            or "depth" not in held or "target_pixel" not in held):
+        raise ValueError("Choose a separately captured, registered measurement of this cube and arm, with aligned depth.")
+    from io import BytesIO
+    from PIL import Image
+    def pixels(identity):
+        raw, _ = store.capture_file(identity, "rgb")
+        with Image.open(BytesIO(raw)) as rgb:
+            return rgb.convert("RGB").tobytes()
+    if pixels(family["id"]) == pixels(observation["id"]):
+        raise ValueError("The held-out exposure duplicates the reference RGB pixels.")
+    store.capture_file(observation["id"], "depth")
+    tolerance = family["geometry_profile"]["surface_match_tolerance_m"]
+    measured = surface_match(scene, roles, held, tolerance)["world_xyz_m"]
+    x, y, z = target["position_m"]
+    z += scene["assets"][target["asset_id"]]["size_m"][2] * target["scale"][2]
+    xy_error, z_error = math.dist(measured[:2], [x, y]), abs(measured[2] - z)
+    return {"world_id": "reference", "scene_id": scene["id"], "capture_digest": family["capture_digest"],
+            "observation_family_id": observation["id"], "observation_scene_id": observation["scene_id"], "observation_digest": observation["capture_digest"],
+            "calibration_id": held["calibration_id"], "reference_xyz_m": [x, y, z], "measured_xyz_m": measured,
+            "xy_error_m": xy_error, "z_error_m": z_error, "tolerance_m": tolerance,
+            "passed": xy_error <= tolerance and z_error <= tolerance}

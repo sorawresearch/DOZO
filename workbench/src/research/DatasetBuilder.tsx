@@ -51,6 +51,13 @@ export function DatasetBuilder({
     [chosen, setChosen] = useState<string[]>(start.sourceIds || []);
   const [busy, setBusy] = useState(false),
     [failed, fail] = useState("");
+  const [groups, setGroups] = useState<Record<string, string>>({});
+  const [splitMode, setSplitMode] = useState("inherit");
+  const [seedText, setSeedText] = useState("");
+  const newPlan = splitMode === "new";
+  const seed = Number(seedText);
+  const priorSeed = parent.data?.split_policy?.seed;
+  const validSeed = /^\d+$/.test(seedText) && Number.isSafeInteger(seed) && seed <= 2147483647 && seed !== priorSeed;
   const channels = Array.from(new Set((data?.sources || []).map((row) => row.channel)));
   const [picked, pick] = useState(start.channel || "");
   const channel = picked || channels[0] || "";
@@ -77,7 +84,12 @@ export function DatasetBuilder({
   const nextVersion = existingName
     ? Math.max(0, ...versions.filter((v) => v.name === existingName).map((v) => v.version)) + 1
     : null;
-  const invalid = !data?.operator || busy || missing.length > 0 || selectedIds.length > max || !selectedIds.length || !name.trim();
+  const invalid = !data?.operator || busy || missing.length > 0 || selectedIds.length > max || !selectedIds.length
+    || !name.trim() || (newPlan && (!validSeed || (!!start.from && (!parent.data || !!parent.error))));
+  function groupLabel(id: string) {
+    const prior = before.get(id)?.group_label;
+    return newPlan && prior ? prior : groups[id] ?? prior ?? "";
+  }
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (invalid) return;
@@ -88,7 +100,11 @@ export function DatasetBuilder({
         await submit<Dataset>(
           versionsPath,
           "dataset",
-          { name: name.trim(), run_ids: selectedIds, ...(start.from ? { labels_from: start.from } : {}) },
+          { name: name.trim(), run_ids: selectedIds,
+            split_groups: Object.fromEntries(selectedIds.map(id => [id, (newPlan ? groupLabel(id) : groups[id] ?? "").trim()])
+              .filter(([, label]) => label)),
+            ...(start.from ? { labels_from: start.from } : {}),
+            ...(newPlan ? { split_seed: seed } : start.from ? { split_from: start.from } : {}) },
           config.revision,
         ),
       );
@@ -228,6 +244,7 @@ export function DatasetBuilder({
                     </th>
                     <th>Task</th>
                     <th>Simulator · method</th>
+                    <th>Capture session</th>
                     <th className="num">Transitions</th>
                     <th>Outcome</th>
                     <th>{parent.data ? "In v" + parent.data.version : "Status"}</th>
@@ -259,6 +276,10 @@ export function DatasetBuilder({
                           </span>
                         </td>
                         <td className="ds-muted ds-clip">{[row.simulator, row.method].filter(Boolean).join(" · ")}</td>
+                        <td><input aria-label={"Capture session for " + row.id} maxLength={128} disabled={!on}
+                          placeholder="Optional" value={groupLabel(row.id)}
+                          readOnly={prior?.group_origin === "recorded_session" || (newPlan && !!prior?.group_label)}
+                          onChange={event => setGroups({...groups, [row.id]: event.target.value})} /></td>
                         <td className="num mono">{prior ? prior.sample_count.toLocaleString() : "—"}</td>
                         <td className={"ds-tone-" + outcome.tone}>{outcome.text}</td>
                         <td className="label">
@@ -348,11 +369,23 @@ export function DatasetBuilder({
               <span>Train / validation split</span>
               <SplitBar train={Math.round(100 - fraction * 100)} validation={Math.round(fraction * 100)} suffix="%" />
               <span className="label">
-                {Math.round(fraction * 100)}% of distinct episodes go to validation, chosen by content hash. An episode never
-                appears in both splits; assignments can change between versions.
+                {Math.round(fraction * 100)}% is the target for independent groups. Use one label for runs from the same capture session.
               </span>
             </div>
           )}
+          <label className="field">Split plan
+            <Select aria-label="Split plan" value={splitMode} onValueChange={setSplitMode}>
+              <option value="inherit">{start.from ? "Extend the current split plan" : "Use the default split plan"}</option>
+              <option value="new">Start a split plan with a new seed</option>
+            </Select>
+          </label>
+          {newPlan && <label className="field">New split seed
+            <input aria-label="New split seed" className="input" type="number" min={0} max={2147483647} step={1} required value={seedText}
+              onChange={event => setSeedText(event.target.value)} />
+            <span className="label">Enter an integer from 0 to 2147483647. Capture sessions stay grouped.
+              {priorSeed != null && ` Current seed: ${priorSeed}.`}</span>
+          </label>}
+          {newPlan && parent.error && <Banner tone="danger">{parent.error}</Banner>}
           {parent.data && (
             <span className="label">
               Labels carry over for kept runs whose recorded episode is unchanged. They are frozen into the new version.

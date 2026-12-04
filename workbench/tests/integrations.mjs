@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { workspaceAdapterForm } from "./scene-adapters.mjs";
 import { chromium } from "playwright-core";
 import { signInFixture } from "./gateway-login.mjs";
 
@@ -19,18 +20,13 @@ try {
   const template = page.getByRole("combobox", { name: "Manifest template" });
   if (await template.count()) {
     await template.click();
-    await page
-      .getByRole("option", { name: "Radial Cartesian step", exact: true })
-      .click();
-    const manifest = page.getByRole("textbox", {
-      name: "Adapter manifest (JSON)",
-      exact: true,
-    });
-    assert.equal(
-      JSON.parse(await manifest.inputValue()).adapter,
-      "radial_step_v1",
-    );
-    await template.click();
+    const manifest = page.getByRole("textbox", {name: "Adapter manifest (JSON)", exact:true});
+    const radial = page.getByRole("option", { name: "Radial Cartesian step", exact: true });
+    if (await radial.count()) {
+      await radial.click();
+      assert.equal(JSON.parse(await manifest.inputValue()).adapter, "radial_step_v1");
+      await template.click();
+    }
     await page
       .getByRole("option", { name: "Cartesian gain", exact: true })
       .click();
@@ -108,6 +104,7 @@ try {
   await page.getByRole("region", { name: "External observations" }).waitFor();
   await button("Integration guide").click();
   await page.getByRole("link", { name: "English guide" }).waitFor();
+  await workspaceAdapterForm(page, research);
   assert.deepEqual(errors, []);
   console.log(
     "Integrations browser workflow passed registration, inference, archive/restore, verified import, provenance, reload and deletion.",

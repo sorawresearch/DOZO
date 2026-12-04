@@ -423,6 +423,11 @@ def activate(role, destination, staging=None, *, locked=False, prepare_component
                             destination_profile.parent.mkdir(parents=True, exist_ok=True)
                             atomic_copy(initial_profile, destination_profile)
                             destination_profile.chmod(0o600)
+                    if role == "jetson" and "bin/build-camera-probe" in managed:
+                        capture_inputs = ("src/camera_probe.cpp", "src/camera_products.h", "bin/build-camera-probe")
+                        if (not (candidate / "bin/camera-probe").is_file() or
+                                any(previous.get(key) != managed.get(key) for key in capture_inputs)):
+                            subprocess.run([sys.executable, candidate / "bin/build-camera-probe"], check=True)
                     if role == "simulation":
                         if prepare_components:
                             prepare_components(candidate, root)
@@ -503,6 +508,7 @@ def main():
     action.add_argument("--deploy", action="store_true", help="Install or update the complete research platform with protected maintenance")
     action.add_argument("--preflight", action="store_true", help="Inspect research host, dependencies, pending jobs and service state")
     args.add_argument("--sudo-interactive", action="store_true", help="Open a remote terminal for sudo authentication during --deploy")
+    args.add_argument("--research-components", metavar="SELECTION", help="core, full or comma-separated studio,usd,assistant,astra for research preflight/deploy")
     args.add_argument("--external-gpu-root", metavar="PROJECT", help="Allow verified independent Python GPU scripts during research maintenance")
     args.add_argument("--backup-dir", metavar="DIRECTORY", help="Private directory on the research host for this deployment backup and verified restore")
     options = args.parse_args()
@@ -517,6 +523,10 @@ def main():
     if options.external_gpu_root is not None and not (options.preflight or options.deploy):
         args.error("--external-gpu-root requires --preflight or --deploy")
     gpu_args = ["--external-gpu-root", options.external_gpu_root] if options.external_gpu_root is not None else []
+    if options.research_components is not None:
+        if not (options.preflight or options.deploy):
+            args.error("--research-components applies to --preflight or --deploy")
+        gpu_args.extend(["--research-components", options.research_components])
     if (options.deploy or options.preflight or options.sudo_interactive) and options.role != "simulation":
         args.error("Research maintenance applies only to the simulation role.")
     if options.sudo_interactive and not options.deploy:
@@ -555,6 +565,7 @@ def main():
         try:
             with tempfile.TemporaryFile() as stream:
                 with tarfile.open(fileobj=stream, mode="w") as archive:
+                    archive.add(repo / "dozo/core/research_components.py", arcname="research_components.py")
                     for name in ("deploy_project.py", "research_deploy.py"):
                         archive.add(repo / "scripts" / name, arcname=name)
                 stream.seek(0)
