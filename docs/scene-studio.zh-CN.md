@@ -2,7 +2,7 @@
 
 在 **Run history → Scene recordings** 将 **All experiments** 切换到 **Policy test**，或搜索检查点 ID、场景名、任务结果。每条策略评测记录都可打开训练曲线和回放。执行完成后仍可能显示 **Task failed**，表示模拟机器人未达到任务目标。
 
-在 **Simulation → Scene editor** 打开空场景，把机械臂、桌面和道具拖到需要的位置，再将保存的版本提交给 3090。编辑器内的机械臂和相机属于当前仿真。真实机械臂的安装位置、相机标定和关节反馈在 3090 工作台的 Spatial 页面查看。[直接访问 3090](/workbench/?studio=scene#simulation) · [English manual](scene-studio.en.md)
+在 **Simulation → Scene editor** 打开空场景，把机械臂、桌面和道具拖到需要的位置，再将保存的版本提交给研究主机。编辑器内的机械臂和相机属于当前仿真。真实机械臂的安装位置、相机标定和关节反馈在研究主机工作台的 Spatial 页面查看。[直接访问研究主机](/workbench/?studio=scene#simulation) · [English manual](scene-studio.en.md)
 
 ## 从空地面开始
 
@@ -27,11 +27,11 @@
 
 **Move to Trash** 把文件移出活动列表，停止接受该文件的新仿真请求。既有的仿真链接、录像、训练数据仍可打开。在 **Trash → Details → Restore file** 可恢复使用。升级前的场景没有记录父版本，因此每个旧快照单独显示为一个文件。
 
-两人同时修改同一个文件时，后端会拒绝过期提交，并保留编辑器中的草稿。可以用 **Save a copy** 留下自己的改动，或在 **Open scene** 重新打开最新版。3090 将文件信息和版本指针保存在 `var/dozo/scenes/files.json`，旁边的 `definitions/` 存放不可变快照，备份时请一起保存。
+两人同时修改同一个文件时，后端会拒绝过期提交，并保留编辑器中的草稿。可以用 **Save a copy** 留下自己的改动，或在 **Open scene** 重新打开最新版。研究主机将文件信息和版本指针保存在 `var/dozo/scenes/files.json`，旁边的 `definitions/` 存放不可变快照，备份时请一起保存。
 
 ## 搜索并导入网上的模型
 
-在 **Simulation → Online library** 打开在线库，也可以在场景编辑器点击 **Browse online library**。默认查询 NVIDIA 当前目录，输入其他公开 Hugging Face 数据集地址或仓库名可切换来源。搜索 `crate black` 后，进入可视区域的结果会加载该提交版本的发布者缩略图。右侧默认显示发布者图片、许可、文件数和完整包大小。点击 **Preview in 3D** 可加载当前高亮项的三维模型，也可直接点击列表中的任意模型。搜索、翻页或重新打开素材库时，先显示发布者图片，选定模型后才加载三维文件。按住鼠标左键拖动可旋转，右键拖动可平移，滚轮可缩放。触摸屏上单指旋转、双指平移或捏合缩放。点击 **Reset preview view** 可让整个模型重新居中。缺少图像时显示资产图标。点击 **Download to library** 才会把固定版本的模型下载到 3090，核验各文件并生成编辑器网格。看到 **In local library** 后点 **Back to editor**，即可把模型拖入任意场景，以后可直接从本地库复用。可填写提交号查询历史版本，也可通过 **Package details** 手动注册有多个入口的 USD。只读用户也能浏览和预览。右侧先显示最长边 512 像素的轻量预览图。点击 **Publisher image** 可按发布者提供的分辨率加载原图。
+在 **Simulation → Online library** 打开在线库，也可以在场景编辑器点击 **Browse online library**。默认查询 NVIDIA 当前目录，输入其他公开 Hugging Face 数据集地址或仓库名可切换来源。搜索 `crate black` 后，进入可视区域的结果会加载该提交版本的发布者缩略图。右侧默认显示发布者图片、许可、文件数和完整包大小。点击 **Preview in 3D** 可加载当前高亮项的三维模型，也可直接点击列表中的任意模型。搜索、翻页或重新打开素材库时，先显示发布者图片，选定模型后才加载三维文件。按住鼠标左键拖动可旋转，右键拖动可平移，滚轮可缩放。触摸屏上单指旋转、双指平移或捏合缩放。点击 **Reset preview view** 可让整个模型重新居中。缺少图像时显示资产图标。点击 **Download to library** 才会把固定版本的模型下载到研究主机，核验各文件并生成编辑器网格。看到 **In local library** 后点 **Back to editor**，即可把模型拖入任意场景，以后可直接从本地库复用。可填写提交号查询历史版本，也可通过 **Package details** 手动注册有多个入口的 USD。只读用户也能浏览和预览。右侧先显示最长边 512 像素的轻量预览图。点击 **Publisher image** 可按发布者提供的分辨率加载原图。
 
 [在 DOZO 打开 CT 注射系统](/workbench/?studio=scene&assets=online&assetSearch=CT_injection_system_a01#simulation)。选中模型后可旋转查看原始配色、纹理位置和表面光泽。**Publisher image** 显示发布方原图，**3D view** 回到刚才的三维视角。点击 **Download to library → Back to editor** 后，可将模型拖入场景。两个视图读取同一固定版本的材质文件并使用相同的工作室灯光，保存场景时会记录对应的资产版本。
 
@@ -59,7 +59,7 @@
 
 ## 在 Isaac Lab 中复用场景
 
-登录 3090，用一次已经完成的 Isaac 机械臂示范运行 ID 执行以下命令。程序预约研究用 GPU，在原安装环境打开已归档的原生场景，保留 `/physicsScene`、物体位姿、机器人网格和厂商资源。
+登录研究主机，用一次已经完成的 Isaac 机械臂示范运行 ID 执行以下命令。程序预约研究用 GPU，在原安装环境打开已归档的原生场景，保留 `/physicsScene`、物体位姿、机器人网格和厂商资源。
 
 ```bash
 /opt/dozo/current/bin/dozo-isaaclab-scene "$SCENE_RUN_ID"
@@ -78,7 +78,7 @@
 
 ### 自己核对录像、检查点与指标
 
-从源码根目录，使用已安装 NumPy、Pillow 并能访问 研究主机的 Python 环境。按“场景录像、微调作业、评测作业”的顺序输入三个 ID，以下命令把完整 JSON 核验记录保存到当前目录。
+从源码根目录，使用已安装 NumPy、Pillow 并能访问研究主机的 Python 环境。按“场景录像、微调作业、评测作业”的顺序输入三个 ID，以下命令把完整 JSON 核验记录保存到当前目录。
 
 先在受信任且已经安装实验室根证书的电脑上，保存该 HTTPS 地址的私有登录状态。核验程序仅使用与这个主机匹配的工作台会话。下例的 CA 文件来自[HTTPS 手册](gateway-https.zh-CN.md)。在 Chromium 中登录、选取能读取这些实验的工作区，然后关闭浏览器。
 
@@ -102,7 +102,7 @@ python3 scripts/verify_scene_training.py \
 ## 部署位置和复现命令
 
 
-先在开发机或已有 Node 的主机上，从 DOZO 源码根目录生成网页。将完整源码与构建好的 `workbench/dist` 放到 3090 后，运行该机的安装命令。已有检查环境能成功导入两个包时可原地复用。更新研究服务可安排在两次实验提交之间。
+先在开发机或已有 Node 的主机上，从 DOZO 源码根目录生成网页。将完整源码与构建好的 `workbench/dist` 放到研究主机后，运行该机的安装命令。已有检查环境能成功导入两个包时可原地复用。更新研究服务可安排在两次实验提交之间。
 
 ```bash
 # Development machine, DOZO repository root
@@ -110,7 +110,7 @@ git submodule update --init --recursive
 npm --prefix workbench ci
 npm --prefix workbench run build
 
-# RTX 3090, DOZO repository root
+# Research host, repository root
 lab_root=/opt/dozo/current
 if [ ! -x "$lab_root/tools/scene-usd/bin/python" ]; then
   uv venv --python /usr/bin/python3 "$lab_root/tools/scene-usd"
@@ -120,14 +120,14 @@ uv pip install --python "$lab_root/tools/scene-usd/bin/python" -r dozo/scenes/re
 curl -fsSI "$DOZO_URL/workbench/"
 ```
 
-研究主机的程序与界面按[3090 发布流程](project-operations.zh-CN.md)一起更新。
+研究主机的程序与界面按[发布流程](project-operations.zh-CN.md)一起更新。
 
-| 相对 3090 部署根目录的位置 | 内容 |
+| 相对研究主机部署根目录的位置 | 内容 |
 | --- | --- |
 | `configs/{simulation,research,vla,evaluation}/` | 安装后的场景、运行、训练和评测配置。修改源码仓库后同步有利于复现。 |
 | `cache/scene-studio/kit/` | 下载资产所用的 Isaac 着色器缓存。渲染器离线运行，输入只读，每次使用独立的 Kit 用户目录，将输出写入本次运行目录。首次空缓存渲染可能较慢。 |
 | `var/dozo/scenes/assets/<cache-key>/` | 完整的 `package/`、文件及哈希清单 `manifest.json`、实测 `geometry.json` 和用于仅几何降级的 `preview.obj`。 |
-| `var/dozo/scenes/discovery/{blobs,meshes}/` | 3090 上已校验的源文件及可复用的材质 GLB。场景文件保存固定版本的引用，原生仿真读取已安装的完整包。 |
+| `var/dozo/scenes/discovery/{blobs,meshes}/` | 研究主机上已校验的源文件及可复用的材质 GLB。场景文件保存固定版本的引用，原生仿真读取已安装的完整包。 |
 | `var/dozo/scenes/registered.json`、同目录 `definitions/` | 资产注册记录和固定场景版本，含物体摆放及资产原始来源。 |
 | `var/dozo/scenes/runs/scene-run-.../` | 固定的 `plan.json`、进度、最新 JPEG、MP4、轨迹、原生场景和报告。录示范时另存每回合数据。 |
 | `var/dozo/vla/runs/vla-.../` | 训练或评测作业、配置、样本清单、指标、检查点与评测结果。 |

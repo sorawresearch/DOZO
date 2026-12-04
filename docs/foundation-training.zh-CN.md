@@ -40,7 +40,7 @@ cd /opt/dozo/current/runtime
 
 ### 重建各模型的训练环境
 
-在 研究主机的研究程序目录中执行以下命令，安装器会使用网页目录登记的同一模型 ID 和 Git 提交。现有管理员在网页选择 **Existing lab resources** 时，对应工作区 ID 是 `legacy`。团队数据可绑定到各自的工作区。
+在研究主机的研究程序目录中执行以下命令，安装器会使用网页目录登记的同一模型 ID 和 Git 提交。现有管理员在网页选择 **Existing lab resources** 时，对应工作区 ID 是 `legacy`。团队数据可绑定到各自的工作区。
 
 ```sh
 cd /opt/dozo/current/runtime
@@ -56,7 +56,7 @@ bash dozo/robot_learning/training/publisher/setup/xiaomi_robotics_1.sh
 
 执行 `prepare MODEL --stage STAGE` 会下载并核对指定阶段的权重。XR1 使用小米权重和 Qwen 处理器，MolmoAct 2 的两个阶段各有初始权重，π0.5 的 Google Cloud 文件清单包括分词器。文件校验失败时，准备命令会报告对应文件，训练入口会显示缺失条件。
 
-3090 使用独立的准备环境来校验文件内容。以下命令可以重建这个环境。
+研究主机使用独立的准备环境来校验文件内容。以下命令可以重建这个环境。
 
 ```sh
 cd /opt/dozo/current/runtime

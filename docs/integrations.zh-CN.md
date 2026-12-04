@@ -1,12 +1,12 @@
 # 将模型、算法、数据集或硬件接入 DOZO
 
-在 3090 网页选好工作区，打开 **Experiments → Integrations**。**Registered adapters** 管理可执行推理版本，**Hub imports** 管理下载的文件，**Evaluation → Checkpoints** 保存训练生成的权重及指标。
+在研究主机网页选好工作区，打开 **Experiments → Integrations**。**Registered adapters** 管理可执行推理版本，**Hub imports** 管理下载的文件，**Evaluation → Checkpoints** 保存训练生成的权重及指标。
 
 ## 试跑自己的模型或算法
 
 1. 在 **Registered adapters** 点击 **Register adapter**。表单预填了一个二维位移控制器的完整示例。自己的实现使用新的小写 ID 和版本，控制算法将 `kind` 填为 `algorithm`，学习得到的映射可填为 `model`。
 2. 为每个输入和输出声明名称、数据类型、形状、特征顺序、单位和坐标系。自带的稠密网络运行时接受一个 float32 状态向量，输出一个 float32 动作向量。每层权重形状为 `[output_width, input_width]`，偏置为 `[output_width]`。
-3. 打开版本详情，在 **Inference input (JSON)** 填入下方样例并点 **Run inference**。示例在机器人底座坐标系下接收横向与纵向位置误差，单位为米。两轴增益都是 0.5，输出应接近 `[0.02, -0.01]` 米。响应同时显示推理耗时、运行时版本和清单摘要。这个操作只在 3090 计算一次，可用于核对数值。
+3. 打开版本详情，在 **Inference input (JSON)** 填入下方样例并点 **Run inference**。示例在机器人底座坐标系下接收横向与纵向位置误差，单位为米。两轴增益都是 0.5，输出应接近 `[0.02, -0.01]` 米。响应同时显示推理耗时、运行时版本和清单摘要。这个操作只在研究主机计算一次，可用于核对数值。
 
    ```json
    {"inputs":{"state":[0.04,-0.02]}}
@@ -20,7 +20,7 @@
 2. 第一次试模型可填 `hf-internal-testing/tiny-random-bert`，文件填 `model.safetensors`。试数据集可选 `cornell-movie-review-data/rotten_tomatoes`，文件填 `test.parquet`。多个文件每行一个仓库内的完整路径，留空会下载该版本所有受支持的文件。
 3. 点击 **Start import** 后可关闭网页。重新打开仍可查看任务状态、字节数、提交号和错误原因。点开 **Import details** 可按路径查找文件、查看 SHA-256 并下载校验过的文件。同一工作区内，仓库、提交和所选文件一致的快照共享存储。
 4. 如果模型仓库带有 DOZO 适配器清单，先导入该 JSON，再在已完成记录的 **DOZO adapter manifest in this import** 输入文件路径，点击 **Register from import**。版本会记录来源提交号、文件及摘要。普通 Transformers 配置有自己的接口。要推理，还需匹配模型运行时及预处理；要训练，还需把原始样本转换为对应配方所需的 episode。
-5. 在详情中可取消传输或删除已结束的导入。默认每次上限为 32 GiB、20,000 个文件，每个工作区的快照上限为 128 GiB，至少保留 4 GiB 磁盘空间。大仓库可指定分片。文件保存于 研究主机的 `/opt/dozo/current/var/dozo/hub`，详情显示具体路径。导入支持可公开下载的文件，压缩包按原样保存，使用时遵守发布方许可证。[导入配置和文件类型](../configs/project/hub.json)
+5. 在详情中可取消传输或删除已结束的导入。默认每次上限为 32 GiB、20,000 个文件，每个工作区的快照上限为 128 GiB，至少保留 4 GiB 磁盘空间。大仓库可指定分片。文件保存于研究主机的 `/opt/dozo/current/var/dozo/hub`，详情显示具体路径。导入支持可公开下载的文件，压缩包按原样保存，使用时遵守发布方许可证。[导入配置和文件类型](../configs/project/hub.json)
 
 ## 统一接入与验收
 
@@ -34,11 +34,11 @@
 
 工作区查看者可以查看记录、下载文件；编辑者与管理员可在当前工作区管理导入、注册版本并执行推理。硬件清单由平台管理员维护。设备可以先登记，再绑定观测源。目前两条机械臂反馈源是 `arm_A`（相机右侧）和 `arm_B`（相机左侧），USB 枚举只说明系统识别到设备。
 
-推理注册表保存在 `var/dozo/integrations/adapters.sqlite3`。新 Python 运行时需固定包版本，并纳入 3090 发布配置。Hub 页面处理数据与权重下载。[运行时配置](../configs/project/adapter-registry.json) · [硬件清单与角色](project-operations.zh-CN.md)
+推理注册表保存在 `var/dozo/integrations/adapters.sqlite3`。新 Python 运行时需固定包版本，并纳入研究主机发布配置。Hub 页面处理数据与权重下载。[运行时配置](../configs/project/adapter-registry.json) · [硬件清单与角色](project-operations.zh-CN.md)
 
 ## 接入一个新的传感器并上报数据
 
-在 **Hardware inventory** 先登记型号，再登记设备，例如设备 ID 为 `bench-scale-01`。编辑设备，选择 **External observation publisher**，来源 ID 填 `bench-scale`，系统将它绑定为 `external:bench-scale`。开始发布前，在 **Hardware → My devices → Live in system** 打开这个实例并保存。设备 ID 决定请求路径，绑定的来源标识用于核对发布者。工作单元编辑者或管理员可提交采样，工作单元查看者可从 **Integrations → Hardware telemetry** 或读取接口查看结果。采集机和 研究主机的时钟应同步。3090 持久化最后一条已接受的采样，按采集时间计算何时过期。
+在 **Hardware inventory** 先登记型号，再登记设备，例如设备 ID 为 `bench-scale-01`。编辑设备，选择 **External observation publisher**，来源 ID 填 `bench-scale`，系统将它绑定为 `external:bench-scale`。开始发布前，在 **Hardware → My devices → Live in system** 打开这个实例并保存。设备 ID 决定请求路径，绑定的来源标识用于核对发布者。工作单元编辑者或管理员可提交采样，工作单元查看者可从 **Integrations → Hardware telemetry** 或读取接口查看结果。采集机和研究主机的时钟应同步。研究主机持久化最后一条已接受的采样，按采集时间计算何时过期。
 
 下面用已登录的 Python HTTP 会话演示。将 `origin` 设为 DOZO 网址的协议、地址和端口，`session` 为已有登录态的 requests 会话。实际驱动应传入采集时间和设备真实测量值。
 

@@ -23,7 +23,7 @@ Import first-party algorithms from `dozo.robot_learning.policies.agentic_robotic
 
 On the research host the simulator publishes a run ID, observation frames, executed controls and native measurements. The browser uses that ID through live monitoring, replay and data retrieval. A completed Isaac grasp adds its model turns, native grade and contact trajectory to the same record. The VLA track handles training and checkpoint inference. The world action model track owns the transition reader and numerical dynamics models. Its grasp baseline uses measured state alone, while the dual-arm baseline also consumes the applied control. The shared launcher exposes methods only for task/backend combinations with a runnable adapter.
 
-The run library and its [archive analysis](../web/workbench_insights.py) implement two ideas from the lab’s earlier PAI and PAIDataHub projects. The platform evaluates known outcomes within a named method/model cohort and profiles missing data field by field. Each exported CSV row uses the original run ID so a measurement can be checked against its result and trajectory. The reporting service runs inside the research gateway. [Operating instructions](workbench.en.md)
+The run library and its [archive analysis](../web/workbench_insights.py) evaluate known outcomes within a named method/model cohort and profiles missing data field by field. Each exported CSV row uses the original run ID so a measurement can be checked against its result and trajectory. The reporting service runs inside the research gateway. [Operating instructions](workbench.en.md)
 
 ## From archived data to a checkpoint
 

@@ -128,7 +128,7 @@ python3 -m dozo.hardware.deployment.physical_trial \
   --research-python /opt/dozo/.openvla-venv/bin/python
 ```
 
-## 检查科研主机上安装的工具
+## 检查研究主机上安装的工具
 
 World transfer 工具固定于 `configs/simulation/world_transfer.json` 里的修订 `b329d852320776aadfd41ad806c0f7075c2d2f7f`，存放在与活动版本同级的 `tools/world_transfer/`。例如安装在 `/srv/research/current` 时，工具目录为 `/srv/research/tools/world_transfer/`。早期安装留在 `tools/real2worlds2real/` 的目录，会一直用到 `tools/world_transfer/` 出现为止。在源码目录运行时使用 `XDG_DATA_HOME` 下的 `dozo` 目录，默认为 `~/.local/share/dozo`。运行 `cd /opt/dozo/current/runtime`，使用 `.venv/bin/python -m dozo.scenes.astra install` 安装或检查，使用 `.venv/bin/python -m dozo.scenes.astra astra-e2e schemas` 检查接口。同一入口支持 `real2sim-harness`、`calibrated-scene-reconstruction`、`astra-station`。这些命令名来自借鉴的包。
 

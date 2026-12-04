@@ -46,17 +46,17 @@
 
 ## 查看历史主机指标
 
-Spatial 页面读取 Jetson 的归档。Simulation Computer 面板读取 研究主机的归档，可切换利用率、网络吞吐、磁盘吞吐和剩余空间。点击图上的 **History**，输入本地日期与时间，点击 **Show** 即可查看以该时刻结束的时间段。左右箭头按配置中的图表时间跨度翻页。刷新浏览器会自动加载近期样本，缺失的读数与采集服务停机时段在曲线中显示为空缺。
+Spatial 页面读取 Jetson 的归档。Simulation Computer 面板读取研究主机的归档，可切换利用率、网络吞吐、磁盘吞吐和剩余空间。点击图上的 **History**，输入本地日期与时间，点击 **Show** 即可查看以该时刻结束的时间段。左右箭头按配置中的图表时间跨度翻页。刷新浏览器会自动加载近期样本，缺失的读数与采集服务停机时段在曲线中显示为空缺。
 
 侧边栏 **Device connections** 与现场 **Status** 面板均展示最后一次有效反馈时间。**State since** 表示连续观测到当前状态的起点。采集停顿后显示 **Stale** 和上一次记录时间；恢复采集时重新计算连续状态。显示短横线代表尚未记录该设备的时间。点击设备旁的时钟图标可翻页查看每次状态变化。**Collection resumed** 表示中断后首次重新取得观测，并列出中断前最后一次观测时间。状态日志和主机样本采用相同的保留期。
 
-两台机器分别将数据库保存在本机运行目录下的 `/opt/dozo/current/var/telemetry/observations.sqlite3`。Jetson 升级时，将随软件提供的 `environment/dozo-task-feed.service` 安装到 `/etc/systemd/system/`，执行 `sudo systemctl daemon-reload` 并重启 `dozo-task-feed`，使服务能在受保护的文件系统中写入归档目录。Jetson 任务服务与 3090 实验网页服务各自启动后台采集，关闭所有浏览器后仍会运行。归档从首次安装此功能开始。SQLite 在同一事务中保存一次测量及其设备状态。即使早期原始样本已按保留期清理，每台设备最后一次已知的反馈时间仍会保留。
+两台机器分别将数据库保存在本机运行目录下的 `/opt/dozo/current/var/telemetry/observations.sqlite3`。Jetson 升级时，将随软件提供的 `environment/dozo-task-feed.service` 安装到 `/etc/systemd/system/`，执行 `sudo systemctl daemon-reload` 并重启 `dozo-task-feed`，使服务能在受保护的文件系统中写入归档目录。Jetson 任务服务与研究主机实验网页服务各自启动后台采集，关闭所有浏览器后仍会运行。归档从首次安装此功能开始。SQLite 在同一事务中保存一次测量及其设备状态。即使早期原始样本已按保留期清理，每台设备最后一次已知的反馈时间仍会保留。
 
-登录 3090 后，通过 `GET /api/telemetry` 读取 Jetson 遥测，通过 `GET /api/sim/telemetry` 读取 3090 遥测。例如，`?seconds=3600&before=1795600000` 查询该 Unix 时间戳之前的一小时。若返回 `has_more: true`，保留 `before` 和 `seconds`，再加上 `after=<last-sample-time-on-previous-page>` 读取下一页。`?status_only=1` 仅读取当前设备状态。使用 `?device=arm_B&limit=8`（Jetson）或 `?device=research&limit=8`（3090）可查询近期状态变化；加上 `before=<earliest-event-time-on-page>` 继续往前翻页。未采集时段没有样本，无法读取的数值保留为 JSON `null`。
+登录研究主机后，通过 `GET /api/telemetry` 读取 Jetson 遥测，通过 `GET /api/sim/telemetry` 读取研究主机遥测。例如，`?seconds=3600&before=1795600000` 查询该 Unix 时间戳之前的一小时。若返回 `has_more: true`，保留 `before` 和 `seconds`，再加上 `after=<last-sample-time-on-previous-page>` 读取下一页。`?status_only=1` 仅读取当前设备状态。使用 `?device=arm_B&limit=8`（Jetson）或 `?device=research&limit=8`（研究主机）可查询近期状态变化；加上 `before=<earliest-event-time-on-page>` 继续往前翻页。未采集时段没有样本，无法读取的数值保留为 JSON `null`。
 
 ## 工作区资源存储
 
-3090 将资源归属、上传文件和资源管理操作记录保存在 `var/dozo/access/resources.sqlite3`。应与账户库和原生实验归档一起备份。运行中的 SQLite 请使用在线备份，或停服后复制数据库及其 WAL 文件。管理员将历史数据集或检查点分配给工作区之前，需要先分配它引用的输入记录。归档的上传文件继续占用配额，管理员可以永久删除已归档的上传文件来回收空间。
+研究主机将资源归属、上传文件和资源管理操作记录保存在 `var/dozo/access/resources.sqlite3`。应与账户库和原生实验归档一起备份。运行中的 SQLite 请使用在线备份，或停服后复制数据库及其 WAL 文件。管理员将历史数据集或检查点分配给工作区之前，需要先分配它引用的输入记录。归档的上传文件继续占用配额，管理员可以永久删除已归档的上传文件来回收空间。
 
 以下参数均在 [resource-access.json](../configs/project/resource-access.json) 中配置。修改后将配置同步到两台主机并重启对应服务。
 

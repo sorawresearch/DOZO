@@ -2,7 +2,7 @@
 
 打开 **Training → Foundation models** 可选择官方模型并查看可用的预训练、微调配方。[基础模型训练手册](foundation-training.zh-CN.md)
 
-在 3090 工作台打开 **Experiments → Training**。模型、训练数据、作业、检查点和评测均保存在 3090。纯软件训练和评测在 Jetson 离线时也可运行。
+在研究主机工作台打开 **Experiments → Training**。模型、训练数据、作业、检查点和评测均保存在研究主机。纯软件训练和评测在 Jetson 离线时也可运行。
 
 ## 在网页选择训练设备和时限
 
