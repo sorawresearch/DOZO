@@ -13,11 +13,24 @@ import unittest
 from unittest.mock import patch
 
 from dozo.data import DatasetStore
-from dozo.data.integrity import IntegrityError
+from dozo.data.integrity import IntegrityError, file_hash, verified_copy
 
 
 def _create_frozen(root, rows):
     return DatasetStore(root).create("Race", rows, workspace="lab")["id"]
+
+
+class VerifiedCopyTests(unittest.TestCase):
+    def test_verified_snapshot_opens_as_a_zip_archive(self):
+        import zipfile
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "episode.npz"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("rgb.npy", b"frames")
+            settings = SimpleNamespace(spool_memory_bytes=1 << 20, stream_chunk_bytes=4)
+            with verified_copy(path, file_hash(path), settings) as snapshot, zipfile.ZipFile(snapshot) as archive:
+                self.assertEqual(archive.open("rgb.npy").read(), b"frames")
 
 
 class DatasetStoreTests(unittest.TestCase):
