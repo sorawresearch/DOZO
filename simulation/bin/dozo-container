@@ -78,8 +78,9 @@ case "$provider" in
     api_env+=(-v "$credential_home:/home/simulator/.codex")
     ;;
 esac
+# As above, group 1234 lets the container user execute /isaac-sim/python.sh in the pinned image.
 exec docker run "${run_args[@]}" "${container_env[@]}" --gpus "$devices" --network host --ipc host \
-  "${api_env[@]}" --user "$(id -u):$(id -g)" --group-add "$(id -g)" \
+  "${api_env[@]}" --user "$(id -u):$(id -g)" --group-add 1234 \
   -e CUDA_VISIBLE_DEVICES="$visible" \
   -e DOZO_SIM_CONFIG -e DOZO_GRASP_CONFIG \
   -e XDG_CACHE_HOME="$root/cache/xdg" \
