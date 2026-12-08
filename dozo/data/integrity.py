@@ -47,11 +47,17 @@ def check_object(path, expected, chunk_bytes, output=None, heartbeat=None):
     return size
 
 
+class _Snapshot(SpooledTemporaryFile):
+    # Python 3.10 spools lack seekable(), which zipfile queries when it opens a member.
+    def seekable(self):
+        return True
+
+
 @contextmanager
 def verified_copy(path, expected, settings):
     # Yield only after validation. A changed/replaced file cannot alter bytes
     # subsequently downloaded or fed to a decoder. Larger shards spill to disk.
-    with SpooledTemporaryFile(max_size=settings.spool_memory_bytes) as snapshot:
+    with _Snapshot(max_size=settings.spool_memory_bytes) as snapshot:
         check_object(path, expected, settings.stream_chunk_bytes, snapshot)
         snapshot.seek(0)
         yield snapshot

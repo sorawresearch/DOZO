@@ -122,8 +122,14 @@ def run(out, open_jaw, publish_control=False, agentic=False):
             world.render()
 
         def pixels(sensor):
-            array = np.asarray(sensor.get_data())
-            if array.shape != (height, width, 4) or array[:, :, :3].max() == 0:
+            # A cold shader cache can leave the buffer empty after the warmup renders. Rendering
+            # without a physics step leaves the grasp state unchanged.
+            for _ in range(120):
+                array = np.asarray(sensor.get_data())
+                if array.shape == (height, width, 4) and array[:, :, :3].max() > 0:
+                    break
+                world.render()
+            else:
                 raise RuntimeError("Isaac RTX camera has no frame")
             return np.ascontiguousarray(array[:, :, :3])
 

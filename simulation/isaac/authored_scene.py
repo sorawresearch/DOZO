@@ -6,6 +6,8 @@ import sys
 import traceback
 
 ROOT = Path(os.environ.get("DOZO_ROOT", "/opt/dozo/current"))
+# A renderer with a cold shader cache can return an empty buffer after the warmup renders.
+FRAME_RENDERS = 120
 sys.path.insert(0, str(ROOT/'runtime'))
 
 
@@ -261,8 +263,15 @@ def execute(folder, plan):
                 return samples
 
             def frame(self):
-                data = rgb.get_data()
-                frame = np.asarray(data)[:,:,:3]
+                # Rendering without a physics step leaves the trial state unchanged.
+                for _ in range(FRAME_RENDERS):
+                    data = np.asarray(rgb.get_data())
+                    if data.shape == (height,width,4):
+                        break
+                    world.render()
+                else:
+                    raise RuntimeError("The Isaac RTX camera delivered no frame.")
+                frame = data[:,:,:3]
                 return projection.rgb(frame) if projection else frame.copy()
 
             def joints(self,name):
