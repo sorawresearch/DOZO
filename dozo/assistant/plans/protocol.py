@@ -2,7 +2,7 @@
 
 The plan tool reads the conversation and RA's tool catalog as text and answers with one structured decision under
 a JSON schema: a reply to the researcher, or the RA tools to call next. The tool's own tools never run; DOZO runs
-RA's tools with their approvals. Ported from SovBase ``desktop/src/main/plans/protocol.ts``.
+RA's tools with their approvals.
 
 Messages are OpenAI Chat Completions messages: ``{"role", "content", "tool_calls"?, "tool_call_id"?, "name"?}``.
 A tool spec is ``{"name": str, "description": str, "parameters": dict}``. A decision call is

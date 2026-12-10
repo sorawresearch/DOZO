@@ -226,13 +226,13 @@ class PlansTest(unittest.TestCase):
         self.assertEqual(plans.status("claude-code")["sign_in"], "claude")
 
     def test_allowed_needs_an_exact_listed_account(self):
-        self.assertFalse(plans.allowed("claude-code", "ray"))
-        self.profile["worker"]["plans"]["codex"]["accounts"] = ["ray"]
-        self.assertTrue(plans.allowed("codex", "ray"))
-        for user in ("Ray", "ray ", "", None):
+        self.assertFalse(plans.allowed("claude-code", "researcher"))
+        self.profile["worker"]["plans"]["codex"]["accounts"] = ["researcher"]
+        self.assertTrue(plans.allowed("codex", "researcher"))
+        for user in ("Researcher", "researcher ", "", None):
             self.assertFalse(plans.allowed("codex", user))
-        self.assertFalse(plans.allowed("claude-code", "ray"))
-        self.assertFalse(plans.allowed("gemini", "ray"))
+        self.assertFalse(plans.allowed("claude-code", "researcher"))
+        self.assertFalse(plans.allowed("gemini", "researcher"))
 
     # ----- Claude Code -----
 
@@ -284,8 +284,8 @@ class PlansTest(unittest.TestCase):
         self.assertIsNone(plans.effort_for("claude-code", "claude-opus-5-5", "extreme"))
 
     def test_env_for_drops_an_inherited_effort_only_when_one_is_passed(self):
-        env = {"CLAUDE_CODE_EFFORT_LEVEL": "low", "HOME": "/home/ray"}
-        self.assertEqual(claude_code.env_for(env, "high"), {"HOME": "/home/ray"})
+        env = {"CLAUDE_CODE_EFFORT_LEVEL": "low", "HOME": "/home/researcher"}
+        self.assertEqual(claude_code.env_for(env, "high"), {"HOME": "/home/researcher"})
         self.assertIs(claude_code.env_for(env, None), env)
 
     def test_claude_code_errors_are_plan_errors(self):
