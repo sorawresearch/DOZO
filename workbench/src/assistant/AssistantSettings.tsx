@@ -7,7 +7,7 @@ import { unavailableRead } from "../access/api";
 import { Select } from "../ui/Select";
 import { Banner, Icon, Segmented, type IconName } from "../ui";
 import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
-import { ra, type ModelChoice, type ModelOptions, type PersonalValues, type Permission, type Settings, type Sources,
+import { modelOptions, ra, type ModelChoice, type ModelOptions, type PersonalValues, type Permission, type Settings, type Sources,
   type WorkspaceValues } from "./raApi";
 
 type State = { data: Settings | null; error: string; reload: () => Promise<Settings | undefined>; set: (s: Settings) => void };
@@ -140,7 +140,7 @@ export default function AssistantSettings({ state }: { state: State }) {
     const local = data!.providers[provider].kind === "local";
     setSaving(true); setMessage(null); setDiscovering(value && !local ? provider : null);
     try {
-      set(await ra.setKey(provider, value, local && value ? team!.providers[provider].base_url : undefined));
+      set(await ra.setKey(provider, value));
       setKeyDraft(d => ({ ...d, [provider]: "" }));
       if (local) loadSources();
     }
@@ -168,16 +168,12 @@ export default function AssistantSettings({ state }: { state: State }) {
   const enabled = Object.entries(data.providers).filter(([p]) => team.providers[p]?.enabled && (kind(p) === "local" || available(p).length));
   // The official options of a model, as the server resolves them: the provider's live list, else the registry.
   const options = (choice: ModelChoice): ModelOptions => {
-    const known = data.registry.providers[choice.provider]?.known.find(m => m.id === choice.model || m.aliases?.includes(choice.model));
-    let live: Partial<ModelOptions> | undefined = data.providers[choice.provider]?.details[choice.model];
     if (kind(choice.provider) === "local") {
       const endpoint = choice.endpoint ?? team.providers[choice.provider]?.base_url;
-      live = sources?.local.find(server => server.endpoint === endpoint)?.models.find(m => m.id === choice.model);
-    } else if (kind(choice.provider) === "plan") live = sources?.plans[choice.provider]?.models.find(m => m.id === choice.model);
-    const efforts = live?.efforts ?? known?.efforts ?? [];
-    const fallback = live && "effort_default" in live ? live.effort_default : known?.effort_default;
-    return { window: live?.window ?? known?.window ?? null, efforts, effort_default: fallback && efforts.includes(fallback) ? fallback : null,
-      note: known?.note ?? null };
+      return modelOptions(data, choice, sources?.local.find(server => server.endpoint === endpoint)?.models.find(m => m.id === choice.model));
+    }
+    if (kind(choice.provider) === "plan") return modelOptions(data, choice, sources?.plans[choice.provider]?.models.find(m => m.id === choice.model));
+    return modelOptions(data, choice);
   };
   const label = (effort: string) => data.registry.efforts.find(e => e.id === effort)?.label ?? effort;
   const model = (place: "chat" | "window", title: string, note: string) => {
@@ -256,7 +252,7 @@ export default function AssistantSettings({ state }: { state: State }) {
       <Section id="providers" icon="key" title="Providers" scope="workspace" note="API keys, a Claude or ChatGPT plan, or a model server on the Simulation Computer. Keys stay on the Simulation Computer and are never sent back to a browser.">
         <div className="ras-providers">{Object.entries(data.providers).map(([p, info]) => {
           const k = data.keys[p], local = info.kind === "local", plan = info.kind === "plan", on = team.providers[p].enabled;
-          const keyEndpoint = local && k?.set ? k.endpoint ?? team.providers[p].base_url : null;
+          const keyEndpoint = local && k?.set ? k.endpoint ?? data.workspace.values.providers[p].base_url : null;
           return <div key={p} className={"ras-provider" + (on ? " on" : "")}>
             <header><span className={"ras-logo " + p}>{info.label[0]}</span><div><b>{info.label}</b><small>{info.api}</small></div>
               <Switch on={on} label={"Use " + info.label} disabled={!editor} onChange={v => setTeam({ ...team, providers: { ...team.providers, [p]: { ...team.providers[p], enabled: v } } })} /></header>

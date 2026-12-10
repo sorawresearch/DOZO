@@ -1,13 +1,19 @@
 // The conversation used by both the full page and the window: transcript, composer, approvals.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Banner, Icon } from "../ui";
-import { EFFORT_LABELS, ra, usageTotals, useConversation, type PageContext, type RAEvent, type Settings } from "./raApi";
+import { EFFORT_LABELS, modelOptions, ra, usageTotals, useConversation, type PageContext, type RAEvent, type Settings } from "./raApi";
 import { Transcript } from "./render";
 
-type ModelSettings = Pick<Settings, "personal">;
+type ModelSettings = Pick<Settings, "personal"> & Partial<Pick<Settings, "registry" | "providers">>;
+// The saved effort is shown only when the turn sends it: where these settings know the model's levels (a hosted
+// provider or Claude Code) and they do not list it, the provider's default applies instead, so no level is named.
 export const modelLabel = (settings: ModelSettings | null, place: "chat" | "window") => {
   const m = settings?.personal.values.models[place];
-  return m ? m.model + (m.effort ? " · effort " + (EFFORT_LABELS[m.effort] ?? m.effort).toLowerCase() : "") : "";
+  if (!m) return "";
+  const { registry, providers } = settings!;
+  const opts = registry && providers && providers[m.provider]?.kind !== "local" ? modelOptions({ registry, providers }, m) : null;
+  const effort = m.effort && (!opts?.described || opts.efforts.includes(m.effort)) ? m.effort : undefined;
+  return m.model + (effort ? " · effort " + (EFFORT_LABELS[effort] ?? effort).toLowerCase() : "");
 };
 
 export function Composer({ busy, running, onSend, onStop, placeholder, autoFocus, extra }: {

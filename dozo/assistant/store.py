@@ -258,13 +258,37 @@ def _row(db, scope, workspace, account):
                       (scope, workspace, account if scope == "account" else "")).fetchone()
 
 
+def _thinking_effort(choice, thinking):
+    """The effort that carries an earlier version's ``thinking`` level over to one saved model.
+
+    Args:
+        choice (dict): A stored model choice, ``{"provider", "model", ...}``, not yet validated.
+        thinking: The stored ``thinking`` value: ``"off"``, ``"low"``, ``"medium"`` or ``"high"``.
+
+    Returns:
+        str | None: The level when the registry lists it for the model. ``"off"`` becomes ``"none"``, or the model's
+        lowest level where it lists no ``"none"``, so that a member who turned thinking off does not get the default.
+        None for any other unlisted level and for a model the registry does not describe: the earlier worker sent no
+        level to a model it did not describe either, so the provider's default still applies.
+
+    Example:
+        ``_thinking_effort({"provider": "anthropic", "model": "claude-sonnet-4-6"}, "off")`` is ``"low"``.
+    """
+    spec = profile()["providers"].get(choice.get("provider"))
+    model = choice.get("model")
+    efforts = registry.options(spec, model)["efforts"] if spec and isinstance(model, str) else []
+    level = "none" if thinking == "off" else thinking
+    if level in efforts:
+        return level
+    return efforts[0] if thinking == "off" and efforts else None
+
+
 def upgrade(scope, body):
     """Bring a settings row saved by an earlier version to the current shape, without refusing anything.
 
     Workspace rows gain the providers, tools and limits the profile added, with their defaults, and lose names the
-    profile no longer has. Personal rows lose the old global ``thinking`` level: it becomes each place's saved
-    ``effort`` (``"off"`` becomes ``"none"``) unless the place already names one. A turn later keeps that level only
-    where the model lists it, else the model's documented default applies.
+    profile no longer has. Personal rows lose the old global ``thinking`` level: each place that names no effort gets
+    the level ``_thinking_effort`` matches to its model, or none, so that the provider's default applies.
 
     Args:
         scope (str): ``"workspace"`` or ``"account"``.
@@ -274,8 +298,9 @@ def upgrade(scope, body):
         dict: A settings object whose top-level keys equal the profile defaults for the scope.
 
     Example:
-        ``upgrade("account", {"thinking": "off", "models": {"chat": {"provider": "openai", "model": "gpt-6-sol"}},
-        ...})["models"]["chat"]`` is ``{"provider": "openai", "model": "gpt-6-sol", "effort": "none"}``.
+        ``upgrade("account", {"thinking": "off", "models": {"chat": {"provider": "openai", "model": "gpt-6.1-terra"}},
+        ...})["models"]["chat"]`` is ``{"provider": "openai", "model": "gpt-6.1-terra", "effort": "none"}``; with
+        ``claude-sonnet-4-6``, which lists no ``none``, the effort is ``"low"``.
     """
     defaults = profile()["workspace_defaults" if scope == "workspace" else "personal_defaults"]
     if not isinstance(body, dict):
@@ -293,8 +318,10 @@ def upgrade(scope, body):
         models = body.get("models")
         if isinstance(models, dict):
             for choice in models.values():
-                if isinstance(choice, dict) and "effort" not in choice and thinking in registry.EFFORTS + ("off",):
-                    choice["effort"] = "none" if thinking == "off" else thinking
+                if isinstance(choice, dict) and "effort" not in choice:
+                    effort = _thinking_effort(choice, thinking)
+                    if effort:
+                        choice["effort"] = effort
     return {k: body.get(k, copy.deepcopy(v)) for k, v in defaults.items()}
 
 
@@ -354,7 +381,9 @@ def save_batch(root, user, workspace, changes):
 
     The write takes the process settings lock and ``BEGIN IMMEDIATE``. A stale
     revision raises ``RuntimeError`` and leaves the previous row in place.
-    Enabling models that are not in the current catalog is refused.
+    Enabling models that are not in the current catalog is refused. Moving
+    the workspace's Local server first binds a local key saved before keys
+    named their server to the server it was saved for (``_bind_local_key``).
 
     Args:
         root: Research data root.
@@ -392,9 +421,12 @@ def save_batch(root, user, workspace, changes):
             if type(change["revision"]) is not int or change["revision"] != current:
                 raise RuntimeError("These settings changed in another window. Reload them and try again.")
             if scope == "workspace":
-                previous = _view(scope, row)["values"]["enabled_models"]
+                saved = _view(scope, row)["values"]
+                previous = saved["enabled_models"]
                 if values["providers"]["local"]["enabled"]:
                     check_endpoint(values["providers"]["local"]["base_url"])
+                if values["providers"]["local"]["base_url"] != saved["providers"]["local"]["base_url"]:
+                    _bind_local_key(root, workspace, saved["providers"]["local"]["base_url"])
                 for provider in previous.keys() | values["enabled_models"].keys():
                     ids = values["enabled_models"].get(provider)
                     if ids != previous.get(provider) and (ids is None or set(ids) - set(catalogs[provider]["models"])):
@@ -414,6 +446,25 @@ def save_batch(root, user, workspace, changes):
                 updated_at=excluded.updated_at, updated_by=excluded.updated_by""",
                        (scope, workspace, user if scope == "account" else "", json.dumps(values), current + 1, time.time(), user))
     return settings(root, user, workspace)
+
+
+def _bind_local_key(root, workspace, endpoint):
+    """Record the server of a local key saved before keys named one, so that it stays with that server.
+
+    Args:
+        root: Research data root.
+        workspace (str): Workspace id.
+        endpoint (str): The workspace's Local server while the key was saved, which ``local_key`` assumed.
+
+    Returns:
+        None. A key that already names its server, or no key, is left as it is.
+    """
+    with _lock:
+        stored = _read_keys(root)
+        entry = stored.get(workspace, {}).get("local")
+        if entry and "endpoint" not in entry:
+            entry["endpoint"] = endpoint
+            _write_keys(root, stored)
 
 
 def check_endpoint(url):

@@ -85,7 +85,8 @@ class SettingsTest(unittest.TestCase):
         personal, workspace = current["personal"], current["workspace"]
         self.assertEqual(personal["revision"], 4)
         self.assertNotIn("thinking", personal["values"])
-        self.assertEqual(personal["values"]["models"]["chat"], {**defaults["models"]["chat"], "effort": "none"})
+        # Sonnet 4.6 lists no "none", so thinking off becomes its lowest level, not the provider's default.
+        self.assertEqual(personal["values"]["models"]["chat"], {**defaults["models"]["chat"], "effort": "low"})
         self.assertEqual(personal["values"]["models"]["window"]["effort"], "max")
         self.assertEqual(workspace["values"]["providers"]["codex"], {"enabled": True})
         self.assertNotIn("retired", workspace["values"]["providers"])
@@ -152,6 +153,28 @@ class SettingsTest(unittest.TestCase):
                 broken["providers"]["anthropic"]["known"][-1]["aliases"] = aliases
                 with self.assertRaises(ValueError):
                     registry.check(broken)
+
+    def test_thinking_carries_over_only_where_the_model_lists_a_level(self):
+        cases = ((("openai", "gpt-6.1-terra"), "off", "none"), (("anthropic", "claude-sonnet-4-6"), "off", "low"),
+                 (("anthropic", "claude-sonnet-4-6"), "high", "high"), (("flock", "kimi-k3"), "off", None),
+                 (("local", "qwen3:8b"), "high", None), (("anthropic", "claude-unlisted"), "off", None))
+        for (provider, model), thinking, effort in cases:
+            with self.subTest(model=model, thinking=thinking):
+                self.assertEqual(store._thinking_effort({"provider": provider, "model": model}, thinking), effort)
+
+    def test_moving_the_local_server_keeps_an_earlier_key_with_its_server(self):
+        store.set_key(self.root, "ana", "lab", "local", "local-fixture-key")
+        stored = store._read_keys(self.root)
+        del stored["lab"]["local"]["endpoint"]  # As saved before keys named their server.
+        store._write_keys(self.root, stored)
+        first = store.settings(self.root, "ana", "lab")["workspace"]
+        before = first["values"]["providers"]["local"]["base_url"]
+        team = json.loads(json.dumps(first["values"]))
+        team["providers"]["local"]["base_url"] = "http://127.0.0.1:11434/v1"
+        store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": first["revision"]}})
+        self.assertEqual(store.key_status(self.root, "lab")["local"]["endpoint"], before)
+        self.assertIsNone(store.local_key(self.root, "lab", "http://127.0.0.1:11434/v1", "http://127.0.0.1:11434/v1"))
+        self.assertEqual(store.local_key(self.root, "lab", before, "http://127.0.0.1:11434/v1"), "local-fixture-key")
 
     def test_local_key_goes_only_to_the_server_it_was_saved_for(self):
         store.set_key(self.root, "ana", "lab", "local", "local-fixture-key", "http://127.0.0.1:11434/v1")

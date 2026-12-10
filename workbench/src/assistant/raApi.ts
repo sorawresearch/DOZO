@@ -45,6 +45,17 @@ export type Settings = {
   agent: { ready: boolean; message: string | null; node_version: string | null; minimum_node_version: string };
   spent_today_usd: number;
 };
+// The official options of a model as the server resolves them (registry.options): a live list's values where it
+// reports them, else the registry's. live defaults to the hosted provider's fetched details; pass a local server's
+// or a plan's entry instead. described is false when neither knows the model, so its levels are unknown here.
+export function modelOptions(s: Pick<Settings, "registry" | "providers">, choice: ModelChoice,
+  live: Partial<ModelOptions> | undefined = s.providers[choice.provider]?.details[choice.model]): ModelOptions & { described: boolean } {
+  const known = s.registry.providers[choice.provider]?.known.find(m => m.id === choice.model || m.aliases?.includes(choice.model));
+  const efforts = live?.efforts ?? known?.efforts ?? [];
+  const fallback = live && "effort_default" in live ? live.effort_default : known?.effort_default;
+  return { window: live?.window ?? known?.window ?? null, efforts, effort_default: fallback && efforts.includes(fallback) ? fallback : null,
+    note: known?.note ?? null, described: !!known || !!live?.efforts };
+}
 export type PlanModel = ModelOptions & { id: string; name: string; default: boolean };
 export type Sources = {
   plans: Record<string, { allowed: boolean; installed: boolean; version: string | null;
@@ -100,8 +111,7 @@ export const ra = {
   launcher: () => call<Scoped<PersonalValues>>("launcher"),
   saveBatch: (changes: Partial<Record<"workspace" | "account", { values: object; revision: number }>>) =>
     call<Settings>("settings", { changes }),
-  setKey: (provider: string, key: string | null, endpoint?: string) =>
-    call<Settings>("keys", { provider, key, ...(endpoint ? { endpoint } : {}) }),
+  setKey: (provider: string, key: string | null) => call<Settings>("keys", { provider, key }),
   sources: () => call<Sources>("sources"),
   refreshModels: (provider: string) => call<Settings>("models/refresh", { provider }),
   sessions: () => call<{ sessions: SessionSummary[]; running: string[] }>("sessions"),
