@@ -313,8 +313,8 @@ Open the floating assistant with the launcher at the lower right, **⌘J** on ma
 
 ## Start a conversation
 
-1. Select your workspace. Under **Settings → Providers**, an editor enables a hosted provider and clicks **Save key**. The gateway uses that credential to fetch the provider’s model list. Check the models workspace members can use.
-2. Under **Models**, select a provider and an enabled model separately for the full page and the floating window, then click **Save**. For **Local**, an editor selects an approved server URL. Enter the exact model ID served by that endpoint. Use the pencil to edit a saved ID.
+1. Select your workspace. Under **Settings → Providers**, an editor enables a provider. RA reaches a model in one of three ways. A hosted provider (Anthropic, OpenAI, Google Gemini, OpenRouter or FLock) needs the workspace's API key: paste it and click **Save key**. The gateway uses that credential to fetch the provider’s model list. Check the models workspace members can use. A subscription plan and a local model server need no key from the browser. See [Use a Claude or ChatGPT plan](#use-a-claude-or-chatgpt-plan) and [Use a local model](#use-a-local-model).
+2. Under **Models**, select a provider and a model separately for the full page and the floating window. For **Local**, choose a model the server reports or enter its exact model ID. Use the pencil to edit a saved ID. Each place also has an effort menu and shows the model's context window. Click **Save**.
 3. Open the Model arena and ask “Compare the published LIBERO results for the two selected models. Include protocol, episodes and source.” Open the page context preview in the window to inspect which visible headings, table cells and selection will accompany the message. You can disable page reading for that turn.
 4. Follow the transcript as each tool is requested or completed. Expand a tool to inspect its arguments. A comparison can appear as a sortable table with CSV export, chart, metrics, plan, code, diff, resource link or JSON. A structured format without a dedicated view can be downloaded as JSON.
 5. Reopen the conversation in the same account and workspace to see its results and approval history. Pin to keep it across retention cleanups, branch at a user turn to explore another prompt, or stop the running turn.
@@ -328,6 +328,32 @@ FLock is enabled by default under **Settings → Providers**. A workspace editor
 Check the FLock model IDs your workspace needs. Select **FLock** under **Full-page conversations**, **The window on a page**, or both. Choose each surface’s model and click **Save**.
 
 The provider card shows the last successful update. At startup the Simulation Computer imports missing directories for enabled hosted providers with saved workspace keys. A single background worker checks every minute and refreshes lists after 24 hours, even with all browsers closed. A failed request retries after five minutes, then doubles its delay up to 24 hours. **Refresh models** checks immediately. Opening settings reads the saved directory. A failed refresh keeps the last successful list for the same key. Replacing or removing a key clears that credential’s directory. An empty list or a disabled model prevents new turns using that model. The first catalog preselects the profile’s chat and window models when available. An editor’s explicit selection takes precedence.
+
+### Choose the effort
+
+The effort menu lists only the levels the provider documents for the selected model. Anthropic and OpenRouter report them in their model lists. The other levels come from the deployment profile, which records the providers' published options. **Default · High**, for example, leaves the level to the provider's documented default, which RA names. **Provider default** means the provider documents levels but no default. A model with no documented levels has no menu, and RA sends no effort setting. A saved level that the selected model does not list falls back to the default. The composer shows the saved model and effort.
+
+**Extra high** and **Max** appear only on models that list them. **Ultracode** appears only on Claude Code models that have **Extra high**, and **Ultra** only on Codex models that list it. The context window shown is the one the provider documents for that model. **Context window unknown** means no source documents it. RA then sets no window limit of its own and never substitutes an estimate.
+
+Settings saved by an earlier release keep their **Thinking** choice as the effort for both places. **Off** becomes **None**.
+
+### Use a Claude or ChatGPT plan
+
+**Claude Code** and **Codex** run RA turns through the command-line tool signed in on the Simulation Computer, under that account's plan and terms. The deployment operator sets them up:
+
+1. Install `claude` or `codex` on the Simulation Computer. Sign in as the gateway's service user with `claude auth login` or `codex login`.
+2. In the assistant deployment profile, list the DOZO accounts that may use each plan in `worker.plans.claude-code.accounts` or `worker.plans.codex.accounts`. Restart the gateway. The lists are empty by default, so no account can use a plan until the operator adds it.
+3. A member selects **Claude Code** or **Codex** under **Models** and chooses a model and effort.
+
+The provider card states whether the tool is installed, its version and how it is signed in. A member whose account is not listed sees that the operator has not opened the plan. The model list comes from Codex itself, or from Claude Code's documented models. RA starts the tool for each model request with its own tools, settings files, MCP servers and session history turned off. RA's tools still run through RA's workspace permissions. The tool runs in a private directory under `var/dozo/ra/plans`. It receives a reduced environment without API keys or DOZO settings. RA does not price plan usage, so it does not count toward the spend limit.
+
+Anthropic does not allow third-party products to offer claude.ai login or Claude plan rate limits to their users without prior approval. Open Claude Code only to the person whose plan is signed in, unless your organization has that approval. Check OpenAI's terms for Codex in the same way.
+
+### Use a local model
+
+The deployment operator approves model servers on the Simulation Computer in `worker.local_endpoints`. The defaults are `http://127.0.0.1:8000/v1` for vLLM or SGLang, `http://127.0.0.1:11434/v1` for Ollama and `http://127.0.0.1:1234/v1` for LM Studio. The **Local** card lists each approved server, the kind of server found and how many models it serves. Click **Check again** after starting a server. An editor chooses the workspace's default server URL. A member can choose another approved server for each place.
+
+A local key is optional. It is stored for the server selected when it was saved and is sent only to that server. Ollama reports the window a model is loaded with and the thinking levels it documents. LM Studio reports the loaded or maximum context length. Other OpenAI-compatible servers report neither, so their window is unknown and they have no effort menu.
 
 Tools follow their workspace permission. By default, reading a workspace file or fetching a web page asks for approval. Arena comparisons use the same workspace-filtered snapshot as the arena page when available.
 
@@ -344,12 +370,12 @@ Artifacts are stored as downloads. RA has no host shell or physical robot contro
 | Scope | Controls |
 | --- | --- |
 | Workspace editor | Enabled providers and models, provider keys, local endpoint, tool permissions, instructions, concurrent tasks, reported spend and steps per task |
-| Personal in this workspace | Models for each surface, thinking preference, output token limit, context, launcher and retention |
-| Deployment operator | Approved local endpoints, worker installation, turn deadline, file and approval limits in the assistant deployment profile |
+| Personal in this workspace | Model and effort for each surface, output token limit, context, launcher and retention |
+| Deployment operator | Approved local endpoints, accounts that may use each plan, worker installation, turn deadline, file and approval limits in the assistant deployment profile |
 
-Use **Save** to apply personal and workspace settings together. If another window saved first, reload and reapply the intended changes. Saving a provider key uses its own button. The server returns the final four characters as a hint for keys longer than eight characters. A configured provider can receive the prompt, selected context and tool results. Keep private material out of shared prompts. Page capture excludes forms and the access and settings pages.
+Use **Save** to apply personal and workspace settings together. If another window saved first, reload and reapply the intended changes. Saving a provider key uses its own button. The server returns the final four characters as a hint for keys longer than eight characters. A key is sent only to its provider's fixed endpoint, or to the local server it was saved for. The assistant worker never receives a key. The gateway forwards each model request through a loopback relay that adds the key and ends the route when the turn ends. A configured provider can receive the prompt, selected context and tool results. Keep private material out of shared prompts. Page capture excludes forms and the access and settings pages.
 
-Input-token totals include uncached input, cache reads and cache writes. Spend is an estimate from reported usage and known model prices, shown per member, workspace and UTC day. Unlisted models and local endpoints have no verified price. Concurrent or already issued provider requests may complete after the threshold. Configure a billing cap with the provider for a contractual limit.
+Input-token totals include uncached input, cache reads and cache writes. Spend is an estimate from reported usage and known model prices, shown per member, workspace and UTC day. Unlisted models, plans and local endpoints have no verified price. Concurrent or already issued provider requests may complete after the threshold. Configure a billing cap with the provider for a contractual limit.
 
 An expired approval is denied. A gateway restart interrupts an active turn and preserves previously recorded events. Confirm the receipt or visible file before retrying an interrupted change. Conversations and settings are kept on the Simulation Computer. RA's server directory is `var/dozo/ra` under the configured data root. Workspace files use the standard resource catalog and its audit trail. Back up both along with the rest of the platform's persisted state.
 
@@ -1484,7 +1510,7 @@ Create a private `configs/project/site.local.json` with the setup tool. See `pyt
 | Vision-language-action | [VLA profiles](../configs/robot_learning/policies/vla) define checkpoints and fine-tuning settings. |
 | World action models and shared workers | [Training settings](../configs/research/workbench.json) control recipe admission, queue parameters and budgets. |
 | Simulation | The [simulation catalog](../configs/simulation/workbench.json) declares supported engine/task/method combinations and allowed model choices. |
-| Research assistant | The [assistant profile](../configs/assistant/assistant.json) accepts integer `schema_version` 1. Set the supported stable Node floor with `worker.minimum_node_version` (major.minor.patch, default `22.19.0`, for example `22.23.1`). A site can raise the minimum above the bundled Pi SDK’s floor. An incompatible interpreter makes the worker unavailable. New workspaces use the profile defaults. Each settings save submits the complete values and revision for each changed scope. |
+| Research assistant | The [assistant profile](../configs/assistant/assistant.json) accepts integer `schema_version` 1. Set the supported stable Node floor with `worker.minimum_node_version` (major.minor.patch, default `22.19.0`, for example `22.23.1`). A site can raise the minimum above the bundled Pi SDK’s floor. An incompatible interpreter makes the worker unavailable. `worker.local_endpoints` lists the http(s) model server URLs a workspace may use (default three loopback servers, for example `http://127.0.0.1:11434/v1`). `worker.plans.claude-code` and `worker.plans.codex` each take a `command` (an executable name searched in `DOZO_RA_TOOL_PATH` when set, else `PATH`, or an absolute path; default `claude` and `codex`) and `accounts` (DOZO account names allowed to use that plan, default empty, for example `["ana"]`). An empty list turns the plan off. Each provider's `known` list records only published model facts: `id`, optional `aliases`, `name`, `window` in tokens or `null`, `efforts` from `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` and `ultracode`, and `effort_default` or `null`. The gateway refuses a profile with an unknown level, an alias that names another model, or Ultracode or Ultra outside Claude Code and Codex. New workspaces use the profile defaults. Account settings saved with the earlier `thinking` preference read as that effort for both places, with `off` as `none`. Each settings save submits the complete values and revision for each changed scope. |
 
 The numerical training service advertises ready execution slots. Idle slots share the supervisor PID. A local queue submission wakes the supervisor after the SQLite commit. The configured idle interval also bounds how long it waits before checking for changes when a notification is unavailable. It starts executors for eligible work. After completing a CPU job, an executor waits up to one heartbeat interval for nearby submissions and then exits if the queue stays empty.
 

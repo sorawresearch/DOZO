@@ -11,7 +11,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from dozo.assistant import config, conversations, runner, store, tools
+from dozo.assistant import config, conversations, registry, relay, routes, runner, store, tools
 
 
 class AssistantPersistenceTest(unittest.TestCase):
@@ -59,7 +59,8 @@ class AssistantPersistenceTest(unittest.TestCase):
         team = store.settings(self.root, "alice", "lab")
         caller = tools.Caller(self.root, "alice", "lab", True)
         sid = conversations.create(self.root, "alice", "lab", None, "page")["id"]
-        return runner.Turn(caller, sid, team["workspace"]["values"], team["personal"]["values"], "chat", "Hello", None, None)
+        route = routes.turn(self.root, "alice", "lab", "chat", scripted=True)[2]
+        return runner.Turn(caller, sid, team["workspace"]["values"], team["personal"]["values"], "chat", "Hello", None, route)
 
     def test_expired_approval_and_tool_exception_reply(self):
         turn = self.turn()
@@ -164,7 +165,8 @@ class AssistantPersistenceTest(unittest.TestCase):
         caller = current()
         caller.refresh = current
         sid = conversations.create(self.root, "alice", "lab", None, "page")["id"]
-        turn = runner.Turn(caller, sid, team, personal, "chat", "save", None, None)
+        route = routes.turn(self.root, "alice", "lab", "chat", scripted=True)[2]
+        turn = runner.Turn(caller, sid, team, personal, "chat", "save", None, route)
         waiting = threading.Event()
         def record(*rows):
             conversations.append(self.root, "alice", "lab", sid, rows)
@@ -185,10 +187,10 @@ class AssistantPersistenceTest(unittest.TestCase):
         finished = threading.Event()
         with patch.object(runner.Turn, "_run", lambda _: finished.wait(3)):
             team = {**team, "limits": {**team["limits"], "tasks_at_once": 1}}
-            first = runner.start(caller, sid, team, personal, "chat", "a", None, None)
+            first = runner.start(caller, sid, team, personal, "chat", "a", None, route)
             try:
                 with self.assertRaisesRegex(RuntimeError, "tasks running"):
-                    runner.start(caller, "another-conversation", team, personal, "chat", "b", None, None)
+                    runner.start(caller, "another-conversation", team, personal, "chat", "b", None, route)
             finally:
                 finished.set()
                 first.join(3)
@@ -204,13 +206,13 @@ def completion_server(*, tool=False, reject_key=False, finish_text=None):
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            authorization = self.headers.get("Authorization")
-            calls.append((self.path, authorization, body))
+            key = self.headers.get("x-litellm-api-key") or self.headers.get("Authorization")
+            calls.append((self.path, key, body))
             if reject_key:
                 self.send_response(401)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
-                self.wfile.write(json.dumps({"error": {"message": f"private diagnostic: {authorization}"}}).encode())
+                self.wfile.write(json.dumps({"error": {"message": f"private diagnostic: {key}"}}).encode())
                 return
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -249,6 +251,33 @@ def completion_server(*, tool=False, reject_key=False, finish_text=None):
             thread.join(2)
 
 
+@contextmanager
+def rejecting_server():
+    """A stub provider that records each request and answers 401 with a body that echoes the key."""
+    calls = []
+
+    class Rejecting(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            calls.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "body": body})
+            self.send_response(401)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"error": {"message": "private diagnostic " + json.dumps(dict(self.headers))}}).encode())
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Rejecting) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield server.server_port, calls
+        finally:
+            server.shutdown()
+            thread.join(2)
+
+
 class AssistantAdapterTest(unittest.TestCase):
     def setUp(self):
         bundle = Path(__file__).resolve().parents[1] / "dozo/assistant/runtime/dist/ra-worker.mjs"
@@ -267,27 +296,32 @@ class AssistantAdapterTest(unittest.TestCase):
             setting.start()
             self.addCleanup(setting.stop)
         self.sid = conversations.create(self.root, "user", "lab", None, "page")["id"]
+        self.inits = []
+        send = runner.Turn.send
 
-    def start_turn(self, provider, port, key="test-workspace-key"):
-        profile = deepcopy(store.profile())
-        endpoint = f"http://127.0.0.1:{port}/v1"
-        profile["providers"]["flock"]["base_url"] = endpoint
-        setting = patch.object(store, "profile", return_value=profile)
+        def recording(turn, message):
+            if message.get("t") == "init":
+                self.inits.append(message)
+            send(turn, message)
+
+        setting = patch.object(runner.Turn, "send", recording)
         setting.start()
         self.addCleanup(setting.stop)
+
+    def start_turn(self, provider, port, key="test-workspace-key", model="lab-test", effort=None, efforts=(),
+                   window=None, upstream=None):
+        """Start a turn on a route to a stub upstream, as ``routes.turn`` would admit it."""
+        spec = store.profile()["providers"][provider]
         values = store.settings(self.root, "user", "lab")
         team, personal = values["workspace"]["values"], values["personal"]["values"]
-        team["providers"][provider]["enabled"] = True
-        if provider == "flock":
-            # Even a stale or malformed saved setting cannot redirect the hosted credential.
-            team["providers"]["flock"]["base_url"] = endpoint + "/workspace-override"
-            team["providers"]["local"]["base_url"] = endpoint + "/local-override"
-        else:
-            team["providers"]["local"]["base_url"] = endpoint
-        personal["models"]["chat"] = {"provider": provider, "model": "lab-test"}
+        personal["models"]["chat"] = {"provider": provider, "model": model}
         personal["max_output_tokens"] = 384
+        route = routes.ModelRoute(
+            provider=provider, label=spec["label"], kind=spec["kind"], api=spec.get("run_api", registry.COMPLETIONS),
+            model=model, effort=effort, efforts=list(efforts), window=window,
+            upstream=upstream or f"http://127.0.0.1:{port}/v1", key=key)
         return runner.start(tools.Caller(self.root, "user", "lab", True), self.sid, team, personal,
-                            "chat", "Hello", None, key)
+                            "chat", "Hello", None, route)
 
     def finish_turn(self, turn):
         turn.join(15)
@@ -297,35 +331,52 @@ class AssistantAdapterTest(unittest.TestCase):
             self.fail("The streaming adapter did not finish.")
         return conversations.read(self.root, "user", "lab", self.sid)[1]
 
-    def test_hosted_sdk_factories_reach_their_transport_with_only_the_workspace_key(self):
-        bundle = self.root / "runtime/dozo/assistant/runtime/dist/ra-worker.mjs"
-        probe = self.root / "fetch-probe.mjs"
-        probe.write_text("""
-import { writeFileSync } from "node:fs";
-globalThis.fetch = async (input, init) => {
-    const request = new Request(input, init);
-    const key = request.headers.get("x-api-key") ?? request.headers.get("x-goog-api-key")
-        ?? request.headers.get("authorization");
-    writeFileSync("request.json", JSON.stringify([new URL(request.url).hostname, key]));
-    return new Response('{"error":{"message":"offline fixture"}}', {
-        status: 401, headers: {"content-type": "application/json"}
-    });
-};
-""" + f"await import({json.dumps(bundle.as_uri())});\n")
-        request = self.root / "request.json"
-        hosts = {"anthropic": "api.anthropic.com", "openai": "api.openai.com",
-                 "google": "generativelanguage.googleapis.com", "openrouter": "openrouter.ai"}
-        with patch.dict(os.environ, DOZO_RA_WORKER=str(probe)):
-            for provider, host in hosts.items():
-                with self.subTest(provider=provider):
-                    # Exercise a catalog-enabled ID that the pinned SDK does not yet list.
-                    request.unlink(missing_ok=True)
-                    events = self.finish_turn(self.start_turn(provider, 0))
-                    self.assertEqual(events[-1]["state"], "failed")
-                    self.assertTrue(request.is_file(), events[-1])
-                    hostname, key = json.loads(request.read_bytes())
-                    self.assertEqual(hostname, host)
-                    self.assertEqual(key.removeprefix("Bearer "), "test-workspace-key")
+    def test_hosted_apis_reach_their_profile_operation_through_the_relay_with_only_the_key(self):
+        cases = {
+            "anthropic": ("claude-opus-5-5", "/v1/messages", "x-api-key", "test-workspace-key", "max"),
+            "openai": ("gpt-5.2", "/v1/responses", "authorization", "Bearer test-workspace-key", "xhigh"),
+            "google": ("gemini-4-neon", "/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse",
+                       "x-goog-api-key", "test-workspace-key", "xhigh"),
+            "openrouter": ("vendor/model", "/v1/chat/completions", "authorization", "Bearer test-workspace-key", "high"),
+            "flock": ("kimi-k3", "/v1/chat/completions", "x-litellm-api-key", "test-workspace-key", None),
+        }
+        for provider, (model, path, header, value, effort) in cases.items():
+            with self.subTest(provider=provider), rejecting_server() as (port, calls):
+                self.inits.clear()
+                base = f"http://127.0.0.1:{port}" + ("/v1beta" if provider == "google" else "/v1")
+                events = self.finish_turn(self.start_turn(provider, port, model=model, effort=effort,
+                                                          efforts=[effort] if effort else [], upstream=base))
+                self.assertEqual(events[-1]["state"], "failed")
+                label = store.profile()["providers"][provider]["label"]
+                self.assertEqual(events[-1]["error"], f"{label} returned HTTP 401.")
+                self.assertEqual(len(calls), 1, events[-1])
+                sent = calls[0]
+                self.assertEqual(sent["path"], path)
+                self.assertEqual(sent["headers"][header], value)
+                self.assertEqual(sum("test-workspace-key" in v for v in sent["headers"].values()), 1)
+                if provider == "anthropic":
+                    self.assertIn('"effort": "max"', json.dumps(sent["body"]))
+                elif provider == "openai":
+                    self.assertEqual(sent["body"]["reasoning"]["effort"], "xhigh")
+                elif provider == "google":
+                    self.assertEqual(sent["body"]["generationConfig"]["thinkingConfig"]["thinkingLevel"], "XHIGH")
+                elif provider == "openrouter":
+                    self.assertEqual(sent["body"]["reasoning"], {"effort": "high"})
+                else:
+                    self.assertFalse(sent["body"].keys() & {"reasoning", "reasoning_effort"})
+                init = self.inits[-1]
+                self.assertNotIn("test-workspace-key", json.dumps(init))
+                self.assertTrue(init["model"]["base_url"].startswith("http://127.0.0.1:"))
+                self.assertNotIn(str(port), init["model"]["base_url"])
+                self.assertNotIn("test-workspace-key", json.dumps(events))
+                self.assertNotIn("private diagnostic", json.dumps(events))
+
+    def test_unset_effort_sends_no_effort_field(self):
+        with rejecting_server() as (port, calls):
+            self.finish_turn(self.start_turn("openai", port, model="gpt-5.2"))
+            self.finish_turn(self.start_turn("openai", port, model="gpt-5.2", effort="none", efforts=["none"]))
+        self.assertNotIn("reasoning", calls[0]["body"])
+        self.assertEqual(calls[1]["body"]["reasoning"], {"effort": "none"})
 
     def test_compiled_worker_sends_workspace_key_and_output_limit(self):
         with completion_server() as (port, calls):
@@ -342,6 +393,12 @@ globalThis.fetch = async (input, init) => {
             self.assertIn("Adapter connected.", [e.get("text") for e in events])
             self.assertNotIn("test-workspace-key", json.dumps(events))
 
+    def test_keyless_local_server_receives_no_credential(self):
+        with completion_server() as (port, calls):
+            events = self.finish_turn(self.start_turn("local", port, key=None))
+        self.assertEqual(events[-1]["state"], "done", events[-1])
+        self.assertIsNone(calls[0][1])
+
     def test_flock_streams_tool_and_text_with_workspace_key(self):
         finish_text = threading.Event()
         with completion_server(tool=True, finish_text=finish_text) as (port, calls):
@@ -357,8 +414,8 @@ globalThis.fetch = async (input, init) => {
                 events = self.finish_turn(turn)
         self.assertEqual(events[-1]["state"], "done", events[-1])
         self.assertEqual(len(calls), 2)
-        for path, authorization, body in calls:
-            self.assertEqual((path, authorization), ("/v1/chat/completions", "Bearer test-workspace-key"))
+        for path, key, body in calls:
+            self.assertEqual((path, key), ("/v1/chat/completions", "test-workspace-key"))
             self.assertEqual((body["model"], body["stream"], body["max_tokens"]), ("lab-test", True, 384))
             self.assertEqual(body["stream_options"], {"include_usage": True})
             self.assertEqual(body["messages"][0]["role"], "system")
@@ -372,20 +429,87 @@ globalThis.fetch = async (input, init) => {
         self.assertNotIn("test-workspace-key", json.dumps(events))
 
     def test_flock_requires_workspace_key(self):
-        with completion_server() as (port, calls):
-            events = self.finish_turn(self.start_turn("flock", port, key=None))
-        self.assertEqual(calls, [])
-        self.assertEqual(events[-1]["state"], "failed")
-        self.assertIn("No FLock key", events[-1]["error"])
+        current = store.settings(self.root, "user", "lab")
+        personal = current["personal"]["values"]
+        personal["models"]["chat"] = {"provider": "flock", "model": "kimi-k3"}
+        with patch.object(store, "settings", return_value=current):
+            with self.assertRaisesRegex(ValueError, "No FLock key"):
+                routes.turn(self.root, "user", "lab", "chat")
 
     def test_flock_error_hides_upstream_body_in_transcript(self):
         with completion_server(reject_key=True) as (port, calls):
             events = self.finish_turn(self.start_turn("flock", port))
         self.assertEqual(len(calls), 1)
         self.assertEqual(events[-1]["state"], "failed")
-        self.assertIn("401", events[-1]["error"])
+        self.assertEqual(events[-1]["error"], "FLock returned HTTP 401.")
         self.assertNotIn("private diagnostic", json.dumps(events))
         self.assertNotIn("test-workspace-key", json.dumps(events))
+
+    def test_claude_code_plan_answers_through_the_relay_and_runs_ra_tools(self):
+        import sys
+        tool_bin = self.root / "bin"
+        tool_bin.mkdir()
+        fake = tool_bin / "claude"
+        # Asks for RA's present tool first, and replies once the transcript holds that tool's result.
+        fake.write_text(f"""#!{sys.executable}
+import json, os, sys
+stdin = sys.stdin.read()
+with open(os.path.join(os.path.dirname(__file__), "calls.jsonl"), "a") as log:
+    log.write(json.dumps({{"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": stdin,
+                          "env": sorted(k for k in os.environ if "API_KEY" in k or k.startswith("DOZO"))}}) + "\\n")
+done = "## Result of present" in stdin
+decision = {{"reply": "Plan connected.", "tool_calls": []}} if done else {{"reply": "", "tool_calls": [
+    {{"name": "present", "arguments": json.dumps({{"kind": "json", "data": {{"value": 7}}}})}}]}}
+print(json.dumps({{"type": "result", "is_error": False, "structured_output": decision,
+                  "usage": {{"input_tokens": 12, "output_tokens": 3}}}}))
+""")
+        fake.chmod(0o755)
+        profile = deepcopy(store.profile())
+        profile["worker"]["plans"]["claude-code"]["accounts"] = ["user"]
+        for setting in (patch.dict(os.environ, {"DOZO_RA_TOOL_PATH": str(tool_bin), "ANTHROPIC_API_KEY": "sk-host"}),
+                        patch.object(store, "profile", return_value=profile)):
+            setting.start()
+            self.addCleanup(setting.stop)
+        workdir = routes.plan_workdir(self.root, "claude-code")
+        values = store.settings(self.root, "user", "lab")
+        team, personal = values["workspace"]["values"], values["personal"]["values"]
+        personal["models"]["chat"] = {"provider": "claude-code", "model": "claude-opus-5-5", "effort": "ultracode"}
+        route = routes.ModelRoute(provider="claude-code", label="Claude Code", kind="plan", api=registry.COMPLETIONS,
+                                  model="claude-opus-5-5", effort="ultracode", efforts=[], window=1000000,
+                                  plan="claude-code", workdir=workdir)
+        events = self.finish_turn(runner.start(tools.Caller(self.root, "user", "lab", True), self.sid, team, personal,
+                                               "chat", "Hello", None, route))
+        self.assertEqual(events[-1]["state"], "done", events[-1])
+        self.assertEqual(next(e["data"] for e in events if e["type"] == "part"), {"value": 7})
+        answer = [e for e in events if e["type"] == "assistant"][-1]
+        self.assertEqual((answer["provider"], answer["text"]), ("claude-code", "Plan connected."))
+        calls = [json.loads(line) for line in (tool_bin / "calls.jsonl").read_text().splitlines()]
+        self.assertEqual(len(calls), 2)
+        for call in calls:
+            argv = call["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], "claude-opus-5-5")
+            self.assertEqual(argv[argv.index("--effort") + 1], "ultracode")
+            self.assertEqual(argv[argv.index("--tools") + 1], "")
+            self.assertEqual(call["env"], [])
+            self.assertEqual(Path(call["cwd"]).resolve(), workdir.resolve())
+        self.assertIn("Hello", calls[0]["stdin"])
+        self.assertRegex(calls[1]["stdin"], r'"value":\s?7')
+        self.assertIsNone(self.inits[-1]["model"]["effort"])
+
+    def test_stopping_a_turn_closes_its_relay_route(self):
+        finish_text = threading.Event()
+        with completion_server(finish_text=finish_text) as (port, calls):
+            turn = self.start_turn("flock", port)
+            for _ in range(160):
+                if turn.partial["text"] or not turn.is_alive():
+                    break
+                turn.join(0.05)
+            token = turn.token
+            self.assertTrue(token)
+            turn.stop()
+            events = self.finish_turn(turn)
+        self.assertEqual(events[-1]["state"], "stopped")
+        self.assertNotIn(token, relay._routes)
 
 
 if __name__ == "__main__":

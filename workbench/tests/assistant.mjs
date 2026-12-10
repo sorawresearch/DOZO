@@ -166,15 +166,28 @@ try {
   assert.equal(await armBot.getAttribute("aria-checked"), "true");
   await antennaBot.click();
   await main.getByRole("button", {name:"Bottom left", exact:true}).click();
-  await main.getByRole("button", { name: "High", exact: true }).click();
   const fixtureKey = "test-" + randomUUID();
   await main.getByLabel("Anthropic key").fill(fixtureKey);
   await main.locator(".ras-provider", { has: page.getByLabel("Anthropic key") }).getByRole("button", { name: "Save key" }).click();
   await main.getByText("•••• " + fixtureKey.slice(-4)).waitFor();
+  // Claude Sonnet 4.6 lists Low, Medium, High and Max, with High as Anthropic's default, and a 1M-token window.
+  const chatEffort = main.getByLabel("Full-page conversations effort", { exact: true });
+  assert.equal(await chatEffort.getAttribute("value"), "");
+  await main.getByText("Context window 1,000,000 tokens").first().waitFor();
+  await chatEffort.click();
+  assert.equal(await page.getByRole("option", { name: "Extra high" }).count(), 0, "Sonnet 4.6 has no Extra high level");
+  await page.getByRole("option", { name: "Default · High" }).waitFor();
+  await page.getByRole("option", { name: "Max", exact: true }).click();
   await page.getByRole("region", { name: "Unsaved settings" }).getByRole("button", { name: "Save" }).click();
   await main.getByText("Settings saved.").waitFor();
   const saved = await (await page.request.get(origin + "/api/ra/settings")).json();
-  assert.equal(saved.personal.values.thinking, "high");
+  assert.equal(saved.personal.values.models.chat.effort, "max");
+  assert.equal("thinking" in saved.personal.values, false);
+  const sources = await (await page.request.get(origin + "/api/ra/sources")).json();
+  assert.equal(sources.plans["claude-code"].allowed, false, "plans are closed until the operator lists an account");
+  assert.equal(sources.local.length, saved.local_endpoints.length);
+  await main.locator(".ras-provider", { has: page.getByRole("switch", { name: "Use Claude Code" }) })
+    .getByText("The deployment operator has not opened Claude Code to your account.").waitFor();
   assert.equal(saved.personal.values.launcher.side, "left");
   assert.equal(saved.personal.values.launcher.mark, "antenna");
   await main.locator('.ra-head .ra-mark[data-figure="antenna"]').waitFor();

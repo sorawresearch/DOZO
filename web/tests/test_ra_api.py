@@ -45,7 +45,8 @@ class AssistantGatewayTest(unittest.TestCase):
             self.assertEqual(self.request("launcher", reader), (200, settings["personal"]))
             # GET requests use the account’s active workspace even with an unrelated write-intent header.
             self.assertEqual(self.request("launcher", reader, workspace="unassigned"), (200, settings["personal"]))
-        mine = {**settings["personal"]["values"], "thinking": "low"}
+        mine = json.loads(json.dumps(settings["personal"]["values"]))
+        mine["models"]["chat"]["effort"] = "low"
         self.assertEqual(self.request("models/refresh", reader, {"provider": "flock"})[0], 403)
         self.assertEqual(self.request("settings", reader, {"changes": {"account": {"values": mine, "revision": 0}}})[0], 200)
         self.assertEqual(self.request("settings", reader, {"changes": {"account": {"values": mine, "revision": 0}}})[0], 409)
@@ -82,7 +83,7 @@ class AssistantGatewayTest(unittest.TestCase):
             with patch("ra_api.runner.status", return_value={"ready": True}):
                 self.assertEqual(self.request(turns, reader, prompt)[0], 202)
             start.assert_called_once()
-            self.assertEqual(start.call_args.args[-1], key)
+            self.assertEqual((start.call_args.args[-1].provider, start.call_args.args[-1].key), ("flock", key))
         self.assertEqual(self.request("sessions/" + session["id"], curator)[0], 404)
         with patch("ra_api.runner.live") as live:
             for action in ("delete", "stop", "approvals"):

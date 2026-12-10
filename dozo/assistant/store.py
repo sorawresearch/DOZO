@@ -8,11 +8,16 @@ Conversations are not stored here. See ``conversations``. This module owns:
   ``body`` is a JSON object whose keys match the profile defaults exactly.
 * ``keys.json``, mode ``0600``. Shape ``{workspace: {provider: {key, hint, updated_at, updated_by, catalog}}}``.
   ``hint`` is the last four characters when the key is longer than eight.
-  ``catalog`` is ``{models: list[str], preselected: list[str], fetched_at, checked_at, error, request, failures}``.
+  ``catalog`` is ``{models: list[str], details: {id: dict}, preselected: list[str], fetched_at, checked_at, error,
+  request, failures}``. A local entry also records the ``endpoint`` it was saved for; it is sent nowhere else.
+
+Rows saved by earlier versions are upgraded when read (``upgrade``): missing providers, tools and limits come from the
+profile defaults, and the old personal ``thinking`` level becomes each place's saved ``effort``.
 
 ``profile`` is re-exported from ``config`` so existing callers can use ``store.profile()``.
 """
 from contextlib import closing, contextmanager
+import copy
 import json
 import logging
 import os
@@ -22,10 +27,11 @@ import sqlite3
 import threading
 import time
 
-from . import model_catalog
+from . import model_catalog, registry
 from .config import _bool, _choice, _int, home, profile, validate_text
 
-THINKING = ("off", "low", "medium", "high")
+# A plan model id, as the plan tools accept it.
+PLAN_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}")
 PERMISSIONS = ("allow", "ask", "off")
 _lock = threading.RLock()
 _catalog_requests = {}
@@ -63,25 +69,61 @@ def _db(root):
         yield db
 
 
-def _model(value, label):
-    """Validate one ``{provider, model}`` choice.
+def kind(provider):
+    """The registry kind of a provider id: ``"hosted"``, ``"local"`` or ``"plan"``.
 
     Args:
-        value (dict): Keys must be exactly ``provider`` and ``model``.
+        provider (str): A key of ``profile()["providers"]``.
+
+    Returns:
+        str: The entry's ``kind``.
+    """
+    return profile()["providers"][provider]["kind"]
+
+
+def hosted():
+    """The provider ids reached with a workspace key and a fetched model list.
+
+    Returns:
+        set[str]: Profile providers whose ``kind`` is ``"hosted"``.
+    """
+    return {p for p, spec in profile()["providers"].items() if spec["kind"] == "hosted"}
+
+
+def _model(value, label):
+    """Validate one model choice.
+
+    Args:
+        value (dict): ``provider`` and ``model``, and optionally ``effort`` (one of ``registry.EFFORTS``, or None
+            for the model's default) and ``endpoint`` (Local only: an approved server URL).
         label (str): Place name used in errors, ``"chat"`` or ``"window"``.
 
     Returns:
-        dict: ``{"provider": str, "model": str}``. Local model ids are limited
-        to 120 characters. Hosted ids use ``MODEL_ID_LIMIT`` (512).
+        dict: ``{"provider": str, "model": str, "effort"?: str, "endpoint"?: str}``. ``effort`` is kept only when
+        one was chosen; whether the model lists it is decided when a turn starts, so a saved level never fails.
+        Local model ids are limited to 120 characters, plan ids to the plan tools' form, hosted ids to
+        ``MODEL_ID_LIMIT`` (512).
 
     Raises:
-        ValueError: Extra keys, an unknown provider, or an illegal model id.
+        ValueError: Unknown keys or provider, an illegal model id, an unknown effort, or an endpoint on a provider
+        other than Local.
     """
-    if not isinstance(value, dict) or value.keys() != {"provider", "model"}:
+    if not isinstance(value, dict) or not {"provider", "model"} <= value.keys() <= {"provider", "model", "effort", "endpoint"}:
         raise ValueError(f"Choose a provider and a model for {label}.")
     provider = _choice(value["provider"], profile()["providers"], "provider")
-    limit = 120 if provider == "local" else model_catalog.MODEL_ID_LIMIT
-    return {"provider": provider, "model": validate_text(value["model"], limit, "model ID")}
+    family = kind(provider)
+    limit = 120 if family == "local" else 160 if family == "plan" else model_catalog.MODEL_ID_LIMIT
+    choice = {"provider": provider, "model": validate_text(value["model"], limit, "model ID")}
+    if family == "plan" and not PLAN_MODEL_ID.fullmatch(choice["model"]):
+        raise ValueError("Enter a valid model ID.")
+    effort = value.get("effort")
+    if effort is not None:
+        choice["effort"] = _choice(effort, registry.EFFORTS, "effort")
+    if "endpoint" in value:
+        if family != "local":
+            raise ValueError("Only a local model names a server.")
+        choice["endpoint"] = _base_url(value["endpoint"])
+    return choice
 
 
 def _base_url(value):
@@ -125,8 +167,7 @@ def validate(scope, body):
 
         Personal shape::
 
-            {"models": {"chat"|"window": {"provider": str, "model": str}},
-             "thinking": "off"|"low"|"medium"|"high",
+            {"models": {"chat"|"window": {"provider": str, "model": str, "effort"?: str, "endpoint"?: str}},
              "max_output_tokens": int,  # 256..64000
              "page_context": {flag: bool},
              "launcher": {"visible": bool, "side": "left"|"right",
@@ -153,12 +194,12 @@ def validate(scope, body):
             if not isinstance(item, dict):
                 raise ValueError("Invalid provider settings.")
             out[key] = {"enabled": _bool(item.get("enabled"), profile()["providers"][key]["label"])}
-            if key == "local":
+            if kind(key) == "local":
                 out[key]["base_url"] = _base_url(item.get("base_url", ""))
             elif "base_url" in item:
                 raise ValueError("Only the local provider accepts a workspace server URL.")
         enabled = s["enabled_models"]
-        if not isinstance(enabled, dict) or enabled.keys() - (providers.keys() - {"local"}):
+        if not isinstance(enabled, dict) or enabled.keys() - hosted():
             raise ValueError("Choose hosted providers for enabled models.")
         for models in enabled.values():
             if not isinstance(models, list) or any(not isinstance(m, str) or not 0 < len(m) <= model_catalog.MODEL_ID_LIMIT for m in models):
@@ -189,7 +230,6 @@ def validate(scope, body):
         raise ValueError("Choose a model for each place RA runs.")
     return {
         "models": {k: _model(v, k) for k, v in models.items()},
-        "thinking": _choice(s["thinking"], THINKING, "thinking level"),
         "max_output_tokens": _int(s["max_output_tokens"], 256, 64000, "Longest answer"),
         "page_context": {k: _bool(v, k) for k, v in page.items()},
         "launcher": {"visible": _bool(launcher["visible"], "Launcher"),
@@ -218,6 +258,46 @@ def _row(db, scope, workspace, account):
                       (scope, workspace, account if scope == "account" else "")).fetchone()
 
 
+def upgrade(scope, body):
+    """Bring a settings row saved by an earlier version to the current shape, without refusing anything.
+
+    Workspace rows gain the providers, tools and limits the profile added, with their defaults, and lose names the
+    profile no longer has. Personal rows lose the old global ``thinking`` level: it becomes each place's saved
+    ``effort`` (``"off"`` becomes ``"none"``) unless the place already names one. A turn later keeps that level only
+    where the model lists it, else the model's documented default applies.
+
+    Args:
+        scope (str): ``"workspace"`` or ``"account"``.
+        body (dict): A stored settings object. It is not modified.
+
+    Returns:
+        dict: A settings object whose top-level keys equal the profile defaults for the scope.
+
+    Example:
+        ``upgrade("account", {"thinking": "off", "models": {"chat": {"provider": "openai", "model": "gpt-6-sol"}},
+        ...})["models"]["chat"]`` is ``{"provider": "openai", "model": "gpt-6-sol", "effort": "none"}``.
+    """
+    defaults = profile()["workspace_defaults" if scope == "workspace" else "personal_defaults"]
+    if not isinstance(body, dict):
+        return copy.deepcopy(defaults)
+    body = copy.deepcopy(body)
+    if scope == "workspace":
+        for group in ("providers", "tools", "limits"):
+            saved = body.get(group)
+            if isinstance(saved, dict):
+                body[group] = {k: saved.get(k, copy.deepcopy(v)) for k, v in defaults[group].items()}
+        if isinstance(body.get("enabled_models"), dict):
+            body["enabled_models"] = {p: ids for p, ids in body["enabled_models"].items() if p in hosted()}
+    else:
+        thinking = body.pop("thinking", None)
+        models = body.get("models")
+        if isinstance(models, dict):
+            for choice in models.values():
+                if isinstance(choice, dict) and "effort" not in choice and thinking in registry.EFFORTS + ("off",):
+                    choice["effort"] = "none" if thinking == "off" else thinking
+    return {k: body.get(k, copy.deepcopy(v)) for k, v in defaults.items()}
+
+
 def _view(scope, row):
     """Turn a database row into the settings object the API returns for one scope.
 
@@ -228,10 +308,10 @@ def _view(scope, row):
     Returns:
         dict: ``{"values": dict, "revision": int, "updated_at": float|None, "updated_by": str|None}``.
         A missing row has ``revision`` 0 and null timestamps. ``values`` has
-        passed ``validate``, so new profile keys are filled from defaults.
+        passed ``upgrade`` and ``validate``, so new profile keys are filled from defaults.
     """
     defaults = profile()["workspace_defaults" if scope == "workspace" else "personal_defaults"]
-    values = validate(scope, json.loads(row[0]) if row else defaults)
+    values = validate(scope, upgrade(scope, json.loads(row[0])) if row else defaults)
     return {"values": values, "revision": row[1] if row else 0, "updated_at": row[2] if row else None,
             "updated_by": row[3] if row else None}
 
@@ -290,8 +370,8 @@ def save_batch(root, user, workspace, changes):
 
     Raises:
         ValueError: The batch shape is wrong, validation fails, the local URL
-        is not in ``worker.local_endpoints``, or a newly enabled model is not
-        in the catalog.
+        is not in ``worker.local_endpoints``, a newly enabled model is not
+        in the catalog, or a newly chosen plan is not open to ``user``.
         RuntimeError: ``revision`` is not the current integer revision.
     """
     if not isinstance(changes, dict) or not changes or changes.keys() - {"workspace", "account"}:
@@ -323,8 +403,12 @@ def save_batch(root, user, workspace, changes):
                 team = _view("workspace", _row(db, "workspace", workspace, user))["values"]
                 old_models = _view(scope, row)["values"]["models"]
                 for place, choice in values["models"].items():
-                    if choice != old_models[place]:
+                    # A changed effort alone keeps the model the member already had.
+                    if {**choice, "effort": None} != {**old_models[place], "effort": None}:
                         check_model(team, choice, catalogs)
+                        if kind(choice["provider"]) == "plan" and not plan_allowed(choice["provider"], user):
+                            raise ValueError(f"{profile()['providers'][choice['provider']]['label']} is not available "
+                                             "to your account. The deployment operator lists the accounts that may use it.")
             db.execute("""INSERT INTO settings VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(scope, workspace, account) DO UPDATE SET body=excluded.body, revision=excluded.revision,
                 updated_at=excluded.updated_at, updated_by=excluded.updated_by""",
@@ -347,6 +431,19 @@ def check_endpoint(url):
     """
     if url not in profile()["worker"]["local_endpoints"]:
         raise ValueError("Choose a local model endpoint allowed by the deployment profile.")
+
+
+def plan_allowed(engine, user):
+    """Whether the deployment operator lets one account use a subscription plan.
+
+    Args:
+        engine (str): ``"claude-code"`` or ``"codex"``.
+        user (str): Account id.
+
+    Returns:
+        bool: True when ``user`` is listed in ``worker.plans[engine].accounts``. An empty list lets nobody use it.
+    """
+    return user in profile()["worker"].get("plans", {}).get(engine, {}).get("accounts", [])
 
 
 def record_spend(root, user, workspace, usd):
@@ -412,7 +509,8 @@ def _read_keys(root):
     Returns:
         dict: ``{workspace: {provider: entry}}``. An absent file returns ``{}``.
         An entry is ``{"key": str, "hint": str|None, "updated_at": float,
-        "updated_by": str, "catalog": dict}``.
+        "updated_by": str, "catalog": dict}``; a local entry may add
+        ``"endpoint": str``.
     """
     path = _keys_path(root)
     return json.loads(path.read_text()) if path.is_file() else {}
@@ -426,18 +524,22 @@ def key_status(root, workspace):
         workspace (str): Workspace id.
 
     Returns:
-        dict: One entry per profile provider id::
+        dict: One entry per profile provider id that takes a key (plans do not)::
 
             {provider: {"set": bool, "hint": str|None,
                         "updated_at": float|None, "updated_by": str|None}}
 
         ``hint`` is the last four characters, and only when the stored key is
-        longer than eight characters. Otherwise ``hint`` is ``None``.
+        longer than eight characters. Otherwise ``hint`` is ``None``. The local
+        entry adds ``"endpoint": str|None``, the server the key is sent to.
     """
     stored = _read_keys(root).get(workspace, {})
-    return {p: {"set": p in stored, "hint": stored[p]["hint"] if p in stored and len(stored[p]["key"]) > 8 else None,
-                "updated_at": stored.get(p, {}).get("updated_at"), "updated_by": stored.get(p, {}).get("updated_by")}
-            for p in profile()["providers"]}
+    status = {p: {"set": p in stored, "hint": stored[p]["hint"] if p in stored and len(stored[p]["key"]) > 8 else None,
+                  "updated_at": stored.get(p, {}).get("updated_at"), "updated_by": stored.get(p, {}).get("updated_by")}
+              for p, spec in profile()["providers"].items() if spec["kind"] != "plan"}
+    if "local" in status:
+        status["local"]["endpoint"] = stored.get("local", {}).get("endpoint")
+    return status
 
 
 def provider_catalogs(root, workspace):
@@ -448,18 +550,21 @@ def provider_catalogs(root, workspace):
         workspace (str): Workspace id.
 
     Returns:
-        dict: ``{provider: {"label": str, "api": str, "base_url"?: str,
-        "models": list[str], "preselected": list[str], "fetched_at": float|None,
+        dict: ``{provider: {"label": str, "api": str, "kind": str, "base_url"?: str,
+        "models": list[str], "details": {id: dict}, "preselected": list[str], "fetched_at": float|None,
         "checked_at": float|None, "error": str|None}}``. Local ``models`` come
-        from the profile. Hosted ``models`` come from the last successful fetch.
+        from the profile and plan models from ``GET /api/ra/sources``. Hosted
+        ``models`` and ``details`` (the options the provider's list states, see
+        ``model_catalog.fetch``) come from the last successful fetch.
     """
     records = _read_keys(root).get(workspace, {})
     result = {}
     for provider, spec in profile()["providers"].items():
-        catalog = records.get(provider, {}).get("catalog", {})
-        result[provider] = {"label": spec["label"], "api": spec["api"],
+        catalog = records.get(provider, {}).get("catalog", {}) if spec["kind"] == "hosted" else {}
+        result[provider] = {"label": spec["label"], "api": spec["api"], "kind": spec["kind"],
                             **({"base_url": spec["base_url"]} if "base_url" in spec else {}),
-                            "models": spec["models"] if provider == "local" else catalog.get("models", []),
+                            "models": spec.get("models", []) if spec["kind"] == "local" else catalog.get("models", []),
+                            "details": catalog.get("details", {}),
                             "preselected": catalog.get("preselected", []), "fetched_at": catalog.get("fetched_at"),
                             "checked_at": catalog.get("checked_at"), "error": catalog.get("error")}
     return result
@@ -470,21 +575,25 @@ def check_model(team, choice, catalogs):
 
     Args:
         team (dict): Validated workspace settings (``values``, not the view).
-        choice (dict): ``{"provider": str, "model": str}``.
+        choice (dict): A validated choice, ``{"provider", "model", "effort"?, "endpoint"?}``.
         catalogs (dict): Return value of ``provider_catalogs``.
 
     Returns:
         None.
 
     Raises:
-        ValueError: The provider is disabled, or a hosted model is missing
-        from the fetched list or from ``enabled_models``. Local models skip
-        the catalog membership check.
+        ValueError: The provider is disabled, a hosted model is missing
+        from the fetched list or from ``enabled_models``, or a local choice
+        names a server outside ``worker.local_endpoints``. Local and plan
+        models skip the catalog membership check: their servers and tools
+        answer for their own lists.
     """
     provider, model = choice["provider"], choice["model"]
     if not team["providers"][provider]["enabled"]:
         raise ValueError("This provider is turned off in the workspace. Choose another provider in Settings.")
-    if provider != "local":
+    if "endpoint" in choice:
+        check_endpoint(choice["endpoint"])
+    if kind(provider) == "hosted":
         catalog = catalogs[provider]
         enabled = team["enabled_models"].get(provider, catalog["preselected"])
         if model not in catalog["models"] or model not in enabled:
@@ -510,32 +619,46 @@ def _write_keys(root, stored):
     os.replace(temp, path)
 
 
-def set_key(root, user, workspace, provider, key):
+def set_key(root, user, workspace, provider, key, endpoint=None):
     """Set or clear one workspace provider key.
 
     A changed key drops the previous catalog. The same key keeps ``catalog``.
-    ``None`` deletes the provider entry.
+    ``None`` deletes the provider entry. A local key is bound to one approved
+    server and is never sent to another.
 
     Args:
         root: Research data root.
         user (str): Account id stored as ``updated_by``.
         workspace (str): Workspace id.
-        provider (str): Provider id present in the profile, including ``local``.
+        provider (str): Hosted provider id or ``local``. Plans take no key.
         key (str | None): Secret, at most 400 characters, with no whitespace.
             ``None`` clears it.
+        endpoint (str | None): Local only: the server in
+            ``worker.local_endpoints`` the key belongs to. Omitted, it is the
+            workspace's Local server.
 
     Returns:
         dict: ``key_status`` for the workspace after the write.
 
     Raises:
-        ValueError: Unknown provider, or a key that fails ``validate_text``
-        or contains whitespace.
+        ValueError: Unknown provider, a plan, a key that fails ``validate_text``
+        or contains whitespace, or an endpoint that is not approved or not for Local.
     """
     _choice(provider, profile()["providers"], "provider")
+    if kind(provider) == "plan":
+        raise ValueError("A plan signs in on the Simulation Computer and takes no key.")
+    if endpoint is not None and kind(provider) != "local":
+        raise ValueError("Only a local model names a server.")
     if key is not None:
         key = validate_text(key, 400, "key")
         if re.search(r"\s", key):
             raise ValueError("A key has no spaces or line breaks.")
+        if kind(provider) == "local":
+            if endpoint is None:
+                with _db(root) as db:
+                    endpoint = _view("workspace", _row(db, "workspace", workspace, ""))["values"]["providers"][provider]["base_url"]
+            endpoint = _base_url(endpoint)
+            check_endpoint(endpoint)
     with _lock:
         stored = _read_keys(root)
         team = stored.setdefault(workspace, {})
@@ -543,8 +666,9 @@ def set_key(root, user, workspace, provider, key):
             team.pop(provider, None)
         else:
             old = team.get(provider, {})
-            team[provider] = {**(old if old.get("key") == key else {"catalog": {}}), "key": key,
-                              "hint": key[-4:] if len(key) > 8 else None, "updated_at": time.time(), "updated_by": user}
+            team[provider] = {**(old if old.get("key") == key and old.get("endpoint") == endpoint else {"catalog": {}}),
+                              "key": key, "hint": key[-4:] if len(key) > 8 else None, "updated_at": time.time(),
+                              "updated_by": user, **({"endpoint": endpoint} if endpoint else {})}
         _write_keys(root, stored)
     return key_status(root, workspace)
 
@@ -611,14 +735,14 @@ def refresh_catalog(root, workspace, provider, *, expected_key=None, scheduled=F
 
     Returns:
         None. On success ``catalog["models"]`` becomes ``list[str]`` from
-        ``model_catalog.fetch``. On failure ``catalog["error"]`` is the
+        ``model_catalog.fetch`` and ``catalog["details"]`` the options it stated. On failure ``catalog["error"]`` is the
         ``CatalogError`` text and ``failures`` increments, capped at 17.
 
     Raises:
         ValueError: Manual refresh with no saved key, or an unknown provider.
         RuntimeError: A joined in-flight request is still running after 30 seconds.
     """
-    _choice(provider, profile()["providers"].keys() - {"local"}, "hosted provider")
+    _choice(provider, hosted(), "hosted provider")
     with _lock:
         stored = _read_keys(root)
         entry = stored.get(workspace, {}).get(provider)
@@ -645,7 +769,8 @@ def refresh_catalog(root, workspace, provider, *, expected_key=None, scheduled=F
         return
     try:
         try:
-            models = model_catalog.fetch(provider, key, profile())
+            details = {}
+            models = model_catalog.fetch(provider, key, profile(), details)
             error = None
         except model_catalog.CatalogError as exc:
             error = str(exc)
@@ -667,7 +792,7 @@ def refresh_catalog(root, workspace, provider, *, expected_key=None, scheduled=F
                 if "preselected" not in catalog:
                     choices = profile()["personal_defaults"]["models"].values()
                     catalog["preselected"] = sorted({c["model"] for c in choices if c["provider"] == provider} & set(models))
-                catalog.update(models=models, fetched_at=catalog["checked_at"])
+                catalog.update(models=models, details=details, fetched_at=catalog["checked_at"])
             _write_keys(root, stored)
     finally:
         with _lock:
@@ -685,11 +810,11 @@ def refresh_due_catalogs(root, stop):
     Returns:
         None.
     """
-    hosted = profile()["providers"].keys() - {"local"}
+    keyed = hosted()
     with _lock:
         pending = [(workspace, provider) for workspace, records in _read_keys(root).items()
                    for provider, entry in records.items()
-                   if provider in hosted and entry.get("key") and _catalog_due(entry["catalog"])]
+                   if provider in keyed and entry.get("key") and _catalog_due(entry["catalog"])]
     for workspace, provider in pending:
         if stop.is_set():
             return
@@ -733,43 +858,22 @@ def start_catalog_maintenance(root):
     return stop
 
 
-def turn_key(root, user, workspace, place, *, scripted=False):
-    """Resolve the model, settings, and API key for one new turn.
+def local_key(root, workspace, endpoint, default_endpoint):
+    """The workspace's local key, only when it was saved for ``endpoint``.
 
     Args:
         root: Research data root.
-        user (str): Account id.
         workspace (str): Workspace id.
-        place (str): ``"chat"`` or ``"window"``. Selects
-            ``personal.models[place]``, which is ``{"provider", "model"}``.
-        scripted (bool): When true, a missing hosted key and a model that is
-            not in the catalog are allowed. The faux worker uses this. The
-            provider must still be enabled. Local endpoints are still checked.
+        endpoint (str): The server a request goes to.
+        default_endpoint (str): The workspace's Local server. A key saved before keys named their server belongs to it.
 
     Returns:
-        tuple[dict, dict, str | None]: ``(workspace_values, personal_values, key)``.
-        ``key`` is ``None`` for a local provider or a scripted turn with no key.
-        The key itself is not logged; the caller sends it only on the worker stdin.
-
-    Raises:
-        ValueError: The provider is off, the local URL is not allowed, a real
-        turn has no key, or the model is not enabled.
+        str | None: The key, or None when none is saved or it belongs to another server.
     """
-    with _lock:
-        current = settings(root, user, workspace)
-        team, personal = current["workspace"]["values"], current["personal"]["values"]
-        model = personal["models"][place]
-        provider = model["provider"]
-        key = provider_key(root, workspace, provider)
-        if not team["providers"][provider]["enabled"]:
-            raise ValueError("This provider is turned off in the workspace.")
-        if provider == "local":
-            check_endpoint(team["providers"][provider]["base_url"])
-        elif not scripted:
-            if not key:
-                raise ValueError(f"No {profile()['providers'][provider]['label']} key is set for this workspace. An editor adds it in Settings.")
-            check_model(team, model, provider_catalogs(root, workspace))
-        return team, personal, key
+    entry = _read_keys(root).get(workspace, {}).get("local")
+    if not entry or entry.get("endpoint", default_endpoint) != endpoint:
+        return None
+    return entry["key"]
 
 
 def provider_key(root, workspace, provider):

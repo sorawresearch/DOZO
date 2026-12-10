@@ -2,8 +2,9 @@
 
 The profile file is ``configs/assistant/assistant.json``. Its top-level object has
 ``schema_version`` (int, must be 1), ``providers``, ``workspace_defaults``,
-``personal_defaults``, and ``worker``. Callers must not cache the return value
-across a process restart; ``profile`` is cached for the life of the process.
+``personal_defaults``, and ``worker``. Provider entries carry the registry fields
+``registry.check`` validates. Callers must not cache the return value across a process
+restart; ``profile`` is cached for the life of the process.
 """
 from functools import lru_cache
 import json
@@ -36,6 +37,8 @@ def profile():
     data = json.loads((CONFIG_DIR / "assistant/assistant.json").read_text())
     if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] != 1:
         raise ValueError("Unsupported assistant profile schema_version (expected 1).")
+    from . import registry
+    registry.check(data)
     return data
 
 

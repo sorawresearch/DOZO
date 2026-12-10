@@ -1,13 +1,13 @@
 // The conversation used by both the full page and the window: transcript, composer, approvals.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Banner, Icon } from "../ui";
-import { ra, usageTotals, useConversation, type PageContext, type RAEvent, type Settings } from "./raApi";
+import { EFFORT_LABELS, ra, usageTotals, useConversation, type PageContext, type RAEvent, type Settings } from "./raApi";
 import { Transcript } from "./render";
 
 type ModelSettings = Pick<Settings, "personal">;
 export const modelLabel = (settings: ModelSettings | null, place: "chat" | "window") => {
   const m = settings?.personal.values.models[place];
-  return m ? m.model : "";
+  return m ? m.model + (m.effort ? " · effort " + (EFFORT_LABELS[m.effort] ?? m.effort).toLowerCase() : "") : "";
 };
 
 export function Composer({ busy, running, onSend, onStop, placeholder, autoFocus, extra }: {
@@ -95,7 +95,7 @@ export function Conversation({ id, place, settings, context, onCreated, onChange
     {(error || convo.error) && <Banner tone="warn" action={convo.error ? <button className="btn sm" onClick={convo.refresh}>Retry</button> : undefined}>{convo.error && convo.session ? "Showing the last verified conversation. " : ""}{error || convo.error}</Banner>}
     <Composer busy={busy || locked} running={convo.state === "running"} onSend={t => void send(t)} onStop={() => id && void ra.stop(id)} autoFocus={autoFocus ?? !compact}
       placeholder={compact ? "Ask about this page…" : "Ask, or give a task. Enter sends."}
-      extra={<span className="ra-composer-meta">{modelLabel(settings, place)}{settings ? " · thinking " + settings.personal.values.thinking : ""}</span>} />
+      extra={<span className="ra-composer-meta">{modelLabel(settings, place)}</span>} />
   </div>;
 }
 

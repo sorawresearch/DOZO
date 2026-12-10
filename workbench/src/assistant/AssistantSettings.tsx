@@ -1,13 +1,14 @@
 // Research assistant settings. Personal settings belong to you in this workspace; providers, tools,
 // limits and instructions belong to the workspace and are changed by its editors. Both save with a
 // revision, so a change made elsewhere is never overwritten. Design: design/prototype/RASettings.dc.html.
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { RAMark } from "./RAMark";
 import { unavailableRead } from "../access/api";
 import { Select } from "../ui/Select";
 import { Banner, Icon, Segmented, type IconName } from "../ui";
 import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
-import { ra, type PersonalValues, type Permission, type Settings, type WorkspaceValues } from "./raApi";
+import { ra, type ModelChoice, type ModelOptions, type PersonalValues, type Permission, type Settings, type Sources,
+  type WorkspaceValues } from "./raApi";
 
 type State = { data: Settings | null; error: string; reload: () => Promise<Settings | undefined>; set: (s: Settings) => void };
 const outside = () => false;
@@ -48,6 +49,24 @@ function HostedModels({ info, selected, editor, busy, onChange, onRefresh }: {
   </div>;
 }
 
+const APPS: Record<string, { app: string; login: string }> = {
+  "claude-code": { app: "Claude Code", login: "claude auth login" }, codex: { app: "Codex", login: "codex login" } };
+const SIGN_IN: Record<string, string> = { claude: "Signed in with a Claude plan", chatgpt: "Signed in with ChatGPT",
+  "api-key": "Signed in with an API key" };
+
+// What the Simulation Computer reports about a plan, in one sentence for its provider card.
+function PlanStatus({ engine, allowed, sources }: { engine: string; allowed: boolean; sources: Sources | null | undefined }) {
+  const app = APPS[engine]?.app ?? engine;
+  if (!allowed) return <small className="ras-provider-note">The deployment operator has not opened {app} to your account.</small>;
+  const plan = sources?.plans[engine];
+  if (sources === undefined) return <small className="ras-provider-note" role="status">Checking the Simulation Computer…</small>;
+  if (!plan) return <small className="ras-provider-note">Plan status is unavailable. Check again shortly.</small>;
+  if (!plan.installed) return <small className="ras-provider-note">{app} isn't installed on the Simulation Computer.</small>;
+  if (plan.sign_in === "signed-out" || plan.sign_in === null)
+    return <small className="ras-provider-note">{plan.version ?? app} · Not signed in. Sign in on the Simulation Computer with <code>{APPS[engine]?.login}</code>.</small>;
+  return <small className="ras-provider-note">{plan.version ?? app} · {SIGN_IN[plan.sign_in]}{plan.error ? " · " + plan.error : ""}</small>;
+}
+
 export default function AssistantSettings({ state }: { state: State }) {
   const { data, error, reload, set } = state;
   const [base, setBase] = useState<Settings | null>(null);
@@ -58,6 +77,24 @@ export default function AssistantSettings({ state }: { state: State }) {
   const [message, setMessage] = useState<{ tone: "danger" | "success"; text: string } | null>(null);
   const [editingLocal, setEditingLocal] = useState<Partial<Record<"chat" | "window", boolean>>>({});
   const [keyDraft, setKeyDraft] = useState<Record<string, string>>({});
+  // Plan status and local servers for this account and workspace: undefined until the first answer, null when no
+  // read has succeeded. A later check keeps the last answer on screen; a late answer from an earlier session is dropped.
+  const [sources, setSources] = useState<Sources | null | undefined>(undefined);
+  const [checking, setChecking] = useState(false);
+  const sourcesRequest = useRef(0);
+  const loadSources = useCallback(() => {
+    const request = ++sourcesRequest.current;
+    setChecking(true);
+    ra.sources().then(next => { if (request === sourcesRequest.current) setSources(next); },
+      () => { if (request === sourcesRequest.current) setSources(last => last ?? null); })
+      .finally(() => { if (request === sourcesRequest.current) setChecking(false); });
+  }, []);
+  useEffect(() => {
+    loadSources();
+    const changed = () => { sourcesRequest.current++; setSources(undefined); loadSources(); };
+    window.addEventListener("dozo:session-changed", changed);
+    return () => { sourcesRequest.current++; window.removeEventListener("dozo:session-changed", changed); };
+  }, [loadSources]);
   const teamDirty = !!base && !!team && JSON.stringify(team) !== JSON.stringify(base.workspace.values);
   const mineDirty = !!base && !!mine && JSON.stringify(mine) !== JSON.stringify(base.personal.values);
   useEffect(() => {
@@ -81,7 +118,7 @@ export default function AssistantSettings({ state }: { state: State }) {
   const changes = (teamDirty ? Object.keys(team).filter(k => JSON.stringify(team[k as keyof WorkspaceValues]) !== JSON.stringify(data.workspace.values[k as keyof WorkspaceValues])) : [])
     .concat(mineDirty ? Object.keys(mine).filter(k => JSON.stringify(mine[k as keyof PersonalValues]) !== JSON.stringify(data.personal.values[k as keyof PersonalValues])) : []);
   const words: Record<string, string> = { providers: "Providers", tools: "Tools", limits: "Limits", instructions: "Instructions", models: "Models", enabled_models: "Workspace models",
-    thinking: "Thinking", max_output_tokens: "Longest answer", page_context: "Page context", launcher: "Launcher", retention_days: "Keep conversations" };
+    max_output_tokens: "Longest answer", page_context: "Page context", launcher: "Launcher", retention_days: "Keep conversations" };
 
   async function save() {
     if (error) return;
@@ -100,8 +137,13 @@ export default function AssistantSettings({ state }: { state: State }) {
   }
   async function key(provider: string, value: string | null) {
     if (error) return;
-    setSaving(true); setMessage(null); setDiscovering(value && provider !== "local" ? provider : null);
-    try { set(await ra.setKey(provider, value)); setKeyDraft(d => ({ ...d, [provider]: "" })); }
+    const local = data!.providers[provider].kind === "local";
+    setSaving(true); setMessage(null); setDiscovering(value && !local ? provider : null);
+    try {
+      set(await ra.setKey(provider, value, local && value ? team!.providers[provider].base_url : undefined));
+      setKeyDraft(d => ({ ...d, [provider]: "" }));
+      if (local) loadSources();
+    }
     catch (cause) { if (unavailableRead(cause)) void reload(); setMessage({ tone: "danger", text: cause instanceof Error ? cause.message : "The key could not be saved." }); }
     finally { setSaving(false); setDiscovering(null); }
   }
@@ -113,40 +155,89 @@ export default function AssistantSettings({ state }: { state: State }) {
     finally { setSaving(false); setDiscovering(null); }
   }
   function discard() { setEditingLocal({}); setBase(data); setTeam(data!.workspace.values); setMine(data!.personal.values); setMessage(null); }
+  const kind = (provider: string) => data.providers[provider]?.kind ?? "hosted";
+  const planModels = (provider: string) => sources?.plans[provider]?.models.length ? sources.plans[provider].models
+    : (data.registry.providers[provider]?.known ?? []).map(m => ({ ...m, default: false }));
   const available = (provider: string) => {
     const info = data.providers[provider];
-    if (provider === "local") return info.models;
+    if (info.kind === "local") return info.models;
+    if (info.kind === "plan") return data.plans[provider]?.allowed ? planModels(provider).map(m => m.id) : [];
     const selected = team.enabled_models[provider] ?? info.preselected;
     return info.models.filter(id => selected.includes(id));
   };
-  const enabled = Object.entries(data.providers).filter(([p]) => team.providers[p]?.enabled && (p === "local" || available(p).length));
-  const model = (place: "chat" | "window", label: string, note: string) => {
+  const enabled = Object.entries(data.providers).filter(([p]) => team.providers[p]?.enabled && (kind(p) === "local" || available(p).length));
+  // The official options of a model, as the server resolves them: the provider's live list, else the registry.
+  const options = (choice: ModelChoice): ModelOptions => {
+    const known = data.registry.providers[choice.provider]?.known.find(m => m.id === choice.model || m.aliases?.includes(choice.model));
+    let live: Partial<ModelOptions> | undefined = data.providers[choice.provider]?.details[choice.model];
+    if (kind(choice.provider) === "local") {
+      const endpoint = choice.endpoint ?? team.providers[choice.provider]?.base_url;
+      live = sources?.local.find(server => server.endpoint === endpoint)?.models.find(m => m.id === choice.model);
+    } else if (kind(choice.provider) === "plan") live = sources?.plans[choice.provider]?.models.find(m => m.id === choice.model);
+    const efforts = live?.efforts ?? known?.efforts ?? [];
+    const fallback = live && "effort_default" in live ? live.effort_default : known?.effort_default;
+    return { window: live?.window ?? known?.window ?? null, efforts, effort_default: fallback && efforts.includes(fallback) ? fallback : null,
+      note: known?.note ?? null };
+  };
+  const label = (effort: string) => data.registry.efforts.find(e => e.id === effort)?.label ?? effort;
+  const model = (place: "chat" | "window", title: string, note: string) => {
     const choice = mine.models[place];
     const ids = available(choice.provider);
-    const local = choice.provider === "local";
+    const local = kind(choice.provider) === "local";
     const providerAvailable = enabled.some(([p]) => p === choice.provider);
-    const chooseModel = (provider: string, id: string) =>
-      setMine({ ...mine, models: { ...mine.models, [place]: { provider, model: id } } });
-    return <Row label={label} note={note}>
-      <Select className="input" aria-label={label + " provider"} value={providerAvailable ? choice.provider : ""}
+    const chooseModel = (provider: string, id: string, extra: Partial<ModelChoice> = {}) =>
+      setMine({ ...mine, models: { ...mine.models, [place]: { provider, model: id, ...extra } } });
+    const opts = options(choice);
+    const defaultServer = team.providers.local?.base_url;
+    const server = local ? sources?.local.find(entry => entry.endpoint === (choice.endpoint ?? defaultServer)) : undefined;
+    const names = kind(choice.provider) === "plan" ? Object.fromEntries(planModels(choice.provider).map(m => [m.id, m.name])) : {};
+    return <Row label={title} note={note}>
+      <Select className="input" aria-label={title + " provider"} value={providerAvailable ? choice.provider : ""}
         onValueChange={provider => {
           const id = available(provider)[0] ?? "";
-          setEditingLocal({ ...editingLocal, [place]: provider === "local" && !id });
+          setEditingLocal({ ...editingLocal, [place]: kind(provider) === "local" && !id });
           chooseModel(provider, id);
         }}>
         {!providerAvailable && <option value="" disabled>Choose an enabled provider</option>}
         {enabled.map(([p, info]) => <option key={p} value={p}>{info.label}</option>)}
       </Select>
       {local && providerAvailable ? <>
-        {editingLocal[place] ? <input className="input mono" aria-label={label + " local model ID"} maxLength={120} value={choice.model}
-          onChange={e => chooseModel("local", e.target.value)} autoFocus /> : <code className="ras-local-id">{choice.model}</code>}
-        <button className="btn sm" type="button" aria-label={(editingLocal[place] ? "Finish editing " : "Edit ") + label + " local model ID"}
+        <Select className="input mono" aria-label={title + " local server"} value={choice.endpoint ?? defaultServer ?? ""}
+          onValueChange={endpoint => chooseModel("local", choice.model, endpoint === defaultServer ? {} : { endpoint })}>
+          {data.local_endpoints.map(endpoint => <option key={endpoint} value={endpoint}>{endpoint}</option>)}
+        </Select>
+        {!!server?.models.length && <Select className="input mono" aria-label={title + " local model"}
+          value={server.models.some(m => m.id === choice.model) ? choice.model : ""}
+          onValueChange={id => { setEditingLocal({ ...editingLocal, [place]: false }); chooseModel("local", id, choice.endpoint ? { endpoint: choice.endpoint } : {}); }}>
+          {!server.models.some(m => m.id === choice.model) && <option value="" disabled>Choose a served model</option>}
+          {server.models.map(m => <option key={m.id} value={m.id}>{m.id}</option>)}
+        </Select>}
+        {editingLocal[place] ? <input className="input mono" aria-label={title + " local model ID"} maxLength={120} value={choice.model}
+          onChange={e => chooseModel("local", e.target.value, choice.endpoint ? { endpoint: choice.endpoint } : {})} autoFocus />
+          : <code className="ras-local-id">{choice.model}</code>}
+        <button className="btn sm" type="button" aria-label={(editingLocal[place] ? "Finish editing " : "Edit ") + title + " local model ID"}
           onClick={() => setEditingLocal({ ...editingLocal, [place]: !editingLocal[place] })}><Icon name={editingLocal[place] ? "check" : "edit"} size={14} /></button>
-      </> : <Select className="input mono" aria-label={label + " model"} value={providerAvailable && ids.includes(choice.model) ? choice.model : ""}
+      </> : <Select className="input mono" aria-label={title + " model"} value={providerAvailable && ids.includes(choice.model) ? choice.model : ""}
         disabled={!providerAvailable || !ids.length} onValueChange={id => chooseModel(choice.provider, id)}>
         {(!providerAvailable || !ids.includes(choice.model)) && <option value="" disabled>Choose an enabled model</option>}
-        {providerAvailable && ids.map(id => <option key={id} value={id}>{id}</option>)}
+        {providerAvailable && ids.map(id => <option key={id} value={id}>{names[id] && names[id] !== id ? `${names[id]} · ${id}` : id}</option>)}
       </Select>}
+      {providerAvailable && <div className="ras-model-facts">
+        {opts.efforts.length ? <Select className="input" aria-label={title + " effort"}
+          value={choice.effort && opts.efforts.includes(choice.effort) ? choice.effort : ""}
+          onValueChange={effort => {
+            const { effort: _previous, ...rest } = choice;
+            setMine({ ...mine, models: { ...mine.models, [place]: effort ? { ...rest, effort } : rest } });
+          }}>
+          <option value="">{opts.effort_default ? "Default · " + label(opts.effort_default) : "Provider default"}</option>
+          {opts.efforts.map(effort => <option key={effort} value={effort}>{label(effort)}</option>)}
+        </Select> : <small className="ras-provider-note">No effort setting is documented for this model.</small>}
+        <small className="ras-provider-note">{opts.window ? `Context window ${opts.window.toLocaleString()} tokens` : "Context window unknown"}
+          {local && server && !server.running ? " · Server not reachable" : ""}</small>
+        {choice.effort && !opts.efforts.includes(choice.effort) && <small className="ras-provider-note">
+          {label(choice.effort)} isn't listed for this model, so the default applies.</small>}
+        {opts.note && <small className="ras-provider-note">{opts.note}</small>}
+      </div>}
     </Row>;
   };
 
@@ -162,39 +253,51 @@ export default function AssistantSettings({ state }: { state: State }) {
     <fieldset className="ras-body" disabled={!!error} style={{border:0, margin:0, padding:0, minWidth:0}}>
       {message && <Banner tone={message.tone}>{message.text}{message.tone === "danger" && <button type="button" className="btn sm" onClick={reloadDraft}>Reload settings</button>}</Banner>}
 
-      <Section id="providers" icon="key" title="Providers" scope="workspace" note="Keys are kept only on the Simulation Computer and never sent back to a browser.">
+      <Section id="providers" icon="key" title="Providers" scope="workspace" note="API keys, a Claude or ChatGPT plan, or a model server on the Simulation Computer. Keys stay on the Simulation Computer and are never sent back to a browser.">
         <div className="ras-providers">{Object.entries(data.providers).map(([p, info]) => {
-          const k = data.keys[p], local = p === "local", on = team.providers[p].enabled;
+          const k = data.keys[p], local = info.kind === "local", plan = info.kind === "plan", on = team.providers[p].enabled;
+          const keyEndpoint = local && k?.set ? k.endpoint ?? team.providers[p].base_url : null;
           return <div key={p} className={"ras-provider" + (on ? " on" : "")}>
             <header><span className={"ras-logo " + p}>{info.label[0]}</span><div><b>{info.label}</b><small>{info.api}</small></div>
               <Switch on={on} label={"Use " + info.label} disabled={!editor} onChange={v => setTeam({ ...team, providers: { ...team.providers, [p]: { ...team.providers[p], enabled: v } } })} /></header>
             {info.base_url && <small className="ras-provider-note">API endpoint · <code>{info.base_url}</code></small>}
+            {plan && <>
+              <PlanStatus engine={p} allowed={!!data.plans[p]?.allowed} sources={sources} />
+              <small className="ras-provider-note">Runs the {APPS[p]?.app ?? info.label} signed in on the Simulation Computer, under that account's plan and terms. RA does not price plan usage.</small>
+            </>}
             {local ? <label className="ras-field">Server URL<Select className="input mono" aria-label="Local provider endpoint" disabled={!editor} value={team.providers.local.base_url ?? ""}
               onValueChange={base_url => setTeam({ ...team, providers: { ...team.providers, local: { ...team.providers.local, base_url } } })}>
               {data.local_endpoints.map(endpoint => <option key={endpoint} value={endpoint}>{endpoint}</option>)}</Select></label> : null}
-            <div className="ras-key">
-              <span className={"mono" + (k.set ? "" : " faint")}><Icon name="key" size={14} />{k.set ? "••••" + (k.hint ? " " + k.hint : "") : local ? "No key (optional)" : "No key"}</span>
+            {local && <ul className="ras-servers" aria-label="Approved local servers">
+              {data.local_endpoints.map(endpoint => {
+                const found = sources?.local.find(entry => entry.endpoint === endpoint);
+                const kindName = found?.kind === "ollama" ? "Ollama" : found?.kind === "lmstudio" ? "LM Studio" : "OpenAI-compatible";
+                return <li key={endpoint}><code>{endpoint}</code> <small>{sources === undefined ? "Checking…" : !found ? "Unavailable"
+                  : found.running ? `${kindName} · ${found.models.length} ${found.models.length === 1 ? "model" : "models"}` : found.error ?? "Not reachable."}</small></li>;
+              })}
+              <li><button type="button" className="btn sm" onClick={loadSources} disabled={checking}>{checking ? "Checking…" : "Check again"}</button></li>
+            </ul>}
+            {!plan && <div className="ras-key">
+              <span className={"mono" + (k?.set ? "" : " faint")}><Icon name="key" size={14} />{k?.set ? "••••" + (k.hint ? " " + k.hint : "") : local ? "No key (optional)" : "No key"}</span>
               {editor && <>
-                <input className="input mono" type="password" autoComplete="off" aria-label={info.label + " key"} placeholder={k.set ? "Replace key" : "Paste key"}
+                <input className="input mono" type="password" autoComplete="off" aria-label={info.label + " key"} placeholder={k?.set ? "Replace key" : "Paste key"}
                   value={keyDraft[p] ?? ""} onChange={e => setKeyDraft({ ...keyDraft, [p]: e.target.value })} />
-                <button type="button" className="btn sm" disabled={saving || !(keyDraft[p] ?? "").trim()} onClick={() => void key(p, keyDraft[p].trim())}>{k.set ? "Replace" : "Save key"}</button>
-                {k.set && <button type="button" className="btn sm" disabled={saving} onClick={() => void key(p, null)}>Remove</button>}
+                <button type="button" className="btn sm" disabled={saving || !(keyDraft[p] ?? "").trim()} onClick={() => void key(p, keyDraft[p].trim())}>{k?.set ? "Replace" : "Save key"}</button>
+                {k?.set && <button type="button" className="btn sm" disabled={saving} onClick={() => void key(p, null)}>Remove</button>}
               </>}
-            </div>
+            </div>}
+            {keyEndpoint && <small className="ras-provider-note">The key is sent only to <code>{keyEndpoint}</code>.</small>}
             {discovering === p && <small role="status">Fetching models…</small>}
-            <small className="ras-provider-note">{k.set ? `Set by ${k.updated_by} · ${new Date((k.updated_at ?? 0) * 1000).toLocaleDateString()}` : on && !local ? "Needs a key before RA can use it" : ""}</small>
-            {!local && k.set && <HostedModels info={info} editor={editor} busy={saving} selected={available(p)} onRefresh={() => void refresh(p)}
+            {!plan && <small className="ras-provider-note">{k?.set ? `Set by ${k.updated_by} · ${new Date((k.updated_at ?? 0) * 1000).toLocaleDateString()}` : on && !local ? "Needs a key before RA can use it" : ""}</small>}
+            {info.kind === "hosted" && k?.set && <HostedModels info={info} editor={editor} busy={saving} selected={available(p)} onRefresh={() => void refresh(p)}
               onChange={ids => setTeam({ ...team, enabled_models: { ...team.enabled_models, [p]: ids.slice().sort() } })} />}
           </div>;
         })}</div>
       </Section>
 
-      <Section id="models" icon="chip" title="Models" scope="personal" note="Choose from the models enabled for this workspace.">
+      <Section id="models" icon="chip" title="Models" scope="personal" note="Choose from the models enabled for this workspace. Effort levels and windows are the provider's own.">
         {model("chat", "Full-page conversations", "Research tasks with tools and results")}
         {model("window", "The window on a page", "Fast answers about what you are looking at")}
-        <Row label="Thinking" note="More thinking costs time and tokens">
-          <Segmented label="Thinking" value={mine.thinking} onChange={v => setMine({ ...mine, thinking: v })} options={[["off", "Off"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]] as const} />
-        </Row>
         <Row label="Longest answer" note="Output tokens per reply, 256 to 64,000">
           <input className="input mono ras-num" type="number" min={256} max={64000} step={256} value={mine.max_output_tokens}
             onChange={e => setMine({ ...mine, max_output_tokens: Math.round(Number(e.target.value)) })} />

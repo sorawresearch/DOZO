@@ -1,5 +1,6 @@
 """Research assistant: settings scopes and revisions, write-only keys, private conversations, and turns
 through the real pi agent worker with a scripted model, including approvals and role limits."""
+import copy
 import json
 import os
 from pathlib import Path
@@ -8,7 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from dozo.assistant import conversations, runner, store, tools
+from dozo.assistant import config, conversations, local_servers, registry, routes, runner, store, tools
 
 WORKER = Path(__file__).resolve().parents[1] / "dozo/assistant/runtime/ra-worker.mjs"
 SCRIPT = [
@@ -45,23 +46,132 @@ class SettingsTest(unittest.TestCase):
     def test_scopes_revisions_and_validation(self):
         first = store.settings(self.root, "alex", "lab")
         self.assertEqual(first["workspace"]["revision"], 0)
-        values = {**first["personal"]["values"], "thinking": "high"}
+        values = first["personal"]["values"]
+        values["models"]["chat"] = {**values["models"]["chat"], "effort": "high"}
         saved = store.save_batch(self.root, "alex", "lab", {"account": {"values": values, "revision": 0}})
-        self.assertEqual(saved["personal"]["values"]["thinking"], "high")
-        self.assertEqual(store.settings(self.root, "ana", "lab")["personal"]["values"]["thinking"], "medium")
+        self.assertEqual(saved["personal"]["values"]["models"]["chat"]["effort"], "high")
+        self.assertNotIn("effort", store.settings(self.root, "ana", "lab")["personal"]["values"]["models"]["chat"])
         with self.assertRaises(RuntimeError):
             store.save_batch(self.root, "alex", "lab", {"account": {"values": values, "revision": 0}})
         team = {**first["workspace"]["values"], "tools": {**first["workspace"]["values"]["tools"], "web_fetch": "off"}}
         store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 0}})
         self.assertEqual(store.settings(self.root, "alex", "lab")["workspace"]["values"]["tools"]["web_fetch"], "off")
         self.assertEqual(store.settings(self.root, "alex", "other")["workspace"]["values"]["tools"]["web_fetch"], "ask")
-        for bad in ({"thinking": "max"}, {"surprise": 1}, {"models": {"chat": {"provider": "nobody", "model": "x"}}},
+        chat = values["models"]["chat"]
+        for bad in ({"thinking": "high"}, {"surprise": 1}, {"models": {"chat": {"provider": "nobody", "model": "x"}}},
+                    {"models": {**values["models"], "chat": {**chat, "effort": "turbo"}}},
+                    {"models": {**values["models"], "chat": {**chat, "endpoint": "http://127.0.0.1:8000/v1"}}},
+                    {"models": {**values["models"], "chat": {"provider": "local", "model": "m", "endpoint": "file:///etc"}}},
                     {"launcher": {"visible": "yes", "side": "right", "selection": True}}):
             with self.assertRaises(ValueError):
                 store.save_batch(self.root, "alex", "lab", {"account": {"values": {**values, **bad}, "revision": 1}})
         team["providers"]["local"] = {"enabled": True, "base_url": "file:///etc"}
         with self.assertRaises(ValueError):
             store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 1}})
+
+    def test_settings_saved_before_efforts_are_upgraded_when_read(self):
+        defaults = store.profile()["personal_defaults"]
+        old = {**json.loads(json.dumps(defaults)), "thinking": "off"}
+        old["models"]["window"]["effort"] = "max"
+        team = json.loads(json.dumps(store.profile()["workspace_defaults"]))
+        del team["providers"]["codex"], team["tools"]["web_fetch"]
+        team["providers"]["retired"] = {"enabled": True}
+        with store._db(self.root) as db:
+            db.execute("INSERT INTO settings VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       ("account", "lab", "alex", json.dumps(old), 4, 1.0, "alex"))
+            db.execute("INSERT INTO settings VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       ("workspace", "lab", "", json.dumps(team), 2, 1.0, "ana"))
+        current = store.settings(self.root, "alex", "lab")
+        personal, workspace = current["personal"], current["workspace"]
+        self.assertEqual(personal["revision"], 4)
+        self.assertNotIn("thinking", personal["values"])
+        self.assertEqual(personal["values"]["models"]["chat"], {**defaults["models"]["chat"], "effort": "none"})
+        self.assertEqual(personal["values"]["models"]["window"]["effort"], "max")
+        self.assertEqual(workspace["values"]["providers"]["codex"], {"enabled": True})
+        self.assertNotIn("retired", workspace["values"]["providers"])
+        self.assertEqual(workspace["values"]["tools"]["web_fetch"], "ask")
+        saved = store.save_batch(self.root, "alex", "lab", {"account": {"values": personal["values"], "revision": 4}})
+        self.assertEqual(saved["personal"]["revision"], 5)
+
+    def test_plans_open_only_to_listed_accounts(self):
+        profile = json.loads(json.dumps(store.profile()))
+        profile["worker"]["plans"]["codex"]["accounts"] = ["alex"]
+        with patch.object(store, "profile", return_value=profile):
+            for user, allowed in (("alex", True), ("ana", False)):
+                values = store.personal_settings(self.root, user, "lab")["values"]
+                values["models"]["chat"] = {"provider": "codex", "model": "gpt-6.2-sol", "effort": "ultra"}
+                change = {"account": {"values": values, "revision": 0}}
+                if allowed:
+                    saved = store.save_batch(self.root, user, "lab", change)["personal"]["values"]
+                    self.assertEqual(saved["models"]["chat"]["effort"], "ultra")
+                    route = routes.turn(self.root, user, "lab", "chat")[2]
+                    self.assertEqual((route.kind, route.plan, route.effort, route.window, route.key),
+                                     ("plan", "codex", "ultra", 500000, None))
+                    self.assertEqual(oct(route.workdir.stat().st_mode & 0o777), "0o700")
+                else:
+                    with self.assertRaisesRegex(ValueError, "not available to your account"):
+                        store.save_batch(self.root, user, "lab", change)
+            team = store.settings(self.root, "ana", "lab")["workspace"]["values"]
+            team["providers"]["codex"]["enabled"] = False
+            store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 0}})
+            with self.assertRaisesRegex(ValueError, "turned off"):
+                routes.turn(self.root, "alex", "lab", "chat")
+        with self.assertRaisesRegex(ValueError, "takes no key"):
+            store.set_key(self.root, "ana", "lab", "codex", "sk-anything")
+
+    def test_hosted_route_resolves_the_documented_effort_and_window(self):
+        store.set_key(self.root, "ana", "lab", "anthropic", "sk-ant-fixture")
+        with patch.object(store, "check_model"):
+            for choice, effort, window in (
+                ({"provider": "anthropic", "model": "claude-opus-5-5", "effort": "max"}, "max", 1000000),
+                ({"provider": "anthropic", "model": "claude-opus-5-5"}, "medium", 1000000),
+                ({"provider": "anthropic", "model": "claude-opus-4-6", "effort": "xhigh"}, "high", 1000000),
+                ({"provider": "anthropic", "model": "claude-haiku-4-5-20251001", "effort": "high"}, None, 200000),
+                # Anthropic's documented alias for the same snapshot.
+                ({"provider": "anthropic", "model": "claude-haiku-4-5"}, None, 200000),
+                ({"provider": "anthropic", "model": "claude-from-the-future", "effort": "high"}, None, None),
+            ):
+                with self.subTest(choice=choice):
+                    current = store.settings(self.root, "alex", "lab")
+                    current["personal"]["values"]["models"]["chat"] = choice
+                    with patch.object(store, "settings", return_value=current):
+                        route = routes.turn(self.root, "alex", "lab", "chat")[2]
+                    self.assertEqual((route.api, route.effort, route.window, route.key),
+                                     ("anthropic-messages", effort, window, "sk-ant-fixture"))
+                    self.assertEqual(route.upstream, "https://api.anthropic.com/v1")
+
+    def test_registry_aliases_name_one_model_only(self):
+        profile = config.profile()
+        haiku = registry.known(profile["providers"]["anthropic"], "claude-haiku-4-5")
+        self.assertEqual(haiku["id"], "claude-haiku-4-5-20251001")
+        self.assertIn({"id": "claude-haiku-4-5-20251001", "aliases": ["claude-haiku-4-5"]},
+                      [{k: m[k] for k in ("id", "aliases") if k in m} for m in registry.public(profile)["providers"]["anthropic"]["known"]])
+        for aliases in (["claude-opus-5-5"], ["claude-haiku-4-5-20251001"], [""], "claude-haiku-4-5", ["a", "a"]):
+            with self.subTest(aliases=aliases):
+                broken = copy.deepcopy(profile)
+                broken["providers"]["anthropic"]["known"][-1]["aliases"] = aliases
+                with self.assertRaises(ValueError):
+                    registry.check(broken)
+
+    def test_local_key_goes_only_to_the_server_it_was_saved_for(self):
+        store.set_key(self.root, "ana", "lab", "local", "local-fixture-key", "http://127.0.0.1:11434/v1")
+        self.assertEqual(store.key_status(self.root, "lab")["local"]["endpoint"], "http://127.0.0.1:11434/v1")
+        self.assertNotIn("claude-code", store.key_status(self.root, "lab"))
+        with self.assertRaises(ValueError):
+            store.set_key(self.root, "ana", "lab", "local", "local-fixture-key", "http://192.0.2.1/v1")
+        with self.assertRaises(ValueError):
+            store.set_key(self.root, "ana", "lab", "anthropic", "sk-ant-x", "http://127.0.0.1:11434/v1")
+        current = store.settings(self.root, "alex", "lab")
+        current["workspace"]["values"]["providers"]["local"]["enabled"] = True
+        for endpoint, key in (("http://127.0.0.1:11434/v1", "local-fixture-key"), ("http://127.0.0.1:1234/v1", None)):
+            current["personal"]["values"]["models"]["chat"] = {"provider": "local", "model": "qwen3:8b", "endpoint": endpoint}
+            with patch.object(store, "settings", return_value=current), \
+                    patch.object(local_servers, "describe", return_value={"window": 32768, "efforts": ["low", "high"],
+                                                                         "effort_default": "high"}) as describe:
+                route = routes.turn(self.root, "alex", "lab", "chat")[2]
+            describe.assert_called_once_with(endpoint, "qwen3:8b", key)
+            self.assertEqual((route.upstream, route.key, route.window, route.effort, route.api),
+                             (endpoint, key, 32768, "high", "openai-completions"))
 
     def test_keys_are_write_only_and_per_workspace(self):
         status = store.set_key(self.root, "ana", "lab", "anthropic", "sk-ant-secret-3f9a")
@@ -151,7 +261,8 @@ class TurnTest(unittest.TestCase):
     def turn(self, text, editor=True, team=None, answer=None):
         sid = conversations.create(self.root, "alex", "lab", "Test", "page")["id"]
         turn = runner.start(tools.Caller(self.root, "alex", "lab", editor, None), sid, team or self.team, self.personal,
-                            "chat", text, {"label": "Model arena", "items": []}, None)
+                            "chat", text, {"label": "Model arena", "items": []},
+                            routes.turn(self.root, "alex", "lab", "chat", scripted=True)[2])
         if answer:
             for _ in range(200):
                 if turn.approvals:

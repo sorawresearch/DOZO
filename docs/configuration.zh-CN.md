@@ -9,7 +9,7 @@
 | VLA | [算法配置](../configs/robot_learning/policies/vla) 定义检查点与微调参数。 |
 | 世界动作模型与作业 | [训练设置](../configs/research/workbench.json) 定义训练配方、队列和预算。 |
 | 仿真 | [仿真目录](../configs/simulation/workbench.json) 定义实际可运行的引擎、任务、方法和可选模型。 |
-| 科研助手 | [助手配置](../configs/assistant/assistant.json)接受整数 `schema_version` 1。`worker.minimum_node_version` 指定最低稳定版 Node（主版本.次版本.补丁，默认 `22.19.0`，例如 `22.23.1`）。站点可以提高随包 Pi SDK 要求的最低版本。解释器版本不足时助手无法运行。新工作区使用配置中的默认值。每次保存须提交所改作用域的完整设置和修订号。 |
+| 科研助手 | [助手配置](../configs/assistant/assistant.json)接受整数 `schema_version` 1。`worker.minimum_node_version` 指定最低稳定版 Node（主版本.次版本.补丁，默认 `22.19.0`，例如 `22.23.1`）。站点可以提高随包 Pi SDK 要求的最低版本。解释器版本不足时助手无法运行。`worker.local_endpoints` 列出工作区可使用的 http(s) 模型服务地址（默认三个本机回环服务，例如 `http://127.0.0.1:11434/v1`）。`worker.plans.claude-code` 和 `worker.plans.codex` 各有 `command`（可执行文件名，设置了 `DOZO_RA_TOOL_PATH` 时在其中查找，否则在 `PATH` 中查找，也可写绝对路径；默认 `claude` 和 `codex`）和 `accounts`（允许使用该套餐的 DOZO 账户名，默认为空，例如 `["ana"]`）。列表为空即关闭该套餐。每个提供商的 `known` 列表只记录官方公布的模型信息：`id`、可选的 `aliases`、`name`、以词元计的 `window` 或 `null`、取自 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`ultra` 和 `ultracode` 的 `efforts`，以及 `effort_default` 或 `null`。配置中含未知级别、别名与其他模型重名，或在 Claude Code 和 Codex 之外出现 Ultracode 或 Ultra 时，网关拒绝加载。新工作区使用配置中的默认值。以早期 `thinking` 偏好保存的账户设置会读作两个位置的 effort，`off` 读作 `none`。每次保存须提交所改作用域的完整设置和修订号。 |
 
 数值训练服务上报可用执行名额。空闲名额共享管理进程的 PID。本机入队事务提交后会唤醒管理进程。即使没有收到通知，管理进程也会按配置的空闲间隔检查 SQLite。出现可认领作业时启动执行进程。完成 CPU 作业后，执行进程最多等待一个心跳周期以复用相邻任务，队列保持空闲就退出。
 
