@@ -3,7 +3,8 @@
 // buttons in its footer beside the device status, and keep their labels as accessible names and tooltips.
 // Source: design/prototype/Sidebar.dc.html, Mobile.dc.html and the walkthrough's compact sidebar.
 import { useEffect, useState, type ReactNode } from "react";
-import { phoneTabs, routeById, routeHref, routes, type RouteId } from "../routes";
+import { phoneTabs, routeAvailable, routeById, routeHref, routes, type RouteId } from "../routes";
+import { site } from "../site";
 import { loadSetting, saveSetting } from "../data";
 import { contextualGuide } from "../handbookLinks";
 import { Icon } from "./Icon";
@@ -112,7 +113,8 @@ export function AppNav({
             {group}
           </span>
           {routes
-            .filter((r) => r.group === group && (r.id !== "assistant" || (status === "signed-in" && workspace)))
+            .filter((r) => r.group === group && routeAvailable(r.id, site.research_components)
+              && (r.id !== "assistant" || (status === "signed-in" && workspace)))
             .map((r) => (
               <NavLink key={r.id} id={r.id} active={active === r.id} badge={counts[r.id]} />
             ))}

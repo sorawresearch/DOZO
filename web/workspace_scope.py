@@ -182,6 +182,9 @@ def authorize(handler, path, principal, workspace_id):
     if path.startswith("/api/studies/"):
         # The study store partitions runs by workspace. The handler rechecks every parent run.
         return handler.command in ("GET", "HEAD", "POST")
+    if path.startswith("/api/rsi/"):
+        # The RSI store partitions lines by workspace. The handler resolves every line and revision in it.
+        return handler.command in ("GET", "HEAD", "POST")
     if write and path in CREATE:
         return True
     if path == "/api/sim/telemetry":

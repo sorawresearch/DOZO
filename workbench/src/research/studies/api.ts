@@ -8,7 +8,7 @@ export const runsPath = studiesPath + "/runs";
 
 export type Parameter = {
   name: string;
-  type: "int" | "float" | "string" | "choice";
+  type: "int" | "float" | "string" | "choice" | "rsi_revision";
   default: number | string;
   doc: string;
   min?: number;
@@ -29,6 +29,8 @@ export type Study = {
   gpu_memory_gb?: number;
   /** "release" studies ship with DOZO; "workspace" studies are registered here and carry their revision. */
   source?: "release" | "workspace";
+  /** Set on a release study that a research component starts; the Studies page does not launch it. */
+  managed_by?: string;
   revision?: number;
   author?: string;
   saved_at?: number;
@@ -87,6 +89,10 @@ export type Run = {
   study_source?: "release" | "workspace";
   study_revision?: number | null;
   tags?: string[];
+  /** Set on a run a research component started; only that component cancels or annotates it. */
+  owner?: { kind: string; line?: string; [key: string]: unknown } | null;
+  /** The RSI revision each `rsi_revision` parameter pinned, by parameter name. */
+  rsi_inputs?: Record<string, { revision: string; sha256: string; line: string }>;
 };
 export type Notes = { note?: string; tags?: string[]; updated_by?: string; updated_at?: number };
 export type SweepState = "running" | "paused" | "completed" | "stopped" | "cancelled";
@@ -211,6 +217,7 @@ export function phaseParameters(study: Study, phase: string) {
 /** Convert one form field to the registered type, or explain why it cannot be sent. */
 export function parseParameter(spec: Parameter, text: string): { value?: number | string; problem?: string } {
   if (spec.type === "string") return { value: text };
+  if (spec.type === "rsi_revision") return text ? { value: text } : { problem: "Choose a revision." };
   if (spec.type === "choice")
     return spec.choices?.includes(text) ? { value: text } : { problem: "Choose one of the listed options." };
   const value = Number(text);

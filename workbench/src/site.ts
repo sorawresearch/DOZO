@@ -6,7 +6,7 @@ type Site = {
   arm_feedback_stale_s: number;
   arm_supply_voltage_range_v: [number, number];
   studio_port: number;
-  research_components?: Record<"studio" | "usd" | "assistant" | "astra", boolean>;
+  research_components?: Record<"studio" | "usd" | "assistant" | "astra" | "rsi", boolean>;
   research: NodeAddress;
   workcell: NodeAddress;
   spatial_reference: { base_spacing_m: number; base_center_y_m: number };

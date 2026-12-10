@@ -508,7 +508,7 @@ def main():
     action.add_argument("--deploy", action="store_true", help="Install or update the complete research platform with protected maintenance")
     action.add_argument("--preflight", action="store_true", help="Inspect research host, dependencies, pending jobs and service state")
     args.add_argument("--sudo-interactive", action="store_true", help="Open a remote terminal for sudo authentication during --deploy")
-    args.add_argument("--research-components", metavar="SELECTION", help="core, full or comma-separated studio,usd,assistant,astra for research preflight/deploy")
+    args.add_argument("--research-components", metavar="SELECTION", help="core, full or comma-separated studio,usd,assistant,astra,rsi (rsi is never part of full) for research preflight/deploy")
     args.add_argument("--external-gpu-root", metavar="PROJECT", help="Allow verified independent Python GPU scripts during research maintenance")
     args.add_argument("--backup-dir", metavar="DIRECTORY", help="Private directory on the research host for this deployment backup and verified restore")
     options = args.parse_args()

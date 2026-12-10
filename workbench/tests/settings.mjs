@@ -43,7 +43,7 @@ try {
   assert.deepEqual((await (await page.request.get(defaultsUrl)).json()).overrides,{});
   await button(page,"Devices & access").click();
   for (const [name, state] of [["MuJoCo Studio","Disabled"],["USD / OpenCV","Enabled"],
-                               ["Assistant runtime","Disabled"],["Astra world tools","Disabled"]]) {
+                               ["Assistant runtime","Disabled"],["Astra world tools","Disabled"],["RSI","Disabled"]]) {
     const row = dialog(page).locator(".settings-row").filter({has:page.getByText(name,{exact:true})});
     await row.getByText(state,{exact:true}).waitFor();
   }

@@ -112,7 +112,7 @@ export function CompareRuns({ ids, phaseTitle, machineName, close, rerun }: {
                     <span className="label">{r.notes?.note || "—"}</span></td>))}</tr>
                 <tr><th scope="row" />{runs.map((r) => (
                   <td key={r.id}><div className="study-cmp-actions">
-                    <button className="btn sm" onClick={() => rerun(r)}><Icon name="retry" size={13} />Run again</button>
+                    {r.owner?.kind !== "rsi" && <button className="btn sm" onClick={() => rerun(r)}><Icon name="retry" size={13} />Run again</button>}
                     {r.files.length > 0 && <a className="btn sm" href={archivePath(r.id)} download={r.id + ".zip"}><Icon name="download" size={13} />Files</a>}
                   </div></td>))}</tr>
               </tbody>

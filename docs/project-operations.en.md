@@ -25,20 +25,22 @@ python3 scripts/deploy_project.py simulation --deploy
 
 To inspect the target before deployment, use `--preflight`. The manual staging and recovery procedure follows below. In a development checkout, run `make test` and `make check` to exercise the offline suites and repository checks.
 
-A new research host defaults to all four optional components. For a gateway that schedules remote jobs, select `core` during preflight and deployment. A new core installation runs the HTTPS gateway and CPU training service. Both the builder and a new host still need the standard workbench build and core research dependencies.
+A new research host defaults to the four standard optional components. The opt-in `rsi` component is never part of the default or of `full`. For a gateway that schedules remote jobs, select `core` during preflight and deployment. A new core installation runs the HTTPS gateway and CPU training service. Both the builder and a new host still need the standard workbench build and core research dependencies.
 
 ```bash
 python3 scripts/deploy_project.py simulation --preflight --research-components core
 python3 scripts/deploy_project.py simulation --deploy --research-components core
 ```
 
-Use `full` or a comma-separated selection of `studio` (MuJoCo and the Studio listener), `usd` (OpenUSD and OpenCV), `assistant` (Node worker) and `astra` (pinned world tools). Each explicit selection replaces the previous set. Omitting the option retains the deployed selection. Older installations default to full. For example, `--research-components studio,usd` enables those two components. An upgrade retains existing environments, data and account settings. The candidate installs and probes the selected runtimes before exchanging the release. A failed check restores the previous service set. **Settings → Devices & access** shows the published selection.
+Use `full` or a comma-separated selection of `studio` (MuJoCo and the Studio listener), `usd` (OpenUSD and OpenCV), `assistant` (Node worker), `astra` (pinned world tools) and `rsi` (recursive self-improvement, opt-in). RSI is not part of `full`, and a missing receipt does not enable it. It is installed only when named. `--research-components full,rsi` is not valid. Use `studio,usd,assistant,astra,rsi` to enable everything. Each explicit selection replaces the previous set. Omitting the option retains the deployed selection. Older installations default to the four standard components. For example, `--research-components studio,usd` enables those two components. An upgrade retains existing environments, data and account settings. The candidate installs and probes the selected runtimes before exchanging the release. A failed check restores the previous service set. **Settings → Devices & access** shows the published selection.
 
 A research deployment normally requires an idle GPU. If another project is running independent Python GPU jobs, identify its physical directory explicitly. Run the same command with `--deploy` after reviewing `gpu_processes.exempt`, `gpu_processes.blocking` and `pending_work`. Each exempt PID must have its working directory and Python entry script inside that project. An ambiguous process, DOZO service, job or held DOZO lease still blocks publication. The deployment leaves external jobs running.
 
 ```bash
 python3 scripts/deploy_project.py simulation --preflight --external-gpu-root /srv/experiments/other-training
 ```
+
+With `rsi` installed, `pending_work` also holds the line `rsi: <n> lines active; run python -m dozo.robot_learning.rsi.cli --root <root> drain` while an RSI line is Running or Awaiting approval or a generation run is live, and `--deploy` refuses to continue. Run the `drain` command that line names on the research host. It admits no new generation: each line records its current one and waits. Repeat the preflight until `pending_work` lists no generation run, then deploy. The gateway of the new release removes the marker when it starts. To call off the release instead, run the same command with `undrain`. [RSI releases](rsi.en.md#code-changes-and-releases)
 
 The separate `jetson` role is for device-service changes. A research host platform release uses the existing account database and requires no Jetson installation.
 

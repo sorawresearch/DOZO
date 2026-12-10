@@ -123,6 +123,16 @@
     "publicSections": "all"
   },
   {
+    "slug": "rsi",
+    "guide": "rsi",
+    "group": "experiments",
+    "title": "Run RSI lines",
+    "routes": [
+      "rsi"
+    ],
+    "publicSections": "all"
+  },
+  {
     "slug": "compute",
     "guide": "compute",
     "group": "tools",

@@ -31,13 +31,15 @@ python3 scripts/deploy_project.py simulation --preflight --research-components c
 python3 scripts/deploy_project.py simulation --deploy --research-components core
 ```
 
-`full` 启用全部组件，也可用逗号组合 `studio`（MuJoCo 和 Studio 监听服务）、`usd`（OpenUSD 和 OpenCV）、`assistant`（Node 助手）及 `astra`（锁定版本的世界工具）。每次显式选择都替换上一组选项。省略该参数时沿用已发布的选择，尚无组件记录的旧安装按完整版处理。例如 `--research-components studio,usd` 启用这两项。升级保留既有环境、数据和账户。候选版本安装并检查所选组件，通过后切换服务；验收失败时恢复原服务集合。在 **Settings → Devices & access** 可查看已发布的启用状态。
+`full` 启用全部组件，也可用逗号组合 `studio`（MuJoCo 和 Studio 监听服务）、`usd`（OpenUSD 和 OpenCV）、`assistant`（Node 助手）、`astra`（锁定版本的世界工具）及 `rsi`（递归自我改进，需显式启用）。`full` 不包含 RSI，缺少组件记录时也不会启用它，只有显式写出 `rsi` 才会安装。`--research-components full,rsi` 无效，请使用 `studio,usd,assistant,astra,rsi`。每次显式选择都替换上一组选项。省略该参数时沿用已发布的选择，尚无组件记录的旧安装按四个标准组件处理。例如 `--research-components studio,usd` 启用这两项。升级保留既有环境、数据和账户。候选版本安装并检查所选组件，通过后切换服务；验收失败时恢复原服务集合。在 **Settings → Devices & access** 可查看已发布的启用状态。
 
 研究主机默认要求 GPU 空闲。若另一项目正在独立运行 Python GPU 任务，可以显式指定其物理目录。检查预检返回的 `gpu_processes.exempt`（已确认的外部进程）、`gpu_processes.blocking`（阻止发布的进程）和 `pending_work`，然后在同一命令中把 `--preflight` 替换为 `--deploy`。每个获准继续运行的进程，其工作目录和 Python 入口脚本均须位于指定项目内。归属不明的进程、运行中的 DOZO 作业、DOZO 服务占用的 GPU 或未释放的 DOZO 租约仍会阻止发布。外部任务继续运行。
 
 ```bash
 python3 scripts/deploy_project.py simulation --preflight --external-gpu-root /srv/experiments/other-training
 ```
+
+安装了 `rsi` 时，只要有 RSI line 处于 Running 或 Awaiting approval，或有代运行仍在进行，`pending_work` 中还会出现 `rsi: <n> lines active; run python -m dozo.robot_learning.rsi.cli --root <root> drain` 这一行，`--deploy` 也会拒绝继续。请在研究主机上运行该行给出的 `drain` 命令。此后不再接纳新的一代：每条 line 记录当前这一代，然后等待。重复预检，直到 `pending_work` 中不再列出代运行，再执行部署。新版本的网关启动时会删除该标记。若要取消发布，用 `undrain` 运行同一命令。[RSI 发布](rsi.zh-CN.md#代码变化与发布)
 
 独立的 `jetson` 角色用于更新设备服务。仅更新研究主机平台会沿用现有账号数据库，无需在 Jetson 上执行部署。
 

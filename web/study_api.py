@@ -11,6 +11,7 @@ GET  /api/studies/sweeps/<sweep>
 POST /api/studies/runs                          start or queue a phase
 POST /api/studies/runs/<run>/cancel             (no body)
 POST /api/studies/runs/<run>/notes              {"note", "tags"}
+     A run RSI owns is read here but cancelled through its line: 400 for cancel and notes.
 POST /api/studies/sweeps                        admit a sweep
 POST /api/studies/sweeps/<sweep>/<action>       pause · resume · cancel · stop (no body)
 POST /api/studies/registry                      {"action": "save" | "archive" | "check", ...}
@@ -142,7 +143,14 @@ def _registry(root, workspace):
                            "revision": r["revisions"][-1]["n"],
                            "revisions": [{"n": v["n"], "author": v["author"], "at": v["at"]} for v in r["revisions"]]}
                           for sid, r in sorted(records.items())],
-            "release": sorted(study_registry.registry()[0])}
+            "release": sorted(sid for sid, entry in study_registry.registry()[0].items() if study_registry.listed(root, entry))}
+
+
+def _unowned(root, workspace, identity, refusal):
+    """Refuse a write on a run RSI owns; reads stay open to the workspace."""
+    _, job = study_runs.get(root, workspace, identity)  # KeyError for another workspace's run
+    if (job.get("owner") or {}).get("kind") == "rsi":
+        raise ValueError(refusal)
 
 
 def _archive(handler, folder, job):
@@ -202,10 +210,12 @@ def serve_studies(handler, path, writing=False):
                     raise ValueError("This action takes no request body.")
                 return _queue_reply(handler, 200, study_runs.control_sweep(root, workspace, sweep[1], sweep[2]))
             if run and run[2] == "notes":
+                _unowned(root, workspace, run[1], "This run is managed by RSI.")
                 return handler.json_reply(200, study_runs.save_notes(root, workspace, run[1], user, read_body(handler, 8192)))
             if run and run[2] == "cancel":
                 if handler.headers.get("Content-Length", "0") != "0":
                     raise ValueError("This action takes no request body.")
+                _unowned(root, workspace, run[1], "Cancel the RSI line instead.")
                 return _queue_reply(handler, 200, study_runs.cancel(root, workspace, run[1]))
             return handler.json_reply(404, {"error": "Unknown study operation."})
         if path == BASE + "/catalog":

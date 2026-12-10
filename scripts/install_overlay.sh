@@ -108,7 +108,7 @@ cp -p "$repo/docs/deployment.md" "$target/docs/"
 if [[ "$role" == simulation ]]; then
     cp -p "$repo"/docs/agent-deployment.{en,zh-CN}.md "$target/docs/"
     cp -R "$repo/docs/handbook" "$target/docs/"
-    cp -p "$repo"/docs/{experiment-records,studies,research-config,research-assistant,arena-ingestion}.{en,zh-CN}.md "$target/docs/"
+    cp -p "$repo"/docs/{experiment-records,studies,rsi,research-config,research-assistant,arena-ingestion}.{en,zh-CN}.md "$target/docs/"
 fi
 cp -p "$repo"/docs/monitoring-metrics{,.zh-CN}.md "$target/docs/"
 python3 "$repo/scripts/export_guides.py" "$target/docs"

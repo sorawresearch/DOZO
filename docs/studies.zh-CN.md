@@ -36,6 +36,16 @@
 
 **Save revision N** 保存一个新修订版本。每次运行都会固定其被接纳时的修订版本和完整条目，因此修订研究不会改变任何已有运行及其参数的含义。如果在你打开后有人已保存过该研究，保存会被拒绝，请重新加载后再编辑。**Archive** 让研究不再用于新运行，同时保留其修订和运行；**Restore** 恢复它。工作区研究不能使用随版本发布研究的 ID，每个工作区最多有 `limits.max_workspace_studies`（默认 64）个有效研究。工作区研究保存在 `var/dozo/studies/registry/<workspace>.json`，并包含在研究备份中。
 
+## 将 RSI 修订版本用作输入
+
+安装 RSI 组件后，研究参数可以使用类型 `rsi_revision`。它的默认值始终是 `""`，没有范围、选项或单位。取值为当前工作区中某条 line 的修订 ID（`rsi-rev-` 加 32 位十六进制字符）。空值会被拒绝，提示 "Choose a revision for <name>."。准入时，平台把该修订的 artifact 复制到运行文件夹，文件名为 `rsi-revision-<name>.json`，并在运行记录的 `inputs_sha256` 中固定其 SHA-256。运行记录还会增加 `rsi_inputs`，把每个参数名映射到 `{"revision", "sha256", "line"}`，而 `params` 仍保存修订 ID。方案从该文件读取 artifact。如果运行结束前该文件被改动，运行会以 `input_changed` 失败。
+
+使用修订版本的运行只在研究主机上执行：`local` 以外的任何放置方式都会被拒绝，提示 "RSI inputs run on the research host."。其他工作区的修订版本会被拒绝。参数扫描不能使用修订版本，请逐个启动运行。声明该类型的研究只在已安装 RSI 时才会列出并可启动；否则工作区无法保存这样的研究（"RSI is not installed."）。关闭 RSI 时，随版本发布的注册表仍可正常加载。保存修订版本的 line 见[运行 RSI line](rsi.zh-CN.md)。
+
+## RSI 管理的运行
+
+随版本发布的研究 `rsi-generation` 由 RSI line 启动，不能从 Studies 启动。它的运行与其他运行一样显示在 Studies 页面上，但为只读，并且该研究只在已安装 RSI 时才会列出。通过 HTTP 请求启动它会返回 HTTP 400 "This study is started by RSI."。这类运行也不能在 Studies 中取消或添加备注：取消请求返回 HTTP 400 "Cancel the RSI line instead."，备注请求返回 HTTP 400 "This run is managed by RSI."。请改为取消或暂停它所属的 line（见[运行 RSI line](rsi.zh-CN.md)）。这类运行记录带有 `owner`（`{"kind": "rsi", "line", "cap"}`）和 `inputs_sha256`，后者记录 RSI 放入运行文件夹的输入文件，这些文件在准入时即被固定。带有 owner 的运行不计入 `limits.max_active_runs_per_study`，RSI 会限制每个工作区中同时活跃的 RSI 运行数。
+
 ## 运行如何结束
 
 | 结果 | 状态 | 含义 |
@@ -46,6 +56,7 @@
 | `invalid_report` | Failed | 方案以状态 0 退出，但没有写报告，或者报告格式错误。页面在报告位置显示原因。 |
 | `timeout` | Failed | 运行达到了 `limits.run_timeout_s`。 |
 | `supervisor_lost` | Failed | 监督进程已停止，例如主机重启之后。已写出的文件会保留。 |
+| `input_changed` | Failed | RSI 在准入时放入运行文件夹的输入文件，在运行结束时与记录的 SHA-256 不一致。文件会保留，但不会固定。 |
 
 仍处于 **Waiting** 的运行尚未开始，还没有结果。失败或被取消的运行不能用作父运行。重新启动该阶段会得到一次新的运行。之前已完成的运行不会被修改。
 

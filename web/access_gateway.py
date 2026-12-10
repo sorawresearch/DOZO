@@ -30,9 +30,11 @@ LEGACY_PREVIEW_PATHS = frozenset((
 # Route families are public knowledge. Their records and operations are resolved after authorization.
 RESEARCH_API_FAMILIES = frozenset((
     "access", "admin", "arena", "auth", "calibrations", "compute", "data", "hardware", "hub", "integrations",
-    "isaac-grasp", "launch", "mujoco", "notifications", "ra", "research", "runs", "scenes", "sim", "studies", "tasks", "training",
-    "v1", "workcell", "workcell-controls",
+    "isaac-grasp", "launch", "mujoco", "notifications", "ra", "research", "rsi", "runs", "scenes", "sim", "studies", "tasks",
+    "training", "v1", "workcell", "workcell-controls",
 ))
+# A family of an opt-in research component is unknown, before any session check, while it is not installed.
+COMPONENT_FAMILIES = {"rsi": "rsi"}
 
 WORKCELL = frozenset(
     (
@@ -71,6 +73,17 @@ RESPONSE_HEADERS = {
     "x-depth-time",
 }
 MUTATIONS = {"POST", "PUT", "DELETE", "PATCH"}
+
+
+def family_installed(h, family):
+    component = COMPONENT_FAMILIES.get(family)
+    if component is None:
+        return True
+    from dozo.core.research_components import enabled
+    try:
+        return enabled(getattr(h.server, "launch_root", None), component)
+    except (OSError, TypeError, ValueError):
+        return False  # no installation root or an unreadable receipt switches nothing on
 
 
 def is_public_build_file(path):
@@ -520,7 +533,7 @@ def allow(h):
     if role == "research":
         if path == "/api" or path.startswith("/api/"):
             family = path.removeprefix("/api/").partition("/")[0]
-            if not workcell_path and family not in RESEARCH_API_FAMILIES:
+            if not workcell_path and (family not in RESEARCH_API_FAMILIES or not family_installed(h, family)):
                 return reply(h, 404, "Unknown research route.")
         else:
             if not (navigation or path in LEGACY_PREVIEW_PATHS or is_public_build_file(path)

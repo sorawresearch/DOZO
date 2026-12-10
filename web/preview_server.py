@@ -93,6 +93,9 @@ class Handler(SimpleHTTPRequestHandler):
             if url.startswith("/api/studies/"):
                 from study_api import serve_studies
                 return serve_studies(self, url)
+            if url.startswith("/api/rsi/"):
+                from rsi_api import serve_rsi
+                return serve_rsi(self, url)
             if url == "/api/arena":
                 return self.arena_overview()
             if url.startswith("/api/ra/"):
@@ -224,7 +227,7 @@ class Handler(SimpleHTTPRequestHandler):
         cacheable = path.startswith(("/api/arena", "/api/data/", "/api/scenes", "/api/training/",
                                      "/api/runs", "/api/sim/catalog", "/api/research/", "/api/admin/directory",
                                      "/api/access/resources", "/api/access/audit", "/api/hub/imports",
-                                     "/api/integrations/adapters", "/api/studies/")) or path in ("/api/ra/sessions", "/api/hardware/library")
+                                     "/api/integrations/adapters", "/api/studies/", "/api/rsi/")) or path in ("/api/ra/sessions", "/api/hardware/library")
         if tag is None and status == 200 and self.command in ("GET", "HEAD") and cacheable:
             import hashlib
             payload = json.dumps(data).encode()
@@ -358,6 +361,9 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path.startswith("/api/studies/"):
             from study_api import serve_studies
             return serve_studies(self, self.path, writing=True)
+        if self.path.startswith("/api/rsi/"):
+            from rsi_api import serve_rsi
+            return serve_rsi(self, urlsplit(self.path).path, writing=True)
         if self.path.startswith("/api/ra/"):
             from ra_api import manage as manage_assistant
             return manage_assistant(self, self.path)
@@ -644,6 +650,8 @@ if __name__ == '__main__':
         ensure_watcher(server)
         from study_api import start_dispatcher, stop_dispatcher
         start_dispatcher(server)
+        from rsi_api import start_driver, stop_driver
+        start_driver(server)
     serve = server.serve_forever
     if args.site_service == "research" and args.launch_root:
         from listener_settings import ListenerControl
@@ -656,6 +664,7 @@ if __name__ == '__main__':
         pass
     finally:
         if args.launch_root:
+            stop_driver(server)
             stop_dispatcher(server)
         if getattr(server, "package_maintenance", None):
             server.package_maintenance.set()

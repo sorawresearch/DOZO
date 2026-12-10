@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 import fixture_study_coin_flip as coin
 from test_workspace_scope import Request, actor
+from dozo.core import research_components
 from dozo.robot_learning.evaluation import study_registry, study_runs
 from study_api import BASE, REVISION_HEADER, serve_studies
 from workspace_scope import authorize
@@ -178,6 +179,22 @@ class StudyApiTests(unittest.TestCase):
         with (folder / "worker.lock").open() as lock:
             fcntl.flock(lock, fcntl.LOCK_SH)
         self.assertEqual(self.finished(run.body["id"])["state"], "cancelled")
+
+    def test_a_study_rsi_starts_is_listed_only_with_its_component_and_never_launched_over_http(self):
+        release = json.loads((TESTS.parent / "configs/robot_learning/studies.json").read_text())
+        document = coin.registry()
+        document["studies"].append(next(row for row in release["studies"] if row["id"] == "rsi-generation"))
+        study_registry.SOURCE.write_text(json.dumps(document))
+        self.assertEqual(self.request(self.viewer, BASE + "/registry").body["release"], ["coin-flip"])
+        receipt = self.root / research_components.RECEIPT
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text(json.dumps({"schema_version": 1, "enabled": ["rsi"]}))
+        self.assertEqual(self.request(self.viewer, BASE + "/registry").body["release"], ["coin-flip", "rsi-generation"])
+        body = {"study_id": "rsi-generation", "phase": "generation", "params": {}}
+        for url in (BASE + "/runs", BASE + "/sweeps"):
+            refused = self.request(self.alice, url, {**body, "vary": {"generation": [0, 1]}} if url.endswith("sweeps") else body)
+            self.assertEqual((refused.status, refused.body["error"]), (400, "This study is started by RSI."))
+        self.assertEqual(self.request(self.alice, BASE + "/runs").body["runs"], [])
 
     def test_module_check_imports_and_reads_the_entry_point(self):
         good = self.request(self.alice, BASE + "/registry", {"action": "check", "module": "fixture_study_coin_flip"}).body

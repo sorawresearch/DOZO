@@ -73,6 +73,10 @@
   {
    "id": "notify",
    "name": "16 Notifications"
+  },
+  {
+   "id": "rsi",
+   "name": "17 RSI"
   }
  ],
  "boards": {
@@ -708,6 +712,32 @@
    "page": "notify",
    "title": "Notification centre · run, machine and queue events, preferences and quiet hours, toast",
    "expand": "fill"
+  },
+  "RSI.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1240,
+   "page": "rsi",
+   "title": "RSI · lines that need an editor, decision track per generation, what one generation does",
+   "expand": "fill"
+  },
+  "RSILine.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 2300,
+   "page": "rsi",
+   "title": "RSI line · evolution tree, pending promotion, gain chart, generations, lineage, credit, calibration",
+   "expand": "fill"
+  },
+  "RSICreate.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1240,
+   "page": "rsi",
+   "title": "New RSI line · what to improve, how, who keeps the result, length and replay"
   }
  },
  "order": [
@@ -783,7 +813,10 @@
   "StudyRegister.dc.html",
   "StudyRemote.dc.html",
   "SimGpuBusy.dc.html",
-  "Notifications.dc.html"
+  "Notifications.dc.html",
+  "RSI.dc.html",
+  "RSILine.dc.html",
+  "RSICreate.dc.html"
  ],
  "notes": {
   "t-language": {
@@ -921,6 +954,14 @@
    "kind": "title1",
    "maxW": 1440,
    "page": "notify"
+  },
+  "t-rsi": {
+   "x": 0,
+   "y": -300,
+   "text": "17 RSI · recursive self-improvement · list, line detail, new line",
+   "kind": "title1",
+   "maxW": 4480,
+   "page": "rsi"
   }
  },
  "designSystems": []

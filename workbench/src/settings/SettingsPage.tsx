@@ -236,7 +236,7 @@ function Devices({ operator, children, participation, busy }: { operator?: boole
     {mayObserve && <DeviceParticipationSettings state={participation} busy={busy} measured={id => device(id).state}/>}
     <Row title={siteLabels.research}><span className="label">Platform host</span><code>{site.research.host}:{site.research.port}</code>{status("research")}</Row>
     {site.research_components && ([
-      ["studio", "MuJoCo Studio"], ["usd", "USD / OpenCV"], ["assistant", "Assistant runtime"], ["astra", "Astra world tools"],
+      ["studio", "MuJoCo Studio"], ["usd", "USD / OpenCV"], ["assistant", "Assistant runtime"], ["astra", "Astra world tools"], ["rsi", "RSI"],
     ] as const).map(([key, name]) => <Row key={key} title={name}>
       <span>{site.research_components?.[key] ? "Enabled" : "Disabled"}</span>
     </Row>)}

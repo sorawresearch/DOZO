@@ -280,7 +280,7 @@ class ResearchMaintenanceTests(unittest.TestCase):
             release = lifecycle.deploy(str(root), stage)
             studio.assert_called_once_with(root)
             self.assertTrue(release["new_install"])
-            self.assertEqual(release["selected_components"], list(lifecycle.research_components.NAMES))
+            self.assertEqual(release["selected_components"], list(lifecycle.research_components.DEFAULT))
             self.assertEqual(set(states), set(lifecycle.UNITS))
             self.assertFalse((root / "var/dozo/releases/.https-acceptance").exists())
 
@@ -439,6 +439,46 @@ class ResearchMaintenanceTests(unittest.TestCase):
                 study.parent.mkdir(parents=True)
                 study.write_text('{"state":"queued"}')
                 self.assertCountEqual(lifecycle.pending(root), ["test", "vla-fixture", "study-run-" + "a" * 32])
+
+    def test_rsi_lines_that_can_still_admit_a_generation_ask_for_a_drain(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            store = root / "var/dozo/rsi/lab"
+
+            def line(identity, state):
+                path = store / identity / "line.json"
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps({"id": identity, "state": state}))
+
+            def owned(identity, line_id, state):
+                path = root / "var/dozo/studies/runs" / identity / "job.json"
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps({"state": state, "owner": {"kind": "rsi", "line": line_id, "cap": 4}}))
+
+            running, waiting, paused = ("rsi-line-" + c * 32 for c in "abc")
+            line(running, "running")
+            line(waiting, "awaiting_approval")
+            line(paused, "paused")
+            line("rsi-line-" + "d" * 32, "completed")
+            line("rsi-line-" + "e" * 32, "failed")
+            unreadable = store / ("rsi-line-" + "9" * 32) / "line.json"  # may still admit: counted, never a crash
+            unreadable.parent.mkdir(parents=True)
+            unreadable.write_bytes(b"{")
+            queued = "study-run-" + "f" * 32
+            owned(queued, paused, "waiting")  # A paused line's generation that waits for room.
+            owned("study-run-" + "0" * 32, running, "running")
+            owned("study-run-" + "1" * 32, "rsi-line-" + "e" * 32, "failed")
+            receipt = root / "var/dozo/releases/research-components.json"
+            receipt.parent.mkdir(parents=True)
+            with patch.object(lifecycle.shutil, "which", return_value=None):
+                # A release without rsi reports only the live runs.
+                self.assertCountEqual(lifecycle.pending(root), [queued, "study-run-" + "0" * 32])
+                receipt.write_text(json.dumps({"schema_version": 1, "enabled": ["rsi"]}))
+                drain = (f"rsi: 4 lines active; run python -m dozo.robot_learning.rsi.cli "
+                         f"--root {shlex.quote(str(root))} drain")
+                self.assertCountEqual(lifecycle.pending(root), [queued, "study-run-" + "0" * 32, drain])
+                (root / "var/dozo/rsi/drain.json").write_text("{}")
+                self.assertCountEqual(lifecycle.pending(root), [queued, "study-run-" + "0" * 32])
 
 
 class ExternalGPUAdmissionTests(unittest.TestCase):

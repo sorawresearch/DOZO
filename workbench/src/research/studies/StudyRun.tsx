@@ -6,6 +6,7 @@ import { site } from "../../site";
 import { Banner, Icon, StatusBadge } from "../../ui";
 import { LoadingState } from "../../ui/LoadingState";
 import { timestamp } from "../api";
+import { digest, lineHref, linesPath, type RsiLine } from "../rsi/api";
 import { TrainingChart } from "../LossPlot";
 import {
   pending,
@@ -215,6 +216,10 @@ export function StudyRun({
   const run = data?.id === id ? data : null;
   const running = !!run && pending(run);
   if (run && running !== live) setLive(running);
+  // A run an RSI line started, or one that pinned an RSI revision, names that line; its title comes from the line list.
+  const owned = run?.owner?.kind === "rsi";
+  const lineTitles = usePoll<{ lines: RsiLine[] }>(owned || run?.rsi_inputs ? linesPath : null, site.ui.library_poll_ms).data;
+  const lineTitle = (line: string) => lineTitles?.lines.find((l) => l.id === line)?.title ?? line;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [copied, setCopied] = useState(false);
@@ -245,8 +250,9 @@ export function StudyRun({
           <span className="spacer" />
           <button type="button" className="btn sm" onClick={() => { void navigator.clipboard?.writeText(location.href); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
             <Icon name="link" size={14} />{copied ? "Copied" : "Copy link"}</button>
-          {writable && running && <button className="btn sm danger-outline" disabled={busy} onClick={() => void cancel()}>Cancel run</button>}
+          {writable && running && !owned && <button className="btn sm danger-outline" disabled={busy} onClick={() => void cancel()}>Cancel run</button>}
         </div>
+        {owned && run.owner?.line && <span>Run by RSI line <a href={lineHref(run.owner.line)}>{lineTitle(run.owner.line)}</a></span>}
         <span className="label">{run.actor} · submitted {timestamp(run.created_at)} · run time {duration(run)}</span>
       </header>
       <div className="study-run-body">
@@ -304,11 +310,22 @@ export function StudyRun({
             </details>
           </div>
           <aside className="study-run-side">
-            <RunNotes id={run.id} notes={run.notes ?? {}} revision={revision} writable={writable} changed={changed} />
+            <RunNotes id={run.id} notes={run.notes ?? {}} revision={revision} writable={writable && !owned} changed={changed} />
             {run.report && <section className="card study-block"><h3>Pinned inputs</h3>
               <Facts entries={Object.entries(run.report.pins).map(([k, v]) => [k, pin(v)])} empty="The recipe reported no pinned inputs." /></section>}
             <section className="card study-block"><h3>Parameters</h3>
               <Facts entries={Object.entries(run.params).map(([k, v]) => [k, String(v)])} empty="This phase takes no parameters." /></section>
+            {run.rsi_inputs && Object.keys(run.rsi_inputs).length > 0 && (
+              <section className="card study-block">
+                <h3>RSI inputs</h3>
+                <dl className="study-facts">
+                  {Object.entries(run.rsi_inputs).map(([name, input]) => (
+                    <div key={name}><dt>{name}</dt>
+                      <dd><a className="mono" href={lineHref(input.line)}>{input.revision}</a>
+                        <span className="label"> · {lineTitle(input.line)} · SHA-256 {digest(input.sha256)}</span></dd></div>))}
+                </dl>
+              </section>
+            )}
             {Object.keys(run.parents).length > 0 && (
               <section className="card study-block">
                 <h3>Parent runs</h3>

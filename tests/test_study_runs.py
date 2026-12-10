@@ -1,6 +1,7 @@
 """Run the fixture study through admission, supervision, cancellation and parent verification."""
 from concurrent.futures import ThreadPoolExecutor
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,14 +11,20 @@ import threading
 import time
 import unittest
 from unittest.mock import patch
+import uuid
 
 TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS))
 import fixture_study_coin_flip as coin
+from dozo.core import research_components
 from dozo.core.records import write_json
 from dozo.core.research_config import ConfigChanged
 from dozo.data.integrity import IntegrityError
 from dozo.robot_learning.evaluation import study_registry, study_runs
+from dozo.robot_learning.rsi import store as rsi_store
+
+OWNER = {"kind": "rsi", "line": "rsi-line-" + "1" * 32, "cap": 1}
+RELEASE = TESTS.parent / "configs/robot_learning/studies.json"
 
 
 class StudyRunTests(unittest.TestCase):
@@ -44,6 +51,21 @@ class StudyRunTests(unittest.TestCase):
         if parents is not None:
             body["parents"] = parents
         return study_runs.launch(self.root, workspace, "alice", body)
+
+    def enable(self, on=True):
+        """Install or remove the rsi research component in the temporary root."""
+        receipt = self.root / research_components.RECEIPT
+        receipt.parent.mkdir(parents=True, exist_ok=True)
+        write_json(receipt, {"schema_version": 1, "enabled": ["rsi"] if on else []})
+
+    def manage(self):
+        """Register coin-flip as a study RSI starts, with the component installed."""
+        self.register(managed_by="rsi")
+        self.enable()
+
+    def owned(self, workspace="alpha", files=None, cap=1, **params):
+        body = {"study_id": "coin-flip", "phase": "pilot", "params": params, "request_id": "owned-" + uuid.uuid4().hex}
+        return study_runs.launch_managed(self.root, workspace, "rsi-driver", body, {**OWNER, "cap": cap}, files or {})
 
     def wait(self, job, workspace="alpha", states=("completed", "failed", "cancelled")):
         deadline = time.monotonic() + 30
@@ -258,6 +280,226 @@ class StudyRunTests(unittest.TestCase):
             with self.assertRaisesRegex(ConfigChanged, "GPU is reserved"):
                 self.launch()
         self.assertEqual(study_runs.runs(self.root, "alpha"), [])
+
+
+    # Runs a research component owns --------------------------------------------------------------------
+
+    def test_owned_and_standalone_runs_of_one_study_do_not_count_toward_each_others_limit(self):
+        self.manage()
+        held = self.owned(behavior="slow", cap=2)
+        self.assertEqual((held["state"], held["owner"]), ("queued", {**OWNER, "cap": 2}))
+        self.register()  # The same study without managed_by: an operator may start it again.
+        standalone = self.launch(flips=3)  # The owned run does not count toward max_active_runs_per_study.
+        self.assertEqual(self.wait(standalone)["state"], "completed")
+        self.assertNotIn("owner", standalone)
+        with patch.object(study_runs, "_start", side_effect=ConfigChanged("held")):
+            waiting = study_runs.launch(self.root, "alpha", "alice", {"study_id": "coin-flip", "phase": "pilot",
+                                                                      "params": {"behavior": "slow"}, "queue": True})
+        self.assertEqual(study_runs.dispatch(self.root), [waiting["id"]])  # Nor does the dispatcher count it.
+        self.manage()
+        # Two runs of this study are active, but only one is owned: a second owned run fits under cap 2.
+        second = self.owned(flips=3, cap=2)
+        self.assertEqual(second["state"], "queued")
+        self.assertEqual(self.wait(second)["state"], "completed")
+        for job in (held, waiting):
+            study_runs.cancel(self.root, "alpha", job["id"])
+            self.assertEqual(self.wait(job)["state"], "cancelled")
+
+    def test_owned_runs_beyond_the_cap_wait_and_start_when_one_ends(self):
+        self.manage()
+        first = self.owned(behavior="slow")
+        second = self.owned(flips=3)
+        self.assertEqual((first["state"], second["state"]), ("queued", "waiting"))
+        self.assertIn("RSI", second["message"])
+        other = self.owned(workspace="beta", flips=3)  # Each workspace has its own cap.
+        self.assertEqual(self.wait(other, "beta")["state"], "completed")
+        self.assertEqual(study_runs.dispatch(self.root), [])
+        study_runs.cancel(self.root, "alpha", first["id"])
+        self.assertEqual(self.wait(first)["state"], "cancelled")
+        self.assertEqual(study_runs.dispatch(self.root), [second["id"]])
+        self.assertEqual(self.wait(second)["state"], "completed")
+
+    def test_an_owned_run_waits_while_its_component_is_switched_off(self):
+        self.manage()
+        first = self.owned(behavior="slow")
+        second = self.owned(flips=3)
+        self.assertEqual(second["state"], "waiting")
+        self.enable(False)  # A release switched RSI off: its queued generation must not start.
+        study_runs.cancel(self.root, "alpha", first["id"])
+        self.assertEqual(self.wait(first)["state"], "cancelled")
+        self.assertEqual(study_runs.dispatch(self.root), [])
+        _, held = study_runs.get(self.root, "alpha", second["id"])
+        self.assertEqual(held["state"], "waiting")
+        self.assertIn("switched off", held["message"])
+        self.enable()
+        self.assertEqual(study_runs.dispatch(self.root), [second["id"]])
+        self.assertEqual(self.wait(second)["state"], "completed")
+
+    def test_a_dispatch_scoped_to_an_owner_kind_leaves_other_waiting_runs_alone(self):
+        self.manage()
+        first = self.owned(behavior="slow")
+        second = self.owned(flips=3)
+        self.register()  # coin-flip without managed_by, so an operator can queue a run of it
+        with patch.object(study_runs, "_start", side_effect=ConfigChanged("held")):
+            standalone = study_runs.launch(self.root, "alpha", "alice", {"study_id": "coin-flip", "phase": "pilot",
+                                                                         "params": {"flips": 3}, "queue": True})
+        self.assertEqual((standalone["state"], standalone["message"]), ("waiting", "Waiting: held"))
+        study_runs.cancel(self.root, "alpha", first["id"])
+        self.assertEqual(self.wait(first)["state"], "cancelled")
+        self.assertEqual(study_runs.dispatch(self.root, owner_kind="rsi"), [second["id"]])
+        _, held = study_runs.get(self.root, "alpha", standalone["id"])
+        self.assertEqual((held["state"], held["message"]), ("waiting", "Waiting: held"))
+        self.assertEqual(self.wait(second)["state"], "completed")
+        self.assertEqual(study_runs.dispatch(self.root), [standalone["id"]])
+        self.assertEqual(self.wait(standalone)["state"], "completed")
+
+    def test_an_owned_launch_needs_a_request_id(self):
+        self.manage()
+        body = {"study_id": "coin-flip", "phase": "pilot", "params": {"flips": 3}}
+        with self.assertRaisesRegex(ValueError, "request ID"):
+            study_runs.launch_managed(self.root, "alpha", "rsi-driver", body, OWNER, {})
+        self.assertEqual(study_runs.runs(self.root, "alpha"), [])
+
+    def test_public_launch_and_sweep_refuse_a_study_rsi_starts(self):
+        release = json.loads(RELEASE.read_text())
+        document = coin.registry()
+        document["studies"].append(next(row for row in release["studies"] if row["id"] == "rsi-generation"))
+        self.source.write_text(json.dumps(document))
+        body = {"study_id": "rsi-generation", "phase": "generation", "params": {}}
+        with self.assertRaises(KeyError):  # With the component off, the study is not in the catalog.
+            study_runs.launch(self.root, "alpha", "alice", body)
+        self.enable()
+        with self.assertRaisesRegex(ValueError, "This study is started by RSI."):
+            study_runs.launch(self.root, "alpha", "alice", {**body, "request_id": "r" * 16})
+        with self.assertRaisesRegex(ValueError, "This study is started by RSI."):
+            study_runs.create_sweep(self.root, "alpha", "alice", {**body, "vary": {"generation": [0, 1]}})
+        with self.assertRaisesRegex(ValueError, "research component"):
+            self.owned()  # coin-flip is not a managed study.
+        self.assertEqual(study_runs.runs(self.root, "alpha"), [])
+
+    def test_managed_launch_is_local_idempotent_and_pins_its_input_files(self):
+        self.manage()
+        files = {"input.json": b'{"a":1}', "carried.json": b"[]"}
+        body = {"study_id": "coin-flip", "phase": "pilot", "params": {"flips": 3}, "placement": "auto",
+                "request_id": "rsi-" + "a" * 32}
+
+        def place(entry, choice):
+            raise AssertionError("An owned run is placed on this host.")
+
+        job = study_runs.launch_managed(self.root, "alpha", "rsi-driver", body, OWNER, files, place)
+        self.assertEqual((job["placement"], job.get("remote")), ("local", None))
+        # A retry with the same request ID returns the run; the same ID with other inputs is a conflict.
+        self.assertEqual(study_runs.launch_managed(self.root, "alpha", "rsi-driver", body, OWNER, files, place)["id"], job["id"])
+        with self.assertRaises(ConfigChanged):
+            study_runs.launch_managed(self.root, "alpha", "rsi-driver", body, OWNER, {**files, "input.json": b"{}"}, place)
+        digests = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+        self.assertEqual(job["inputs_sha256"], digests)
+        folder = study_runs.run_folder(self.root, job["id"])
+        for name, data in files.items():
+            self.assertEqual((folder / name).read_bytes(), data)
+            self.assertEqual((folder / name).stat().st_mode & 0o777, 0o444)
+        done = self.wait(job)
+        self.assertEqual(done["state"], "completed", done)
+        self.assertEqual({name: done["artifact_sha256"][name] for name in files}, digests)
+        plain = {"study_id": "coin-flip", "phase": "pilot"}
+        for bad in ({"request.json": b""}, {"job.json": b""}, {"report.json": b""}, {"progress.json": b""},
+                    {"../input.json": b""}, {"sub/input.json": b""}, {".hidden": b""}, {"..": b""}, {"input.json": "{}"}):
+            with self.assertRaises(ValueError, msg=bad):
+                study_runs.launch_managed(self.root, "alpha", "rsi-driver", plain, OWNER, bad)
+        for owner in ({**OWNER, "cap": 0}, {**OWNER, "cap": True}, {"kind": "rsi", "line": OWNER["line"]}, None):
+            with self.assertRaises(ValueError, msg=owner):
+                study_runs.launch_managed(self.root, "alpha", "rsi-driver", plain, owner, {})
+        self.assertEqual([row["id"] for row in study_runs.runs(self.root, "alpha")], [job["id"]])
+
+    def test_an_input_changed_before_an_owned_run_closes_fails_it(self):
+        self.manage()
+        first = self.owned(behavior="slow")
+        second = self.owned(files={"input.json": b"{}"}, flips=3)
+        path = study_runs.run_folder(self.root, second["id"]) / "input.json"
+        path.chmod(0o644)
+        path.write_bytes(b'{"changed":true}')
+        study_runs.cancel(self.root, "alpha", first["id"])
+        self.wait(first)
+        self.assertEqual(study_runs.dispatch(self.root), [second["id"]])
+        failed = self.wait(second)
+        self.assertEqual((failed["state"], failed["reason"], failed["artifact_sha256"]), ("failed", "input_changed", None))
+        self.assertIn("input.json", failed["message"])
+
+    def revision_study(self):
+        """Register coin-flip with an RSI revision parameter, with the component installed. Returns a revision ID."""
+        document = coin.registry()
+        document["studies"][0]["parameters"].append(
+            {"name": "supervisor", "type": "rsi_revision", "default": "", "doc": "The revision to evaluate."})
+        self.source.write_text(json.dumps(document))
+        self.enable()
+        return self.make_revision("alpha")
+
+    def make_revision(self, workspace, artifact=None):
+        line = rsi_store.create(self.root, workspace, "editor", {
+            "plugin": "example", "title": "Tilted lift", "params": {"difficulty": "hard"}, "credit": "outcome",
+            "proposer": "single_rule", "gate": "paired_sequential", "approval": "auto", "generations": 3, "seed": 7})
+        made = rsi_store.add_revision(self.root, workspace, line["id"], artifact or {"kind": "rule_table_v1", "rules": []},
+                                      parent=None, generation=0, kind="initial", decision=None)
+        return made["id"]
+
+    def test_a_launch_pins_the_revision_as_a_file_and_records_its_digest(self):
+        revision = self.revision_study()
+        content, digest, line = rsi_store.pin_revision(self.root, "alpha", revision)
+        job = self.launch(supervisor=revision, flips=3)
+        folder = study_runs.run_folder(self.root, job["id"])
+        self.assertEqual((folder / "rsi-revision-supervisor.json").read_bytes(), content)
+        self.assertEqual((folder / "rsi-revision-supervisor.json").stat().st_mode & 0o777, 0o444)
+        self.assertEqual(job["params"]["supervisor"], revision)
+        self.assertEqual(job["rsi_inputs"], {"supervisor": {"revision": revision, "sha256": digest, "line": line}})
+        self.assertEqual(job["inputs_sha256"], {"rsi-revision-supervisor.json": hashlib.sha256(content).hexdigest()})
+        self.assertNotIn("owner", job)
+        done = self.wait(job)
+        self.assertEqual(done["state"], "completed", done)
+        self.assertEqual(done["artifact_sha256"]["rsi-revision-supervisor.json"], hashlib.sha256(content).hexdigest())
+
+    def test_a_pinned_revision_that_changes_fails_the_run(self):
+        revision = self.revision_study()
+        first = self.launch(behavior="slow", supervisor=revision)
+        second = study_runs.launch(self.root, "alpha", "alice", {"study_id": "coin-flip", "phase": "pilot", "queue": True,
+                                                                 "params": {"supervisor": revision, "flips": 3}})
+        path = study_runs.run_folder(self.root, second["id"]) / "rsi-revision-supervisor.json"
+        path.chmod(0o644)
+        path.write_bytes(b"{}")
+        study_runs.cancel(self.root, "alpha", first["id"])
+        self.wait(first)
+        study_runs.dispatch(self.root)
+        failed = self.wait(second)
+        self.assertEqual((failed["state"], failed["reason"]), ("failed", "input_changed"))
+
+    def test_a_revision_input_is_refused_for_an_empty_foreign_or_malformed_value_or_remote_placement(self):
+        revision = self.revision_study()
+        foreign = self.make_revision("beta")
+        for value, message in (("", "Choose a revision for supervisor."), (foreign, "Choose a revision of this workspace."),
+                               ("rsi-rev-" + "0" * 32, "Choose a revision of this workspace."), ("../x", "RSI revision ID")):
+            with self.assertRaisesRegex(ValueError, message, msg=value):
+                self.launch(supervisor=value)
+        body = {"study_id": "coin-flip", "phase": "pilot", "params": {"supervisor": revision}}
+        for placement in ("auto", "spread", "machine-1"):
+            with self.assertRaisesRegex(ValueError, "RSI inputs run on the research host."):
+                study_runs.launch(self.root, "alpha", "alice", {**body, "placement": placement})
+        with self.assertRaisesRegex(ValueError, "Choose a revision of this workspace."):
+            study_runs.launch(self.root, "beta", "alice", body)
+        self.assertEqual(study_runs.runs(self.root, "alpha"), [])
+
+    def test_a_revision_study_is_not_launchable_while_rsi_is_off_and_sweeps_refuse_it(self):
+        revision = self.revision_study()
+        body = {"study_id": "coin-flip", "phase": "pilot", "params": {"supervisor": revision}}
+        with self.assertRaisesRegex(ValueError, "A sweep cannot take an RSI revision"):
+            study_runs.create_sweep(self.root, "alpha", "alice", {**body, "vary": {"flips": [1, 2]}})
+        self.enable(False)
+        with self.assertRaises(KeyError):
+            study_runs.launch(self.root, "alpha", "alice", body)
+        self.assertEqual(study_runs.runs(self.root, "alpha"), [])
+
+    def test_a_plain_launch_keeps_the_job_free_of_pinned_inputs(self):
+        job = self.launch(flips=3)
+        for key in ("owner", "inputs_sha256", "rsi_inputs"):
+            self.assertNotIn(key, job)
 
 
 if __name__ == "__main__":

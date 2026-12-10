@@ -10,6 +10,7 @@ export type RouteId =
   | "integrations"
   | "runs"
   | "studies"
+  | "rsi"
   | "compute"
   | "data"
   | "annotation"
@@ -46,6 +47,7 @@ export const routes: Route[] = [
   { id: "integrations", label: "Integrations", icon: "branch", group: "Experiments", hash: "integrations" },
   { id: "runs", label: "Run history", icon: "history", group: "Experiments", hash: "runs" },
   { id: "studies", label: "Studies", icon: "flow", group: "Experiments", hash: "studies" },
+  { id: "rsi", label: "RSI", icon: "improve", group: "Experiments", hash: "rsi" },
   { id: "data", label: "Datasets", icon: "data", group: "Data", hash: "data" },
   { id: "annotation", label: "Annotation", icon: "edit", group: "Data", hash: "annotation" },
   { id: "augmentation", label: "Augmentation", icon: "wand", group: "Data", hash: "augmentation" },
@@ -65,6 +67,15 @@ export const routes: Route[] = [
   { id: "settings", label: "Settings", icon: "sliders", group: "", hash: "settings" },
 ];
 export const routeById = Object.fromEntries(routes.map((r) => [r.id, r])) as Record<RouteId, Route>;
+
+/** Pages that exist only while a research component is installed, by the component that provides them. */
+export const OPTIONAL_ROUTES: Partial<Record<RouteId, "rsi">> = { rsi: "rsi" };
+
+/** Whether a page is part of this installation. Callers pass `site.research_components`; an absent flag means off. */
+export function routeAvailable(id: RouteId, components: Partial<Record<string, boolean>> | undefined): boolean {
+  const component = OPTIONAL_ROUTES[id];
+  return !component || components?.[component] === true;
+}
 
 /** The page a URL shows. Training sub-views come from the `view` parameter. */
 export function routeFromLocation(hash = location.hash, search = location.search): RouteId | null {

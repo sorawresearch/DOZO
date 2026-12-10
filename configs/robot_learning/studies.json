@@ -11,5 +11,44 @@
     "max_sweep_runs": 64,
     "max_workspace_studies": 64
   },
-  "studies": []
+  "studies": [
+    {
+      "id": "rsi-generation",
+      "title": "RSI generation",
+      "description": "One generation of an RSI line. Started by the RSI driver.",
+      "module": "dozo.robot_learning.rsi.recipe",
+      "needs_gpu": false,
+      "managed_by": "rsi",
+      "phases": [
+        {
+          "id": "generation",
+          "title": "Generation",
+          "description": "Collect, propose and test.",
+          "requires": []
+        }
+      ],
+      "parameters": [
+        {
+          "name": "line",
+          "type": "string",
+          "default": "",
+          "doc": "RSI line ID."
+        },
+        {
+          "name": "generation",
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 63,
+          "doc": "Generation index."
+        },
+        {
+          "name": "input_sha256",
+          "type": "string",
+          "default": "",
+          "doc": "SHA-256 of input.json."
+        }
+      ]
+    }
+  ]
 }

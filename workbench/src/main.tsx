@@ -37,6 +37,7 @@ const SimulationPage = React.lazy(() => import("./simulation/SimulationPage"));
 const RunHistoryPage = React.lazy(() => import("./research/recordings/RunHistoryPage"));
 const BenchmarksPage = React.lazy(() => import("./research/eval/BenchmarksPage"));
 const StudiesPage = React.lazy(() => import("./research/studies/StudiesPage"));
+const RsiPage = React.lazy(() => import("./research/rsi/RsiPage"));
 const ComputePage = React.lazy(() => import("./compute/ComputePage"));
 const NotificationsPage = React.lazy(() => import("./notifications/NotificationsPage"));
 const ComparePage = React.lazy(() => import("./research/eval/ComparePage"));
@@ -47,7 +48,7 @@ const HandbookPage = React.lazy(() => import("./HandbookPage"));
 const AssistantPage = React.lazy(() => import("./assistant/AssistantPage"));
 const AssistantWindow = React.lazy(() => import("./assistant/AssistantWindow"));
 import { SettingsHost, normalizeSettingsLink } from "./settings/SettingsHost";
-import { routeById, routeFromLocation, type RouteId } from "./routes";
+import { routeAvailable, routeById, routeFromLocation, type RouteId } from "./routes";
 import { ErrorPreview, ForbiddenPage, NotFoundPage, PageBoundary } from "./errors/pages";
 import { PageLoading } from "./ui/LoadingState";
 import { ConnectedNav, Stamp } from "./ui/ConnectedNav";
@@ -710,7 +711,9 @@ function Workbench() {
   const panelName = (id:string) => panels[id] ?? catalog.names[id.slice(5)] ?? "Device readings";
   const [address, setAddress] = useState(() => new URL(location.href));
   const viewQuery = address.search;
-  const page = routeFromLocation(address.hash, viewQuery);
+  const routed = routeFromLocation(address.hash, viewQuery);
+  // A page of a research component that is not installed does not exist here.
+  const page = routed && routeAvailable(routed, site.research_components) ? routed : null;
   const [layout, setLayout] = useState<Layout[]>(readLayout),
     [menu, showMenu] = useState<"panels" | null>(null),
     [expanded, expand] = useState(""),
@@ -1276,6 +1279,7 @@ const researchPages: Partial<Record<RouteId, React.ComponentType>> = {
   simulation: SimulationPage,
   runs: RunHistoryPage,
   studies: StudiesPage,
+  rsi: RsiPage,
   compute: ComputePage,
   notifications: NotificationsPage,
   data: DataWorkspace,

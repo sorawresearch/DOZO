@@ -3,13 +3,15 @@ import { readJson, unavailableRead } from "./access/api";
 import { refreshAuth } from "./auth";
 import { staticClient } from "fumadocs-core/search/client/orama-static";
 import { handbookHref, type GuideLanguage } from "./handbookLinks";
-import { routeById, routeHref, type RouteId } from "./routes";
+import { routeAvailable, routeById, routeHref, type RouteId } from "./routes";
+import { site } from "./site";
 import translation from "../../docs/handbook/labels.zh-CN.json";
 import "./handbook.css";
 
 type Topic = {title:string; slug:string};
 type Index = {groups:{title:string; children:Topic[]}[]};
 type Guide = Topic & {html:string; routes:RouteId[]; toc:{id:string;content:string}[]};
+const installed = (id: RouteId) => routeAvailable(id, site.research_components);
 type Hit = {id:string;url:string;content:string};
 const texts = {
   en: {guide:"User guide", topics:"Topics", onPage:"On this page", search:"Search the guide", open:"Open in DOZO", none:"No results", loading:"Loading guide…", error:"Could not load the guide", retry:"Retry", stale:"Update delayed · showing the last verified guide.", home:"Start here"},
@@ -78,7 +80,8 @@ export default function HandbookPage() {
         <nav aria-label={t.topics}>{index?.error && (index.data ? stale : failure)}{index?.data?.groups.map(group=><section key={group.title}><h2>{group.title}</h2>{group.children.map(item=><a key={item.slug} aria-current={item.slug===topic?"page":undefined} href={handbookHref(item.slug,lang)}>{item.title}</a>)}</section>)}</nav>}</aside>
     <div className="guide-content">{doc?.error && (doc.data ? stale : failure)}{!doc?.data ? doc?.error ? null : <p role="status">{t.loading}</p> : <>
       <h2>{doc.data.title}</h2>
-      {!!doc.data.routes.length && <nav aria-label={t.open} className="guide-deep-links"><span>{t.open}</span>{doc.data.routes.map(id=><a key={id} href={routeHref(id)}>{routeById[id].label}</a>)}</nav>}
+      {/* A guide may document an optional page; link only the pages this installation has. */}
+      {doc.data.routes.some(installed) && <nav aria-label={t.open} className="guide-deep-links"><span>{t.open}</span>{doc.data.routes.filter(installed).map(id=><a key={id} href={routeHref(id)}>{routeById[id].label}</a>)}</nav>}
       <article ref={article} dangerouslySetInnerHTML={{__html:doc.data.html}}/></>}</div>
     <aside className="guide-outline"><nav aria-label={t.onPage}><h2>{t.onPage}</h2>{doc?.data?.toc.map(h=><a key={h.id} href={handbookHref(topic,lang,h.id)}>{h.content}</a>)}</nav></aside>
   </section>;

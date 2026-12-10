@@ -36,6 +36,16 @@ The **Registry** view lists the release's studies, read-only, and the studies th
 
 **Save revision N** stores a new revision. Every run pins the revision and the full entry it was admitted under, so revising a study never changes an earlier run or what its parameters meant. If someone else saved the study after you opened it, the save is refused; reload and edit again. **Archive** hides a study from new runs and keeps its revisions and runs; **Restore** brings it back. A workspace study cannot reuse a release study's ID, and a workspace has at most `limits.max_workspace_studies` (default 64) active studies. Workspace studies are kept in `var/dozo/studies/registry/<workspace>.json` and are part of the research backup.
 
+## Take an RSI revision as an input
+
+With the RSI component installed, a study parameter can have the type `rsi_revision`. Its default is always `""` and it has no range, choices or unit. Choose a revision ID (`rsi-rev-` and 32 hex characters) of a line in the active workspace. An empty value is refused with "Choose a revision for <name>." At admission the platform copies the revision's artifact into the run folder as `rsi-revision-<name>.json` and pins its SHA-256 in the run record's `inputs_sha256`. The run record also gains `rsi_inputs`, which maps each parameter name to `{"revision", "sha256", "line"}`, while `params` keeps the revision ID. A recipe reads the artifact from that file. If the file changes before the run closes, the run fails with `input_changed`.
+
+A run that takes a revision runs on the research host only: any placement other than `local` is refused with "RSI inputs run on the research host." A revision of another workspace is refused. A sweep cannot take a revision, so start each run on its own. Studies that declare this type are listed and launchable only while RSI is installed, and a workspace cannot save such a study otherwise ("RSI is not installed."). The release registry still loads with RSI off. [Run RSI lines](rsi.en.md) describes the lines that hold revisions.
+
+## Runs that RSI manages
+
+The release study `rsi-generation` is started by RSI lines, never from Studies. Its runs appear on the Studies page like other runs, read-only, and the study is listed only while RSI is installed. An HTTP request to launch it returns HTTP 400 "This study is started by RSI." These runs cannot be cancelled or annotated from Studies either: the cancel request returns HTTP 400 "Cancel the RSI line instead." and the notes request HTTP 400 "This run is managed by RSI." Cancel or pause its line instead ([Run RSI lines](rsi.en.md)). Such a run record has an `owner` (`{"kind": "rsi", "line", "cap"}`) and an `inputs_sha256` map of the input files RSI placed in its folder, each fixed at admission. Runs with an owner do not count toward `limits.max_active_runs_per_study`, and RSI limits how many of its runs are active per workspace.
+
 ## How a run ends
 
 | Outcome | State | Meaning |
@@ -46,6 +56,7 @@ The **Registry** view lists the release's studies, read-only, and the studies th
 | `invalid_report` | Failed | The recipe exited with status 0 but wrote no report or a malformed one. The reason is shown in place of the report. |
 | `timeout` | Failed | The run reached `limits.run_timeout_s`. |
 | `supervisor_lost` | Failed | The supervising process stopped, for example after a host restart. Files written so far are kept. |
+| `input_changed` | Failed | An input file that RSI placed in the run folder at admission no longer matched its recorded SHA-256 when the run closed. The files are kept and are not pinned. |
 
 A run that is still **Waiting** has not started; it has no outcome yet. A failed or cancelled run cannot be used as a parent. Start the phase again to get a new run. Earlier completed runs are never modified.
 

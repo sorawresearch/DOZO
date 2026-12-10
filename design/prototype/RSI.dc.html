@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RSI</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;font:500 11.5px/1 Figtree,sans-serif;white-space:nowrap}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:11px}
+.seg>*{height:28px;padding:0 10px;border-radius:8px;color:#B3AEA4;font:500 12.5px/28px Figtree,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;border:0;background:transparent}
+.seg>.on{background:#292826;color:#EDE9E0}
+.btn{height:34px;padding:0 13px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;cursor:pointer}
+.btn.sm{height:28px;padding:0 10px;font-size:12.5px;border-radius:9px}
+.btn.ghost{background:transparent}
+.btn.pri{border:0;background:#EDE9E0;color:#151412;font-weight:600}
+.btn.warn{border:0;background:#E0B865;color:#151412;font-weight:600}
+.sec{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8E8980}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th{text-align:left;font:500 11.5px/16px Figtree,sans-serif;color:#8E8980;padding:10px 14px;border-bottom:1px solid #EDE9E017;white-space:nowrap}
+.t td{padding:12px 14px;border-bottom:1px solid #EDE9E00D;vertical-align:middle}
+.t tbody tr:last-child td{border-bottom:0}
+.t tbody tr:hover td{background:#EDE9E005}
+.tick{display:block;height:14px;border-radius:2px;flex:1 1 0;min-width:2px}
+.need{flex:1 1 0;min-width:0;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.step{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:12px;background:#100F0E;border:1px solid #EDE9E017}
+</style>
+</helmet>
+<div style="display:flex;min-height:100vh;background:#100F0E;color:#EDE9E0;font-family:Figtree,'PingFang SC',system-ui,sans-serif;font-size:14px;line-height:20px">
+<div style="flex:0 0 248px;background:#141312;border-right:1px solid #EDE9E017"><dc-import name="Sidebar" active="rsi" hint-size="248px,1138px"></dc-import></div>
+<main style="flex:1 1 0;min-width:0;padding:0 32px 48px;display:flex;flex-direction:column;gap:18px">
+
+<header style="border-bottom:1px solid #EDE9E017;display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:16px 0 18px">
+  <span style="display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#2A2E4E,#1E2038);box-shadow:inset 0 0 0 1px #A5B1FF33"><dc-import name="Icon" n="improve" s="22" c="#A5B1FF" hint-size="22px,22px"></dc-import></span>
+  <div style="display:flex;flex-direction:column;min-width:0;flex:1 1 420px">
+    <h1 style="margin:0;font-size:22px;line-height:28px;font-weight:600">RSI</h1>
+    <span style="font-size:13px;line-height:18px;color:#8E8980;max-width:760px">Recursive self-improvement. A line improves one artifact over generations. Each generation runs as a study, and a gate decides which revision the line keeps.</span>
+  </div>
+  <a class="btn pri" href="RSICreate.dc.html"><dc-import name="Icon" n="plus" s="15" c="#151412" w="2" hint-size="15px,15px"></dc-import>New line</a>
+</header>
+
+<section aria-label="Needs an editor" style="display:flex;flex-direction:column;gap:10px">
+  <div style="display:flex;align-items:center;gap:10px"><span class="sec">Needs an editor</span><span class="chip m" style="background:#E0B86524;color:#E0B865">3</span><span style="flex:1"></span><span class="lbl">Lines that wait for an answer before the next generation</span></div>
+  <div style="display:flex;gap:12px;align-items:stretch">
+    <div class="card need" style="border-color:#E0B86555">
+      <div style="display:flex;align-items:center;gap:8px"><dc-import name="Icon" n="warn" s="16" c="#E0B865" hint-size="16px,16px"></dc-import><b style="font-size:14px">Tilted lift rule table</b><span style="flex:1"></span><span class="chip" style="background:#E0B86524;color:#E0B865">Promotion · g0</span></div>
+      <div style="display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:12px;background:#100F0E;border:1px solid #EDE9E017">
+        <span class="m" style="font-size:12.5px"><span style="color:#8E8980">preferred_explanation</span>  payload <span style="color:#8E8980">→</span> <b style="color:#A5B1FF">tool</b></span>
+        <span class="lbl">Candidate 8 of 8 vs incumbent 0 of 8 paired checks · no healthy start lost</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center"><a class="btn sm warn" href="RSILine.dc.html">Review promotion</a><span class="lbl">waiting 12 min</span></div>
+    </div>
+    <div class="card need">
+      <div style="display:flex;align-items:center;gap:8px"><dc-import name="Icon" n="pause" s="16" c="#E0B865" hint-size="16px,16px"></dc-import><b style="font-size:14px">Approach clearance</b><span style="flex:1"></span><span class="chip" style="background:#E0B86524;color:#E0B865">Paused · code changed</span></div>
+      <span style="font-size:13px;color:#B3AEA4;line-height:19px;flex:1">The plug-in entry changed after generation 3. Resume checks the line's settings against the new entry and continues on it.</span>
+      <div style="display:flex;gap:8px;align-items:center"><span class="btn sm">Open line</span><span class="lbl">3 / 5 generations</span></div>
+    </div>
+    <div class="card need">
+      <div style="display:flex;align-items:center;gap:8px"><dc-import name="Icon" n="fail" s="16" c="#EC8079" hint-size="16px,16px"></dc-import><b style="font-size:14px">Drop recovery</b><span style="flex:1"></span><span class="chip" style="background:#EC807929;color:#EC8079">Failed · exit code</span></div>
+      <span style="font-size:13px;color:#B3AEA4;line-height:19px;flex:1">Generation 2 ended with exit code 1 in the generation recipe. Retry admits a new run with the same inputs.</span>
+      <div style="display:flex;gap:8px;align-items:center"><span class="btn sm">Retry</span><span class="btn sm ghost">Open line</span><span class="lbl">2 / 3 generations</span></div>
+    </div>
+  </div>
+</section>
+
+<section style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px">
+  <div class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:2px"><span class="lbl">Running</span><b class="m" style="font-size:22px;line-height:30px">1 <span style="font-size:13px;color:#8E8980;font-weight:400">of 4 allowed</span></b><span class="lbl">generation runs at once in this workspace</span></div>
+  <div class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:2px"><span class="lbl">Waiting on an editor</span><b class="m" style="font-size:22px;line-height:30px;color:#E0B865">3</b><span class="lbl">1 approval · 1 paused · 1 failed</span></div>
+  <div class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:2px"><span class="lbl">Generations recorded</span><b class="m" style="font-size:22px;line-height:30px">63</b><span class="lbl">across 6 lines · 7,248 target executions</span></div>
+  <div class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:2px"><span class="lbl">Promotions kept</span><b class="m" style="font-size:22px;line-height:30px;color:#A5B1FF">3</b><span class="lbl">of 9 candidates that reached the gate</span></div>
+</section>
+
+<section class="card" aria-label="Lines in this workspace" style="padding:6px 6px 0">
+  <div style="display:flex;align-items:center;gap:10px;padding:10px 12px 12px"><b style="font-size:15px">Lines in this workspace</b><span class="m lbl">6</span><span style="flex:1"></span>
+    <div class="seg" role="group" aria-label="Show"><button class="on">All 6</button><button>Active 2</button><button>Needs an editor 3</button><button>Ended 2</button></div></div>
+  <table class="t" aria-label="RSI lines">
+    <thead><tr>
+      <th scope="col" style="width:27%">Line</th>
+      <th scope="col" style="width:16%">State</th>
+      <th scope="col" style="width:25%">Generations</th>
+      <th scope="col" style="width:12%">Current revision</th>
+      <th scope="col" style="width:11%">Last decision</th>
+      <th scope="col" style="width:9%;text-align:right">Updated</th>
+    </tr></thead>
+    <tbody>
+      <tr>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><a href="RSILine.dc.html" style="font-weight:600">Grasp supervisor rules</a><span class="lbl">Example rule table · automatic</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start"><span class="chip" style="background:#A5B1FF24;color:#A5B1FF"><dc-import name="Icon" n="running" s="12" c="#A5B1FF" hint-size="12px,12px"></dc-import>Running</span><span class="lbl">generation 49 run · scoring</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;gap:1px"><sc-for list="{{ a }}" as="k" hint-placeholder-count="64"><i class="tick" style="background:{{ k.bg }};box-shadow:{{ k.ring }}"></i></sc-for></div><span class="m lbl">49 / 64</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><span class="m">5fef03…</span><span class="lbl">Adjusted · g31</span></div></td>
+        <td><span class="chip" style="background:#EDE9E014;color:#B3AEA4">No candidate · g48</span></td>
+        <td style="text-align:right"><span class="lbl">just now</span></td>
+      </tr>
+      <tr>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><a href="RSILine.dc.html" style="font-weight:600">Tilted lift rule table</a><span class="lbl">Example rule table · an editor approves</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start"><span class="chip" style="background:#E0B86524;color:#E0B865"><dc-import name="Icon" n="warn" s="12" c="#E0B865" hint-size="12px,12px"></dc-import>Awaiting approval</span><span class="lbl">promotion of generation 0</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;gap:3px"><sc-for list="{{ b }}" as="k" hint-placeholder-count="4"><i class="tick" style="background:{{ k.bg }};box-shadow:{{ k.ring }}"></i></sc-for></div><span class="m lbl">0 / 4</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><span class="m">e3846f…</span><span class="lbl">Initial · g0</span></div></td>
+        <td><span class="chip" style="background:#A5B1FF24;color:#A5B1FF">Promote · g0</span></td>
+        <td style="text-align:right"><span class="lbl">12 min ago</span></td>
+      </tr>
+      <tr>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><a href="RSILine.dc.html" style="font-weight:600">Approach clearance</a><span class="lbl">Example rule table · automatic</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start"><span class="chip" style="background:#E0B86524;color:#E0B865"><dc-import name="Icon" n="pause" s="12" c="#E0B865" hint-size="12px,12px"></dc-import>Paused</span><span class="lbl">code changed</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;gap:3px"><sc-for list="{{ c }}" as="k" hint-placeholder-count="5"><i class="tick" style="background:{{ k.bg }};box-shadow:{{ k.ring }}"></i></sc-for></div><span class="m lbl">3 / 5</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><span class="m">a41c90…</span><span class="lbl">Adjusted · g2</span></div></td>
+        <td><span class="chip" style="background:#EDE9E014;color:#B3AEA4">Reject · g2</span></td>
+        <td style="text-align:right"><span class="lbl">2 h ago</span></td>
+      </tr>
+      <tr>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><a href="RSILine.dc.html" style="font-weight:600">Drop recovery</a><span class="lbl">Example rule table · automatic</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start"><span class="chip" style="background:#EC807929;color:#EC8079"><dc-import name="Icon" n="fail" s="12" c="#EC8079" hint-size="12px,12px"></dc-import>Failed</span><span class="lbl">exit code · generation 2</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;gap:3px"><sc-for list="{{ d }}" as="k" hint-placeholder-count="3"><i class="tick" style="background:{{ k.bg }};box-shadow:{{ k.ring }}"></i></sc-for></div><span class="m lbl">2 / 3</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><span class="m">7c02b8…</span><span class="lbl">Promoted · g1</span></div></td>
+        <td><span class="chip" style="background:#A5B1FF24;color:#A5B1FF">Promote · g1</span></td>
+        <td style="text-align:right"><span class="lbl">3 h ago</span></td>
+      </tr>
+      <tr>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><a href="RSILine.dc.html" style="font-weight:600">Regrasp thresholds</a><span class="lbl">Example rule table · automatic</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start"><span class="chip" style="background:#86C9A424;color:#86C9A4"><dc-import name="Icon" n="ok" s="12" c="#86C9A4" hint-size="12px,12px"></dc-import>Completed</span><span class="lbl">all 6 generations</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;gap:3px"><sc-for list="{{ e }}" as="k" hint-placeholder-count="6"><i class="tick" style="background:{{ k.bg }};box-shadow:{{ k.ring }}"></i></sc-for></div><span class="m lbl">6 / 6</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><span class="m">165021…</span><span class="lbl">Promoted · g1</span></div></td>
+        <td><span class="chip" style="background:#EDE9E014;color:#B3AEA4">No candidate · g5</span></td>
+        <td style="text-align:right"><span class="lbl">Dec 9</span></td>
+      </tr>
+      <tr>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><a href="RSILine.dc.html" style="font-weight:600;color:#B3AEA4">Cable slack rules</a><span class="lbl">Example rule table · an editor approves</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start"><span class="chip" style="background:#EDE9E014;color:#8E8980"><dc-import name="Icon" n="ban" s="12" c="#8E8980" hint-size="12px,12px"></dc-import>Cancelled</span><span class="lbl">by mei</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;gap:2px"><sc-for list="{{ f }}" as="k" hint-placeholder-count="8"><i class="tick" style="background:{{ k.bg }};box-shadow:{{ k.ring }}"></i></sc-for></div><span class="m lbl">2 / 8</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><span class="m">9d1e44…</span><span class="lbl">Initial · g0</span></div></td>
+        <td><span class="chip" style="background:#EDE9E014;color:#B3AEA4">Skip · g1</span></td>
+        <td style="text-align:right"><span class="lbl">Dec 8</span></td>
+      </tr>
+    </tbody>
+  </table>
+  <div style="display:flex;flex-wrap:wrap;gap:6px 18px;padding:12px 14px 14px;border-top:1px solid #EDE9E017" class="lbl">
+    <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:2px;background:#A5B1FF"></i>Promoted or approved</span>
+    <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:2px;background:#EDE9E04D"></i>Rejected, artifact adjusted</span>
+    <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:2px;background:#EDE9E024"></i>No change</span>
+    <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:2px;background:#E0B865"></i>Rolled back</span>
+    <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:2px;box-shadow:inset 0 0 0 1.5px #E0B865"></i>Awaiting an editor</span>
+    <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:2px;box-shadow:inset 0 0 0 1.5px #A5B1FF"></i>Running</span>
+    <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:2px;background:#EC8079"></i>Failed</span>
+  </div>
+</section>
+
+<section class="card" aria-label="One generation" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px">
+  <div style="display:flex;align-items:center;gap:10px"><b style="font-size:14px">What one generation does</b><span class="lbl">Every step runs inside one study run, so its inputs, cases and decision are pinned</span></div>
+  <div style="display:flex;gap:8px;align-items:stretch">
+    <div class="step"><span class="m lbl">1</span><b style="font-size:13px">Handle failures</b><span class="lbl">The current revision handles a panel of development failures.</span></div>
+    <div style="display:flex;align-items:center"><dc-import name="Icon" n="right" s="16" c="#8E8980" hint-size="16px,16px"></dc-import></div>
+    <div class="step"><span class="m lbl">2</span><b style="font-size:13px">Assign credit</b><span class="lbl">A credit rule blames the rules behind the misses.</span></div>
+    <div style="display:flex;align-items:center"><dc-import name="Icon" n="right" s="16" c="#8E8980" hint-size="16px,16px"></dc-import></div>
+    <div class="step"><span class="m lbl">3</span><b style="font-size:13px">Propose an edit</b><span class="lbl">The proposer changes one rule and forecasts the gain.</span></div>
+    <div style="display:flex;align-items:center"><dc-import name="Icon" n="right" s="16" c="#8E8980" hint-size="16px,16px"></dc-import></div>
+    <div class="step"><span class="m lbl">4</span><b style="font-size:13px">Gate on paired checks</b><span class="lbl">Candidate and incumbent face the same development starts.</span></div>
+    <div style="display:flex;align-items:center"><dc-import name="Icon" n="right" s="16" c="#8E8980" hint-size="16px,16px"></dc-import></div>
+    <div class="step" style="border-color:#A5B1FF55"><span class="m lbl" style="color:#A5B1FF">5</span><b style="font-size:13px">Keep or discard</b><span class="lbl">Promote, reject or skip. A promotion can wait for an editor.</span></div>
+  </div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var S = {
+      p: { bg: '#A5B1FF', ring: 'none' },
+      a: { bg: '#EDE9E04D', ring: 'none' },
+      n: { bg: '#EDE9E024', ring: 'none' },
+      r: { bg: '#E0B865', ring: 'none' },
+      w: { bg: '#E0B86533', ring: 'inset 0 0 0 1.5px #E0B865' },
+      x: { bg: '#A5B1FF33', ring: 'inset 0 0 0 1.5px #A5B1FF' },
+      f: { bg: '#EC8079', ring: 'none' },
+      o: { bg: '#EDE9E00A', ring: 'none' }
+    };
+    var strip = function (codes) { return codes.split('').map(function (c) { return S[c]; }); };
+    // 49 recorded generations: reject g0, promote g1, rejects at g2–g4, g15, g29 and g31, g49 running.
+    var grasp = 'apaaa' + 'n'.repeat(10) + 'a' + 'n'.repeat(13) + 'a' + 'n' + 'a' + 'n'.repeat(17) + 'x' + 'o'.repeat(14);
+    return {
+      a: strip(grasp),
+      b: strip('wooo'),
+      c: strip('npaoo'),
+      d: strip('nfo'),
+      e: strip('apnnnn'),
+      f: strip('nnoooooo')
+    };
+  }
+}
+</script>
+</body>
+</html>

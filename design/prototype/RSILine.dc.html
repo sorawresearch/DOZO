@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RSI line</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.card{background:#181716;border:1px solid #EDE9E017;border-radius:16px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;font:500 11.5px/1 Figtree,sans-serif;white-space:nowrap}
+.btn{height:34px;padding:0 13px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;cursor:pointer}
+.btn.sm{height:28px;padding:0 10px;font-size:12.5px;border-radius:9px}
+.btn.ghost{background:transparent}
+.btn.pri{border:0;background:#EDE9E0;color:#151412;font-weight:600}
+.btn.danger{background:transparent;border-color:#EC807966;color:#EC8079}
+.sec{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8E8980}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th{text-align:left;font:500 11.5px/16px Figtree,sans-serif;color:#8E8980;padding:10px 12px;border-bottom:1px solid #EDE9E017;white-space:nowrap}
+.t td{padding:11px 12px;border-bottom:1px solid #EDE9E00D;vertical-align:middle}
+.t tbody tr:last-child td{border-bottom:0}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;padding:7px 0;border-top:1px solid #EDE9E00D}
+.kv>span:first-child{color:#8E8980}
+.ev{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:12px;background:#100F0E;border:1px solid #EDE9E017;min-width:0}
+.gen{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.gen>i{display:block;height:26px;border-radius:5px}
+.node{position:relative;display:flex;flex-direction:column;gap:3px;padding:0 0 16px 22px}
+.node::before{content:"";position:absolute;left:5px;top:14px;bottom:0;width:1.5px;background:#EDE9E01F}
+.node:last-child::before{display:none}
+.node>i{position:absolute;left:0;top:3px;width:12px;height:12px;border-radius:99px;box-sizing:border-box}
+.bar{height:8px;border-radius:99px;background:#EDE9E014;overflow:hidden;display:flex}
+.bar>i{display:block;height:100%}
+</style>
+</helmet>
+<div style="display:flex;min-height:100vh;background:#100F0E;color:#EDE9E0;font-family:Figtree,'PingFang SC',system-ui,sans-serif;font-size:14px;line-height:20px">
+<div style="flex:0 0 248px;background:#141312;border-right:1px solid #EDE9E017"><dc-import name="Sidebar" active="rsi" hint-size="248px,1138px"></dc-import></div>
+<main style="flex:1 1 0;min-width:0;padding:0 32px 48px;display:flex;flex-direction:column;gap:16px">
+
+<header style="border-bottom:1px solid #EDE9E017;display:flex;flex-direction:column;gap:10px;padding:14px 0 16px">
+  <nav aria-label="Breadcrumb" style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:#8E8980"><a href="RSI.dc.html" style="display:inline-flex;align-items:center;gap:6px"><dc-import name="Icon" n="improve" s="14" c="#8E8980" hint-size="14px,14px"></dc-import>RSI</a><dc-import name="Icon" n="right" s="12" c="#5F5B55" hint-size="12px,12px"></dc-import><span style="color:#B3AEA4">Tilted lift rule table</span></nav>
+  <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px">
+    <h1 style="margin:0;font-size:22px;line-height:28px;font-weight:600">Tilted lift rule table</h1>
+    <span class="chip" style="background:#E0B86524;color:#E0B865"><dc-import name="Icon" n="warn" s="12" c="#E0B865" hint-size="12px,12px"></dc-import>Awaiting approval</span>
+    <span style="flex:1"></span>
+    <span class="btn sm"><dc-import name="Icon" n="pause" s="14" hint-size="14px,14px"></dc-import>Pause</span>
+    <span class="btn sm danger">Cancel line</span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+    <span class="chip" style="background:#EDE9E014;color:#B3AEA4">Example rule table</span>
+    <span class="chip" style="background:#EDE9E014;color:#B3AEA4"><dc-import name="Icon" n="user" s="12" c="#B3AEA4" hint-size="12px,12px"></dc-import>An editor approves</span>
+    <span class="chip m" style="background:#EDE9E014;color:#B3AEA4">forecast_miss · search · paired_sequential</span>
+    <span class="lbl" style="margin-left:6px">started by alice Dec 8, 14:02 · <span class="m">rsi-line-…5e0c8a3e</span></span>
+  </div>
+</header>
+
+<section class="card" aria-label="Evolution" style="padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+  <div style="display:flex;align-items:center;gap:10px"><b style="font-size:14px">Generation 9 of 16</b><span class="lbl">8 recorded · generation 8 waits for an editor · 7 more planned</span><span style="flex:1"></span><span class="m lbl">846 target executions</span></div>
+  <div style="display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:18px">
+    <div style="overflow-x:auto"><svg width="716" height="154" viewBox="0 0 716 154" role="img" aria-label="Evolution tree of generations 0 to 8"><line x1="28" x2="28" y1="16" y2="134" stroke="#EDE9E00D"></line><line x1="94" x2="94" y1="16" y2="134" stroke="#EDE9E00D"></line><line x1="160" x2="160" y1="16" y2="134" stroke="#EDE9E00D"></line><line x1="226" x2="226" y1="16" y2="134" stroke="#EDE9E00D"></line><line x1="292" x2="292" y1="16" y2="134" stroke="#EDE9E00D"></line><line x1="358" x2="358" y1="16" y2="134" stroke="#EDE9E00D"></line><line x1="424" x2="424" y1="16" y2="134" stroke="#EDE9E00D"></line><line x1="490" x2="490" y1="16" y2="134" stroke="#EDE9E00D"></line><line x1="556" x2="556" y1="16" y2="134" stroke="#EDE9E00D"></line><line x1="622" x2="622" y1="16" y2="134" stroke="#EDE9E00D"></line><path d="M28 66 L94 66" fill="none" stroke="#A5B1FF" stroke-width="2.5"></path><path d="M94 66 C 114 66, 111.0 22, 127.0 22" fill="none" stroke="#EDE9E038" stroke-width="1.5"></path><path d="M94 66 L160 66" fill="none" stroke="#EDE9E059" stroke-width="2"></path><path d="M160 66 C 180 66, 177.0 22, 193.0 22" fill="none" stroke="#EDE9E038" stroke-width="1.5" stroke-dasharray="3 3"></path><path d="M160 66 L226 66" fill="none" stroke="#EDE9E059" stroke-width="2"></path><path d="M226 66 L292 66" fill="none" stroke="#A5B1FF" stroke-width="2.5"></path><path d="M292 66 C 315 108, 335 108, 358 66" fill="none" stroke="#E0B865" stroke-width="2" stroke-dasharray="5 4"></path><path d="M358 66 C 378 66, 375.0 22, 391.0 22" fill="none" stroke="#EDE9E038" stroke-width="1.5"></path><path d="M358 66 L424 66" fill="none" stroke="#EDE9E059" stroke-width="2"></path><path d="M424 66 L490 66" fill="none" stroke="#EDE9E059" stroke-width="2"></path><path d="M490 66 L556 66" fill="none" stroke="#EDE9E059" stroke-width="2"></path><path d="M556 66 L622 66" fill="none" stroke="#E0B865" stroke-width="1.5" stroke-dasharray="4 3"></path><path d="M28 66 C 48 66, 45.0 88, 61.0 88" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M28 66 C 48 66, 45.0 98, 61.0 98" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M28 66 C 48 66, 45.0 108, 61.0 108" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M94 66 C 114 66, 111.0 88, 127.0 88" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M94 66 C 114 66, 111.0 98, 127.0 98" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M94 66 C 114 66, 111.0 108, 127.0 108" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M160 66 C 180 66, 177.0 88, 193.0 88" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M160 66 C 180 66, 177.0 98, 193.0 98" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M160 66 C 180 66, 177.0 108, 193.0 108" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M226 66 C 246 66, 243.0 88, 259.0 88" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M226 66 C 246 66, 243.0 98, 259.0 98" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M226 66 C 246 66, 243.0 108, 259.0 108" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M358 66 C 378 66, 375.0 88, 391.0 88" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M358 66 C 378 66, 375.0 98, 391.0 98" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M358 66 C 378 66, 375.0 108, 391.0 108" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M424 66 C 444 66, 441.0 88, 457.0 88" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M424 66 C 444 66, 441.0 98, 457.0 98" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M424 66 C 444 66, 441.0 108, 457.0 108" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M424 66 C 444 66, 441.0 118, 457.0 118" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M490 66 C 510 66, 507.0 88, 523.0 88" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M490 66 C 510 66, 507.0 98, 523.0 98" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M490 66 C 510 66, 507.0 108, 523.0 108" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M490 66 C 510 66, 507.0 118, 523.0 118" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M556 66 C 576 66, 573.0 88, 589.0 88" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M556 66 C 576 66, 573.0 98, 589.0 98" fill="none" stroke="#EDE9E024" stroke-width="1"></path><path d="M556 66 C 576 66, 573.0 108, 589.0 108" fill="none" stroke="#EDE9E024" stroke-width="1"></path><g transform="translate(28 66)" aria-label="Initial revision"><circle r="6.5" fill="#EDE9E0"></circle></g><g transform="translate(94 66)" aria-label="g0 promoted"><circle r="6.5" fill="#A5B1FF"></circle></g><g transform="translate(127.0 22)" aria-label="g1 rejected"><path d="M-4.5 -4.5L4.5 4.5M4.5 -4.5L-4.5 4.5" stroke="#EDE9E073" stroke-width="2" stroke-linecap="round"></path></g><g transform="translate(160 66)" aria-label="g1 adjusted"><circle r="6.5" fill="#181716" stroke="#EDE9E08C" stroke-width="1.5"></circle></g><g transform="translate(193.0 22)" aria-label="g2 skipped"><circle r="6.5" fill="#181716" stroke="#EDE9E073" stroke-width="1.5" stroke-dasharray="2 2"></circle></g><g transform="translate(226 66)" aria-label="g2 incumbent kept"><circle r="3.5" fill="#EDE9E059"></circle></g><g transform="translate(292 66)" aria-label="g3 promoted, provisional"><circle r="14" fill="#A5B1FF24" stroke="#A5B1FF" stroke-width="1.5"></circle><circle r="6.5" fill="#A5B1FF"></circle></g><g transform="translate(358 66)" aria-label="g4 rolled back"><circle r="6.5" fill="#E0B865"></circle></g><g transform="translate(391.0 22)" aria-label="g5 rejected"><path d="M-4.5 -4.5L4.5 4.5M4.5 -4.5L-4.5 4.5" stroke="#EDE9E073" stroke-width="2" stroke-linecap="round"></path></g><g transform="translate(424 66)" aria-label="g5 incumbent kept"><circle r="3.5" fill="#EDE9E059"></circle></g><g transform="translate(490 66)" aria-label="g6 no candidate"><circle r="3.5" fill="#EDE9E059"></circle></g><g transform="translate(556 66)" aria-label="g7 no candidate"><circle r="3.5" fill="#EDE9E059"></circle></g><g transform="translate(622 66)" aria-label="g8 awaiting approval"><circle r="6.5" fill="#E0B86524" stroke="#E0B865" stroke-width="1.5" stroke-dasharray="3 2"></circle></g><g transform="translate(61.0 88)" aria-label="g0 scored edit 2"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(61.0 98)" aria-label="g0 scored edit 3"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(61.0 108)" aria-label="g0 scored edit 4"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(127.0 88)" aria-label="g1 scored edit 2"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(127.0 98)" aria-label="g1 scored edit 3"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(127.0 108)" aria-label="g1 scored edit 4"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(193.0 88)" aria-label="g2 scored edit 2"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(193.0 98)" aria-label="g2 scored edit 3"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(193.0 108)" aria-label="g2 scored edit 4"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(259.0 88)" aria-label="g3 scored edit 2"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(259.0 98)" aria-label="g3 scored edit 3"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(259.0 108)" aria-label="g3 scored edit 4"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(391.0 88)" aria-label="g5 scored edit 2"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(391.0 98)" aria-label="g5 scored edit 3"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(391.0 108)" aria-label="g5 scored edit 4"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(457.0 88)" aria-label="g6 scored edit 2"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(457.0 98)" aria-label="g6 scored edit 3"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(457.0 108)" aria-label="g6 scored edit 4"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(457.0 118)" aria-label="g6 scored edit 5"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(523.0 88)" aria-label="g7 scored edit 2"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(523.0 98)" aria-label="g7 scored edit 3"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(523.0 108)" aria-label="g7 scored edit 4"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(523.0 118)" aria-label="g7 scored edit 5"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(589.0 88)" aria-label="g8 scored edit 2"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(589.0 98)" aria-label="g8 scored edit 3"><circle r="2.6" fill="#EDE9E066"></circle></g><g transform="translate(589.0 108)" aria-label="g8 scored edit 4"><circle r="2.6" fill="#EDE9E066"></circle></g><text x="94" y="150" fill="#8E8980" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono, monospace">g0</text><text x="160" y="150" fill="#8E8980" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono, monospace">g1</text><text x="226" y="150" fill="#8E8980" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono, monospace">g2</text><text x="292" y="150" fill="#8E8980" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono, monospace">g3</text><text x="358" y="150" fill="#8E8980" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono, monospace">g4</text><text x="424" y="150" fill="#8E8980" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono, monospace">g5</text><text x="490" y="150" fill="#8E8980" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono, monospace">g6</text><text x="556" y="150" fill="#8E8980" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono, monospace">g7</text><text x="622" y="150" fill="#8E8980" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono, monospace">g8</text></svg></div>
+    <div style="display:flex;flex-direction:column;gap:6px;border-left:1px solid #EDE9E017;padding-left:18px">
+      <b style="font-size:13.5px">g3 · promoted, provisional</b>
+      <span class="m lbl">2c7d90e41b77</span>
+      <span class="lbl">local_retest → until_level</span>
+      <span class="lbl">forecast +0.14 [+0.02, +0.26]</span>
+      <span class="lbl">paired 5 vs 3 of 6 · p 0.96</span>
+      <span class="lbl">verdict Approved by alice</span>
+      <span class="lbl">best of 4 scored edits</span>
+      <span class="lbl" style="color:#A5B1FF">Selected · its row is marked in Generations</span>
+      <div class="lbl" style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:auto;padding-top:8px">
+        <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:9px;height:9px;border-radius:99px;background:#A5B1FF"></i>promoted</span>
+        <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:9px;height:9px;border-radius:99px;background:#EDE9E066"></i>rejected</span>
+        <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:9px;height:9px;border-radius:99px;border:1.5px dashed #EDE9E073"></i>skipped</span>
+        <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:9px;height:9px;border-radius:99px;background:#E0B865"></i>rolled back</span>
+        <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:9px;height:9px;border-radius:99px;border:1.5px dashed #E0B865"></i>awaiting</span>
+        <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:6px;height:6px;border-radius:99px;background:#EDE9E066"></i>scored</span>
+      </div>
+    </div>
+  </div>
+  <span class="lbl">Trunk: the revision the line kept after each generation. Above it: each candidate that was not kept. Below it: the other edits the proposer scored, best first. Hover a node for its evidence; a click traces its path from the initial revision and marks its row below.</span>
+</section>
+
+<div style="display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start">
+  <section class="card" aria-label="Pending approval" style="padding:18px 20px;display:flex;flex-direction:column;gap:14px;border-color:#E0B86566;box-shadow:0 0 0 1px #E0B86522">
+    <div style="display:flex;align-items:flex-start;gap:12px">
+      <span style="display:inline-flex;width:34px;height:34px;border-radius:10px;align-items:center;justify-content:center;background:#E0B86524;flex:none"><dc-import name="Icon" n="warn" s="18" c="#E0B865" hint-size="18px,18px"></dc-import></span>
+      <div style="display:flex;flex-direction:column;gap:2px;flex:1 1 0;min-width:0"><h2 style="margin:0;font-size:17px;line-height:24px;font-weight:600">Generation 8 proposes a promotion</h2>
+        <span style="font-size:13px;color:#B3AEA4">The gate accepted the candidate after 8 paired checks. Approve makes it the current revision. Decline keeps the current revision and records the edit as rejected.</span></div>
+    </div>
+    <div class="ev" style="flex-direction:row;align-items:center;gap:14px">
+      <span class="sec" style="flex:none">Change</span>
+      <span class="m" style="font-size:13.5px"><span style="color:#B3AEA4">check_other_side</span>  <span style="color:#8E8980;text-decoration:line-through">skip</span>  <span style="color:#8E8980">→</span>  <b style="color:#A5B1FF">check_if_large</b></span>
+      <span style="flex:1"></span><span class="m lbl">5ab219… → 9f2c41…</span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+      <div class="ev"><span class="lbl">Predicted gain</span><b class="m" style="font-size:20px;line-height:26px">+0.19</b>
+        <svg width="100%" height="22" viewBox="0 0 200 22" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="11" x2="200" y2="11" stroke="#EDE9E01F" stroke-width="1"></line><line x1="80" y1="4" x2="80" y2="18" stroke="#EDE9E033" stroke-width="1" stroke-dasharray="2 2"></line><line x1="94" y1="11" x2="142" y2="11" stroke="#A5B1FF" stroke-width="3" stroke-linecap="round"></line><circle cx="118" cy="11" r="4.5" fill="#A5B1FF"></circle></svg>
+        <span class="lbl">95% interval 0.07 to 0.31 · zero dashed</span></div>
+      <div class="ev"><span class="lbl">Paired development checks</span><b class="m" style="font-size:20px;line-height:26px">7 <span style="font-size:13px;color:#8E8980;font-weight:400">vs</span> 3 <span style="font-size:13px;color:#8E8980;font-weight:400">of 8</span></b>
+        <div style="display:flex;flex-direction:column;gap:3px">
+          <div style="display:flex;gap:3px;align-items:center"><span class="lbl" style="width:58px">candidate</span><sc-for list="{{ cand }}" as="d" hint-placeholder-count="8"><i style="width:11px;height:11px;border-radius:3px;background:{{ d }}"></i></sc-for></div>
+          <div style="display:flex;gap:3px;align-items:center"><span class="lbl" style="width:58px">incumbent</span><sc-for list="{{ inc }}" as="d" hint-placeholder-count="8"><i style="width:11px;height:11px;border-radius:3px;background:{{ d }}"></i></sc-for></div>
+        </div>
+        <span class="lbl">verified rate +0.50 · no healthy start lost</span></div>
+      <div class="ev"><span class="lbl">Gate probability</span><b class="m" style="font-size:20px;line-height:26px">0.97</b>
+        <div style="position:relative;height:22px"><div class="bar" style="position:absolute;left:0;right:0;top:7px"><i style="width:97%;background:#A5B1FF"></i></div><i style="position:absolute;left:95%;top:2px;width:2px;height:18px;background:#EDE9E0;border-radius:1px"></i></div>
+        <span class="lbl">accepts at 0.95 · rejects at 0.05</span></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;padding-top:2px">
+      <span class="btn pri"><dc-import name="Icon" n="check" s="15" c="#151412" w="2.2" hint-size="15px,15px"></dc-import>Approve promotion</span>
+      <span class="btn">Decline</span>
+      <span style="flex:1"></span>
+      <a class="lbl" href="StudyRun.dc.html" style="display:inline-flex;align-items:center;gap:6px">Generation 8 run <span class="m" style="color:#A5B1FF">study-run-…c4e8d1</span><dc-import name="Icon" n="external" s="12" c="#A5B1FF" hint-size="12px,12px"></dc-import></a>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Current revision" style="padding:16px 18px;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;align-items:center;gap:8px"><b style="font-size:14px">Current revision</b><span class="chip" style="background:#E0B86524;color:#E0B865">Rolled back · g4</span><span style="flex:1"></span><span class="btn sm ghost"><dc-import name="Icon" n="download" s="14" hint-size="14px,14px"></dc-import>JSON</span></div>
+    <span class="lbl"><span class="m">5ab219c7…</span> · restores the revision adjusted after generation 1</span>
+    <table class="t" aria-label="Rules of the current revision" style="font-size:12.5px">
+      <thead><tr><th scope="col" style="width:52%;padding:8px 10px">Rule</th><th scope="col" style="width:48%;padding:8px 10px">Option</th></tr></thead>
+      <tbody>
+        <tr><td style="padding:8px 10px"><span class="m">preferred_explanation</span></td><td style="padding:8px 10px"><span class="m">tool</span></td></tr>
+        <tr><td style="padding:8px 10px;background:#A5B1FF0F;box-shadow:inset 2px 0 0 #A5B1FF"><span class="m">check_other_side</span></td><td style="padding:8px 10px;background:#A5B1FF0F"><span class="m">skip</span> <span class="m" style="color:#A5B1FF">→ check_if_large</span></td></tr>
+        <tr><td style="padding:8px 10px"><span class="m">on_miss</span></td><td style="padding:8px 10px"><span class="m">switch</span></td></tr>
+        <tr><td style="padding:8px 10px"><span class="m">local_retest</span></td><td style="padding:8px 10px"><span class="m">once</span></td></tr>
+        <tr><td style="padding:8px 10px"><span class="m">submit_rule</span></td><td style="padding:8px 10px"><span class="m">submit</span></td></tr>
+      </tbody>
+    </table>
+    <span class="lbl">Listed in review priority. A study can pin this revision as an input on Studies.</span>
+  </section>
+</div>
+
+<section class="card" aria-label="Improvement" style="padding:16px 18px;display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:20px">
+  <div style="display:flex;flex-direction:column;gap:8px;min-width:0">
+    <div style="display:flex;align-items:center;gap:10px"><b style="font-size:14px">Gain per generation</b><span class="lbl">measured paired gain of each candidate, with the proposer's forecast and its 95% interval</span></div>
+    <div style="position:relative;height:214px;margin-left:40px">
+      <sc-for list="{{ grid }}" as="y"><div style="position:absolute;left:0;right:0;top:{{ y.y }}px;border-top:1px solid {{ y.c }}"><span class="m" style="position:absolute;left:-40px;top:-8px;width:32px;text-align:right;font-size:10.5px;color:#8E8980">{{ y.t }}</span></div></sc-for>
+      <div style="position:absolute;inset:0;display:flex">
+        <sc-for list="{{ bars }}" as="b" hint-placeholder-count="9">
+          <div style="flex:1 1 0;position:relative">
+            <i style="position:absolute;left:calc(50% - 17px);width:34px;top:{{ b.y }}px;height:{{ b.h }}px;border-radius:4px;background:{{ b.fill }};box-shadow:{{ b.ring }}"></i>
+            <i style="position:absolute;left:calc(50% - 0.75px);width:1.5px;top:{{ b.hi }}px;height:{{ b.span }}px;background:{{ b.pc }}"></i>
+            <i style="position:absolute;left:calc(50% - 4.5px);top:{{ b.pt }}px;width:9px;height:9px;border-radius:99px;background:#100F0E;border:1.5px solid {{ b.pc }};box-sizing:border-box"></i>
+            <span style="position:absolute;left:0;right:0;top:{{ b.ly }}px;text-align:center;font-size:10px;color:#8E8980">{{ b.l }}</span>
+            <span class="m" style="position:absolute;left:0;right:0;bottom:-2px;text-align:center;font-size:10.5px;color:#8E8980">{{ b.n }}</span>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+    <div class="lbl" style="display:flex;flex-wrap:wrap;gap:6px 16px">
+      <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:2px;background:#A5B1FF"></i>Promoted</span>
+      <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:2px;background:#EDE9E04D"></i>Rejected</span>
+      <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:2px;background:#E0B865"></i>Rolled back</span>
+      <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:2px;box-shadow:inset 0 0 0 1.5px #E0B865"></i>Awaiting approval</span>
+      <span style="display:inline-flex;align-items:center;gap:6px"><i style="width:9px;height:9px;border-radius:99px;border:1.5px solid #EDE9E0"></i>Forecast and interval</span>
+    </div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:10px;border-left:1px solid #EDE9E017;padding-left:20px">
+    <span class="sec">Decisions</span>
+    <div class="bar" style="height:10px"><i style="width:22%;background:#A5B1FF"></i><i style="width:22%;background:#EDE9E04D"></i><i style="width:11%;background:#E0B865"></i><i style="width:11%;background:#EDE9E033"></i><i style="width:22%;background:#EDE9E01A"></i><i style="width:12%;background:#E0B86566"></i></div>
+    <div class="kv" style="border-top:0"><span>Promoted</span><span class="m">2 · 1 kept</span></div>
+    <div class="kv"><span>Rejected</span><span class="m">2</span></div>
+    <div class="kv"><span>Rolled back</span><span class="m">1</span></div>
+    <div class="kv"><span>Skipped below signal</span><span class="m">1</span></div>
+    <div class="kv"><span>No candidate</span><span class="m">2</span></div>
+    <div class="kv"><span>Awaiting approval</span><span class="m" style="color:#E0B865">1</span></div>
+    <div class="kv"><span>Forecast residual</span><span class="m">+0.02</span></div>
+  </div>
+</section>
+
+<section class="card" aria-label="Generations" style="padding:6px 6px 0">
+  <div style="display:flex;align-items:center;gap:10px;padding:10px 12px 12px"><b style="font-size:15px">Generations</b><span class="m lbl">9</span><span style="flex:1"></span><span class="lbl">Each generation is one run of the study rsi-generation</span></div>
+  <table class="t" aria-label="Generations">
+    <thead><tr>
+      <th scope="col" style="width:5%">Gen.</th>
+      <th scope="col" style="width:13%">Decision</th>
+      <th scope="col" style="width:27%">Change</th>
+      <th scope="col" style="width:13%;text-align:right">Predicted gain</th>
+      <th scope="col" style="width:13%;text-align:right">Paired result</th>
+      <th scope="col" style="width:7%;text-align:right">Gate p</th>
+      <th scope="col" style="width:8%;text-align:right">Executions</th>
+      <th scope="col" style="width:14%">Verdict</th>
+    </tr></thead>
+    <tbody>
+      <tr style="background:#E0B8650A">
+        <td><span class="m">8</span></td>
+        <td><span class="chip" style="background:#A5B1FF24;color:#A5B1FF">Promote</span></td>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:12.5px">check_other_side → check_if_large</span><span class="m lbl" style="font-size:11px">9f2c41… · run c4e8d1</span></div></td>
+        <td style="text-align:right"><span class="m">+0.19</span> <span class="m lbl">±0.12</span></td>
+        <td style="text-align:right"><span class="m">+0.50</span> <span class="m lbl">7 vs 3 / 8</span></td>
+        <td style="text-align:right"><span class="m">0.97</span></td>
+        <td style="text-align:right"><span class="m">152</span></td>
+        <td><span class="chip" style="background:#E0B86524;color:#E0B865">Awaiting approval</span></td>
+      </tr>
+      <tr>
+        <td><span class="m">6–7</span></td>
+        <td><span class="chip" style="background:#EDE9E00F;color:#8E8980">No candidate</span></td>
+        <td><span class="lbl">2 generations · the proposer found no edit above the minimum gain</span></td>
+        <td style="text-align:right"><span class="m lbl">—</span></td>
+        <td style="text-align:right"><span class="m lbl">—</span></td>
+        <td style="text-align:right"><span class="m lbl">—</span></td>
+        <td style="text-align:right"><span class="m">91</span></td>
+        <td><span class="lbl">Automatic</span></td>
+      </tr>
+      <tr>
+        <td><span class="m">5</span></td>
+        <td><span class="chip" style="background:#EDE9E014;color:#B3AEA4">Reject</span></td>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:12.5px">check_other_side → check</span><span class="m lbl" style="font-size:11px">0d77a5… · run 8a10f2</span></div></td>
+        <td style="text-align:right"><span class="m">+0.09</span> <span class="m lbl">±0.11</span></td>
+        <td style="text-align:right"><span class="m">0.00</span> <span class="m lbl">4 vs 4 / 8</span></td>
+        <td style="text-align:right"><span class="m">0.41</span></td>
+        <td style="text-align:right"><span class="m">141</span></td>
+        <td><span class="lbl">Automatic</span></td>
+      </tr>
+      <tr>
+        <td><span class="m">4</span></td>
+        <td><span class="chip" style="background:#E0B86524;color:#E0B865">Roll back</span></td>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:12.5px">Restore <span class="m">5ab219…</span></span><span class="lbl" style="font-size:11px">probability that g3 beats its parent fell to 0.17</span></div></td>
+        <td style="text-align:right"><span class="m lbl">—</span></td>
+        <td style="text-align:right"><span class="m lbl">—</span></td>
+        <td style="text-align:right"><span class="m">0.17</span></td>
+        <td style="text-align:right"><span class="m">64</span></td>
+        <td><span class="lbl">Approved by alice</span></td>
+      </tr>
+      <tr style="background:#A5B1FF0D;box-shadow:inset 2px 0 0 #A5B1FF">
+        <td><span class="m">3</span></td>
+        <td><div style="display:flex;flex-direction:column;gap:3px;align-items:flex-start"><span class="chip" style="background:#A5B1FF24;color:#A5B1FF">Promote</span><span class="lbl" style="font-size:11px">provisional · stopped early</span></div></td>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:12.5px">local_retest → until_level</span><span class="m lbl" style="font-size:11px">2c7d90… · run 51be07</span></div></td>
+        <td style="text-align:right"><span class="m">+0.14</span> <span class="m lbl">±0.12</span></td>
+        <td style="text-align:right"><span class="m">+0.33</span> <span class="m lbl">5 vs 3 / 6</span></td>
+        <td style="text-align:right"><span class="m">0.96</span></td>
+        <td style="text-align:right"><span class="m">98</span></td>
+        <td><span class="lbl">Approved by alice</span></td>
+      </tr>
+      <tr>
+        <td><span class="m">2</span></td>
+        <td><span class="chip" style="background:#EDE9E00F;color:#8E8980">Skip</span></td>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:12.5px">submit_rule → hold</span><span class="lbl" style="font-size:11px">forecast below the minimum signal, not checked</span></div></td>
+        <td style="text-align:right"><span class="m">+0.01</span> <span class="m lbl">±0.09</span></td>
+        <td style="text-align:right"><span class="m lbl">—</span></td>
+        <td style="text-align:right"><span class="m lbl">—</span></td>
+        <td style="text-align:right"><span class="m">32</span></td>
+        <td><span class="lbl">Automatic</span></td>
+      </tr>
+      <tr>
+        <td><span class="m">1</span></td>
+        <td><span class="chip" style="background:#EDE9E014;color:#B3AEA4">Reject</span></td>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:12.5px">on_miss → retry</span><span class="m lbl" style="font-size:11px">b3e019… · run 2f6c39</span></div></td>
+        <td style="text-align:right"><span class="m">+0.06</span> <span class="m lbl">±0.11</span></td>
+        <td style="text-align:right"><span class="m">−0.13</span> <span class="m lbl">3 vs 4 / 8</span></td>
+        <td style="text-align:right"><span class="m">0.08</span></td>
+        <td style="text-align:right"><span class="m">140</span></td>
+        <td><span class="lbl">Automatic</span></td>
+      </tr>
+      <tr>
+        <td><span class="m">0</span></td>
+        <td><span class="chip" style="background:#A5B1FF24;color:#A5B1FF">Promote</span></td>
+        <td><div style="display:flex;flex-direction:column;gap:2px"><span class="m" style="font-size:12.5px">preferred_explanation → tool</span><span class="m lbl" style="font-size:11px">8eb561… · run 9279f3</span></div></td>
+        <td style="text-align:right"><span class="m">+0.21</span> <span class="m lbl">±0.12</span></td>
+        <td style="text-align:right"><span class="m">+0.50</span> <span class="m lbl">6 vs 2 / 8</span></td>
+        <td style="text-align:right"><span class="m">0.99</span></td>
+        <td style="text-align:right"><span class="m">128</span></td>
+        <td><span class="lbl">Approved by alice</span></td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<div style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start">
+  <section class="card" aria-label="Lineage" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;align-items:center;gap:8px"><b style="font-size:14px">Lineage</b><span class="lbl">newest first · each edge is a decision</span></div>
+    <div style="display:flex;flex-direction:column">
+      <div class="node"><i style="border:1.5px dashed #E0B865"></i><div style="display:flex;align-items:center;gap:8px"><b style="font-size:13px;color:#E0B865">Candidate</b><span class="m lbl">9f2c41… · g8</span></div><span class="lbl">awaiting approval · check_other_side → check_if_large</span></div>
+      <div class="node"><i style="background:#E0B865"></i><div style="display:flex;align-items:center;gap:8px"><b style="font-size:13px">Rolled back</b><span class="m lbl">5ab219… · g4</span><span class="chip" style="background:#A5B1FF24;color:#A5B1FF;height:19px">Current</span></div><span class="lbl">restores the g1 adjustment · Dec 9, 09:40</span></div>
+      <div class="node"><i style="border:1.5px solid #A5B1FF"></i><div style="display:flex;align-items:center;gap:8px"><b style="font-size:13px">Promoted</b><span class="m lbl">2c7d90… · g3</span><span class="lbl">provisional</span></div><span class="lbl">local_retest → until_level · Dec 9, 08:55</span>
+        <div style="display:flex;gap:8px;padding-top:4px"><span class="btn sm ghost"><dc-import name="Icon" n="download" s="13" hint-size="13px,13px"></dc-import>JSON</span><span class="btn sm ghost"><dc-import name="Icon" n="undo" s="13" hint-size="13px,13px"></dc-import>Roll back to this</span></div></div>
+      <div class="node"><i style="border:1.5px solid #EDE9E066"></i><div style="display:flex;align-items:center;gap:8px"><b style="font-size:13px">Adjusted</b><span class="m lbl">5ab219… · g1</span></div><span class="lbl">after rejecting on_miss → retry · Dec 8, 22:10</span></div>
+      <div class="node"><i style="background:#A5B1FF"></i><div style="display:flex;align-items:center;gap:8px"><b style="font-size:13px">Approved</b><span class="m lbl">8eb561… · g0</span></div><span class="lbl">preferred_explanation → tool · Dec 8, 18:31</span></div>
+      <div class="node"><i style="border:1.5px solid #EDE9E066"></i><div style="display:flex;align-items:center;gap:8px"><b style="font-size:13px">Initial</b><span class="m lbl">e3846f… · g0</span></div><span class="lbl">from the plug-in's parameters · Dec 8, 14:02</span></div>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Credit" style="padding:16px 18px;display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;align-items:center;gap:8px"><b style="font-size:14px">Credit after generation 8</b><span style="flex:1"></span><span class="m lbl">forecast_miss</span></div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;gap:8px"><span class="m" style="font-size:12.5px;color:#A5B1FF">check_other_side</span><span style="flex:1"></span><span class="m">14</span></div><div class="bar"><i style="width:100%;background:#A5B1FF"></i></div></div>
+      <div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;gap:8px"><span class="m" style="font-size:12.5px">preferred_explanation</span><span style="flex:1"></span><span class="m">9</span></div><div class="bar"><i style="width:64%;background:#EDE9E04D"></i></div></div>
+      <div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;gap:8px"><span class="m" style="font-size:12.5px">local_retest</span><span style="flex:1"></span><span class="m">5</span></div><div class="bar"><i style="width:36%;background:#EDE9E04D"></i></div></div>
+      <div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;gap:8px"><span class="m" style="font-size:12.5px">on_miss</span><span style="flex:1"></span><span class="m">3</span></div><div class="bar"><i style="width:21%;background:#EDE9E04D"></i></div></div>
+      <div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;gap:8px"><span class="m" style="font-size:12.5px">submit_rule</span><span style="flex:1"></span><span class="m">1</span></div><div class="bar"><i style="width:7%;background:#EDE9E04D"></i></div></div>
+    </div>
+    <span class="lbl">The proposer edits the rule with the highest score. Ties go to the review priority.</span>
+  </section>
+
+  <section class="card" aria-label="Calibration" style="padding:16px 18px;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;align-items:center;gap:8px"><b style="font-size:14px">Calibration</b><span style="flex:1"></span><span class="m lbl">72 cases</span></div>
+    <svg width="100%" height="150" viewBox="0 0 300 150" preserveAspectRatio="none" role="img" aria-label="Predicted and observed deployment success by generation">
+      <line x1="26" y1="18" x2="296" y2="18" stroke="#EDE9E00F"></line><line x1="26" y1="72" x2="296" y2="72" stroke="#EDE9E00F"></line><line x1="26" y1="126" x2="296" y2="126" stroke="#EDE9E01F"></line>
+      <text x="20" y="21" fill="#8E8980" font-size="9.5" text-anchor="end" font-family="JetBrains Mono, monospace">1</text><text x="20" y="75" fill="#8E8980" font-size="9.5" text-anchor="end" font-family="JetBrains Mono, monospace">.5</text><text x="20" y="129" fill="#8E8980" font-size="9.5" text-anchor="end" font-family="JetBrains Mono, monospace">0</text>
+      <polyline points="{{ predicted }}" fill="none" stroke="#E39A72" stroke-width="2" stroke-linejoin="round"></polyline>
+      <polyline points="{{ observed }}" fill="none" stroke="#6FB1D6" stroke-width="2" stroke-linejoin="round"></polyline>
+      <text x="26" y="144" fill="#8E8980" font-size="9.5" font-family="JetBrains Mono, monospace">g0</text><text x="296" y="144" fill="#8E8980" font-size="9.5" text-anchor="end" font-family="JetBrains Mono, monospace">g8</text>
+    </svg>
+    <div class="lbl" style="display:flex;gap:14px"><span style="display:inline-flex;align-items:center;gap:6px"><i style="width:12px;height:2px;background:#E39A72"></i>Predicted</span><span style="display:inline-flex;align-items:center;gap:6px"><i style="width:12px;height:2px;background:#6FB1D6"></i>Observed</span></div>
+    <div class="kv"><span>Mean forecast minus observed</span><span class="m">+0.02</span></div>
+    <span class="lbl">Deployment success of the submitted corrections, as the predictor forecast it and as it turned out.</span>
+  </section>
+</div>
+
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start">
+  <section class="card" aria-label="Settings" style="padding:16px 18px;display:flex;flex-direction:column;gap:4px">
+    <div style="display:flex;align-items:center;gap:8px;padding-bottom:6px"><b style="font-size:14px">Settings</b><span class="lbl">pinned when the line started</span></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 24px">
+      <div style="display:flex;flex-direction:column">
+        <span class="sec" style="padding:6px 0 2px">Loop</span>
+        <div class="kv"><span>Credit rule</span><span class="m">forecast_miss</span></div>
+        <div class="kv"><span>Proposer</span><span class="m">search</span></div>
+        <div class="kv"><span>Gate</span><span class="m">paired_sequential</span></div>
+        <div class="kv"><span>difficulty</span><span class="m">default</span></div>
+        <div class="kv"><span>Approval</span><span>An editor approves</span></div>
+      </div>
+      <div style="display:flex;flex-direction:column">
+        <span class="sec" style="padding:6px 0 2px">Replay</span>
+        <div class="kv"><span>Seed · stream key</span><span class="m">293 · 0</span></div>
+        <div class="kv"><span>Ledger · promotion · library</span><span class="m">8 · 8 · 16</span></div>
+        <div class="kv"><span>Plug-in digest</span><span class="m">4f0a19c22e81</span></div>
+        <div class="kv"><span>Profile revision</span><span class="m">b71c03e4d9a2</span></div>
+        <div class="kv"><span>Accept · reject · rollback</span><span class="m">0.95 · 0.05 · 0.2</span></div>
+      </div>
+    </div>
+  </section>
+  <section class="card" aria-label="History" style="padding:16px 18px;display:flex;flex-direction:column;gap:4px">
+    <div style="display:flex;align-items:center;gap:8px;padding-bottom:6px"><b style="font-size:14px">History</b><span class="lbl">every state change, newest first</span></div>
+    <div class="kv"><span style="color:#EDE9E0">Generation 8 · <b>Promote</b> → Awaiting approval</span><span class="lbl">rsi · 09:58</span></div>
+    <div class="kv"><span style="color:#EDE9E0">Admitted generation 8 · attempt 1</span><span class="lbl">rsi · 09:52</span></div>
+    <div class="kv"><span style="color:#EDE9E0">Generation 7 · <b>No candidate</b> → Running</span><span class="lbl">rsi · 09:51</span></div>
+    <div class="kv"><span style="color:#EDE9E0">Approved the rollback of generation 4</span><span class="lbl">alice · 09:40</span></div>
+    <div class="kv"><span style="color:#EDE9E0">Generation 4 · <b>Roll back</b> → Awaiting approval</span><span class="lbl">rsi · 09:31</span></div>
+    <span class="btn sm ghost" style="align-self:flex-start;margin-top:6px">Show all 24 entries</span>
+  </section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2300}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var P = '#A5B1FF', R = '#EDE9E04D', W = '#E0B865', N = '#EDE9E01F', F = '#EDE9E00A';
+    // g0 promote, g1 reject, g2 skip, g3 promote (provisional), g4 rollback, g5 reject, g6-g7 none, g8 awaiting, g9-15 open.
+    var kinds = ['p', 'r', 'n', 'p', 'b', 'r', 'n', 'n', 'w', 'o', 'o', 'o', 'o', 'o', 'o', 'o'];
+    var look = {
+      p: { bg: P, ring: 'none', fg: '#EDE9E0' }, r: { bg: R, ring: 'none', fg: '#EDE9E0' }, n: { bg: N, ring: 'none', fg: '#8E8980' },
+      b: { bg: W, ring: 'none', fg: '#EDE9E0' }, w: { bg: '#E0B86533', ring: 'inset 0 0 0 1.5px ' + W, fg: W }, o: { bg: F, ring: 'inset 0 0 0 1px #EDE9E00F', fg: '#5F5B55' }
+    };
+    
+
+    // Gain chart: y from -0.5 to 0.6 over 8..184 px; labels sit below at 198.
+    var Y = function (v) { return 8 + (0.6 - v) * (176 / 1.1); };
+    var zero = Y(0);
+    var grid = [[0.5, '#EDE9E00F'], [0.25, '#EDE9E00F'], [0, '#EDE9E033'], [-0.25, '#EDE9E00F']].map(function (g) {
+      return { y: Y(g[0]), c: g[1], t: g[0] === 0 ? '0' : (g[0] > 0 ? '+' : '−') + Math.abs(g[0]).toFixed(2) };
+    });
+    var rows = [
+      [0, 0.50, 0.21, 0.12, P, 'none'], [1, -0.125, 0.06, 0.11, R, 'none'], [2, null, 0.01, 0.09, N, 'none'], [3, 0.33, 0.14, 0.12, P, 'none'],
+      [4, null, null, null, W, 'none'], [5, 0.0, 0.09, 0.11, R, 'none'], [6, null, null, null, N, 'none'], [7, null, null, null, N, 'none'],
+      [8, 0.50, 0.19, 0.12, '#A5B1FF55', 'inset 0 0 0 1.5px ' + W]
+    ];
+    var labels = { 2: 'skip', 4: 'rollback', 6: 'none', 7: 'none' };
+    var bars = rows.map(function (r) {
+      var m = r[1], pred = r[2], has = pred != null, rollback = r[0] === 4;
+      var top = rollback ? zero - 16 : m == null ? zero - 1 : Math.min(Y(m), zero);
+      var h = rollback ? 16 : m == null ? 2 : Math.max(2, Math.abs(Y(m) - zero));
+      var hi = has ? Y(pred + r[3]) : 0, lo = has ? Y(pred - r[3]) : 0;
+      return {
+        n: 'g' + r[0], y: top, h: h, fill: r[4], ring: r[5], hi: hi, span: has ? lo - hi : 0, pt: has ? Y(pred) - 4.5 : -99,
+        pc: has ? '#EDE9E0' : 'transparent', l: labels[r[0]] || '', ly: (m != null && m < 0 ? Y(m) : zero) + 6
+      };
+    });
+    var pts = function (vals) { return vals.map(function (v, i) { return (26 + i * (270 / 8)).toFixed(1) + ',' + (126 - v * 108).toFixed(1); }).join(' '); };
+    var on = '#86C9A4', off = '#EC807999';
+    return {
+      grid: grid, bars: bars,
+      cand: [on, on, on, on, on, on, on, off], inc: [on, off, on, off, off, on, off, off],
+      predicted: pts([0.49, 0.62, 0.63, 0.66, 0.72, 0.64, 0.65, 0.64, 0.66]),
+      observed: pts([0.38, 0.63, 0.75, 0.63, 0.50, 0.63, 0.75, 0.63, 0.63])
+    };
+  }
+}
+</script>
+</body>
+</html>

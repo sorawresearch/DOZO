@@ -1,7 +1,7 @@
 import { submissionScope } from "./auth";
 
 const pending = new Map<string, string>();
-const prefixes = { study: "study-run-", scene: "scene-run-", vla: "vla-", training: "train-" };
+const prefixes = { study: "study-run-", scene: "scene-run-", vla: "vla-", training: "train-", rsiLine: "rsi-line-" };
 
 async function storageSlot(descriptor: string) {
   const bytes = new TextEncoder().encode(descriptor);

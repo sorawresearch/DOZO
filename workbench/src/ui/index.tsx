@@ -32,13 +32,14 @@ const statusStyles: Record<string, [string, IconName, Tone]> = {
   readonly: ["Read-only", "lock", "neutral"],
 };
 
-/** A run or device state: always icon, text and colour together. */
-export function StatusBadge({ status, label }: { status: string; label?: string }) {
-  const [text, icon, tone] = statusStyles[status] ?? [
+/** A run or device state: always icon, text and colour together. `tone` overrides the state's colour. */
+export function StatusBadge({ status, label, tone: override }: { status: string; label?: string; tone?: Tone }) {
+  const [text, icon, styleTone] = statusStyles[status] ?? [
     status ? status[0].toUpperCase() + status.slice(1).replaceAll("_", " ") : "Unknown",
     "dot",
     "neutral",
   ];
+  const tone = override ?? styleTone;
   return (
     <span className={"badge tone-" + tone} data-status={status}>
       <Icon name={icon} size={13} stroke={1.9} />

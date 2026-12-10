@@ -71,7 +71,7 @@ body{margin:0}
   </div>
 </nav>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","default":"training","options":["ra","spatial","depth","hardware","simulation","studio","runs","studies","compute","data","annotate","augment","training","metrics","jobs","benchmarks","compare","arena","models","settings"]},"$preview":{"width":248,"height":1316}}'>
+<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","default":"training","options":["ra","spatial","depth","hardware","simulation","studio","runs","studies","rsi","compute","data","annotate","augment","training","metrics","jobs","benchmarks","compare","arena","models","settings"]},"$preview":{"width":248,"height":1316}}'>
 class Component extends DCLogic {
   renderVals() {
     var active = this.props.active || 'training';
@@ -94,6 +94,7 @@ class Component extends DCLogic {
           mk('simulation', 'Simulation', 'sim', 'Simulation.dc.html', '1'),
           mk('studio', 'Scene Studio', 'world', 'SceneSim.dc.html'),
           mk('studies', 'Studies', 'flow', 'Studies.dc.html', '1'),
+          mk('rsi', 'RSI', 'improve', 'RSI.dc.html', '1'),
           mk('runs', 'Run history', 'history', 'Runs.dc.html')
         ] },
         { title: 'Data', items: [

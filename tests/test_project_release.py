@@ -129,8 +129,12 @@ import dozo.model_arena
 assert callable(dozo.assistant.sessions) and callable(dozo.assistant.settings)
 assert dozo.model_arena.registry()["models"]
 for module in ("dozo.hardware.deployment.transfer", "dozo.robot_learning.policies.vla.openvla.openvla_actions",
-               "dozo.robot_learning.world_models.transitions", "dozo.robot_learning.policies.agentic_robotics"):
+               "dozo.robot_learning.world_models.transitions", "dozo.robot_learning.policies.agentic_robotics",
+               "dozo.robot_learning.rsi"):
     assert Path(import_module(module).__file__).is_relative_to(Path(sys.argv[1]) / "dozo")
+from dozo.robot_learning.rsi import plugins, profile
+for entry in profile.load()["plugins"]:
+    plugins.load_evaluator(plugins.load(entry))
 assert {entry.name for entry in Path(sys.argv[1]).iterdir()} == {"dozo"}
 assert {entry.name for entry in (Path(sys.argv[1]) / "dozo").glob("*.py")} == {"__init__.py"}
 """

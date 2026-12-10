@@ -9,6 +9,7 @@ import { LoadingState, LoadingTableRow } from "../../ui/LoadingState";
 import { Select } from "../../ui/Select";
 import { useDraftNavigationGuard } from "../../ui/useDraftNavigationGuard";
 import { timestamp } from "../api";
+import { linesPath, type RsiLine } from "../rsi/api";
 import { CompareRuns } from "./CompareRuns";
 import { StudyRegistry } from "./StudyRegistry";
 import { StudyRun } from "./StudyRun";
@@ -43,6 +44,18 @@ const onStudies = (next: URL, current: URL) => next.pathname === current.pathnam
 const short = (id: string) => id.slice(-8);
 
 type Mode = "one" | "sweep";
+
+/** Promoted revisions of the workspace's readable RSI lines, each line's current revision first. */
+function revisionOptions(lines: RsiLine[]) {
+  return lines.filter((line) => !line.integrity_error).flatMap((line) => {
+    const mine = line.revisions.filter((r) => !r.superseded)
+      .sort((a, b) => Number(b.id === line.current) - Number(a.id === line.current));
+    return mine.map((r) => ({
+      id: r.id,
+      label: `${line.title ?? line.id} · ${r.kind} g${r.generation} · ${r.id.slice(8, 20)}${r.id === line.current ? " (current)" : ""}`,
+    }));
+  });
+}
 
 /** Split a sweep field into values; each one is checked like a single field. */
 function parseList(spec: Parameter, text: string) {
@@ -96,6 +109,15 @@ function LaunchForm({
   const [parents, setParents] = useState<Record<string, string>>({});
   const [mode, setMode] = useState<Mode>("one");
   const [placement, setPlacement] = useState("local");
+  // An RSI revision is a file on the research host, so such a study runs there.
+  const rsiInput = parameters.some((p) => p.type === "rsi_revision");
+  const rsiLines = usePoll<{ lines: RsiLine[] }>(rsiInput ? linesPath : null, site.ui.library_poll_ms);
+  const rsiOptions = revisionOptions(rsiLines.data?.lines ?? []);
+  const rsiNote = rsiLines.unavailable ? "RSI is not installed." : rsiLines.error ? "Revisions could not be read."
+    : !rsiLines.data ? "Reading the RSI revisions…" : rsiOptions.length === 0 ? "No promoted revision in this workspace." : "";
+  const rsiName = parameters.find((p) => p.type === "rsi_revision")?.name ?? "";
+  const rsiShown = rsiOptions.some((o) => o.id === values[rsiName]) || !values[rsiName] ? rsiOptions
+    : [...rsiOptions, { id: values[rsiName], label: values[rsiName].slice(8, 20) + " (not available)" }];
   const [queue, setQueue] = useState(false);
   const [parallel, setParallel] = useState("2");
   const [stopAfter, setStopAfter] = useState("0");
@@ -151,7 +173,7 @@ function LaunchForm({
           max_parallel: parallelN, stop_after_failures: stopN }));
       } else {
         launched(await launchRun(revision, { study_id: study.id, phase: phase.id, params: Object.fromEntries(parsed.map((p) => [p.spec.name, p.value!])),
-          parents: chosen, placement, queue }));
+          parents: chosen, placement: rsiInput ? "local" : placement, queue }));
       }
     } catch (e) {
       setProblem(errorText(e));
@@ -172,8 +194,9 @@ function LaunchForm({
       <div className="study-row">
         <h3>Run phase · {phase.title}</h3>
         <span className="spacer" />
-        <Segmented label="Run mode" value={mode} onChange={switchMode} options={[["one", "One run"], ["sweep", "Sweep"]] as const} />
+        <Segmented label="Run mode" value={mode} onChange={switchMode} options={[["one", "One run"], ["sweep", "Sweep"]] as const} disabled={rsiInput ? ["sweep"] : []} />
       </div>
+      {rsiInput && <p className="label">A sweep cannot take an RSI revision. Launch each run on its own.</p>}
       <p className="label">{sweep
         ? "A sweep starts one run per combination of the listed values. Each run is ordinary: its own parameters, parents, machine and files."
         : "Seeds are ordinary parameters. The platform adds no randomness of its own."}</p>
@@ -199,7 +222,8 @@ function LaunchForm({
           </fieldset>
         );
       })}
-      {(machines.length > 0 || sweep) && (
+      {rsiInput && <p className="label">RSI inputs run on the research host.</p>}
+      {!rsiInput && (machines.length > 0 || sweep) && (
         <fieldset className="study-parents">
           <legend className="study-sec">Run on</legend>
           <div role="radiogroup" aria-label="Run on">
@@ -223,13 +247,19 @@ function LaunchForm({
               <span className="study-param-head">
                 <b className="mono">{spec.name}</b>
                 <span className="label">
-                  {spec.type === "int" || spec.type === "float" ? spec.min + " – " + spec.max : spec.type === "choice" ? spec.choices!.join(" · ") : "text"}
+                  {spec.type === "int" || spec.type === "float" ? spec.min + " – " + spec.max : spec.type === "rsi_revision" ? "RSI revision" : spec.type === "choice" ? spec.choices!.join(" · ") : "text"}
                   {spec.unit ? " · " + spec.unit : ""}
                 </span>
                 <span className="spacer" />
                 <span className="label">{sweep ? (listed > 1 ? `${listed} values` : "fixed") : `default ${String(spec.default)}`}</span>
               </span>
-              {spec.type === "choice" && !sweep ? (
+              {spec.type === "rsi_revision" && !sweep ? (
+                <Select aria-label={spec.name} value={values[spec.name]} disabled={!!rsiNote}
+                  onValueChange={(value) => setValues((current) => ({ ...current, [spec.name]: value }))}>
+                  <option value="">{rsiNote || "Choose a revision"}</option>
+                  {rsiShown.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                </Select>
+              ) : spec.type === "choice" && !sweep ? (
                 <Select aria-label={spec.name} value={values[spec.name]}
                   onValueChange={(value) => setValues((current) => ({ ...current, [spec.name]: value }))}>
                   {spec.choices!.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
@@ -337,20 +367,24 @@ export default function StudiesPage() {
   useEffect(() => setFast(busyRuns), [busyRuns]);
   const studies = catalog.data?.studies ?? [];
   const linked = runs?.find((r) => r.id === runParam);
+  // A linked run whose study this installation does not list, such as an RSI generation run after RSI was
+  // switched off, stays readable: it opens on its own, read-only.
+  const unlisted = !!catalog.data && !!linked && !studies.some((s) => s.id === linked.study_id);
   // A link to a run opens its study. Otherwise the operator's choice, then the first study.
   const study =
     studies.find((s) => s.id === studyParam) ?? studies.find((s) => s.id === linked?.study_id) ?? studies[0] ?? null;
   const mine = (runs ?? []).filter((r) => r.study_id === study?.id);
   // A sweep has its own allowance; the study's limit counts the runs started one at a time.
   const activeRun = mine.find((r) => active(r) && !r.sweep);
-  const selected = runParam && (!linked || linked.study_id === study?.id) ? runParam : activeRun?.id ?? "";
+  const selected = runParam && (!linked || linked.study_id === study?.id || unlisted) ? runParam : activeRun?.id ?? "";
+  const orphan = unlisted && selected === runParam;
   // A stale or failed catalog read cannot authorize a launch.
   const writable = !!catalog.data?.can_edit && !catalog.error && !catalog.delayed && !catalog.accessDenied;
   const ready = writable && !!catalog.data?.interpreter.available;
-  useEffect(() => writeParams({ study: study?.id ?? "", run: runParam && selected === runParam ? runParam : "", view: view === "registry" ? view : "" }),
-    [study?.id, runParam, selected, view]);
+  useEffect(() => writeParams({ study: orphan ? "" : study?.id ?? "", run: runParam && selected === runParam ? runParam : "", view: view === "registry" ? view : "" }),
+    [study?.id, runParam, selected, view, orphan]);
   function choose(next: string) {
-    if (next === study?.id || (dirty && !window.confirm(DISCARD))) return;
+    if ((next === study?.id && !orphan) || (dirty && !window.confirm(DISCARD))) return;
     setStudyParam(next);
     setRunParam("");
     setForm("");
@@ -366,7 +400,9 @@ export default function StudiesPage() {
   const machineName = (id: string) => catalog.data?.machines?.find((m) => m.id === id)?.name ?? id;
   const formPhase = study?.phases.find((p) => p.id === form);
   const blockedBy = (phase: Phase) => phase.requires.filter((needed) => !mine.some((r) => r.phase === needed && r.state === "completed"));
-  const nextPhase = study?.phases.find((p) => !blockedBy(p).length && !mine.some((r) => r.phase === p.id && r.state === "completed"))
+  // A study an RSI line starts is read here and never launched here.
+  const managed = !!study?.managed_by;
+  const nextPhase = managed ? undefined : study?.phases.find((p) => !blockedBy(p).length && !mine.some((r) => r.phase === p.id && r.state === "completed"))
     ?? study?.phases.find((p) => !blockedBy(p).length);
   const openForm = (id: string, values?: Record<string, string>) => {
     if (dirty && !window.confirm(DISCARD)) return;
@@ -433,19 +469,26 @@ export default function StudiesPage() {
               <div><dt>Interpreter</dt><dd className="mono">{catalog.data.interpreter.path.split("/").slice(-3).join("/")}</dd></div>
             </dl>
           </div>
-          <ol className="study-pipeline" aria-label="Study phases">
+          {managed && <Banner tone="info">Started by RSI lines. <a href="#rsi">Open RSI</a></Banner>}
+          {!managed && <ol className="study-pipeline" aria-label="Study phases">
             {study.phases.map((phase, index) => (
               <PhaseCard key={phase.id} phase={phase} index={index} latest={mine.find((r) => r.phase === phase.id)}
                 blocked={blockedBy(phase)} phaseTitle={phaseTitle} canEdit={!!catalog.data!.can_edit} canStart={ready}
                 formOpen={form === phase.id} open={(id) => { setComparing(null); setRunParam(id); }} start={() => openForm(phase.id)} />
             ))}
-          </ol>
-          <SweepPanel studyId={study.id} refresh={refresh} revision={catalog.data.revision} writable={writable} phaseTitle={phaseTitle}
-            machineName={machineName} open={(id) => { setComparing(null); setRunParam(id); }} changed={() => bump((n) => n + 1)} />
+          </ol>}
+          {!managed && <SweepPanel studyId={study.id} refresh={refresh} revision={catalog.data.revision} writable={writable} phaseTitle={phaseTitle}
+            machineName={machineName} open={(id) => { setComparing(null); setRunParam(id); }} changed={() => bump((n) => n + 1)} />}
           <div className={"study-work" + (formPhase ? " with-form" : "")}>
             <div className="study-work-main">
               {comparing ? (
                 <CompareRuns ids={comparing} phaseTitle={phaseTitle} machineName={machineName} close={() => setComparing(null)} rerun={rerun} />
+              ) : orphan ? (
+                <>
+                  <Banner tone="info">This run belongs to the study {linked!.study_id}, which this installation does not list. It stays readable here.</Banner>
+                  <StudyRun key={selected} id={selected} revision={catalog.data.revision} writable={false} phaseTitle={(id) => id}
+                    needsGpu={false} machineName={machineName} open={setRunParam} changed={() => bump((n) => n + 1)} />
+                </>
               ) : selected ? (
                 <StudyRun key={selected} id={selected} revision={catalog.data.revision} writable={writable} phaseTitle={phaseTitle}
                   needsGpu={study.needs_gpu} machineName={machineName} open={setRunParam} changed={() => bump((n) => n + 1)} />
@@ -492,7 +535,8 @@ export default function StudiesPage() {
                   {mine.map((run) => (
                     <tr key={run.id} aria-selected={run.id === selected} data-run={run.id}>
                       <td><input type="checkbox" aria-label={"Compare " + short(run.id)} checked={picked.includes(run.id)} onChange={() => togglePick(run.id)} /></td>
-                      <td><button className="btn sm mono" onClick={() => { setComparing(null); setRunParam(run.id); }}>{short(run.id)}</button></td>
+                      <td><button className="btn sm mono" onClick={() => { setComparing(null); setRunParam(run.id); }}>{short(run.id)}</button>
+                        {run.owner?.kind === "rsi" && <span className="chip">RSI</span>}</td>
                       <td>{phaseTitle(run.phase)}{run.sweep && <span className="label"> · sweep #{run.position}</span>}</td>
                       <td><StatusBadge status={run.state} /></td>
                       <td>{timestamp(run.created_at)}</td>

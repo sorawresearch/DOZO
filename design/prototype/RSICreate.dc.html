@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New RSI line</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#100F0E}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+.m{font-family:'JetBrains Mono',Menlo,monospace}
+.lbl{font-size:12px;line-height:16px;color:#8E8980}
+.chip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:999px;font:500 11px/1 Figtree,sans-serif;white-space:nowrap}
+.btn{height:36px;padding:0 14px;border:1px solid #EDE9E02E;border-radius:10px;background:#201F1D;color:#EDE9E0;font:500 13px/1 Figtree,sans-serif;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;cursor:pointer}
+.btn.pri{border:0;background:#EDE9E0;color:#151412;font-weight:600}
+.btn.ghost{background:transparent}
+.sec{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8E8980}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field>label,.field>.name{font-size:12.5px;color:#B3AEA4;font-weight:500}
+.input{height:36px;width:100%;border:1px solid #EDE9E02E;border-radius:10px;background:#100F0E;padding:0 11px;font:400 13.5px/1 Figtree,sans-serif;color:#EDE9E0}
+.input.m{font-family:'JetBrains Mono',Menlo,monospace;font-size:13px}
+.opt{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:4px;padding:11px 12px;border-radius:12px;border:1px solid #EDE9E017;background:#100F0E;cursor:pointer;text-align:left;font:inherit;color:inherit}
+.opt.on{border-color:#A5B1FF88;background:#A5B1FF0F;box-shadow:0 0 0 1px #A5B1FF33}
+.opt b{font-size:13px;font-weight:600}
+.opt .d{font-size:12px;line-height:17px;color:#8E8980}
+.num{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:99px;font:600 11.5px/1 'JetBrains Mono',monospace;background:#A5B1FF24;color:#A5B1FF;flex:none}
+.part{display:flex;flex-direction:column;gap:12px;padding:18px 0;border-top:1px solid #EDE9E017}
+.part:first-child{border-top:0;padding-top:4px}
+.seg{display:inline-flex;padding:3px;gap:2px;background:#100F0E;border:1px solid #EDE9E017;border-radius:11px}
+.seg>*{height:28px;padding:0 12px;border-radius:8px;color:#B3AEA4;font:500 12.5px/28px 'JetBrains Mono',monospace;border:0;background:transparent}
+.seg>.on{background:#292826;color:#EDE9E0}
+.flow{display:flex;gap:10px;align-items:flex-start}
+.flow>i{width:9px;height:9px;border-radius:99px;margin-top:5px;flex:none}
+</style>
+</helmet>
+<div style="position:relative;display:flex;min-height:100vh;background:#100F0E;color:#EDE9E0;font-family:Figtree,'PingFang SC',system-ui,sans-serif;font-size:14px;line-height:20px">
+<div style="flex:0 0 248px;background:#141312;border-right:1px solid #EDE9E017"><dc-import name="Sidebar" active="rsi" hint-size="248px,1138px"></dc-import></div>
+<main style="flex:1 1 0;min-width:0;padding:16px 32px"><div style="height:56px;border-bottom:1px solid #EDE9E017;display:flex;align-items:center;gap:12px;opacity:.35"><b style="font-size:22px">RSI</b></div></main>
+
+<div style="position:absolute;inset:0;background:#0A0A09CC;display:flex;align-items:flex-start;justify-content:center;padding:44px 24px">
+<section role="dialog" aria-modal="true" aria-labelledby="new-line-title" style="width:1060px;max-width:100%;background:#181716;border:1px solid #EDE9E02E;border-radius:18px;box-shadow:0 2px 2px #0003,0 24px 64px #0009;display:flex;flex-direction:column;overflow:hidden">
+  <header style="display:flex;align-items:flex-start;gap:12px;padding:18px 22px;border-bottom:1px solid #EDE9E017">
+    <span style="display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#2A2E4E,#1E2038);box-shadow:inset 0 0 0 1px #A5B1FF33;flex:none"><dc-import name="Icon" n="improve" s="19" c="#A5B1FF" hint-size="19px,19px"></dc-import></span>
+    <div style="display:flex;flex-direction:column;gap:2px;flex:1 1 0"><h2 id="new-line-title" style="margin:0;font-size:18px;line-height:24px;font-weight:600">New line</h2>
+      <span style="font-size:13px;color:#8E8980">Choose what to improve, how each generation improves it and who keeps the result. The line pins every choice, so the same settings replay the same line.</span></div>
+    <button aria-label="Close" style="width:32px;height:32px;border:0;border-radius:9px;background:transparent;color:#8E8980;display:inline-flex;align-items:center;justify-content:center;cursor:pointer"><dc-import name="Icon" n="close" s="16" hint-size="16px,16px"></dc-import></button>
+  </header>
+
+  <div style="display:grid;grid-template-columns:minmax(0,1fr) 300px">
+    <form style="padding:6px 22px 8px;display:flex;flex-direction:column;min-width:0">
+
+      <div class="part">
+        <div style="display:flex;align-items:center;gap:10px"><span class="num">1</span><b style="font-size:14.5px">What to improve</b></div>
+        <div class="opt on" style="flex-direction:row;align-items:flex-start;gap:12px">
+          <span style="width:16px;height:16px;border-radius:99px;border:1.5px solid #A5B1FF;display:inline-flex;align-items:center;justify-content:center;flex:none;margin-top:2px"><i style="width:8px;height:8px;border-radius:99px;background:#A5B1FF"></i></span>
+          <div style="display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 0">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>Example rule table</b><span class="chip m" style="background:#EDE9E014;color:#B3AEA4">rule_table_v1</span><span class="chip" style="background:#86C9A424;color:#86C9A4">has a predictor</span><span class="chip" style="background:#EDE9E014;color:#B3AEA4">CPU</span></div>
+            <span class="d">A rule-table supervisor that repairs a tilted lift on a simulated target with two hidden explanations.</span>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end">
+          <div class="field"><label for="title">Title</label><input id="title" class="input" value="Tilted lift rule table"></div>
+          <span class="lbl m" style="padding-bottom:10px">22 / 120</span>
+        </div>
+        <div class="field"><span class="name">difficulty</span>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div class="seg" role="radiogroup" aria-label="difficulty"><button>none</button><button class="on">default</button><button>hard</button></div><span class="lbl">7 to 11 mm offsets, 0.8 mm reading noise</span></div>
+        </div>
+      </div>
+
+      <div class="part">
+        <div style="display:flex;align-items:center;gap:10px"><span class="num">2</span><b style="font-size:14.5px">How each generation improves it</b></div>
+        <span class="sec">Credit rule · which rules take the blame</span>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="opt"><b class="m">outcome</b><span class="d">Charges every rule a case consulted when the correction failed.</span></button>
+          <button type="button" class="opt on"><b class="m">forecast_miss</b><span class="d">Charges a rule when a readout fell outside the forecast it committed.</span></button>
+          <button type="button" class="opt"><b class="m">random</b><span class="d">Picks an open rule at random. A baseline for comparison.</span></button>
+        </div>
+        <span class="sec" style="padding-top:4px">Proposer · how the edit is chosen</span>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="opt"><b class="m">single_rule</b><span class="d">Edits the rule credit picks, choosing the option the predictor scores best.</span></button>
+          <button type="button" class="opt on"><b class="m">search</b><span class="d">Scores every reachable artifact and puts the best forward when its forecast gain reaches 0.02.</span></button>
+        </div>
+        <span class="sec" style="padding-top:4px">Gate · when a candidate replaces the incumbent</span>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="opt"><b class="m">paired_fixed</b><span class="d">A fixed number of paired checks, then a margin test. Margin and loss tolerance have no default.</span></button>
+          <button type="button" class="opt on"><b class="m">paired_sequential</b><span class="d">Adds paired checks one at a time and stops once the evidence decides. An early promotion stays provisional.</span></button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:12px;border-radius:12px;background:#100F0E;border:1px solid #EDE9E017">
+          <div class="field"><label class="m" for="g1" style="font-size:12px">accept</label><input id="g1" class="input m" value="0.95" style="height:32px"></div>
+          <div class="field"><label class="m" for="g2" style="font-size:12px">reject</label><input id="g2" class="input m" value="0.05" style="height:32px"></div>
+          <div class="field"><label class="m" for="g3" style="font-size:12px">final_accept</label><input id="g3" class="input m" value="0.8" style="height:32px"></div>
+          <div class="field"><label class="m" for="g4" style="font-size:12px">rollback</label><input id="g4" class="input m" value="0.2" style="height:32px"></div>
+          <div class="field"><label class="m" for="g5" style="font-size:12px">min_signal</label><input id="g5" class="input m" value="1.0" style="height:32px"></div>
+          <div class="field"><label class="m" for="g6" style="font-size:12px">outcome_variance_floor</label><input id="g6" class="input m" value="0.05" style="height:32px"></div>
+          <div class="field"><label class="m" for="g7" style="font-size:12px">untrusted_bias</label><input id="g7" class="input m" value="0.5" style="height:32px"></div>
+          <div class="field"><label class="m" for="g8" style="font-size:12px">healthy_loss_tolerance</label><input id="g8" class="input m" value="0.0" style="height:32px"></div>
+          <span class="lbl" style="grid-column:1 / -1">Profile defaults. Promotion is accepted at the accept probability and rejected at the reject probability; a provisional promotion is rolled back at the rollback probability.</span>
+        </div>
+      </div>
+
+      <div class="part">
+        <div style="display:flex;align-items:center;gap:10px"><span class="num">3</span><b style="font-size:14.5px">Who keeps the result</b></div>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="opt on"><div style="display:flex;align-items:center;gap:8px"><dc-import name="Icon" n="user" s="15" c="#A5B1FF" hint-size="15px,15px"></dc-import><b>An editor approves</b></div><span class="d">A promotion or an automatic rollback waits for an editor before it changes the current revision.</span></button>
+          <button type="button" class="opt"><div style="display:flex;align-items:center;gap:8px"><dc-import name="Icon" n="bolt" s="15" c="#8E8980" hint-size="15px,15px"></dc-import><b>Automatic</b></div><span class="d">The gate's decision applies at once. Good for long unattended lines.</span></button>
+        </div>
+      </div>
+
+      <div class="part">
+        <div style="display:flex;align-items:center;gap:10px"><span class="num">4</span><b style="font-size:14.5px">Length and replay</b></div>
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+          <div class="field"><label for="gens">Generations</label><input id="gens" class="input m" value="16"><span class="lbl">1 to 64</span></div>
+          <div class="field"><label for="seed">Seed</label><input id="seed" class="input m" value="293"><span class="lbl">any whole number</span></div>
+          <div class="field"><label for="stream">Stream key</label><input id="stream" class="input m" value="0"><span class="lbl">default 0</span></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;border:1px solid #EDE9E017" class="lbl"><dc-import name="Icon" n="sliders" s="14" c="#8E8980" hint-size="14px,14px"></dc-import>Case counts from the profile: ledger 8 · promotion 8 · library 16 · shortlist 4 of 4 · minimum forecast gain 0.02</div>
+      </div>
+    </form>
+
+    <aside style="border-left:1px solid #EDE9E017;background:#141312;padding:20px 20px;display:flex;flex-direction:column;gap:16px">
+      <span class="sec">This line</span>
+      <div style="display:flex;flex-direction:column;gap:2px"><b style="font-size:15px">Tilted lift rule table</b><span class="lbl">Example rule table · difficulty default</span></div>
+      <div style="display:flex;flex-direction:column;gap:12px;padding:14px;border-radius:12px;background:#100F0E;border:1px solid #EDE9E017">
+        <div class="flow"><i style="background:#EDE9E04D"></i><div style="display:flex;flex-direction:column"><span style="font-size:12.5px">Handle 8 development failures</span><span class="lbl">with the current revision</span></div></div>
+        <div class="flow"><i style="background:#EDE9E04D"></i><div style="display:flex;flex-direction:column"><span style="font-size:12.5px">Blame by <span class="m">forecast_miss</span></span><span class="lbl">rules whose forecasts missed</span></div></div>
+        <div class="flow"><i style="background:#EDE9E04D"></i><div style="display:flex;flex-direction:column"><span style="font-size:12.5px">Propose by <span class="m">search</span></span><span class="lbl">best forecast gain above 0.02</span></div></div>
+        <div class="flow"><i style="background:#A5B1FF"></i><div style="display:flex;flex-direction:column"><span style="font-size:12.5px">Gate by <span class="m">paired_sequential</span></span><span class="lbl">up to 8 paired checks</span></div></div>
+        <div class="flow"><i style="background:#E0B865"></i><div style="display:flex;flex-direction:column"><span style="font-size:12.5px">An editor approves</span><span class="lbl">each promotion and rollback</span></div></div>
+        <div style="display:flex;align-items:center;gap:6px;padding-top:2px" class="lbl"><dc-import name="Icon" n="retry" s="13" c="#8E8980" hint-size="13px,13px"></dc-import>repeat for <b class="m" style="color:#EDE9E0">16</b> generations</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <span class="sec">Pinned at start</span>
+        <span class="lbl">Plug-in digest, profile revision, every setting, seed <span class="m" style="color:#B3AEA4">293</span> and stream key <span class="m" style="color:#B3AEA4">0</span>. Each generation runs as one study and keeps its inputs and cases.</span>
+      </div>
+      <div style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:#A5B1FF0F;border:1px solid #A5B1FF33">
+        <dc-import name="Icon" n="info" s="15" c="#A5B1FF" hint-size="15px,15px"></dc-import>
+        <span style="font-size:12.5px;color:#B3AEA4">1 of 4 generation runs is in use in this workspace, so generation 0 starts right away.</span>
+      </div>
+    </aside>
+  </div>
+
+  <footer style="display:flex;align-items:center;gap:10px;padding:14px 22px;border-top:1px solid #EDE9E017">
+    <span class="lbl">Starting a line needs editor access to the workspace.</span>
+    <span style="flex:1"></span>
+    <span class="btn ghost">Cancel</span>
+    <span class="btn pri"><dc-import name="Icon" n="play" s="15" c="#151412" w="2" hint-size="15px,15px"></dc-import>Start line</span>
+  </footer>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

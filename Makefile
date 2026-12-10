@@ -50,6 +50,7 @@ test-browser: build
 	PYTHONPATH="$(CURDIR)" $(PYTHON) workbench/tests/arena_fixture.py --test
 	PYTHONPATH="$(CURDIR)" $(PYTHON) workbench/tests/simulation_fixture.py
 	PYTHONPATH="$(CURDIR)" $(PYTHON) workbench/tests/studies_fixture.py
+	PYTHONPATH="$(CURDIR)" $(PYTHON) workbench/tests/rsi_fixture.py
 	PYTHONPATH="$(CURDIR)" $(PYTHON) workbench/tests/settings_fixture.py
 
 test: test-python test-browser

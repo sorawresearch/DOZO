@@ -45,6 +45,8 @@ WAITING = "waiting"  # Admitted, with its parameters and parents pinned, but not
 SWEEP_ID = re.compile(r"study-sweep-[0-9a-f]{32}")
 TAG = re.compile(r"[a-z0-9][a-z0-9_-]{0,23}")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*")
+INPUT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")  # An owner's input file: one plain name.
+RESERVED = PRIVATE | {"request.json", "progress.json", "report.json"}  # Names the platform or every recipe writes.
 MAX_REMOTE_LOG = 64 << 20
 INTERPRETER_ENV = "DOZO_STUDY_PYTHON"
 SEED_NOTE = "Seeds are study parameters. The platform adds no randomness of its own."
@@ -316,8 +318,11 @@ def save_notes(root, workspace, identity, actor, body):
     return notes
 
 
-def _prepare(root, workspace, body, extra=frozenset()):
-    """Check a launch request against the workspace's catalog. Returns what admission needs."""
+def _prepare(root, workspace, body, extra=frozenset(), owner=None):
+    """Check a launch request against the workspace's catalog. Returns what admission needs.
+
+    A study a research component starts (``managed_by``) is admitted only through ``launch_managed``.
+    """
     studies, limits, revision = study_registry.catalog(root, workspace)
     keys = {"study_id", "phase", "params", "parents", "placement", "queue"} | set(extra)
     if not isinstance(body, dict) or not {"study_id", "phase"} <= set(body) <= keys:
@@ -325,6 +330,9 @@ def _prepare(root, workspace, body, extra=frozenset()):
     entry = studies.get(body["study_id"]) if isinstance(body["study_id"], str) else None
     if entry is None:
         raise KeyError("Unknown study")
+    if entry.get("managed_by") != (owner or {}).get("kind"):
+        raise ValueError("This study is started by RSI." if "managed_by" in entry
+                         else "Only a study a research component starts is launched for an owner.")
     phase = body["phase"]
     params = study_registry.resolve(entry, phase, body.get("params", {}), limits)
     needs = next(p for p in entry["phases"] if p["id"] == phase)["requires"]
@@ -337,6 +345,27 @@ def _prepare(root, workspace, body, extra=frozenset()):
     if type(body.get("queue", False)) is not bool:
         raise ValueError("Send queue as true or false.")
     return entry, limits, revision, phase, params, chosen, placement
+
+
+def _revision_inputs(root, workspace, entry, phase, params, placement):
+    """Pin each RSI revision this phase takes: ``({file name: bytes}, {parameter: {"revision", "sha256", "line"}})``."""
+    names = [p["name"] for p in study_registry.applicable(entry, phase) if p["type"] == study_registry.REVISION_TYPE]
+    if not names:
+        return {}, {}
+    from dozo.core import research_components
+    from dozo.robot_learning.rsi import store
+    if not research_components.enabled(root, "rsi"):
+        raise ValueError("RSI is not installed.")
+    if placement != "local":
+        raise ValueError("RSI inputs run on the research host.")
+    files, pinned = {}, {}
+    for name in names:
+        if params[name] == "":
+            raise ValueError(f"Choose a revision for {name}.")
+        content, digest, line = store.pin_revision(root, workspace, params[name])
+        files[f"rsi-revision-{name}.json"] = content
+        pinned[name] = {"revision": params[name], "sha256": digest, "line": line}
+    return files, pinned
 
 
 def _parents(root, workspace, entry, chosen):
@@ -354,11 +383,17 @@ def _parents(root, workspace, entry, chosen):
 
 
 def _create(root, workspace, actor, entry, limits, revision, phase, params, parents, parent_folders, placement,
-            sweep=None, position=None, identity=None):
-    """Write a run that is admitted and pinned but not started."""
+            sweep=None, position=None, identity=None, owner=None, files=None, rsi_inputs=None):
+    """Write a run that is admitted and pinned but not started. Pinned input files are in place before job.json."""
     identity = identity or "study-run-" + uuid.uuid4().hex
     target = run_folder(root, identity)
     target.mkdir(mode=0o700)
+    for name, data in sorted((files or {}).items()):
+        fd = os.open(target / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(fd)
     pinned = study_registry.pure(entry)
     job = {"id": identity, "study_id": entry["id"], "title": entry["title"], "phase": phase, "params": params,
            "parents": parents, "workspace": workspace, "actor": actor, "state": WAITING, "reason": None,
@@ -373,6 +408,12 @@ def _create(root, workspace, actor, entry, limits, revision, phase, params, pare
            # The supervisor and later readers use the limits this run was admitted under.
            "limits": {key: limits[key] for key in ("max_report_bytes", "max_artifact_files", "log_tail_bytes")},
            "run_timeout_s": limits["run_timeout_s"], "artifact_sha256": None}
+    if owner:
+        job["owner"] = dict(owner)
+    if owner or files:
+        job["inputs_sha256"] = {name: hashlib.sha256(data).hexdigest() for name, data in (files or {}).items()}
+    if rsi_inputs:
+        job["rsi_inputs"] = rsi_inputs
     write_json(target / "request.json", {"study_id": entry["id"], "phase": phase, "params": params,
                                          "parents": parent_folders, "seed_note": SEED_NOTE})
     _save(target, job)
@@ -471,7 +512,12 @@ def _launch_lock(root, stop=None):
 def _standalone_active(root, workspace, study_id):
     return sum(1 for _, row in _live_records(root)
                if row["workspace"] == workspace and row["study_id"] == study_id
-               and row["state"] in ACTIVE and not row.get("sweep"))
+               and row["state"] in ACTIVE and not row.get("sweep") and not row.get("owner"))
+
+
+def _owner_active(root, workspace, kind):
+    return sum(1 for _, row in _live_records(root)
+               if row["workspace"] == workspace and (row.get("owner") or {}).get("kind") == kind and row["state"] in ACTIVE)
 
 
 def launch(root, workspace, actor, body, place=None, *, request_revision=None):
@@ -484,24 +530,61 @@ def launch(root, workspace, actor, body, place=None, *, request_revision=None):
                   status, lambda i: _launch(root, workspace, actor, body, place, i))
 
 
-def _launch(root, workspace, actor, body, place, identity):
+def launch_managed(root, workspace, actor, body, owner, files, place=None, *, request_revision=None):
+    """Admit a run of a study a research component starts. Internal: no HTTP route reaches it.
+
+    `owner = {"kind", "line", "cap"}`: `kind` is the study's `managed_by`, and at most `cap` runs of that kind
+    are active per workspace. A run beyond the cap, or one that cannot start now, waits for the dispatcher.
+    Owned runs never count toward `max_active_runs_per_study`, nor standalone runs toward a cap. `files` maps
+    plain names to bytes; each is written read-only into the run folder before the run can start and pinned
+    in `inputs_sha256`, and a run whose input changed before it closed fails with `input_changed`. The run
+    is placed on this host. `body["request_id"]` is required: a repeated ID with the same request returns
+    the same run, so an owner that crashes between admitting a run and recording it finds that run again.
+    """
+    from dozo.core.submissions import submit
+    if not isinstance(body, dict):
+        raise ValueError("Send a study request object.")
+    if (not isinstance(owner, dict) or set(owner) != {"kind", "line", "cap"} or not isinstance(owner["kind"], str)
+            or not isinstance(owner["line"], str) or not 0 < len(owner["line"]) <= 128
+            or type(owner["cap"]) is not int or owner["cap"] < 1):
+        raise ValueError("An owned run needs its owner's kind, line and a cap of at least 1.")
+    if not isinstance(files, dict) or any(not isinstance(name, str) or not INPUT_NAME.fullmatch(name) or name in RESERVED
+                                          or not isinstance(data, bytes) for name, data in files.items()):
+        raise ValueError("Input files are bytes under plain names that the platform and recipes do not write.")
+    if not isinstance(body.get("request_id"), str):
+        raise ValueError("An owned run needs a request ID, so a repeated admission returns the same run.")
+    body = {**body, "placement": "local"}
+    key = body.pop("request_id", None)
+    # The cap schedules the run; it is not part of what the request asks for.
+    request = [body, request_revision, {"kind": owner["kind"], "line": owner["line"]},
+               {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}]
+    return submit(root, "study-run-", workspace, actor, key, request, lambda i: run_folder(root, i), status,
+                  lambda i: _launch(root, workspace, actor, body, place, i, dict(owner), dict(files)))
+
+
+def _launch(root, workspace, actor, body, place, identity, owner=None, files=None):
     """Admit one phase. Returns the run; a started run's supervisor runs detached.
 
     `body["placement"]` is "local" (default), "spread" or a registered machine's ID, resolved by
     `place(entry, choice)`. With `body["queue"]` true a run that cannot start now waits instead of being
-    refused, and the dispatcher starts it when its study and placement have room.
+    refused, and the dispatcher starts it when its study and placement have room. An owned run always waits.
     """
     root = Path(root)
-    entry, limits, revision, phase, params, chosen, placement = _prepare(root, workspace, body)
-    queue = body.get("queue", False)
+    entry, limits, revision, phase, params, chosen, placement = _prepare(root, workspace, body, owner=owner)
+    pinned_files, rsi_inputs = _revision_inputs(root, workspace, entry, phase, params, placement)
+    files = {**(files or {}), **pinned_files}
+    queue = body.get("queue", False) or owner is not None
     with _launch_lock(root):
         parents, parent_folders = _parents(root, workspace, entry, chosen)
-        busy = _standalone_active(root, workspace, entry["id"]) >= limits["max_active_runs_per_study"]
+        busy = (_owner_active(root, workspace, owner["kind"]) >= owner["cap"] if owner
+                else _standalone_active(root, workspace, entry["id"]) >= limits["max_active_runs_per_study"])
         if busy and not queue:
             raise ConfigChanged("This study already has an active run in the workspace. Wait for it, cancel it, or queue this run.")
-        folder, job = _create(root, workspace, actor, entry, limits, revision, phase, params, parents, parent_folders, placement, identity=identity)
+        folder, job = _create(root, workspace, actor, entry, limits, revision, phase, params, parents, parent_folders, placement,
+                              identity=identity, owner=owner, files=files, rsi_inputs=rsi_inputs)
         if busy:
-            job["message"] = "Waiting for the active run of this study to end."
+            job["message"] = (f"Waiting for another {owner['kind'].upper()} run in this workspace to end." if owner
+                              else "Waiting for the active run of this study to end.")
             _save(folder, job)
             return job
         try:
@@ -572,6 +655,8 @@ def create_sweep(root, workspace, actor, body, place=None):
     entry, limits, revision, phase, _, chosen, placement = _prepare(root, workspace, base)
     vary, parallel, stop = body.get("vary"), body.get("max_parallel", 1), body.get("stop_after_failures", 0)
     declared = {p["name"]: p for p in study_registry.applicable(entry, phase)}
+    if any(p["type"] == study_registry.REVISION_TYPE for p in declared.values()):
+        raise ValueError("A sweep cannot take an RSI revision. Launch each run on its own.")
     if not isinstance(vary, dict) or not vary or any(name not in declared for name in vary):
         raise ValueError("Choose at least one parameter of this phase to vary.")
     if any(not isinstance(values, list) or not values or len(set(map(json.dumps, values))) != len(values) for values in vary.values()):
@@ -667,30 +752,36 @@ def _end_sweep(root, sweep, state, message, stop_running=False):
     sweep.update(state=state, message=message, ended_at=time.time())
 
 
-def dispatch(root, placer=None, *, reconcile=False, stop=None):
+def dispatch(root, placer=None, *, reconcile=False, stop=None, owner_kind=None):
     """Start waiting runs, oldest first, while their sweep or study has room. Returns the started run IDs.
 
     `placer(workspace)` returns that workspace's `place(entry, choice)`, or None without registered machines.
+    With `owner_kind`, only waiting runs that owner kind started are considered, sweeps are left as they are,
+    and no other run is started or rewritten: a component's shell command can start its own runs on a host
+    whose gateway places the others.
     """
     root, started = Path(root), []
     with _launch_lock(root, stop) as locked:
         if not locked:
             return started
-        active_sweeps = _live_sweeps(root, reconcile, stop)
+        active_sweeps = {} if owner_kind else _live_sweeps(root, reconcile, stop)
         if stop is not None and stop.is_set():
             return started
         _settle_sweeps(root, active_sweeps, stop_only=True)  # Apply the failure limit before new starts.
         waiting = []
-        standalone, sweep_counts = Counter(), Counter()
+        standalone, sweep_counts, owned = Counter(), Counter(), Counter()
         for source, row in _live_records(root, reconcile=reconcile, stop=stop):
             # Older native writers and a restored run directory may predate the assignment index.
             if row["state"] in ACTIVE and (row.get("remote") or {}).get("machine"):
                 _mark_assignment(source, row["remote"]["machine"])
             if row["state"] == WAITING:
-                waiting.append(row)
+                if owner_kind is None or (row.get("owner") or {}).get("kind") == owner_kind:
+                    waiting.append(row)
             elif row["state"] in ACTIVE:
                 if row.get("sweep"):
                     sweep_counts[row["sweep"]] += 1
+                elif row.get("owner"):
+                    owned[row["workspace"], row["owner"]["kind"]] += 1
                 else:
                     standalone[row["workspace"], row["study_id"]] += 1
         waiting.sort(key=lambda row: (row["created_at"], row.get("position") or 0))
@@ -698,10 +789,20 @@ def dispatch(root, placer=None, *, reconcile=False, stop=None):
         for job in waiting:
             if stop is not None and stop.is_set():
                 return started
-            folder, sweep_id = run_folder(root, job["id"]), job.get("sweep")
+            folder, sweep_id, owner = run_folder(root, job["id"]), job.get("sweep"), job.get("owner")
             if sweep_id:
                 sweep = active_sweeps.get(sweep_id)
                 if not sweep or sweep["state"] != "running" or sweep_counts[sweep_id] >= sweep["max_parallel"]:
+                    continue
+            elif owner:
+                if not study_registry.listed(root, job.get("study_entry") or {}):
+                    # The component that owns the run is switched off: a queued generation must not start.
+                    message = "Waiting: the research component that starts this study is switched off."
+                    if job.get("message") != message:
+                        job["message"] = message
+                        _save(folder, job)
+                    continue
+                if owned[job["workspace"], owner["kind"]] >= owner["cap"]:
                     continue
             elif standalone[job["workspace"], job["study_id"]] >= limits["max_active_runs_per_study"]:
                 continue
@@ -711,6 +812,8 @@ def dispatch(root, placer=None, *, reconcile=False, stop=None):
                     started.append(job["id"])
                     if sweep_id:
                         sweep_counts[sweep_id] += 1
+                    elif owner:
+                        owned[job["workspace"], owner["kind"]] += 1
                     else:
                         standalone[job["workspace"], job["study_id"]] += 1
             except (ConfigChanged, ValueError) as error:
@@ -819,7 +922,12 @@ def _close(folder, job, returncode):
     if report is None:
         job.update(state="failed", reason="invalid_report", message=problem or "The recipe exited without writing report.json.")
         return
-    job.update(state="completed", reason="completed", artifact_sha256=seal(folder, job["limits"]["max_artifact_files"]))
+    pinned = seal(folder, job["limits"]["max_artifact_files"])
+    changed = sorted(name for name, digest in (job.get("inputs_sha256") or {}).items() if pinned.get(name) != digest)
+    if changed:
+        job.update(state="failed", reason="input_changed", message=f"A pinned input changed before the run closed: {changed[0]}.")
+        return
+    job.update(state="completed", reason="completed", artifact_sha256=pinned)
 
 
 # Remote runs ---------------------------------------------------------------------------------------------
