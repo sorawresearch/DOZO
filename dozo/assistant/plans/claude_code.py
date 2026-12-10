@@ -1,8 +1,7 @@
 """Claude Code in print mode, on the operator's Claude plan.
 
 One ``claude -p`` runs per decision with a JSON schema, Claude Code's own tools and MCP servers off, no settings
-files loaded and nothing kept in its session history. Each call carries the whole conversation on stdin. Ported from
-SovBase ``desktop/src/main/plans/claude.ts``.
+files loaded and nothing kept in its session history. Each call carries the whole conversation on stdin.
 """
 import os
 import re

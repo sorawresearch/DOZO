@@ -2,8 +2,7 @@
 
 One long-lived ``codex app-server`` child speaks JSON-RPC lines over stdio. DOZO starts one ephemeral, read-only
 thread per conversation with Codex's shell, web, file, plugin and MCP features off, and asks for each step as a
-structured decision. A follow-up request continues the thread that already holds its earlier turns. Ported from
-SovBase ``desktop/src/main/plans/codex.ts`` and the thread reuse in ``bridge.ts``, without computer use.
+structured decision. A follow-up request continues the thread that already holds its earlier turns.
 """
 from collections import OrderedDict
 import json

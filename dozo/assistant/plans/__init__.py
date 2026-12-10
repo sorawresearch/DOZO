@@ -2,7 +2,7 @@
 
 The relay answers a plan route's OpenAI Chat Completions request with :func:`decide` and streams
 ``protocol.completion_stream`` back. The installed command-line tool produces one structured decision per request,
-a reply or the RA tools to call; its own tools never run. Ported from SovBase ``desktop/src/main/plans``.
+a reply or the RA tools to call; its own tools never run.
 
 The deployment operator names the command and the accounts that may use each plan in
 ``worker.plans.<engine> = {"command": str, "accounts": [str]}`` of the assistant profile. An empty account list turns
@@ -90,7 +90,7 @@ def tool_env():
         ``PATH`` is that value followed by the inherited ``PATH``.
 
     Example:
-        With ``HOME=/home/ray`` and ``ANTHROPIC_API_KEY=sk-...`` in the gateway's environment, the result has
+        With ``HOME=/home/researcher`` and ``ANTHROPIC_API_KEY=sk-...`` in the gateway's environment, the result has
         ``HOME`` and no ``ANTHROPIC_API_KEY``.
     """
     env = {key: value for key, value in os.environ.items() if key in TOOL_ENV}
