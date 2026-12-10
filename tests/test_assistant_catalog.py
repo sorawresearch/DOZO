@@ -7,7 +7,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from dozo.assistant import model_catalog, store
+from dozo.assistant import model_catalog, routes, store
 
 
 class ProviderAPITest(unittest.TestCase):
@@ -17,7 +17,7 @@ class ProviderAPITest(unittest.TestCase):
             ("anthropic", "https://api.anthropic.com/v1/models", "x-api-key"),
             ("google", "https://generativelanguage.googleapis.com/v1beta/models", "x-goog-api-key"),
             ("openai", "https://api.openai.com/v1/models", "Authorization"),
-            ("flock", "https://api.flock.io/v1/models", "Authorization"),
+            ("flock", "https://api.flock.io/v1/models", "x-litellm-api-key"),
             ("openrouter", "https://openrouter.ai/api/v1/models/user", "Authorization"),
         ):
             with self.subTest(provider=provider):
@@ -38,8 +38,43 @@ class ProviderAPITest(unittest.TestCase):
                     self.assertEqual(url.split("?")[0], endpoint)
                     self.assertNotIn("test-key", url)
                     self.assertEqual(headers[auth], ("Bearer " if auth == "Authorization" else "") + "test-key")
+                    self.assertEqual(sum("test-key" in value for value in headers.values()), 1)
                 if len(pages) > 1:
                     self.assertIn("cursor%2B1", get.call_args.args[0])
+
+    def test_official_details_from_anthropic_and_openrouter_lists(self):
+        profile = store.profile()
+        anthropic = {"data": [
+            {"id": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "max_input_tokens": 1000000,
+             "capabilities": {"effort": {"supported": True, "low": {"supported": True}, "xhigh": {"supported": True},
+                                         "max": {"supported": True}, "medium": {"supported": False}}}},
+            {"id": "claude-opus-4-5", "capabilities": {"thinking": {"types": {"adaptive": {"supported": False}}},
+                                                       "effort": {"low": {"supported": True}}}},
+            {"id": "claude-old", "lifecycle": "retired"},
+            {"id": "claude-going", "lifecycle": "deprecated", "max_input_tokens": "big"},
+            {"id": "claude-plain"}]}
+        details = {}
+        with patch.object(model_catalog, "_page", return_value=anthropic):
+            models = model_catalog.fetch("anthropic", "test-key", profile, details)
+        self.assertEqual(models, ["claude-going", "claude-opus-4-5", "claude-opus-5-5", "claude-plain"])
+        self.assertEqual(details, {
+            "claude-opus-5-5": {"name": "Claude Opus 5.5", "window": 1000000, "efforts": ["low", "xhigh", "max"]},
+            "claude-opus-4-5": {"efforts": []},
+            "claude-going": {"status": "deprecated"}})
+        openrouter = {"data": [
+            {"id": "a/listed", "context_length": 200000,
+             "reasoning": {"supported_efforts": ["high", "none", "low", "turbo"], "default_effort": "low"}},
+            {"id": "a/any", "top_provider": {"context_length": 64000}, "reasoning": {"supported_efforts": None}},
+            {"id": "a/mandatory", "reasoning": {"supported_efforts": ["none", "medium"], "mandatory": True,
+                                                "default_effort": "none"}},
+            {"id": "a/plain"}]}
+        details = {}
+        with patch.object(model_catalog, "_page", return_value=openrouter):
+            model_catalog.fetch("openrouter", "test-key", profile, details)
+        self.assertEqual(details, {
+            "a/listed": {"window": 200000, "efforts": ["none", "low", "high"], "effort_default": "low"},
+            "a/any": {"window": 64000, "efforts": list(model_catalog.GATEWAY_LEVELS), "effort_default": None},
+            "a/mandatory": {"efforts": ["medium"], "effort_default": None}})
 
     def test_explicit_catalog_format_and_custom_bearer_catalog(self):
         profile = deepcopy(store.profile())
@@ -105,11 +140,11 @@ class WorkspaceCatalogTest(unittest.TestCase):
         personal["models"]["chat"] = {"provider": "flock", "model": "b"}
         store.save_batch(self.root, "reader", "lab", {"account": {"revision": 0, "values": personal},
                                                      "workspace": {"revision": 0, "values": team}})
-        self.assertEqual(store.turn_key(self.root, "reader", "lab", "chat")[2], "first-fake-key")
+        self.assertEqual(routes.turn(self.root, "reader", "lab", "chat")[2].key, "first-fake-key")
         team["enabled_models"]["flock"] = ["a"]
         store.save_batch(self.root, "editor", "lab", {"workspace": {"values": team, "revision": 1}})
         with self.assertRaisesRegex(ValueError, "enabled"):
-            store.turn_key(self.root, "reader", "lab", "chat")
+            routes.turn(self.root, "reader", "lab", "chat")
         incomplete = {key: value for key, value in team.items() if key != "enabled_models"}
         with self.assertRaisesRegex(ValueError, "all settings"):
             store.save_batch(self.root, "editor", "lab", {"workspace": {"values": incomplete, "revision": 2}})
@@ -121,7 +156,7 @@ class WorkspaceCatalogTest(unittest.TestCase):
         self.assertTrue(failed["error"])
         self.assertEqual(self.refresh([])["models"], [])
         with self.assertRaisesRegex(ValueError, "enabled"):
-            store.turn_key(self.root, "reader", "lab", "chat")
+            routes.turn(self.root, "reader", "lab", "chat")
         self.assertEqual(store.settings(self.root, "reader", "lab")["personal"]["values"], personal)
         store.set_key(self.root, "editor", "lab", "flock", "replacement-fake-key")
         self.assertIsNone(self.refresh(model_catalog.CatalogError("Key rejected."))["fetched_at"])
@@ -132,10 +167,10 @@ class WorkspaceCatalogTest(unittest.TestCase):
         store.set_key(self.root, "editor", "lab", provider, "fixture-workspace-key")
         with patch.object(model_catalog, "fetch", return_value=[choice["model"]]) as fetch:
             with self.assertRaisesRegex(ValueError, "enabled"):
-                store.turn_key(self.root, "reader", "lab", "chat")
+                routes.turn(self.root, "reader", "lab", "chat")
             fetch.assert_not_called()
             store.refresh_catalog(self.root, "lab", provider)
-            self.assertEqual(store.turn_key(self.root, "reader", "lab", "chat")[2], "fixture-workspace-key")
+            self.assertEqual(routes.turn(self.root, "reader", "lab", "chat")[2].key, "fixture-workspace-key")
             fetch.assert_called_once()
 
     def test_background_backfills_enabled_keys_and_backs_off_failed_requests(self):

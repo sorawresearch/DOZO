@@ -327,6 +327,10 @@
 .ras-catalog-list { max-height: 11rem; overflow-y: auto; }
 .ras-catalog-list label { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; }
 .ras-local-id { overflow-wrap: anywhere; }
+.ras-model-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; flex-basis: 100%; min-width: 0; }
+.ras-servers { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12px; min-width: 0; }
+.ras-servers li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; overflow-wrap: anywhere; }
+.ras-servers small { color: var(--faint); }
 .ras-v { min-width: 0; max-width: 100%; }
 .ras-v .dozo-select { max-width: 100%; }
 

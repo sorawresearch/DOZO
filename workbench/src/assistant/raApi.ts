@@ -3,9 +3,17 @@ import { readJson, unavailableRead } from "../access/api";
 import { site } from "../site";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-export type Thinking = "off" | "low" | "medium" | "high";
 export type Permission = "allow" | "ask" | "off";
-export type ModelChoice = { provider: string; model: string };
+// effort is stored only when the member picked one; endpoint only for a local model on a non-default server.
+export type ModelChoice = { provider: string; model: string; effort?: string; endpoint?: string };
+// Official options of one model. window is null and efforts empty where no provider documents them.
+export type ModelOptions = { name?: string; window: number | null; efforts: string[]; effort_default: string | null;
+  status?: string | null; note?: string | null };
+export type KnownModel = ModelOptions & { id: string; aliases?: string[]; name: string; input_max: number | null };
+export type ProviderKind = "hosted" | "local" | "plan";
+// The server's effort vocabulary (dozo/assistant/registry.py LABELS), for places that have no settings document.
+export const EFFORT_LABELS: Record<string, string> = { none: "None", minimal: "Minimal", low: "Low", medium: "Medium",
+  high: "High", xhigh: "Extra high", max: "Max", ultra: "Ultra", ultracode: "Ultracode" };
 export type WorkspaceValues = {
   providers: Record<string, { enabled: boolean; base_url?: string }>;
   enabled_models: Record<string, string[]>;
@@ -15,7 +23,6 @@ export type WorkspaceValues = {
 };
 export type PersonalValues = {
   models: { chat: ModelChoice; window: ModelChoice };
-  thinking: Thinking;
   max_output_tokens: number;
   page_context: { enabled: boolean; tables: boolean; selection: boolean };
   launcher: { visible: boolean; side: "left" | "right"; selection: boolean; mark: "arm" | "antenna" };
@@ -25,14 +32,36 @@ export type Scoped<T> = { values: T; revision: number; updated_at: number | null
 export type Settings = {
   workspace: Scoped<WorkspaceValues>;
   personal: Scoped<PersonalValues>;
-  keys: Record<string, { set: boolean; hint: string | null; updated_at: number | null; updated_by: string | null }>;
+  keys: Record<string, { set: boolean; hint: string | null; updated_at: number | null; updated_by: string | null;
+    endpoint?: string | null }>;
   editor: boolean;
   local_endpoints: string[];
-  providers: Record<string, { label: string; api: string; base_url?: string; models: string[]; preselected: string[];
+  providers: Record<string, { label: string; api: string; kind: ProviderKind; base_url?: string; models: string[];
+    details: Record<string, Partial<ModelOptions>>; preselected: string[];
     fetched_at: number | null; checked_at: number | null; error: string | null }>;
+  registry: { efforts: { id: string; label: string }[]; providers: Record<string, { kind: ProviderKind; known: KnownModel[] }> };
+  plans: Record<string, { allowed: boolean }>;
   tools: { name: string; label: string; kind: "read" | "act"; description: string }[];
   agent: { ready: boolean; message: string | null; node_version: string | null; minimum_node_version: string };
   spent_today_usd: number;
+};
+// The official options of a model as the server resolves them (registry.options): a live list's values where it
+// reports them, else the registry's. live defaults to the hosted provider's fetched details; pass a local server's
+// or a plan's entry instead. described is false when neither knows the model, so its levels are unknown here.
+export function modelOptions(s: Pick<Settings, "registry" | "providers">, choice: ModelChoice,
+  live: Partial<ModelOptions> | undefined = s.providers[choice.provider]?.details[choice.model]): ModelOptions & { described: boolean } {
+  const known = s.registry.providers[choice.provider]?.known.find(m => m.id === choice.model || m.aliases?.includes(choice.model));
+  const efforts = live?.efforts ?? known?.efforts ?? [];
+  const fallback = live && "effort_default" in live ? live.effort_default : known?.effort_default;
+  return { window: live?.window ?? known?.window ?? null, efforts, effort_default: fallback && efforts.includes(fallback) ? fallback : null,
+    note: known?.note ?? null, described: !!known || !!live?.efforts };
+}
+export type PlanModel = ModelOptions & { id: string; name: string; default: boolean };
+export type Sources = {
+  plans: Record<string, { allowed: boolean; installed: boolean; version: string | null;
+    sign_in: "claude" | "chatgpt" | "api-key" | "signed-out" | null; models: PlanModel[]; error: string | null }>;
+  local: { endpoint: string; kind: "ollama" | "lmstudio" | "openai" | null; running: boolean;
+    models: (ModelOptions & { id: string })[]; error: string | null; checked_at: number }[];
 };
 export type SessionSummary = {
   id: string; title: string; origin: "page" | "window"; created_at: number; updated_at: number;
@@ -83,6 +112,7 @@ export const ra = {
   saveBatch: (changes: Partial<Record<"workspace" | "account", { values: object; revision: number }>>) =>
     call<Settings>("settings", { changes }),
   setKey: (provider: string, key: string | null) => call<Settings>("keys", { provider, key }),
+  sources: () => call<Sources>("sources"),
   refreshModels: (provider: string) => call<Settings>("models/refresh", { provider }),
   sessions: () => call<{ sessions: SessionSummary[]; running: string[] }>("sessions"),
   create: (title: string, origin: "page" | "window") => call<SessionSummary>("sessions", { title, origin }),

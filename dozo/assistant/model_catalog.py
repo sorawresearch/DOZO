@@ -1,9 +1,14 @@
 """Fetch the authenticated model directory for one hosted assistant provider.
 
 The profile entry selects the wire format. ``catalog_format`` is
-``"anthropic"``, ``"google"``, or ``"bearer"``. Redirects are refused so a
-workspace API key is never sent to another host. Model ids longer than
-``MODEL_ID_LIMIT`` (512) are rejected.
+``"anthropic"``, ``"google"``, or ``"bearer"``, and ``key_header`` names the
+header the key travels in. Redirects are refused so a workspace API key is never
+sent to another host. Model ids longer than ``MODEL_ID_LIMIT`` (512) are rejected.
+
+Where a provider's list officially reports a model's options, ``fetch`` also
+returns them: Anthropic's ``display_name``, ``max_input_tokens``,
+``capabilities.effort`` and ``lifecycle``; OpenRouter's ``context_length`` and
+``reasoning``. Other lists name ids only.
 """
 import http.client
 import json
@@ -12,8 +17,12 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from . import registry
 
 MODEL_ID_LIMIT = 512
+# Anthropic's effort levels and the levels OpenRouter's gateway accepts.
+ANTHROPIC_LEVELS = ("low", "medium", "high", "xhigh", "max")
+GATEWAY_LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
 class CatalogError(ValueError):
@@ -75,17 +84,77 @@ def _page(url, headers, timeout):
         raise CatalogError("Could not read the provider's model list.") from None
 
 
-def fetch(provider, key, profile):
+def _window(value):
+    """A stated token count: a positive integer, else None."""
+    return value if type(value) is int and value > 0 else None
+
+
+def _details(provider, item):
+    """The official options one list record reports, or None when the model is not offered.
+
+    Args:
+        provider (str): Profile provider id.
+        item (dict): One record of the provider's list.
+
+    Returns:
+        dict | None: Any of ``name`` (str), ``window`` (int), ``efforts`` (list[str], lowest first),
+        ``effort_default`` (str | None) and ``status`` (``"deprecated"``). A key is present only when the record states
+        it. ``None`` for an Anthropic model whose ``lifecycle`` is ``retired``.
+
+    Example:
+        Anthropic ``{"id": "claude-opus-5-5", "max_input_tokens": 1000000, "capabilities": {"effort": {"low":
+        {"supported": true}, "max": {"supported": true}}}}`` gives ``{"window": 1000000, "efforts": ["low", "max"]}``.
+    """
+    out = {}
+    if provider == "anthropic":
+        if item.get("lifecycle") == "retired":
+            return None
+        name = item.get("display_name")
+        if isinstance(name, str) and name.strip() and name.isprintable():
+            out["name"] = name.strip()[:120]
+        if _window(item.get("max_input_tokens")):
+            out["window"] = item["max_input_tokens"]
+        capabilities = item.get("capabilities") if isinstance(item.get("capabilities"), dict) else {}
+        effort, thinking = capabilities.get("effort"), capabilities.get("thinking")
+        adaptive = (thinking.get("types") or {}).get("adaptive") if isinstance(thinking, dict) else None
+        if isinstance(adaptive, dict) and adaptive.get("supported") is False:
+            # RA sends adaptive thinking with every Anthropic effort, which such a model refuses.
+            out["efforts"] = []
+        elif isinstance(effort, dict):
+            out["efforts"] = [] if effort.get("supported") is False else [
+                level for level in ANTHROPIC_LEVELS if isinstance(effort.get(level), dict) and effort[level].get("supported") is True]
+        if item.get("lifecycle") == "deprecated":
+            out["status"] = "deprecated"
+    elif provider == "openrouter":
+        top = item.get("top_provider") if isinstance(item.get("top_provider"), dict) else {}
+        window = _window(item.get("context_length")) or _window(top.get("context_length"))
+        if window:
+            out["window"] = window
+        reasoning = item.get("reasoning")
+        if isinstance(reasoning, dict):
+            supported = reasoning.get("supported_efforts")
+            listed = (list(GATEWAY_LEVELS) if supported is None
+                      else [level for level in registry.levels(supported) if level in GATEWAY_LEVELS] if isinstance(supported, list) else [])
+            out["efforts"] = [level for level in listed if level != "none"] if reasoning.get("mandatory") is True else listed
+            default = reasoning.get("default_effort")
+            out["effort_default"] = default if default in out["efforts"] and default != "none" else None
+    return out
+
+
+def fetch(provider, key, profile, details=None):
     """List model ids for one hosted provider, following at most 20 pages.
 
     Args:
         provider (str): Key in ``profile["providers"]``. ``"local"`` has no
             catalog URL and must not be passed here.
-        key (str): Workspace API key. Sent as ``x-api-key`` (Anthropic),
-            ``x-goog-api-key`` (Google), or ``Authorization: Bearer`` (everyone
-            else). The key is not written into the exception text.
+        key (str): Workspace API key, sent in the profile's ``key_header``:
+            ``x-api-key`` (Anthropic), ``x-goog-api-key`` (Google),
+            ``x-litellm-api-key`` (FLock) or ``Authorization: Bearer``. The key
+            is not written into the exception text.
         profile (dict): Object returned by ``config.profile``. The provider
             entry must include ``models_url`` (str) and ``catalog_format``.
+        details (dict | None): When given, filled with ``{model_id: options}``
+            for each listed model whose record states options (see ``_details``).
 
     Returns:
         list[str]: Sorted unique model ids. Google ids have a leading
@@ -109,15 +178,12 @@ def fetch(provider, key, profile):
     if catalog_format not in ("anthropic", "google", "bearer"):
         raise CatalogError("Unknown model catalog format.")
     params = {}
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", **registry.key_headers(spec, key)}
     if catalog_format == "anthropic":
-        headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
+        headers["anthropic-version"] = "2023-06-01"
         params["limit"] = 1000
     elif catalog_format == "google":
-        headers["x-goog-api-key"] = key
         params["pageSize"] = 1000
-    else:
-        headers["Authorization"] = "Bearer " + key
 
     models = set()
     cursors = set()
@@ -145,7 +211,12 @@ def fetch(provider, key, profile):
                 model = item.get("id")
             if not isinstance(model, str) or not 0 < len(model) <= MODEL_ID_LIMIT or not model.isprintable() or model.strip() != model:
                 raise CatalogError("The provider returned an invalid model ID.")
+            stated = _details(provider, item)
+            if stated is None:
+                continue
             models.add(model)
+            if stated and details is not None:
+                details[model] = stated
         if catalog_format == "google" and data.get("nextPageToken"):
             param, cursor = "pageToken", data["nextPageToken"]
         elif catalog_format == "anthropic" and data.get("has_more"):

@@ -1,9 +1,10 @@
 """Run one turn of a conversation: the pi agent loop in a Node worker, tools here.
 
-The worker reads one JSON line (the model, key, instructions, tool definitions and history) and then
+The worker reads one JSON line (the model, instructions, tool definitions and history) and then
 writes events as JSON lines. When the model calls a tool the worker writes a request and waits; this
 side checks the workspace permission, asks the member if the tool needs approval, runs it as the
-member, and writes the result back. Keys travel on stdin only.
+member, and writes the result back. The worker never holds a provider key or address: it reaches its
+model through the gateway's loopback relay with a per-turn token, sent on stdin only.
 """
 from collections import deque
 from functools import lru_cache
@@ -19,7 +20,7 @@ import time
 from dozo.core.paths import CONFIG_DIR, PACKAGE_ROOT
 from dozo.core.research_components import installed as installed_components
 
-from . import conversations, pi_messages, store, tools
+from . import conversations, pi_messages, relay, store, tools
 from .node_version import minimum_node, node_supported
 
 _live = {}          # session id -> Turn
@@ -272,10 +273,10 @@ class Turn(threading.Thread):
     The process receives a single JSON line ``init`` on stdin and writes JSON
     lines ``delta``, ``message``, ``tool``, and ``end`` on stdout. Tool calls
     are answered with ``tool_result`` before the next stdout line is read.
-    The API key is an ``init`` field only. It is removed from stored errors.
+    The relay token is an ``init`` field only. It and the provider key are removed from stored errors.
     """
 
-    def __init__(self, caller, sid, team, personal, place, text, context, key):
+    def __init__(self, caller, sid, team, personal, place, text, context, route):
         """Store the turn inputs. The thread is not started here.
 
         Args:
@@ -286,11 +287,12 @@ class Turn(threading.Thread):
             place (str): ``"chat"`` or ``"window"``.
             text (str): The user message.
             context (dict | None): Page context already size-capped by the gateway.
-            key (str | None): Workspace API key. ``None`` for a local model.
+            route (routes.ModelRoute): The admitted model route. Its key stays in the gateway's relay.
         """
         super().__init__(daemon=True, name="ra-" + sid)
         self.caller, self.sid, self.team, self.personal = caller, sid, team, personal
-        self.place, self.text, self.context, self.key = place, text, context, key
+        self.place, self.text, self.context, self.route = place, text, context, route
+        self.key, self.token = route.key, None
         self.partial = {"text": "", "thinking": ""}
         self.updates = TurnUpdates()
         self.approvals = {}  # approval id -> {"event": Event, "decision": str|None}
@@ -336,17 +338,20 @@ class Turn(threading.Thread):
             pass
 
     def error_text(self, detail, limit=600):
-        """Shorten an error and remove the API key.
+        """Shorten an error and remove the provider key and the relay token.
 
         Args:
             detail: Any object. ``str(detail)`` is the source text.
             limit (int): Maximum characters returned. Default 600.
 
         Returns:
-            str: The key, when one was supplied, is replaced with ``"[redacted]"``.
+            str: Each secret, when one was supplied, is replaced with ``"[redacted]"``.
         """
         text = str(detail)
-        return (text.replace(self.key, "[redacted]") if self.key else text)[:limit]
+        for secret in (self.key, self.token):
+            if secret:
+                text = text.replace(secret, "[redacted]")
+        return text[:limit]
 
     # -- control from HTTP -----------------------------------------------------------------------
     def stop(self, reason="Stopped by you."):
@@ -364,6 +369,8 @@ class Turn(threading.Thread):
         """
         self.reason = self.reason or reason
         self.stopping.set()
+        if self.token:
+            relay.close(self.token)  # Cut an upstream stream or a plan decision that is still running.
         self.updates.notify()
         with self.control:
             for item in self.approvals.values():
@@ -416,8 +423,9 @@ class Turn(threading.Thread):
         """Thread entry. Enforce ``turn_timeout_s`` and always clear the live slot.
 
         A timeout calls ``stop``. An unexpected exception is stored as
-        ``turn.state == "failed"`` with the exception type name. The API key
-        attribute is set to ``None`` before the thread exits.
+        ``turn.state == "failed"`` with the exception type name. The relay
+        route is closed and the secret attributes are set to ``None`` before
+        the thread exits.
 
         Returns:
             None.
@@ -438,7 +446,9 @@ class Turn(threading.Thread):
                     proc.wait()
                 for pipe in (proc.stdin, proc.stdout, proc.stderr):
                     pipe.close()
-            self.key = None
+            if self.token:
+                relay.close(self.token)
+            self.key = self.token = None
             with _live_lock:
                 if _live.get(self.sid) is self:
                     _live.pop(self.sid)
@@ -447,10 +457,10 @@ class Turn(threading.Thread):
     def _run(self):
         """Spawn the worker, stream one turn, and record ``done``, ``stopped``, or ``failed``.
 
-        The ``init`` object is ``{t, sessionId, model, apiKey, thinking, maxTokens,
-        system, tools, messages, prompt, faux}``. ``model`` is the personal
-        choice plus ``base_url`` when the provider profile or the local
-        settings have one. ``tools`` is a list of
+        The ``init`` object is ``{t, sessionId, model, apiKey, maxTokens,
+        system, tools, messages, prompt, faux}``. ``model`` is
+        ``routes.ModelRoute.worker_model`` with the relay base URL, and
+        ``apiKey`` is the route's relay token. ``tools`` is a list of
         ``{name, label, description, parameters}`` for tools that are not ``off``.
 
         Returns:
@@ -472,20 +482,21 @@ class Turn(threading.Thread):
         if self.context:
             prompt = ("The user is looking at this page of the DOZO workbench. Use it when the question refers to it.\n"
                       "<page>\n" + json.dumps(self.context, ensure_ascii=False)[:20000] + "\n</page>\n\n" + self.text)
-        # Only Local accepts a workspace endpoint. Hosted provider URLs belong to the installed profile.
-        base_url = (self.team["providers"]["local"]["base_url"] if model["provider"] == "local"
-                    else store.profile()["providers"][model["provider"]].get("base_url"))
+        if self.stopping.is_set():
+            return self.record({"type": "turn", "state": "stopped", "error": self.reason})
+        # The worker reaches only this route's upstream, through the relay, with a token valid for this turn.
+        base_url, self.token = relay.open(self.route.relay_route())
         init = {
             "t": "init", "sessionId": self.sid,
-            "model": {**model, "base_url": base_url},
-            "apiKey": self.key, "thinking": self.personal["thinking"], "maxTokens": self.personal["max_output_tokens"],
+            "model": self.route.worker_model(base_url),
+            "apiKey": self.token, "maxTokens": self.personal["max_output_tokens"],
             "system": SYSTEM + ("\n\nWorkspace instructions:\n" + self.team["instructions"] if self.team["instructions"] else ""),
             "tools": [{"name": t.name, "label": t.label, "description": t.description, "parameters": t.parameters} for t in available],
             "messages": history(events), "prompt": prompt, "faux": os.environ.get("DOZO_RA_FAUX"),
         }
         if self.stopping.is_set():
             return self.record({"type": "turn", "state": "stopped", "error": self.reason})
-        # The provider sees only the workspace key explicitly sent on stdin.
+        # The worker gets no provider key and no proxy settings: only the relay token on stdin.
         env = {k: v for k, v in os.environ.items() if k in
                {"PATH", "LANG", "LC_ALL", "TZ", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "SYSTEMROOT"}}
         self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -689,7 +700,7 @@ def remove_if_idle(root, user, workspace, sid):
         conversations.remove(root, user, workspace, sid)
 
 
-def start(caller, sid, team, personal, place, text, context, key):
+def start(caller, sid, team, personal, place, text, context, route):
     """Start one turn thread when this session is idle and under the task cap.
 
     Args:
@@ -702,7 +713,7 @@ def start(caller, sid, team, personal, place, text, context, key):
         place (str): ``"chat"`` or ``"window"``.
         text (str): User message.
         context (dict | None): Page context.
-        key (str | None): API key passed only into the worker stdin.
+        route (routes.ModelRoute): The admitted model route from ``routes.turn``.
 
     Returns:
         Turn: The started daemon thread. The HTTP handler returns 202 and
@@ -723,7 +734,7 @@ def start(caller, sid, team, personal, place, text, context, key):
         if count >= team["limits"]["tasks_at_once"]:
             raise RuntimeError(f"You already have {count} tasks running. Wait for one or stop it.")
         conversations.require_session(caller.root, caller.user, caller.workspace, sid)
-        turn = Turn(caller, sid, team, personal, place, text, context, key)
+        turn = Turn(caller, sid, team, personal, place, text, context, route)
         _live[sid] = turn
         try:
             turn.start()

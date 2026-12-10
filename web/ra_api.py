@@ -14,7 +14,7 @@ from workspace_scope import Scope
 from ra_resources import workspace_operation
 from urllib.parse import parse_qs, urlsplit
 
-from dozo.assistant import conversations, runner, store, tools
+from dozo.assistant import conversations, local_servers, plans, registry, routes, runner, store, tools
 from dozo.assistant.config import validate_text
 
 PREFIX = "/api/ra/"
@@ -64,8 +64,39 @@ def _public_settings(root, user, workspace, editor):
     data = store.settings(root, user, workspace)
     return {**data, "keys": store.key_status(root, workspace), "editor": editor, "providers": store.provider_catalogs(root, workspace),
             "local_endpoints": store.profile()["worker"]["local_endpoints"],
+            "registry": registry.public(store.profile()),
+            "plans": {engine: {"allowed": store.plan_allowed(engine, user)} for engine in plans.ENGINES},
             "tools": [{"name": t.name, "label": t.label, "kind": t.kind, "description": t.note or t.description} for t in tools.TOOLS.values()],
             "agent": runner.status(), "spent_today_usd": round(store.spent_today(root, user, workspace), 4)}
+
+
+def _sources(root, user, workspace):
+    """What this account can run beyond hosted keys: its plans and the approved local servers.
+
+    Returns:
+        dict: ``{"plans": {engine: {"allowed": bool, "installed": bool, "version": str|None,
+        "sign_in": str|None, "models": list[dict], "error": str|None}}, "local": [scan entry]}``.
+        A plan's status and models are read only for an account the operator lists, and models only
+        when the tool is installed and signed in. ``local`` is ``local_servers.scan`` of
+        ``worker.local_endpoints`` with the workspace's local key sent only to the server it was saved for.
+    """
+    team = store.settings(root, user, workspace)["workspace"]["values"]
+    out = {}
+    for engine in plans.ENGINES:
+        entry = {"allowed": store.plan_allowed(engine, user), "installed": False, "version": None,
+                 "sign_in": None, "models": [], "error": None}
+        if entry["allowed"]:
+            entry.update(plans.status(engine))
+            if entry["installed"] and entry["sign_in"] not in (None, "signed-out"):
+                try:
+                    entry["models"] = plans.models(engine)
+                except plans.PlanError as exc:
+                    entry["error"] = str(exc)
+        out[engine] = entry
+    default = team["providers"]["local"]["base_url"]
+    endpoints = store.profile()["worker"]["local_endpoints"]
+    local = local_servers.scan(endpoints, lambda endpoint: store.local_key(root, workspace, endpoint, default))
+    return {"plans": out, "local": local}
 
 
 def _events(root, user, workspace, sid, after):
@@ -91,6 +122,8 @@ def serve(handler, url):
             return handler.json_reply(200, store.personal_settings(root, user, workspace))
         if url == PREFIX + "settings":
             return handler.json_reply(200, _public_settings(root, user, workspace, editor))
+        if url == PREFIX + "sources":
+            return handler.json_reply(200, _sources(root, user, workspace))
         if url == PREFIX + "sessions":
             retention = store.settings(root, user, workspace)["personal"]["values"]["retention_days"]
             running = {t.sid for t in runner.running(workspace, user)}
@@ -170,8 +203,8 @@ def manage(handler, path):
             if not editor:
                 return handler.json_reply(403, {"error": "Workspace editor access is required to change provider keys."})
             provider, key = body.get("provider"), body.get("key")
-            store.set_key(root, user, workspace, provider, key)
-            if key is not None and provider != "local":
+            store.set_key(root, user, workspace, provider, key, body.get("endpoint"))
+            if key is not None and provider in store.hosted():
                 store.refresh_catalog(root, workspace, provider, expected_key=key.strip())
             return handler.json_reply(200, _public_settings(root, user, workspace, editor))
         if path == PREFIX + "models/refresh":
@@ -223,7 +256,7 @@ def _turn(handler, root, user, workspace, editor, sid, body):
     place = body.get("place", "chat")
     if place not in ("chat", "window"):
         raise ValueError("Unknown place.")
-    team, personal, key = store.turn_key(root, user, workspace, place, scripted=bool(os.environ.get("DOZO_RA_FAUX")))
+    team, personal, route = routes.turn(root, user, workspace, place, scripted=bool(os.environ.get("DOZO_RA_FAUX")))
     context = _context(body.get("context"), personal["page_context"])
     runtime = runner.status()
     if not runtime["ready"]:
@@ -231,5 +264,5 @@ def _turn(handler, root, user, workspace, editor, sid, body):
     limits = team["limits"]
     if limits["spend_per_day_usd"] and store.spent_today(root, user, workspace) >= limits["spend_per_day_usd"]:
         raise RuntimeError(f"Today's spend limit of ${limits['spend_per_day_usd']} is reached.")
-    runner.start(_caller(handler), sid, team, personal, place, text, context, key)
+    runner.start(_caller(handler), sid, team, personal, place, text, context, route)
     return handler.json_reply(202, {"id": sid})
