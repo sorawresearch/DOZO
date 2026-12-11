@@ -1,0 +1,59 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Automated pull request review. Reference: https://docs.coderabbit.ai/reference/configuration
+language: en-US
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  collapse_walkthrough: true
+  poem: false
+  in_progress_fortune: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches: ["main"]
+  path_filters:
+    # Generated from the maintained chapters by scripts/export_guides.py.
+    - "!docs/deployment-guide.en.md"
+    - "!**/package-lock.json"
+    # Dated evidence records describe finished experiments and are not edited.
+    - "!verification/**"
+  path_instructions:
+    - path: "**"
+      instructions: >-
+        Follow AGENTS.md at the repository root and the AGENTS.md of the touched directory.
+        First-party code, comments, identifiers and UI copy are English.
+        Flag credentials, local overrides, model caches, raw private captures and build output in the diff.
+    - path: "dozo/**"
+      instructions: >-
+        Check units, shape, dtype, axis order, reference frame and timestamp semantics at research boundaries.
+        Recorded recipe IDs, schema IDs and published module entry points must stay stable.
+        Writes that can be retried, interrupted or run concurrently must preserve ownership, revision and the previous good data.
+        A fit or evaluator must keep fit and holdout data separate.
+    - path: "web/**"
+      instructions: >-
+        Trace each request through authorization, workspace scope and the domain store.
+        A new resource needs rules for listing, direct access, dependent objects, downloads and writes,
+        and must stay invisible to other workspaces.
+    - path: "workbench/src/**"
+      instructions: >-
+        React renders the server's state and must not invent it. UI copy is English.
+    - path: "jetson/**"
+      instructions: >-
+        Device services own measurements, calibration inputs and the control transport.
+        Flag any path that could command hardware without the supervised station workflow.
+    - path: "configs/**"
+      instructions: >-
+        A changed default needs its units, range and effect on existing records documented
+        in both docs/*.en.md and docs/*.zh-CN.md, and must preserve operator overrides and account state.
+    - path: "docs/**"
+      instructions: >-
+        English and Chinese editions are paired. A behavior change in one *.en.md needs the matching *.zh-CN.md change.
+chat:
+  auto_reply: true
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "**/AGENTS.md"
+      - "CONTRIBUTING.md"
