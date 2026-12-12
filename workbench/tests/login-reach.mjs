@@ -1,7 +1,21 @@
 // The sign-in Franka reaches every tool position the scene asks for, hand down, inside the FR3 joint limits.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { createServer } from "vite";
+
+// The loader uses the stored bounds for culling before it inspects any vertices.
+const arm = await readFile(new URL("../src/login/franka.glb", import.meta.url));
+const { scene } = await new GLTFLoader().parseAsync(arm.buffer.slice(arm.byteOffset, arm.byteOffset + arm.length), "");
+scene.traverse(mesh => {
+  if (!mesh.isMesh) return;
+  const { geometry } = mesh;
+  const bounds = geometry.boundingBox.clone();
+  geometry.computeBoundingBox();
+  for (const end of ["min", "max"])
+    assert.ok(bounds[end].distanceTo(geometry.boundingBox[end]) < 1e-6, `${mesh.name} has incorrect ${end} bounds`);
+});
 
 const server = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),

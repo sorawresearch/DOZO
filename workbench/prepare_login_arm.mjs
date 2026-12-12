@@ -62,7 +62,7 @@ for (const node of source.nodes) {
     triangles += kept.length / 3;
     return {
       attributes: {
-        POSITION: accessor(p, "VEC3", 5122, { normalized: true, min: min.map((v) => v / 32767), max: max.map((v) => v / 32767) }),
+        POSITION: accessor(p, "VEC3", 5122, { normalized: true, min, max }),
         NORMAL: accessor(n, "VEC3", 5120, { normalized: true }),
       },
       indices: accessor(Uint16Array.from(kept, (i) => remap.get(i)), "SCALAR", 5123),
