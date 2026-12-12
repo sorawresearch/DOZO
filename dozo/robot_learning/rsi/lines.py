@@ -120,9 +120,13 @@ def _apply(root, workspace, line, actor, action, body, stop):
             line["reason"] = None
         line["state"] = "awaiting_approval" if line.get("pending") else "running"
     elif action == "cancel":
+        # The launch lock excludes new publications while we include any interrupted handoff.
+        runs = study_runs.live_managed_ids(root, workspace, "rsi", line["id"])
         if line["active_run"]:
+            runs.add(line["active_run"])
+        for run_id in runs:
             try:
-                stop(line["active_run"])
+                stop(run_id)
             except KeyError:
                 pass  # the run is gone; nothing is left to cancel
         line["active_run"] = None

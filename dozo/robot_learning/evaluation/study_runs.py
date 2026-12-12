@@ -630,7 +630,7 @@ def recover_managed(root, workspace, actor, key, study_id, phase, kind, line, ge
 
 
 def launch_managed(root, workspace, actor, body, owner, files, place=None, *, request_revision=None,
-                   expected_code=None):
+                   expected_code=None, ownership=nullcontext()):
     """Admit a run of a study a research component starts. Internal: no HTTP route reaches it.
 
     `owner = {"kind", "line", "cap"}`: `kind` is the study's `managed_by`, and at most `cap` runs of that kind
@@ -640,6 +640,7 @@ def launch_managed(root, workspace, actor, body, owner, files, place=None, *, re
     in `inputs_sha256`, and a run whose input changed before it closed fails with `input_changed`. The run
     is placed on this host. `body["request_id"]` is required: a repeated ID with the same request returns
     the same run, so an owner that crashes between admitting a run and recording it finds that run again.
+    The ownership context validates and holds the owner under the launch lock through publication.
     """
     from dozo.core.submissions import submit
     if not isinstance(body, dict):
@@ -660,7 +661,7 @@ def launch_managed(root, workspace, actor, body, owner, files, place=None, *, re
                {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}]
     return submit(root, "study-run-", workspace, actor, key, request, lambda i: run_folder(root, i), status,
                   lambda i: _launch(root, workspace, actor, body, place, i, dict(owner), dict(files),
-                                    request_revision=request_revision, expected_code=expected_code))
+                                    request_revision=request_revision, expected_code=expected_code, ownership=ownership))
 
 
 def _launch(root, workspace, actor, body, place, identity, owner=None, files=None, *, ownership=nullcontext(),
@@ -1016,6 +1017,12 @@ def _state(root, run_id):
         return status(run_folder(Path(root), run_id))["state"]
     except (OSError, ValueError, KeyError):
         return None
+
+
+def live_managed_ids(root, workspace, kind, line):
+    """Find an owner's live runs under the launch lock held by cancellation."""
+    return {job["id"] for _, job in _live_records(root, owner_kind=kind)
+            if job["workspace"] == workspace and job["owner"]["line"] == line}
 
 
 @contextmanager

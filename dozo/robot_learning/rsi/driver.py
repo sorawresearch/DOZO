@@ -12,16 +12,15 @@ last generation completes after Resume, and nothing is admitted until then. The 
 Locks. Admissions share ``admission.lock`` through publication in Studies. Drain takes it exclusively
 before publishing the marker, so a successful drain includes every in-flight admission.
 ``lines.act("cancel")`` takes the Studies launch lock, then workspace authority, then the line lock.
-Other actions do not need the launch lock. The driver never takes ``line.lock``
-itself and never calls ``store.update`` while a Studies call is in progress: it admits a run first and
-records it in a later update. Everything that depends on the line (generation files, revisions, the new
+Studies takes the launch lock before the driver's shared line lock through publication. The driver
+records the run in a later update. Everything that depends on the line (generation files, revisions, the new
 state) is written inside one update callback, after the callback has checked that the line is still
 running that run, so an editor's pause or cancel in between leaves the result for later or for nobody.
 
 Crashes. Every write can be repeated. The request ID ``sha256("<line>:<g>:<attempt>")[:64]`` makes
 ``launch_managed`` return the same run, and the inputs are rebuilt byte for byte from the line, so a crash
-between admission and the update finds that run again. An editor's rollback counts a new attempt, and the
-admission update records the run only if the line still has the revision and verdict its inputs were built
+between admission and the update finds that run again. Rollback and a code change count a new attempt. The
+admission update records the run only if the line still has the pins, revision and verdict its inputs were built
 from; otherwise the run is cancelled. Once a run is recorded, every other live run of the line is cancelled,
 so a crash never leaves two generation runs of one line running.
 
@@ -40,6 +39,7 @@ bytes, since they depend only on the line. An editor's rollback of a failed line
 changes the input of the next attempt, which is why the store keeps the input of the applied run.
 """
 
+from contextlib import contextmanager
 import hashlib
 import json
 import logging
@@ -161,7 +161,7 @@ def _visits(line):
 
 def _operation(line):
     g = line["generation"]
-    return g, line["active_run"], line["attempts"].get(str(g), 0)
+    return g, line["active_run"], line["attempts"].get(str(g), 0), line["plugin_digest"], line.get("code_revision")
 
 
 def _advance(root, workspace, line, place, code):
@@ -427,15 +427,15 @@ def _code_changed(line, entry, revision):
     return bool(pinned) and pinned.get("revision") != (revision or {}).get("revision")
 
 
-def _pause(root, workspace, line, *, reserved=False):
+def _pause(root, workspace, line):
     g = line["generation"]
 
     def change(current):
         if current["state"] != "running" or _operation(current) != _operation(line):
             raise _Stale()
         current.update(state="paused", reason="code_changed")
-        if reserved:
-            current["attempts"][str(g)] = current["attempts"].get(str(g), 0) + 1
+        # Another driver may already have reserved or published this attempt with the old pins.
+        current["attempts"][str(g)] = current["attempts"].get(str(g), 0) + 1
         _history(current, "code_changed", generation=g)
         return current
 
@@ -464,6 +464,24 @@ def _hold(root, workspace, line, message):
     return [f"{line['id']} g{g} held, {STUDY} is not listed"] if held else []
 
 
+def _check_admission(current, line):
+    if (_operation(current) != _operation(line)
+            or any(current[key] != line[key] for key in ("current", "current_sha256", "next_verdict"))):
+        raise _Stale()
+
+
+@contextmanager
+def _publication(root, workspace, line):
+    """Check the inputs under the Studies launch lock and keep them current through publication."""
+    folder = store._line_dir(root, workspace, line["id"])
+    with store._locked(folder / "line.lock", shared=True):
+        current = store.read(root, workspace, line["id"])
+        if current["state"] != "running":
+            raise _Stale()
+        _check_admission(current, line)
+        yield
+
+
 def _admit(root, workspace, line, place, code):
     line_id, g = line["id"], line["generation"]
     attempt = line["attempts"].get(str(g), 0)
@@ -490,9 +508,11 @@ def _admit(root, workspace, line, place, code):
             if drained(root):
                 return []
             job = study_runs.launch_managed(root, workspace, ACTOR, body, owner, files, place,
-                                            expected_code=code["revision"])
+                                            expected_code=code["revision"], ownership=_publication(root, workspace, line))
+    except _Stale:
+        return []
     except study_runs.ExecutionChanged:
-        return _pause(root, workspace, line, reserved=True)
+        return _pause(root, workspace, line)
     except KeyError:
         if _listed(root, workspace):
             raise  # another error than the catalog: the step fails the line with it
@@ -509,14 +529,12 @@ def _admit(root, workspace, line, place, code):
 def _record_admission(root, workspace, line, job):
     line_id, g = line["id"], line["generation"]
     attempt = line["attempts"].get(str(g), 0)
-    basis = {name: line[name] for name in ("current", "current_sha256", "next_verdict")}
 
     def change(current):
         # A pause alone keeps the run; a rollback, a retry or a cancel in between supersedes its inputs.
-        if (current["state"] not in ("running", "paused") or current["active_run"] or current["generation"] != g
-                or current["attempts"].get(str(g), 0) != attempt
-                or any(current[name] != value for name, value in basis.items())):
+        if current["state"] not in ("running", "paused"):
             raise _Stale()
+        _check_admission(current, line)
         current.update(active_run=job["id"], code_revision=job["code_revision"])
         _history(current, "admit", generation=g, run=job["id"], attempt=attempt)
         return current

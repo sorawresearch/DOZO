@@ -27,7 +27,7 @@ from dozo.core.records import write_json
 from dozo.core.research_config import ConfigChanged
 from dozo.data.integrity import IntegrityError
 from dozo.robot_learning.evaluation import study_registry, study_runs
-from dozo.robot_learning.rsi import cli, driver, lines, loop, plugins, recipe, records, store
+from dozo.robot_learning.rsi import cli, driver, lines, loop, plugins, profile, recipe, records, store
 from tests.test_rsi_profile import EXAMPLE_ENTRY as ENTRY, use_release_profile
 from tests.test_rsi_recipe import wait_for_supervisor
 
@@ -403,6 +403,92 @@ class DriverTests(unittest.TestCase):
         self.assertEqual((current["state"], current["reason"]), ("paused", "code_changed"))
         self.assertEqual(current["attempts"]["0"], 1)
         self.assertEqual(self.runs(), [])
+
+    def test_cancel_after_publication_before_handoff_stops_only_that_line(self):
+        with patch.object(study_runs, "_start", side_effect=ConfigChanged("held")):
+            other = self.create(title="Other")
+            driver.step(self.root)
+            line = self.create()
+            with patch.object(store, "update", side_effect=Crash), self.assertRaises(Crash):
+                driver.step(self.root)
+        [orphan] = self.live_runs(line)
+        self.assertIsNone(self.read(line)["active_run"])
+        # After reconciliation, cancellation must not scan every historical run under the account lock.
+        with study_runs.cancellation(self.root, WS):
+            list(study_runs._live_records(self.root, reconcile=True))
+        with patch.object(study_runs, "run_records", side_effect=AssertionError("full scan")):
+            self.act(line, "cancel")
+        self.assertEqual(study_runs.get(self.root, WS, orphan)[1]["state"], "cancelled")
+        self.assertEqual(self.live_runs(other), [self.read(other)["active_run"]])
+        self.assertEqual(driver.step(self.root), [])
+
+    def test_cancel_before_publication_prevents_a_delayed_launch(self):
+        line = self.create()
+        launch = study_runs.launch_managed
+
+        def racing(*args, **kwargs):
+            self.act(line, "cancel")
+            return launch(*args, **kwargs)
+
+        with patch.object(study_runs, "launch_managed", racing), \
+                patch.object(study_runs, "_start", side_effect=ConfigChanged("held")):
+            self.assertEqual(driver.step(self.root), [])
+        self.assertEqual(self.read(line)["state"], "cancelled")
+        self.assertEqual(self.runs(), [])
+
+    def test_resume_with_new_plugin_prevents_publication_of_captured_inputs(self):
+        line = self.create()
+        entry = {**ENTRY, "title": "New plug-in"}
+        launch = study_runs.launch_managed
+
+        def racing(*args, **kwargs):
+            write_json(profile.SOURCE.with_name("rsi.local.json"), {"schema_version": 1, "plugins": [entry]})
+            self.assertEqual(driver.step(self.root), [f"{line['id']} g0 paused code_changed"])
+            self.act(line, "resume")
+            return launch(*args, **kwargs)
+
+        with patch.object(study_runs, "_start", side_effect=ConfigChanged("held")):
+            with patch.object(study_runs, "launch_managed", racing):
+                self.assertEqual(driver.step(self.root), [])
+            self.assertEqual(self.runs(), [])
+            driver.step(self.root)
+        [job] = self.runs()
+        self.assertEqual(self.read(line)["active_run"], job["id"])
+        self.assertEqual(json.loads(self.run_input(job["id"]))["plugin"], entry)
+
+    def test_resume_with_new_plugin_rejects_late_handoff_and_recovery_of_old_attempt(self):
+        line = self.create()
+        entry = {**ENTRY, "title": "New plug-in"}
+        with patch.object(study_runs, "_start", side_effect=ConfigChanged("held")):
+            with patch.object(store, "update", side_effect=Crash), self.assertRaises(Crash):
+                driver.step(self.root)
+            [old] = self.runs()
+            # A second driver checked for a published run before the first driver published it.
+            write_json(profile.SOURCE.with_name("rsi.local.json"), {"schema_version": 1, "plugins": [entry]})
+            driver._pause(self.root, WS, line)
+            self.act(line, "resume")
+            self.assertEqual(driver._record_admission(self.root, WS, line, old), [])
+            driver.step(self.root)
+        [new] = self.live_runs(line)
+        self.assertNotEqual(new, old["id"])
+        self.assertEqual(json.loads(self.run_input(new))["plugin"], entry)
+        self.assertEqual(self.read(line)["active_run"], new)
+
+    def test_ordinary_pause_during_handoff_keeps_the_published_run(self):
+        line = self.create()
+        launch = study_runs.launch_managed
+
+        def racing(*args, **kwargs):
+            job = launch(*args, **kwargs)
+            self.act(line, "pause")
+            return job
+
+        with patch.object(study_runs, "launch_managed", racing), \
+                patch.object(study_runs, "_start", side_effect=ConfigChanged("held")):
+            driver.step(self.root)
+        [run] = self.live_runs(line)
+        paused = self.read(line)
+        self.assertEqual((paused["state"], paused["active_run"]), ("paused", run))
 
     def test_a_crash_while_applying_a_result_repeats_to_one_generation_record(self):
         driver.drain(self.root)
