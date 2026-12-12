@@ -169,8 +169,6 @@ def _advance(root, workspace, line, place, code):
         return []
     if line["generation"] >= line["settings"]["generations"]:
         return _complete(root, workspace, line)
-    if drained(root):
-        return []
     return _admit(root, workspace, line, place, code)
 
 
@@ -429,13 +427,15 @@ def _code_changed(line, entry, revision):
     return bool(pinned) and pinned.get("revision") != (revision or {}).get("revision")
 
 
-def _pause(root, workspace, line):
+def _pause(root, workspace, line, *, reserved=False):
     g = line["generation"]
 
     def change(current):
         if current["state"] != "running" or _operation(current) != _operation(line):
             raise _Stale()
         current.update(state="paused", reason="code_changed")
+        if reserved:
+            current["attempts"][str(g)] = current["attempts"].get(str(g), 0) + 1
         _history(current, "code_changed", generation=g)
         return current
 
@@ -466,6 +466,13 @@ def _hold(root, workspace, line, message):
 
 def _admit(root, workspace, line, place, code):
     line_id, g = line["id"], line["generation"]
+    attempt = line["attempts"].get(str(g), 0)
+    key = request_id(line_id, g, attempt)
+    job = study_runs.recover_managed(root, workspace, ACTOR, key, STUDY, PHASE, KIND, line_id, g)
+    if job is not None:
+        return _record_admission(root, workspace, line, job)
+    if drained(root):
+        return []
     if "revision" not in code:  # once per step: it hashes the recipe sources
         code["revision"] = study_runs.code_revision(recipe.__name__)
     try:
@@ -475,16 +482,17 @@ def _admit(root, workspace, line, place, code):
     if _code_changed(line, entry, code["revision"]):
         return _pause(root, workspace, line)
     files = _inputs(root, workspace, line, entry)
-    basis = {name: line[name] for name in ("current", "current_sha256", "next_verdict")}
-    attempt = line["attempts"].get(str(g), 0)
-    body = {"study_id": STUDY, "phase": PHASE, "request_id": request_id(line_id, g, attempt),
+    body = {"study_id": STUDY, "phase": PHASE, "request_id": key,
             "params": {"line": line_id, "generation": g, "input_sha256": hashlib.sha256(files["input.json"]).hexdigest()}}
     owner = {"kind": KIND, "line": line_id, "cap": profile.load()["limits"]["max_active_lines_per_workspace"]}
     try:
         with store._locked(Path(root) / ADMISSION_LOCK, shared=True):
-            if drained(root):  # Drain may have completed while the inputs were being prepared.
+            if drained(root):
                 return []
-            job = study_runs.launch_managed(root, workspace, ACTOR, body, owner, files, place)
+            job = study_runs.launch_managed(root, workspace, ACTOR, body, owner, files, place,
+                                            expected_code=code["revision"])
+    except study_runs.ExecutionChanged:
+        return _pause(root, workspace, line, reserved=True)
     except KeyError:
         if _listed(root, workspace):
             raise  # another error than the catalog: the step fails the line with it
@@ -495,13 +503,21 @@ def _admit(root, workspace, line, place, code):
         # An incomplete or conflicting reservation does not heal by itself; an editor retries.
         return _fail(root, workspace, line, "admission", error)
 
+    return _record_admission(root, workspace, line, job)
+
+
+def _record_admission(root, workspace, line, job):
+    line_id, g = line["id"], line["generation"]
+    attempt = line["attempts"].get(str(g), 0)
+    basis = {name: line[name] for name in ("current", "current_sha256", "next_verdict")}
+
     def change(current):
         # A pause alone keeps the run; a rollback, a retry or a cancel in between supersedes its inputs.
         if (current["state"] not in ("running", "paused") or current["active_run"] or current["generation"] != g
                 or current["attempts"].get(str(g), 0) != attempt
                 or any(current[name] != value for name, value in basis.items())):
             raise _Stale()
-        current.update(active_run=job["id"], code_revision=code["revision"])
+        current.update(active_run=job["id"], code_revision=job["code_revision"])
         _history(current, "admit", generation=g, run=job["id"], attempt=attempt)
         return current
 
@@ -511,7 +527,7 @@ def _admit(root, workspace, line, place, code):
         return []
     # Snapshot crash leftovers before checking ownership again. A later admission can never be
     # in this snapshot while the line still follows this run, even if it is a retry of the same generation.
-    leftovers = [row["id"] for row in study_runs.runs(root, workspace, STUDY)
+    leftovers = [row["id"] for row in study_runs.runs(root, workspace, STUDY, poll=False)
                  if (row.get("owner") or {}).get("line") == line_id and row["state"] in LIVE and row["id"] != job["id"]]
     if leftovers and store.read(root, workspace, line_id)["active_run"] == job["id"]:
         for run_id in leftovers:

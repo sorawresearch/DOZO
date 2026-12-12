@@ -28,6 +28,7 @@ TESTS = WEB.parent / "tests"
 sys.path[:0] = [str(WEB), str(TESTS)]
 import fixture_study_coin_flip as coin
 from tests.test_rsi_profile import use_release_profile
+from tests.test_rsi_recipe import wait_for_supervisor
 from test_workspace_scope import Request, actor
 from dozo.core import research_components
 from dozo.core.records import write_json
@@ -163,8 +164,12 @@ class Fixture(unittest.TestCase):
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             if not any(job["state"] in LIVE for job in study_runs.runs(self.root, None)):
-                return
+                break
             time.sleep(0.05)
+        else:
+            self.fail("The fixture still has live study runs.")
+        for job in study_runs.runs(self.root, None):
+            wait_for_supervisor(self.root, job["id"], deadline)
 
     def until(self, check, limit=120, message="The condition did not hold in time."):
         deadline = time.monotonic() + limit

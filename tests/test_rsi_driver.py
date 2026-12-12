@@ -378,6 +378,32 @@ class DriverTests(unittest.TestCase):
         self.assertEqual([job["id"] for job in self.runs()], [first[0]["id"]])
         self.assertEqual(len(self.history(line, "admit")), 1)
 
+    def test_drain_recovers_published_run_without_opening_another_admission(self):
+        line = self.create()
+        with patch.object(study_runs, "_start", side_effect=ConfigChanged("held")), \
+                patch.object(store, "update", side_effect=Crash), self.assertRaises(Crash):
+            driver.step(self.root)
+        [job] = self.runs()
+        self.assertEqual(job["state"], "waiting")
+        driver.drain(self.root)
+        another = self.create(title="Another")
+        with patch.object(study_runs, "code_revision", side_effect=AssertionError("not a new admission")):
+            driver.step(self.root)
+        self.assertEqual(self.read(line)["active_run"], job["id"])
+        self.assertIsNone(self.read(another)["active_run"])
+        self.act(line, "cancel")
+        self.assertEqual([run["state"] for run in self.runs()], ["cancelled"])
+        self.assertTrue(driver.drained(self.root))
+
+    def test_execution_revision_change_during_admission_pauses_before_launch(self):
+        line = self.create()
+        with patch.object(study_runs, "code_revision", side_effect=[{"revision": "old"}, {"revision": "new"}]):
+            driver.step(self.root)
+        current = self.read(line)
+        self.assertEqual((current["state"], current["reason"]), ("paused", "code_changed"))
+        self.assertEqual(current["attempts"]["0"], 1)
+        self.assertEqual(self.runs(), [])
+
     def test_a_crash_while_applying_a_result_repeats_to_one_generation_record(self):
         driver.drain(self.root)
         line = self.create()
@@ -556,11 +582,11 @@ class DriverTests(unittest.TestCase):
         started, release = threading.Event(), threading.Event()
         launch = study_runs.launch_managed
 
-        def held(*args):
+        def held(*args, **kwargs):
             started.set()
             if not release.wait(10):
                 raise TimeoutError("Study publication was not released.")
-            return launch(*args)
+            return launch(*args, **kwargs)
 
         with patch.object(study_runs, "launch_managed", held), \
                 patch.object(study_runs, "_start", side_effect=ConfigChanged("held")), \
@@ -695,7 +721,7 @@ class DriverTests(unittest.TestCase):
     def test_late_admission_failure_cannot_fail_a_retry(self):
         line = self.create()
 
-        def racing(*args):
+        def racing(*args, **kwargs):
             self.set(line, attempts={"0": 1})
             raise ConfigChanged("old admission failed")
 
@@ -714,12 +740,12 @@ class DriverTests(unittest.TestCase):
         line = self.create()
         first, second = ("study-run-" + n * 32 for n in ("0", "1"))
 
-        def racing(*args):
+        def racing(*args, **kwargs):
             self.assertEqual(self.read(line)["active_run"], first)
             self.set(line, generation=1, active_run=second)
             return [{"owner": {"line": line["id"]}, "state": study_runs.WAITING, "id": second}]
 
-        with patch.object(study_runs, "launch_managed", return_value={"id": first}), \
+        with patch.object(study_runs, "launch_managed", return_value={"id": first, "code_revision": None}), \
                 patch.object(study_runs, "runs", racing), patch.object(study_runs, "cancel") as cancel:
             self.assertEqual(driver.step(self.root), [f"{line['id']} g0 admitted {first}"])
         cancel.assert_not_called()

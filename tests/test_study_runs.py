@@ -113,6 +113,32 @@ class StudyRunTests(unittest.TestCase):
             study_runs.create_sweep(self.root, "alpha", "alice", sweep)
             self.assertEqual([call.args[2]["workspace"] for call in start.call_args_list], ["alpha", "alpha"])
 
+    def test_sweep_checks_failures_when_a_slot_opens_and_after_a_failed_start(self):
+        body = {"study_id": "coin-flip", "phase": "pilot", "vary": {"seed": [1, 2, 3]},
+                "max_parallel": 1, "stop_after_failures": 1}
+        for during_scan in (True, False):
+            with patch.object(study_runs, "dispatch"):
+                sweep = study_runs.create_sweep(self.root, "alpha", "alice", body)
+            folder = study_runs.run_folder(self.root, sweep["runs"][0])
+            original = study_runs._live_records
+
+            def fail_first():
+                job = {**study_runs._read(folder), "state": "failed", "reason": "code_changed"}
+                study_runs._save(folder, job)
+                return job
+
+            def live(*args, **kwargs):
+                if during_scan:
+                    fail_first()
+                yield from original(*args, **kwargs)
+
+            with patch.object(study_runs, "_live_records", live), \
+                    patch.object(study_runs, "_start", side_effect=lambda *args: fail_first()) as start:
+                self.assertEqual(study_runs.dispatch(self.root), [])
+            self.assertEqual(start.call_count, 0 if during_scan else 1)
+            detail = study_runs.sweep_detail(self.root, "alpha", sweep["id"])
+            self.assertEqual((detail["state"], detail["counts"]), ("stopped", {"failed": 1, "cancelled": 2}))
+
     def test_interrupted_sweep_cannot_start_a_partial_batch(self):
         body = {"study_id": "coin-flip", "phase": "pilot", "vary": {"seed": [1, 2, 3]}, "request_id": "a" * 32}
         create = study_runs._create
@@ -403,6 +429,41 @@ class StudyRunTests(unittest.TestCase):
         self.assertEqual(self.wait(second)["state"], "completed")
         self.assertEqual(study_runs.dispatch(self.root), [standalone["id"]])
         self.assertEqual(self.wait(standalone)["state"], "completed")
+
+    def test_scoped_dispatch_does_not_poll_an_unrelated_supervisor(self):
+        folder = study_runs.directory(self.root) / ("study-run-" + "a"*32)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "worker.lock").touch()
+        row = dict(id=folder.name, workspace="alpha", state="running", study_id="coin-flip")
+        write_json(folder / "job.json", row)
+        for rebuild in (True, False):
+            if not rebuild:
+                hints = folder.parent.parent / "live-runs-v1"
+                write_json(hints / "initialized", {"version": 1})
+                write_json(hints / folder.name, {})
+            self.assertEqual(study_runs.dispatch(self.root, owner_kind="rsi", reconcile=rebuild), [])
+            self.assertEqual(study_runs._read(folder), row)
+        study_runs.dispatch(self.root)
+        self.assertEqual(study_runs._read(folder)["reason"], "supervisor_lost")
+
+    def test_managed_launch_pins_requested_catalog_and_retries_after_a_failed_write(self):
+        self.manage()
+        body = {"study_id": "coin-flip", "phase": "pilot", "params": {"flips": 3}, "request_id": "pin-" + uuid.uuid4().hex}
+        args = self.root, "alpha", "rsi-driver", body, OWNER, {"input.json": b"{}"}
+        with self.assertRaisesRegex(ConfigChanged, "catalog"):
+            study_runs.launch_managed(*args, request_revision="old")
+        body["request_id"] = "pin-" + uuid.uuid4().hex
+        def interrupted(path, value):
+            if path.name == "request.json":
+                raise OSError("interrupted")
+            write_json(path, value)
+        with patch.object(study_runs, "write_json", interrupted), self.assertRaisesRegex(OSError, "interrupted"):
+            study_runs.launch_managed(*args)
+        self.assertEqual(list(study_runs.directory(self.root).glob("study-run-*")), [])
+        with patch.object(study_runs, "_start", side_effect=ConfigChanged("held")):
+            job = study_runs.launch_managed(*args)
+        self.assertEqual(job["state"], "waiting")
+        self.assertEqual(study_runs.launch_managed(*args)["id"], job["id"])
 
     def test_an_owned_launch_needs_a_request_id(self):
         self.manage()

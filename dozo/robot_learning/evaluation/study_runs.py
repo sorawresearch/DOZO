@@ -30,7 +30,7 @@ import uuid
 from dozo.core import notifications
 from dozo.core.child_process import child_exit_code, signal_child_group
 from dozo.core.paths import PACKAGE_ROOT
-from dozo.core.records import write_json
+from dozo.core.records import sync_directory, write_json
 from dozo.core.research_config import ConfigChanged
 from dozo.data.integrity import IntegrityError, file_hash
 from dozo.data.native import native_directory, open_native, plain_directory, regular
@@ -166,7 +166,7 @@ def status(folder):
     return job
 
 
-def run_records(root, *, include_linked_root=False):
+def run_records(root, *, include_linked_root=False, owner_kind=None, poll=True):
     """Compute also counts jobs on a linked storage volume. Never follow a linked run."""
     folder = directory(root)
     if not (folder.is_dir() if include_linked_root else plain_directory(folder)):
@@ -178,38 +178,48 @@ def run_records(root, *, include_linked_root=False):
             try:
                 if entry.is_dir(follow_symlinks=False):
                     path = run_folder(root, entry.name)
-                    yield path, status(path)
+                    if owner_kind is None or (_read(path).get("owner") or {}).get("kind") == owner_kind:
+                        yield path, status(path) if poll else _read(path)
             except (OSError, ValueError, KeyError, IntegrityError):
                 continue  # A run being created or removed may have no readable record.
 
 
 def has_records(root, workspace):
     """Check ownership without polling supervisors or changing the state of any run."""
-    for base, pattern, ids in ((sweep_directory(root), "study-sweep-*.json", SWEEP_ID),
-                               (directory(root), "study-run-*/job.json", RUN_ID)):
-        if not plain_directory(base):
+    for base, ids in ((sweep_directory(root), SWEEP_ID), (directory(root), RUN_ID)):
+        try:
+            entries = os.scandir(base)
+        except FileNotFoundError:
+            if base.is_symlink():
+                raise ValueError("The linked study volume is unavailable.")
             continue
-        for path in base.glob(pattern):
-            identity = path.parent.name if path.name == "job.json" else path.stem
-            if not ids.fullmatch(identity) or path.parent.is_symlink():
-                continue
-            try:
-                with open_native(path) as stream:
-                    record = json.load(stream)
-            except FileNotFoundError:
-                continue  # A refused launch may have withdrawn its waiting record.
-            if not isinstance(record, dict) or not isinstance(record.get("workspace"), str):
-                raise ValueError("The study record has no workspace.")
-            if record["workspace"] == workspace:
-                return True
+        with entries:
+            for entry in entries:
+                path = Path(entry.path)
+                if ids is RUN_ID:
+                    if not ids.fullmatch(entry.name) or not entry.is_dir(follow_symlinks=False):
+                        continue
+                    path /= "job.json"
+                elif path.suffix != ".json" or not ids.fullmatch(path.stem):
+                    continue
+                try:
+                    with open_native(path) as stream:
+                        record = json.load(stream)
+                except FileNotFoundError:
+                    continue  # A refused launch may have withdrawn its waiting record.
+                if not isinstance(record, dict) or not isinstance(record.get("workspace"), str):
+                    raise ValueError("The study record has no workspace.")
+                if record["workspace"] == workspace:
+                    return True
     return False
 
 
-def runs(root, workspace, study_id=None):
+def runs(root, workspace, study_id=None, *, poll=True):
     rows = []
-    for folder, row in run_records(root):
+    for folder, row in run_records(root, poll=poll):
         if workspace in (None, row["workspace"]) and (study_id is None or row["study_id"] == study_id):
-            row["tags"] = read_notes(folder).get("tags", [])
+            if poll:
+                row["tags"] = read_notes(folder).get("tags", [])
             rows.append(row)
     return sorted(rows, key=lambda row: row["created_at"], reverse=True)
 
@@ -445,13 +455,6 @@ def _create(root, workspace, actor, entry, limits, revision, phase, params, pare
     """Write a run that is admitted and pinned but not started. Pinned input files are in place before job.json."""
     identity = identity or "study-run-" + uuid.uuid4().hex
     target = run_folder(root, identity)
-    target.mkdir(mode=0o700)
-    for name, data in sorted((files or {}).items()):
-        fd = os.open(target / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(fd)
     pinned = study_registry.pure(entry)
     job = {"id": identity, "study_id": entry["id"], "title": entry["title"], "phase": phase, "params": params,
            "parents": parents, "workspace": workspace, "actor": actor, "state": WAITING, "reason": None,
@@ -472,9 +475,24 @@ def _create(root, workspace, actor, entry, limits, revision, phase, params, pare
         job["inputs_sha256"] = {name: hashlib.sha256(data).hexdigest() for name, data in (files or {}).items()}
     if rsi_inputs:
         job["rsi_inputs"] = rsi_inputs
-    write_json(target / "request.json", {"study_id": entry["id"], "phase": phase, "params": params,
-                                         "parents": parent_folders, "seed_note": SEED_NOTE})
-    _save(target, job)
+    # Publish the inputs and waiting record together. An interrupted write must leave
+    # the reserved name free for a retry with the same request ID.
+    if target.exists():
+        raise FileExistsError(target)
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".admit-") as tmp:
+        staged = Path(tmp)
+        for name, data in sorted((files or {}).items()):
+            fd = os.open(staged / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(fd)
+        write_json(staged / "request.json", {"study_id": entry["id"], "phase": phase, "params": params,
+                                            "parents": parent_folders, "seed_note": SEED_NOTE})
+        write_json(staged / "job.json", job)
+        _mark_candidate(target.parent.parent / "live-runs-v1" / identity)
+        staged.rename(target)
+        sync_directory(target.parent)
     return target, job
 
 
@@ -575,8 +593,8 @@ def _standalone_active(root, workspace, study_id):
 
 
 def _owner_active(root, workspace, kind):
-    return sum(1 for _, row in _live_records(root)
-               if row["workspace"] == workspace and (row.get("owner") or {}).get("kind") == kind and row["state"] in ACTIVE)
+    return sum(1 for _, row in _live_records(root, owner_kind=kind)
+               if row["workspace"] == workspace and row["state"] in ACTIVE)
 
 
 def launch(root, workspace, actor, body, place=None, *, request_revision=None, ownership=nullcontext()):
@@ -590,7 +608,29 @@ def launch(root, workspace, actor, body, place=None, *, request_revision=None, o
                                             request_revision=request_revision))
 
 
-def launch_managed(root, workspace, actor, body, owner, files, place=None, *, request_revision=None):
+class ExecutionChanged(ConfigChanged):
+    """A managed run no longer has the source revision accepted by its owner."""
+
+
+def recover_managed(root, workspace, actor, key, study_id, phase, kind, line, generation):
+    """Look up the exact RSI attempt, including a publication interrupted before the handoff."""
+    from dozo.core.submissions import published
+
+    def original_request(folder):
+        job = _read(folder)
+        params = {"line": line, "generation": generation, "input_sha256": job["inputs_sha256"]["input.json"]}
+        owner = {"kind": kind, "line": line}
+        if (job["study_id"] != study_id or job["phase"] != phase or job["params"] != params
+                or any(job["owner"].get(k) != v for k, v in owner.items())):
+            raise IntegrityError("The reserved study run belongs to a different generation.")
+        body = {"study_id": study_id, "phase": phase, "params": params, "placement": "local"}
+        return job, [body, None, owner, job["inputs_sha256"]]
+
+    return published(root, "study-run-", workspace, actor, key, lambda i: run_folder(root, i), original_request)
+
+
+def launch_managed(root, workspace, actor, body, owner, files, place=None, *, request_revision=None,
+                   expected_code=None):
     """Admit a run of a study a research component starts. Internal: no HTTP route reaches it.
 
     `owner = {"kind", "line", "cap"}`: `kind` is the study's `managed_by`, and at most `cap` runs of that kind
@@ -619,10 +659,12 @@ def launch_managed(root, workspace, actor, body, owner, files, place=None, *, re
     request = [body, request_revision, {"kind": owner["kind"], "line": owner["line"]},
                {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}]
     return submit(root, "study-run-", workspace, actor, key, request, lambda i: run_folder(root, i), status,
-                  lambda i: _launch(root, workspace, actor, body, place, i, dict(owner), dict(files)))
+                  lambda i: _launch(root, workspace, actor, body, place, i, dict(owner), dict(files),
+                                    request_revision=request_revision, expected_code=expected_code))
 
 
-def _launch(root, workspace, actor, body, place, identity, owner=None, files=None, *, ownership=nullcontext(), request_revision=None):
+def _launch(root, workspace, actor, body, place, identity, owner=None, files=None, *, ownership=nullcontext(),
+            request_revision=None, expected_code=None):
     """Admit one phase. Returns the run; a started run's supervisor runs detached.
 
     `body["placement"]` is "local" (default), "spread" or a registered machine's ID, resolved by
@@ -642,6 +684,8 @@ def _launch(root, workspace, actor, body, place, identity, owner=None, files=Non
         if busy and not queue:
             raise ConfigChanged("This study already has an active run in the workspace. Wait for it, cancel it, or queue this run.")
         admitted_code = code_revision(entry["module"])
+        if expected_code is not None and expected_code.get("revision") != (admitted_code or {}).get("revision"):
+            raise ExecutionChanged("The study code changed during admission.")
         with ownership:
             folder, job = _create(root, workspace, actor, entry, limits, revision, phase, params, parents, parent_folders,
                                   placement, admitted_code=admitted_code, identity=identity, owner=owner, files=files, rsi_inputs=rsi_inputs)
@@ -849,16 +893,14 @@ def dispatch(root, placer=None, *, reconcile=False, stop=None, owner_kind=None, 
         active_sweeps = {} if owner_kind else _live_sweeps(root, reconcile, stop)
         if stop is not None and stop.is_set():
             return started
-        _settle_sweeps(root, active_sweeps, stop_only=True)  # Apply the failure limit before new starts.
         waiting = []
         standalone, sweep_counts, owned = Counter(), Counter(), Counter()
-        for source, row in _live_records(root, reconcile=reconcile, stop=stop):
+        for source, row in _live_records(root, reconcile=reconcile, stop=stop, owner_kind=owner_kind):
             # Older native writers and a restored run directory may predate the assignment index.
             if row["state"] in ACTIVE and (row.get("remote") or {}).get("machine"):
                 _mark_assignment(source, row["remote"]["machine"])
             if row["state"] == WAITING:
-                if owner_kind is None or (row.get("owner") or {}).get("kind") == owner_kind:
-                    waiting.append(row)
+                waiting.append(row)
             elif row["state"] in ACTIVE:
                 if row.get("sweep"):
                     sweep_counts[row["sweep"]] += 1
@@ -866,6 +908,8 @@ def dispatch(root, placer=None, *, reconcile=False, stop=None, owner_kind=None, 
                     owned[row["workspace"], row["owner"]["kind"]] += 1
                 else:
                     standalone[row["workspace"], row["study_id"]] += 1
+        # A failure observed during the scan can free a slot and reach the stop limit together.
+        _settle_sweeps(root, active_sweeps, stop_only=True)
         waiting.sort(key=lambda row: (row["created_at"], row.get("position") or 0))
         limits = study_registry.registry()[1]
         for job in waiting:
@@ -901,6 +945,8 @@ def dispatch(root, placer=None, *, reconcile=False, stop=None, owner_kind=None, 
                         owned[job["workspace"], owner["kind"]] += 1
                     else:
                         standalone[job["workspace"], job["study_id"]] += 1
+                elif sweep_id and updated["state"] == "failed":
+                    _settle_sweeps(root, {sweep_id: sweep}, stop_only=True)
             except (ConfigChanged, ValueError) as error:
                 if job.get("message") != f"Waiting: {error}":
                     job["message"] = f"Waiting: {error}"
@@ -1106,13 +1152,13 @@ def _mark_assignment(folder, machine):
         _mark_candidate(path)
 
 
-def _live_records(root, *, reconcile=False, stop=None):
+def _live_records(root, *, reconcile=False, stop=None, owner_kind=None):
     """Under the launch lock, repair from native records once and then verify only live candidates."""
     base = directory(root).parent / "live-runs-v1"
     ready = base / "initialized"
     if reconcile or not ready.is_file():
         _index_directory(base)
-        for folder, job in run_records(root):
+        for folder, job in run_records(root, owner_kind=owner_kind):
             if stop is not None and stop.is_set():
                 return  # The incomplete rebuild cannot publish its ready record.
             marker = base / folder.name
@@ -1121,7 +1167,7 @@ def _live_records(root, *, reconcile=False, stop=None):
                 yield folder, job
             elif marker.exists():
                 marker.unlink(missing_ok=True)
-        if not ready.is_file():
+        if owner_kind is None and not ready.is_file():
             write_json(ready, {"version": 1})
         return
     for marker in base.glob("study-run-*"):
@@ -1131,6 +1177,8 @@ def _live_records(root, *, reconcile=False, stop=None):
             continue
         try:
             folder = run_folder(root, marker.name)
+            if owner_kind is not None and (_read(folder).get("owner") or {}).get("kind") != owner_kind:
+                continue
             job = status(folder)
         except FileNotFoundError:
             marker.unlink(missing_ok=True)

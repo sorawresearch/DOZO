@@ -137,6 +137,25 @@ class WorkspaceRetirementTests(unittest.TestCase):
         study_runs.cancel(self.root, "alpha", job["id"])
         self.blocked()
 
+    def test_linked_study_volume_protects_owner_without_following_individual_links(self):
+        runs = study_runs.directory(self.root)
+        runs.mkdir(parents=True, exist_ok=True)
+        volume = runs.rename(self.root / "study-volume")
+        runs.symlink_to(volume, target_is_directory=True)
+        target = self.root / "other-run"
+        target.mkdir()
+        (target / "job.json").write_text('{"workspace":"beta"}')
+        (runs / ("study-run-" + "1" * 32)).symlink_to(target, target_is_directory=True)
+        job = runs / ("study-run-" + "2" * 32)
+        job.mkdir()
+        (job / "job.json").write_text('{"workspace":"alpha"}')
+        self.assertFalse(study_runs.has_records(self.root, "beta"))
+        self.blocked()
+        volume.rename(self.root / "offline-volume")
+        with self.assertRaisesRegex(ValueError, "Could not verify ownership"):
+            self.manage("delete_workspace", id="alpha")
+        self.assertTrue(self.accounts.valid_owner("alpha", "admin"))
+
     def test_preparing_sweep_protects_workspace_before_its_first_run(self):
         entered, resume = Event(), Event()
         create = study_runs._create
