@@ -216,11 +216,17 @@ def manage(handler, path):
             if body.keys() != {"engine", "accounts", "revision"}:
                 raise ValueError("Submit the plan, its accounts and the revision you read.")
             authority = handler.server.accounts
-            known = {account["user"] for account in authority.directory(user)["accounts"]}  # Rechecks administrator access.
-            if not isinstance(body["accounts"], list) or not all(isinstance(a, str) and a in known for a in body["accounts"]):
-                raise ValueError("Choose existing accounts.")
-            store.save_plan_access(root, body["revision"], body["engine"], body["accounts"])
+            # Serialize account changes with the grant write, including its file revision check.
             with authority.transaction() as db:
+                current = authority._principal(db, session_token(handler), touch=False)
+                if not current or current["user"] != user or not current["admin"]:
+                    raise PermissionError("Current administrator access is required.")
+                if current["workspace"] != workspace:
+                    raise RuntimeError("The active workspace changed. Refresh before continuing.")
+                known = {account["user"] for account in authority._directory(db)["accounts"]}
+                if not isinstance(body["accounts"], list) or not all(isinstance(a, str) and a in known for a in body["accounts"]):
+                    raise ValueError("Choose existing accounts.")
+                store.save_plan_access(root, body["revision"], body["engine"], body["accounts"])
                 authority._audit(db, user, "assistant_plan_access", body["engine"])
             return handler.json_reply(200, _public_settings(root, user, workspace, editor, True))
         if path == PREFIX + "keys":

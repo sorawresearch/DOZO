@@ -169,6 +169,43 @@ class AssistantGatewayTest(unittest.TestCase):
             actions = [tuple(r) for r in db.execute("SELECT actor,action,target FROM audit WHERE action='assistant_plan_access'")]
         self.assertEqual(actions, [("admin", "assistant_plan_access", "codex"), ("admin", "assistant_plan_access", "codex")])
 
+    def test_plan_access_rechecks_session_and_serializes_account_changes(self):
+        import sqlite3
+        from contextlib import closing
+        from dozo.assistant import store
+        from ra_api import _body
+
+        auth = self.research.accounts
+        auth.manage("admin", {"action": "create_workspace", "id": "bench", "name": "Benchmark lab"})
+        auth.select_workspace(self.admin, "bench")
+        before = store.plan_access(self.root)
+        grant = {"engine": "codex", "accounts": ["admin"], "revision": before["revision"]}
+
+        def revoke(handler):
+            auth.manage("admin", {"action": "revoke_sessions", "user": "admin"})
+            return _body(handler)
+
+        with patch("ra_api._body", revoke):
+            self.assertEqual(self.request("plan-access", self.admin, grant)[0], 403)
+        self.assertEqual(store.plan_access(self.root), before)
+        self.assertFalse(any(row["action"] == "assistant_plan_access" for row in auth.directory("admin")["audit"]))
+
+        token = auth.sign_in("admin", "temporary test password")["token"]
+        auth.select_workspace(token, "bench")
+        save = store.save_plan_access
+
+        def save_while_authorized(*args):
+            # A concurrent demotion must wait until the grant has been saved.
+            with closing(sqlite3.connect(auth.db_path, timeout=0)) as other:
+                with self.assertRaises(sqlite3.OperationalError) as busy:
+                    other.execute("BEGIN IMMEDIATE")
+                self.assertEqual(busy.exception.sqlite_errorcode, sqlite3.SQLITE_BUSY)
+            return save(*args)
+
+        with patch.object(store, "save_plan_access", save_while_authorized):
+            status, saved = self.request("plan-access", token, grant)
+        self.assertEqual((status, saved["plan_access"]["accounts"]["codex"]), (200, ["admin"]))
+
     def test_workspace_artifacts_are_audited_and_isolated(self):
         import ra_api
         from ra_resources import workspace_operation

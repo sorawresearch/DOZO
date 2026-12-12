@@ -193,6 +193,8 @@ try {
   fault = "denied";
   await dialog(page).getByRole("button",{name:"Reload device settings"}).click();
   await toggle(page,"arm_A").waitFor({state:"detached"});
+  await page.getByText("Workcell access required", {exact:true}).waitFor({timeout:5000});
+  assert.equal(await page.getByAltText("Depth camera rgb feed", {exact:true}).count(), 0);
   fault = "";
   await dialog(page).getByRole("button",{name:"Reload device settings"}).click();
   await toggle(page,"arm_A").waitFor();
