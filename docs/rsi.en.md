@@ -89,6 +89,8 @@ An action the state does not allow is refused with "A line that is <state> canno
 
 **Editor mode.** When the gate promotes, the line becomes Awaiting approval and the card shows the candidate's digest, the changed rules, the predicted gain, the gate probability and the paired result. **Approve** makes the candidate the current revision (kind Approved). **Decline** keeps the current revision and records the edit as rejected; the next generation may adjust the incumbent through the plug-in's `after_reject`, which adds an Adjusted revision. When a provisional promotion fails its rollback check, the generation stops with the decision Roll back and proposes nothing. **Approve** then restores the parent as a new Rolled back revision, and **Decline** keeps the current revision. Each answer is written once to `approvals/<g>.json`; when another editor answered first, the action is refused with a conflict. A line paused while it awaited approval keeps the pending approval and returns to Awaiting approval on **Resume**. The exception is a rollback while it is paused: the rollback drops the pending approval, and **Resume** then goes to Running.
 
+The driver pins the SHA-256 of the scored candidate or rollback target when recording a pending decision. **Approve** checks the exact bytes it will apply. A changed file leaves the approval and current revision untouched. Restore the original file from a verified backup before retrying. For older decisions without a digest in the line, approval verifies the original Studies run. If that evidence is unavailable, choose **Decline** or roll back to an existing revision.
+
 **Automatic mode.** A promotion applies when the generation is recorded. A failed rollback check restores the parent, and the same generation proposes and checks a new candidate.
 
 **Roll back to this revision.** An editor can make an earlier revision of the line current again while the line is Paused, Awaiting approval or Failed and no generation run is active. A line that awaits approval, a failed line and a line paused for `code_changed` have no active run. A line paused during a generation keeps its run until the run ends; the line records the result while paused, and the rollback is available from then on. The rollback writes a new revision of kind Rolled back that names the revision it restores, so the history is kept. The next generation resets the ledger, the rejected edits and the provisional state and keeps the case library, because stored cases are evidence about the environment, not about the artifact that handled them. A rollback counts as a new attempt of the current generation, so the next generation is a new run with the new incumbent. After the rollback:
@@ -103,7 +105,21 @@ Only revisions on the line's history can be restored. A revision written by a su
 
 **Code changes.** A line pins its plug-in entry's digest when it is created, and the code revision of the executed sources and configuration each time a generation is admitted. Before the next admission the driver compares both with the current ones. If either changed, the line pauses with the reason `code_changed` instead of running on other code; it does not fail. A generation run that Studies ended with `code_changed`, because the sources changed while it ran, pauses the line the same way, and the next admission is a new run. **Resume** accepts the new code: it checks the line's settings against the current plug-in entry, pins the new digest and code revision, and continues. The history records the boundary. When the plug-in is no longer registered, or its parameters no longer accept the line's settings, **Resume** is refused and the line stays paused. Restore the entry or cancel the line.
 
-**Releases.** The release check waits for active study runs, and generation runs are study runs. While a line is Running or Awaiting approval, or a generation run is live, `python3 scripts/deploy_project.py simulation --preflight` reports `rsi: <n> lines active; run python -m dozo.robot_learning.rsi.cli --root <root> drain` in `pending_work`, and `--deploy` refuses to continue. Run that command on the research host. It writes the marker `var/dozo/rsi/drain.json`, after which no new generation is admitted: each line finishes and records its current generation, then waits. Pause, resume and approvals still work. When no generation run is live, the release can proceed. The gateway of the new release removes the marker when it starts. A release that changes the sources or the profile changes the code revision, so each running line pauses with `code_changed` before its next generation until an editor resumes it. To call off a release, run the same command with `undrain`.
+**Releases.** Check `pending_work` with `python3 scripts/deploy_project.py simulation --preflight`. If it requests an RSI drain, run the following on the research host, replacing `/srv/dozo` with the installation root.
+
+```sh
+ROOT=/srv/dozo
+PYTHONPATH="$ROOT/runtime" "$ROOT/runtime/.venv/bin/python" -P -m dozo.robot_learning.rsi.cli --root "$ROOT" drain
+```
+
+The command waits for admissions already in progress to publish their Studies runs before writing `var/dozo/rsi/drain.json`. Lines can finish their current generation, and editors can still pause, resume and answer approvals. Repeat the preflight and wait for live runs to finish before deploying. **A gateway restart clears the marker.** If it restarts during preparation, drain again and repeat the preflight. A release that changes the code revision pauses each running line with `code_changed` before its next generation until an editor resumes it.
+
+To cancel release preparation and admit new generations, run the following on the research host.
+
+```sh
+ROOT=/srv/dozo
+PYTHONPATH="$ROOT/runtime" "$ROOT/runtime/.venv/bin/python" -P -m dozo.robot_learning.rsi.cli --root "$ROOT" undrain
+```
 
 ## Generation runs on Studies
 
@@ -147,7 +163,7 @@ All routes need a signed-in session and the active workspace. While the componen
 | `/api/rsi/lines/<line id>/<action>` | POST | `pause`, `resume`, `cancel`, `approve`, `decline` or `retry` with `{"base_revision"}`, or `rollback` with `{"base_revision", "revision"}`. Returns HTTP 200 with the saved row. |
 | `/api/rsi/lines/<line id>/revisions/<revision id>.json` | GET | The revision's canonical artifact JSON as a download, checked against its SHA-256 before the first byte is sent. `HEAD` returns the headers only. |
 
-A row has `id`, `title`, `plugin`, `state`, `reason`, `generation` (completed generations), `generations` (planned), `approval`, `current`, `current_sha256`, `pending` (null or `{"generation", "kind"}` with the kind `promote` or `rollback`), `active_run`, `n`, `created_by`, `created_at`, `updated_at`, `last_decision`, `revisions` (`{"id", "kind", "generation", "sha256", "superseded"}`) and `integrity_error`.
+A row has `id`, `title`, `plugin`, `state`, `reason`, `generation` (completed generations), `generations` (planned), `approval`, `current`, `current_sha256`, `pending` (null or `{"generation", "kind", "sha256"}` with the kind `promote` or `rollback`), `active_run`, `n`, `created_by`, `created_at`, `updated_at`, `last_decision`, `revisions` (`{"id", "kind", "generation", "sha256", "superseded"}`) and `integrity_error`.
 
 - `last_decision` is `{"generation", "outcome"}` of the newest generation result the line recorded, whatever the editor's verdict on it, or null before the first. The outcome is `promote`, `reject`, `skip`, `rollback` or `none`.
 - `integrity_error` is null, or the message for a line whose records cannot be read. Such a row stays in the list with `revisions` empty; when `line.json` itself is unreadable its other fields are null and it sorts last. Its detail returns HTTP 409.
@@ -159,7 +175,7 @@ Generation runs are Studies runs. Read them through `/api/studies/runs/<run id>`
 
 ## Shell interface
 
-On the research host, `python -m dozo.robot_learning.rsi.cli --root <installation root>` drives lines without the gateway. The gateway's account and capability checks do not apply here: whoever can write the installation root can drive lines. Every command exits with status 2 when the component is not installed on that root.
+On the research host, use the installed interpreter and runtime path shown below to drive lines without the gateway. Anyone who can write the installation root can drive lines directly. Every command exits with status 2 when the component is absent.
 
 | Command | Result |
 | --- | --- |
@@ -168,7 +184,12 @@ On the research host, `python -m dozo.robot_learning.rsi.cli --root <installatio
 | `undrain` | Remove the marker. |
 | `list [--workspace <id>]` | One JSON object per line, newest first, with `id`, `workspace`, `title`, `state`, `reason`, `generation`, `current`, `active_run`, `pending` and `generations`. Without `--workspace` it lists every workspace. |
 
-Example: `python -m dozo.robot_learning.rsi.cli --root /srv/dozo list --workspace local`.
+For example, list the lines in the `local` workspace.
+
+```sh
+ROOT=/srv/dozo
+PYTHONPATH="$ROOT/runtime" "$ROOT/runtime/.venv/bin/python" -P -m dozo.robot_learning.rsi.cli --root "$ROOT" list --workspace local
+```
 
 ## Write a plug-in
 
@@ -229,7 +250,14 @@ A case follows `dozo.rsi.case.v1`. `consulted` is required. `pivotal`, `chosen` 
 
 1. Write the improver and evaluator modules in your track under `dozo/robot_learning/`.
 2. On the installation host, add the entry to `plugins` in `configs/robot_learning/rsi.local.json` with `schema_version` set to `1`. Include every plug-in you intend to offer. Parameters use the Studies schema.
-3. Run `PYTHONPATH=. python3 -m unittest tests.test_rsi_plugins tests.test_rsi_profile`. The boundary test covers every registered entry.
+3. From the checkout containing your plug-in, point the test at the exact site file or a private copy. Replace `my_plugin` with the new entry's ID. The test requires that ID, loads each improver and evaluator, and checks the import boundary. The release tests use a separate copy of the shipped example.
+
+   ```sh
+   DOZO_TEST_RSI_CATALOG=/srv/dozo/configs/robot_learning/rsi.local.json \
+   DOZO_TEST_RSI_PLUGIN=my_plugin PYTHONPATH=. \
+     .venv/bin/python -m unittest tests.test_rsi_plugins.SiteCatalogTest
+   ```
+
 4. Deploy with the code. The release changes the code revision, so running lines pause with `code_changed` at their next generation.
 
 **The example plug-in.** `dozo.robot_learning.rsi.example` is a rule-table supervisor (`rule_table_v1`) that repairs a tilted lift on a simulated target whose fault has one of two hidden explanations, an off-centre payload or a tool offset. The artifact sets five rules, `preferred_explanation`, `check_other_side`, `on_miss`, `local_retest` and `submit_rule`, and keeps a review priority. The initial artifact assumes the payload explanation and never lifts from the other side, so its corrections fail whenever the hidden explanation is the tool. [`improver.py`](../dozo/robot_learning/rsi/example/improver.py) holds the artifact, the grammar, the environment, `after_reject` (which moves the rejected rules to the back of the review priority) and a closed-form predictor. [`evaluator.py`](../dozo/robot_learning/rsi/example/evaluator.py) holds `development_check`. [`target.py`](../dozo/robot_learning/rsi/example/target.py) simulates the robots; the improver reaches them only through `target.execute`, which returns readings, and a test checks that only the evaluator reads the hidden installation. Its cases carry forecasts but no `pivotal`. The `difficulty` parameter chooses `none` (no key fails), `default` or `hard`.

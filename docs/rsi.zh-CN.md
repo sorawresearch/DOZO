@@ -89,6 +89,8 @@ any but completed or cancelled --cancel-----------> cancelled
 
 **编辑者审批模式。** gate 提升候选版本时，line 变为 Awaiting approval，卡片显示候选版本的摘要、修改的规则、预测增益、gate 概率和成对结果。**Approve** 把候选版本设为当前修订版本（类型 Approved）。**Decline** 保留当前修订版本，并把该修改记为已拒绝；下一代可能通过 plug-in 的 `after_reject` 调整 incumbent，并新增一个 Adjusted 修订版本。临时提升未通过回滚检查时，这一代以 Roll back 决定停止，不再提出候选版本。此时 **Approve** 以新的 Rolled back 修订版本恢复父版本，**Decline** 保留当前修订版本。每次答复只写一次，保存在 `approvals/<g>.json`；若另一位编辑者已先答复，操作会因冲突被拒绝。在等待审批时被暂停的 line 会保留待审批，**Resume** 后回到 Awaiting approval。例外是暂停期间的回滚：回滚会丢弃待审批，之后 **Resume** 进入 Running。
 
+记录待审批决定时，驱动程序会固定已评分候选版本或回滚目标的 SHA-256。**Approve** 会核对即将应用的文件内容。若文件已变更，审批不会写入答复，也不会改变当前修订版本。请从已核验的备份恢复原文件后重试。对于 line 中缺少摘要的旧记录，审批会核验原始 Studies 运行。若无法取得这些证据，可选择 **Decline** 或回滚到已有的修订版本。
+
 **自动模式。** 记录一代时，提升立即生效。回滚检查未通过时恢复父版本，并在同一代中提出并检查新的候选版本。
 
 **Roll back to this revision。** 当 line 处于 Paused、Awaiting approval 或 Failed，且没有活动的代运行时，编辑者可以把该 line 的某个较早修订版本重新设为当前版本。等待审批的 line、失败的 line 以及因 `code_changed` 暂停的 line 都没有活动运行。在一代进行中被暂停的 line 会保留其运行，直到该运行结束；line 在暂停期间记录其结果，此后即可回滚。回滚会写入一个类型为 Rolled back 的新修订版本，并注明它恢复的版本，因此历史得以保留。下一代会重置 ledger、已拒绝的修改和临时状态，但保留案例库，因为已存的案例是关于环境的证据，而不是关于处理它们的 artifact 的证据。回滚算作当前这一代的一次新尝试，因此下一代是使用新 incumbent 的新运行。回滚之后：
@@ -103,7 +105,21 @@ any but completed or cancelled --cancel-----------> cancelled
 
 **代码变化。** line 在创建时固定其 plug-in 条目的摘要，并在每次接纳一代时固定所执行源码和配置的代码版本。在下一次接纳之前，驱动程序把两者与当前值比较。只要有一项变化，line 就以原因 `code_changed` 暂停，而不会在其他代码上继续运行；它不会失败。若 Studies 因运行期间源码变化而以 `code_changed` 结束某次代运行，line 也会这样暂停，下一次接纳是一次新运行。**Resume** 接受新代码：它用当前的 plug-in 条目检查 line 的设置，固定新的摘要和代码版本，然后继续。历史中会记录这一边界。如果该 plug-in 已不再注册，或其参数不再接受 line 的设置，**Resume** 会被拒绝，line 保持暂停。请恢复该条目或取消 line。
 
-**发布。** 发布检查会等待活动的研究运行，而代运行就是研究运行。只要有 line 处于 Running 或 Awaiting approval，或有代运行仍在进行，`python3 scripts/deploy_project.py simulation --preflight` 就会在 `pending_work` 中报告 `rsi: <n> lines active; run python -m dozo.robot_learning.rsi.cli --root <root> drain`，`--deploy` 也会拒绝继续。请在研究主机上运行该命令。它写入标记文件 `var/dozo/rsi/drain.json`，此后不再接纳新的一代：每条 line 完成并记录当前这一代，然后等待。暂停、恢复和审批仍然可用。没有代运行在进行时，发布即可继续。新版本的网关启动时会删除该标记。改变源码或配置的发布会改变代码版本，因此每条运行中的 line 会在下一代之前以 `code_changed` 暂停，直到编辑者恢复它。若要取消发布，用 `undrain` 运行同一命令。
+**发布。** 运行 `python3 scripts/deploy_project.py simulation --preflight` 查看 `pending_work`。若其中提示执行 RSI 排空操作，请在研究主机上执行以下命令，并将 `/srv/dozo` 换成实际安装根目录。
+
+```sh
+ROOT=/srv/dozo
+PYTHONPATH="$ROOT/runtime" "$ROOT/runtime/.venv/bin/python" -P -m dozo.robot_learning.rsi.cli --root "$ROOT" drain
+```
+
+命令会等到所有正在接纳的任务写入 Studies 后再创建 `var/dozo/rsi/drain.json`。各条 line 可以完成当前这一代，编辑者仍可暂停、恢复和审批。请重新运行预检，等活动运行全部结束后再发布。**网关重启会清除排空标记。** 若准备期间网关重启，请再次执行 `drain` 并重新预检。若发布改变了代码版本，各条运行中的 line 会在下一代之前以 `code_changed` 暂停，直到编辑者恢复。
+
+若要取消发布准备并重新接纳新的一代，请在研究主机上执行以下命令。
+
+```sh
+ROOT=/srv/dozo
+PYTHONPATH="$ROOT/runtime" "$ROOT/runtime/.venv/bin/python" -P -m dozo.robot_learning.rsi.cli --root "$ROOT" undrain
+```
 
 ## Studies 中的代运行
 
@@ -147,7 +163,7 @@ any but completed or cancelled --cancel-----------> cancelled
 | `/api/rsi/lines/<line id>/<action>` | POST | `pause`、`resume`、`cancel`、`approve`、`decline` 或 `retry`，请求体为 `{"base_revision"}`；`rollback` 的请求体为 `{"base_revision", "revision"}`。返回 HTTP 200 和保存后的行。 |
 | `/api/rsi/lines/<line id>/revisions/<revision id>.json` | GET | 该修订版本的规范化 artifact JSON，以下载方式返回，发送第一个字节前按其 SHA-256 校验。`HEAD` 只返回响应头。 |
 
-每一行包含 `id`、`title`、`plugin`、`state`、`reason`、`generation`（已完成代数）、`generations`（计划代数）、`approval`、`current`、`current_sha256`、`pending`（null 或 `{"generation", "kind"}`，kind 为 `promote` 或 `rollback`）、`active_run`、`n`、`created_by`、`created_at`、`updated_at`、`last_decision`、`revisions`（`{"id", "kind", "generation", "sha256", "superseded"}`）和 `integrity_error`。
+每一行包含 `id`、`title`、`plugin`、`state`、`reason`、`generation`（已完成代数）、`generations`（计划代数）、`approval`、`current`、`current_sha256`、`pending`（null 或 `{"generation", "kind", "sha256"}`，kind 为 `promote` 或 `rollback`）、`active_run`、`n`、`created_by`、`created_at`、`updated_at`、`last_decision`、`revisions`（`{"id", "kind", "generation", "sha256", "superseded"}`）和 `integrity_error`。
 
 - `last_decision` 是 line 最近记录的一代结果 `{"generation", "outcome"}`，不论编辑者如何裁定；在第一个结果之前为 null。结果为 `promote`、`reject`、`skip`、`rollback` 或 `none`。
 - `integrity_error` 为 null，或者是记录无法读取的 line 的错误信息。这样的行仍留在列表中，`revisions` 为空；若 `line.json` 本身无法读取，其他字段为 null，并排在最后。其详情返回 HTTP 409。
@@ -159,7 +175,7 @@ any but completed or cancelled --cancel-----------> cancelled
 
 ## 命令行接口
 
-在研究主机上，`python -m dozo.robot_learning.rsi.cli --root <installation root>` 可在没有网关的情况下推进 line。网关的账户和权限检查在此不适用：能写入安装根目录的人就能推进 line。组件未安装在该根目录上时，每个命令都以状态 2 退出。
+在研究主机上，请使用下例中的安装版解释器和运行时路径，在没有网关的情况下推进 line。能写入安装根目录的人可直接推进 line。组件未安装在该根目录上时，每个命令都以状态 2 退出。
 
 | 命令 | 结果 |
 | --- | --- |
@@ -168,7 +184,12 @@ any but completed or cancelled --cancel-----------> cancelled
 | `undrain` | 删除该标记。 |
 | `list [--workspace <id>]` | 每条 line 输出一个 JSON 对象，从新到旧，包含 `id`、`workspace`、`title`、`state`、`reason`、`generation`、`current`、`active_run`、`pending` 和 `generations`。不带 `--workspace` 时列出所有工作区。 |
 
-示例：`python -m dozo.robot_learning.rsi.cli --root /srv/dozo list --workspace local`。
+例如，以下命令列出 `local` 工作区的各条 line。
+
+```sh
+ROOT=/srv/dozo
+PYTHONPATH="$ROOT/runtime" "$ROOT/runtime/.venv/bin/python" -P -m dozo.robot_learning.rsi.cli --root "$ROOT" list --workspace local
+```
 
 ## 编写 plug-in
 
@@ -229,7 +250,14 @@ plug-in 让 RSI 支持一种新的 artifact。站点插件目录中的条目指�
 
 1. 在 `dozo/robot_learning/` 下所属方向的目录中编写 improver 和 evaluator 模块。
 2. 在安装主机的 `configs/robot_learning/rsi.local.json` 中将 `schema_version` 设为 `1`，在 `plugins` 列出所有要提供的插件。参数采用 Studies 的参数格式。
-3. 运行 `PYTHONPATH=. python3 -m unittest tests.test_rsi_plugins tests.test_rsi_profile`。边界测试覆盖每个已注册的条目。
+3. 在包含新插件的代码检出目录中，将测试指向站点配置文件或其私有副本，并把 `my_plugin` 换成新条目的 ID。测试会确认该 ID 存在，加载每个条目的 improver 和 evaluator，并检查导入边界。发行版测试单独使用内置示例的副本。
+
+   ```sh
+   DOZO_TEST_RSI_CATALOG=/srv/dozo/configs/robot_learning/rsi.local.json \
+   DOZO_TEST_RSI_PLUGIN=my_plugin PYTHONPATH=. \
+     .venv/bin/python -m unittest tests.test_rsi_plugins.SiteCatalogTest
+   ```
+
 4. 与代码一起部署。发布会改变代码版本，因此运行中的 line 会在下一代以 `code_changed` 暂停。
 
 **示例 plug-in。** `dozo.robot_learning.rsi.example` 是一个规则表监督器（`rule_table_v1`），它在模拟目标上修复倾斜的抬举，故障有两种隐藏解释之一：偏心负载或工具偏移。artifact 设定五条规则 `preferred_explanation`、`check_other_side`、`on_miss`、`local_retest` 和 `submit_rule`，并保存一个审查优先级。初始 artifact 假设负载解释，且从不从另一侧抬举，因此只要隐藏解释是工具偏移，它的纠正就会失败。[`improver.py`](../dozo/robot_learning/rsi/example/improver.py) 包含 artifact、语法、环境、`after_reject`（把被拒绝的规则移到审查优先级末尾）和一个闭式 predictor。[`evaluator.py`](../dozo/robot_learning/rsi/example/evaluator.py) 包含 `development_check`。[`target.py`](../dozo/robot_learning/rsi/example/target.py) 模拟机器人；improver 只通过返回读数的 `target.execute` 接触它们，并有测试检查只有 evaluator 读取隐藏的安装状态。它的案例带有预测，但没有 `pivotal`。参数 `difficulty` 可选 `none`（没有 key 失败）、`default` 或 `hard`。

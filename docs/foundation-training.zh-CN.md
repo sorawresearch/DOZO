@@ -90,9 +90,9 @@ prep=/opt/dozo/foundation/tools/prepare
 
 Ai2 复现完整发布过程时，另有一个从中间检查点 MolmoAct2-Pretrain 开始的后训练阶段。DOZO 的微调入口使用最终发布的 MolmoAct2 权重。[官方中间检查点](https://huggingface.co/allenai/MolmoAct2-Pretrain)
 
-MolmoAct 2 的 `microbatch` 是每块卡单次计算的样本数。全局批大小必须是“卡数 × microbatch”的整数倍，即 `batch_size % (gpu_count * microbatch) == 0`。自定义 LeRobot v3 数据需要填写 `repo_id`（例如 `lab/arm-a`）、按顺序排列的 `camera_keys`、`state_key`、`action_key`、动作窗口 `horizon`、机器人的 `setup_type` 与动作约定 `control_mode`。这些字段决定一条记录的物理含义，变化时应登记新版本。复现官方预训练配方时设置 `mixture=pre_post_train` 并准备其全部组成数据集。
+MolmoAct 2 的 `microbatch` 是每块卡单次计算的样本数。全局批大小必须是“卡数 × microbatch”的整数倍，即 `batch_size % (gpu_count * microbatch) == 0`。自定义 LeRobot v3 数据需要填写 `repo_id`（例如 `lab/arm-a`）、按顺序排列的 `camera_keys`、`state_key`、`action_key`、动作窗口 `horizon`、机器人的 `setup_type` 与动作约定 `control_mode`。这些字段决定一条记录的物理含义，变化时应登记新版本。复现官方预训练配方时设置 `mixture=pre_post_train` 并准备其全部组成数据集。 从 Hub 导入单个仓库时，选择包含 `meta/info.json` 的目录即可。原有的 `<repo_id>/meta/info.json` 集合布局仍然可用。训练器会在任务目录中把单个快照映射到仓库 ID。
 
-XR1 的 `batch_size` 是**每块卡**的样本数，`max_steps` 是优化器更新次数，`save_interval` 可以取 1 到 `max_steps`。可选的 `statistics` 指向数据集内的文件，例如 `normalize.json`。均值和标准差的 shape 为 [30,60]，两个分位数的 shape 为 [1,60]。按该官方配方，仅一部分参数的两组 Adam 动量已经超过单张 24 GiB RTX 研究主机的显存。
+XR1 的 `batch_size` 是**每块卡**的样本数，`max_steps` 是优化器更新次数，`save_interval` 可以取 1 到 `max_steps`。可选的 `statistics` 指向数据集内的文件，例如 `normalize.json`。均值和标准差的 shape 为 [30,60]，两个分位数的 shape 为 [1,60]。按该官方配方，仅一部分参数的两组 Adam 动量已经超过单张 24 GiB RTX 研究主机的显存。 注册前会逐一检查 `json/` 下的所有标注。若检查失败，数据集 ID 仍可用。请修复报错的标注，重新导入快照后再试。
 
 ## 选择训练运行环境并验收恢复能力
 

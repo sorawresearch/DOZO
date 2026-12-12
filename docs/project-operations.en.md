@@ -48,7 +48,7 @@ A research deployment normally requires an idle GPU. If another project is runni
 python3 scripts/deploy_project.py simulation --preflight --external-gpu-root /srv/experiments/other-training
 ```
 
-With `rsi` installed, `pending_work` also holds the line `rsi: <n> lines active; run python -m dozo.robot_learning.rsi.cli --root <root> drain` while an RSI line is Running or Awaiting approval or a generation run is live, and `--deploy` refuses to continue. Run the `drain` command that line names on the research host. It admits no new generation: each line records its current one and waits. Repeat the preflight until `pending_work` lists no generation run, then deploy. The gateway of the new release removes the marker when it starts. To call off the release instead, run the same command with `undrain`. [RSI releases](rsi.en.md#code-changes-and-releases)
+With `rsi` installed, preflight lists active lines under `pending_work` and blocks deployment until admissions have stopped. On the research host, run the command printed after `run`. It sets `PYTHONPATH` to the installed runtime and invokes its virtual environment. The drain waits for any admission already in progress. Repeat preflight until all generation runs finish. **Every gateway restart clears the drain marker.** If the gateway restarts before deployment, drain again and repeat preflight. To cancel maintenance, use the same command with `undrain`. [RSI releases](rsi.en.md#code-changes-and-releases)
 
 The separate `jetson` role is for device-service changes. A research host platform release uses the existing account database and requires no Jetson installation.
 

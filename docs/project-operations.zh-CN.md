@@ -47,7 +47,7 @@ python3 scripts/deploy_project.py simulation --deploy --research-components core
 python3 scripts/deploy_project.py simulation --preflight --external-gpu-root /srv/experiments/other-training
 ```
 
-安装了 `rsi` 时，只要有 RSI line 处于 Running 或 Awaiting approval，或有代运行仍在进行，`pending_work` 中还会出现 `rsi: <n> lines active; run python -m dozo.robot_learning.rsi.cli --root <root> drain` 这一行，`--deploy` 也会拒绝继续。请在研究主机上运行该行给出的 `drain` 命令。此后不再接纳新的一代：每条 line 记录当前这一代，然后等待。重复预检，直到 `pending_work` 中不再列出代运行，再执行部署。新版本的网关启动时会删除该标记。若要取消发布，用 `undrain` 运行同一命令。[RSI 发布](rsi.zh-CN.md#代码变化与发布)
+安装 `rsi` 后，预检会在 `pending_work` 中列出活跃的演化线，并在停止接纳新一代之前阻止部署。在研究主机上执行 `run` 后面打印的命令。它会把 `PYTHONPATH` 指向已安装的运行目录，并使用其中的虚拟环境。命令会等正在接纳的任务登记完成。重复预检，等所有代运行结束后再部署。**每次网关重启都会清除暂停接纳标记。** 若部署前网关重启，重新执行 `drain` 并再次预检。若取消维护，将同一命令中的 `drain` 改为 `undrain`。[RSI 发布](rsi.zh-CN.md#代码变化与发布)
 
 独立的 `jetson` 角色用于更新设备服务。仅更新研究主机平台会沿用现有账号数据库，无需在 Jetson 上执行部署。
 
