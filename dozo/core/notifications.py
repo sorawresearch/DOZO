@@ -8,6 +8,8 @@ retried write or a second writer of the same transition records it once. Keys ou
 """
 from contextlib import closing
 import json
+import logging
+import math
 from pathlib import Path
 import re
 import sqlite3
@@ -117,15 +119,41 @@ class Notifications:
             db.execute("DELETE FROM reads WHERE event NOT IN (SELECT id FROM events)")
             return event
 
-    def listing(self, user, workspaces, admin, filter_="all", after=0, limit=None):
+    def unseen(self, keys):
+        """Skip already recorded transitions before resolving their owners. add still arbitrates races."""
+        with closing(self._db()) as db:
+            return {row[0] for row in db.execute("SELECT value FROM json_each(?) WHERE value NOT IN (SELECT key FROM emitted)",
+                                                 (json.dumps(list(keys)),))}
+
+    def recorded_failures(self, since):
+        """Match legacy failed attempts recorded before training keys included an attempt number."""
+        with closing(self._db()) as db:
+            rows = db.execute("SELECT resource, at FROM events WHERE kind='failed' AND at>=?", (since,))
+            return {(item["id"], at) for raw, at in rows if (item := json.loads(raw)).get("type") == "training"}
+
+    def listing(self, user, workspaces, admin, filter_="all", after=None, limit=None, cursor=None):
         """The events this account may read, newest first, with counts and unread counts for every filter."""
         visible, args = _visible(workspaces, admin)
         kinds, kind_args = _of(filter_)
         limit = min(limit or self.config["page_size"], self.config["page_size"])
+        anchor = ""
+        params = []
+        if cursor is not None:
+            try:
+                at, identity = cursor.split(":")
+                if after is not None or not math.isfinite(float(at)) or not 0 < int(identity) < 2**63:
+                    raise ValueError
+            except (ValueError, TypeError) as exc:
+                raise ValueError("Use the previous page's notification cursor.") from exc
+            anchor = "AND (e.at, e.id) < (?, ?)"
+            params = [float(at), int(identity)]
+        # Poll in commit order so a burst larger than one page cannot skip an event.
+        order = "e.at DESC, e.id DESC" if after is None else "e.id"
         with closing(self._db()) as db:
+            db.execute("BEGIN")
             rows = db.execute(f"SELECT e.*, r.user IS NOT NULL AS read FROM events e LEFT JOIN reads r ON r.event=e.id AND r.user=? "
-                              f"WHERE {visible} AND {kinds} AND e.id > ? ORDER BY e.at DESC, e.id DESC LIMIT ?",
-                              [user, *args, *kind_args, after, limit]).fetchall()
+                              f"WHERE {visible} AND {kinds} AND e.id > ? {anchor} ORDER BY {order} LIMIT ?",
+                              [user, *args, *kind_args, after or 0, *params, limit + 1]).fetchall()
             totals = db.execute(f"SELECT e.kind, count(*) AS n, sum(r.user IS NULL) AS unread, max(e.id) AS latest FROM events e "
                                 f"LEFT JOIN reads r ON r.event=e.id AND r.user=? WHERE {visible} GROUP BY e.kind",
                                 [user, *args]).fetchall()
@@ -134,7 +162,13 @@ class Notifications:
             for f in ("all", KINDS[row["kind"]]):
                 counts[f] += row["n"]
                 unread[f] += row["unread"]
-        return {"items": [{"id": r["id"], "kind": r["kind"], "filter": KINDS[r["kind"]], "tone": r["tone"], "title": r["title"],
+        more = len(rows) > limit
+        rows = rows[:limit]
+        if after is not None:
+            rows.reverse()
+        return {"next_cursor": f"{rows[-1]['at']}:{rows[-1]['id']}" if more and after is None else None,
+                "next_after": rows[0]["id"] if after is not None and more else None,
+                "items": [{"id": r["id"], "kind": r["kind"], "filter": KINDS[r["kind"]], "tone": r["tone"], "title": r["title"],
                            "detail": r["detail"], "workspace": r["workspace"], "href": r["href"], "resource": json.loads(r["resource"]),
                            "at": r["at"], "read": bool(r["read"])} for r in rows],
                 "counts": counts, "unread": unread, "latest": max((r["latest"] for r in totals), default=0)}
@@ -143,7 +177,7 @@ class Notifications:
         """Mark the listed events, or every event of a filter, read. Events this account cannot read are ignored."""
         visible, args = _visible(workspaces, admin)
         if ids is not None:
-            if not isinstance(ids, list) or len(ids) > 1000 or any(type(i) is not int for i in ids):
+            if not isinstance(ids, list) or len(ids) > 1000 or any(type(i) is not int or not 0 < i < 2**63 for i in ids):
                 raise ValueError("Send up to 1000 notification IDs.")
             chosen, chosen_args = f"e.id IN ({','.join('?' * len(ids))})", ids
         else:
@@ -165,6 +199,7 @@ class Notifications:
         if type(revision) is not int:
             raise ValueError("Send the revision you edited.")
         with closing(self._db()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT revision FROM preferences WHERE user=?", (user,)).fetchone()
             if (row["revision"] if row else 0) != revision:
                 raise Conflict("Your notification preferences changed in another window. Reload them before saving.")
@@ -177,5 +212,6 @@ def emit(root, key, kind, tone, title, detail, workspace, href, resource, at=Non
     """Record an event for the transition that just happened. A failure to notify never fails the transition."""
     try:
         return Notifications(root).add(key, kind, tone, title, detail, workspace, href, resource, at)
-    except (OSError, ValueError, sqlite3.Error):
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        logging.getLogger(__name__).warning("Notification write failed (%s)", type(exc).__name__)
         return None

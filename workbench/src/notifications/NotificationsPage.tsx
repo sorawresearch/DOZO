@@ -3,11 +3,12 @@
 // Source: the Notifications step of the workspace walkthrough and design/prototype/Notifications.dc.html.
 import { useEffect, useState } from "react";
 import { useAuth } from "../auth";
-import { errorText } from "../access/api";
+import { errorText, unavailableRead } from "../access/api";
 import { navigateInApp } from "../appNavigation";
-import { Banner, EmptyState, Icon, PageHeader, Segmented, type IconName } from "../ui";
+import { Banner, EmptyState, Icon, PageHeader, PanelPending, Segmented, type IconName } from "../ui";
+import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
 import { usePreferences } from "../ui/preferences";
-import { filters, kinds, listNotifications, markRead, publish, refreshEvent, resourceHref, savePreferences, useNotificationSummary,
+import { filters, kinds, listNotifications, markRead, notificationScope, publish, readPreferences, refreshEvent, resourceHref, savePreferences, useNotificationSummary,
   type Filter, type Listing, type Notification, type Preferences } from "./api";
 import "../settings/settings.css";
 import "./notifications.css";
@@ -23,10 +24,19 @@ const same = (a: Preferences, b: Preferences) => JSON.stringify(a) === JSON.stri
 
 export default function NotificationsPage() {
   const auth = useAuth();
+  return <AccountFeed key={notificationScope(auth)} />;
+}
+
+function AccountFeed() {
+  const auth = useAuth();
   const summary = useNotificationSummary();
   const [{ clock }] = usePreferences();
   const utc = clock === "utc";
   const [filter, setFilter] = useState<Filter>("all");
+  const [pages, setPages] = useState<string[]>([]);
+  const cursor = pages.at(-1);
+  const [loaded, setLoaded] = useState<{ filter: Filter; cursor?: string }>();
+  const pending = loaded?.filter !== filter || loaded.cursor !== cursor;
   const [data, setData] = useState<Listing | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -34,11 +44,38 @@ export default function NotificationsPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    listNotifications({ filter }, controller.signal)
-      .then((next) => { setData(next); setError(""); })
-      .catch((e) => { if (!controller.signal.aborted) setError(errorText(e)); });
+    const live = () => !controller.signal.aborted;
+    listNotifications(cursor ? { filter, cursor } : { filter }, controller.signal)
+      .then((next) => {
+        if (!live()) return;
+        setData(next);
+        setLoaded({ filter, cursor });
+        setError("");
+      })
+      .catch((e) => { if (live()) setError(errorText(e)); });
     return () => controller.abort();
-  }, [filter, summary.latest, reload]);
+  }, [filter, cursor, summary.latest, reload]);
+
+  // The preferences are their own read: the list and the two side panels answer independently.
+  type Saved = Pick<Listing, "preferences" | "revision">;
+  const [prefs, setPrefs] = useState<Saved | null>(null);
+  const [prefsError, setPrefsError] = useState("");
+  const [prefsReload, setPrefsReload] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    readPreferences(controller.signal)
+      .then((next) => {
+        if (controller.signal.aborted) return;
+        setPrefs((prev) => (prev && prev.revision > next.revision ? prev : next));
+        setPrefsError("");
+      })
+      .catch((e) => {
+        if (controller.signal.aborted) return;
+        if (unavailableRead(e)) setPrefs(null);
+        setPrefsError(errorText(e));
+      });
+    return () => controller.abort();
+  }, [summary.latest, prefsReload]);
 
   async function read(body: Parameters<typeof markRead>[0]) {
     const result = await markRead(body);
@@ -50,11 +87,10 @@ export default function NotificationsPage() {
     try { await read({ filter }); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   }
   function open(n: Notification) {
-    if (!n.read) void read({ ids: [n.id] }).catch(() => undefined);
-    navigateInApp(resourceHref(n));
+    if (navigateInApp(resourceHref(n)) && !n.read) void read({ ids: [n.id] }).catch(() => undefined);
   }
 
-  const items = data?.items ?? [];
+  const items = pending ? [] : data?.items ?? [];
   const unread = data?.unread ?? summary.unread;
   const counts = data?.counts ?? summary.counts;
   const day = (at: number) => new Date(at * 1000).toLocaleDateString("en-CA", { timeZone: utc ? "UTC" : undefined });
@@ -69,13 +105,15 @@ export default function NotificationsPage() {
     : { timeZone: utc ? "UTC" : undefined, month: "short", day: "numeric" });
   const workspaces = auth.workspaces.map((w) => w.name).join(", ");
 
+  // Until its read answers, each panel waits or fails in its own body.
+  const waiting = (label: string) => <PanelPending label={label} error={error} retry={() => setReload((n) => n + 1)} />;
   return (
     <div className="page nt-page">
       <PageHeader title="Notifications" eyebrow="Platform">
-        <button type="button" className="btn" disabled={busy || !unread[filter]} onClick={readAll}><Icon name="check" size={14} />Mark all read</button>
+        <button type="button" className="btn" disabled={busy || pending || !unread[filter]} onClick={readAll}><Icon name="check" size={14} />Mark all read</button>
       </PageHeader>
-      {error && <Banner tone="warn" action={<button type="button" className="btn sm" onClick={() => setReload((n) => n + 1)}>Retry</button>}>
-        {data ? "Showing the last reading. " : ""}{error}</Banner>}
+      {error && data && <Banner tone="warn" action={<button type="button" className="btn sm" onClick={() => setReload((n) => n + 1)}>Retry</button>}>
+        {!pending ? "Showing the last reading. " : ""}{error}</Banner>}
       <div className="nt-layout">
         <section className="card nt-list" aria-label="Notifications">
           <div className="card-head nt-head">
@@ -84,12 +122,18 @@ export default function NotificationsPage() {
           </div>
           <div className="nt-body">
             <div className="nt-filters">
-              <Segmented<Filter> label="Show" value={filter} onChange={setFilter}
+              <Segmented<Filter> label="Show" value={filter} onChange={(value) => { setFilter(value); setPages([]); }}
                 options={filters.map(([id, label]) => [id, <>{label} <span className="mono">{counts[id]}</span></>] as const)} />
-              <span className="label" role="status">{items.length} shown · {unread[filter]} unread</span>
+              <span className="label" role="status">{pending ? "—" : items.length} shown · {unread[filter]} unread</span>
             </div>
-            {!data && !error && <p className="label" role="status">Loading notifications…</p>}
-            {data && !items.length && <EmptyState icon="bell" title={filter === "all" ? "No notifications" : "Nothing here"}>
+            {(cursor || data?.next_cursor) && <div className="nt-filters" role="group" aria-label="Notification pages">
+              <button className="btn sm" disabled={!cursor} onClick={() => setPages(pages.slice(0, -1))}>Newer</button>
+              <span className="label">Page {pages.length + 1}</span>
+              <button className="btn sm" disabled={pending || !!error || !data?.next_cursor}
+                onClick={() => data?.next_cursor && setPages([...pages, data.next_cursor])}>Older</button>
+            </div>}
+            {pending && (!data || !error) && waiting("Loading notifications…")}
+            {!pending && data && !items.length && <EmptyState icon="bell" title={filter === "all" ? "No notifications" : "Nothing here"}>
               Finished runs and sweeps, training results, machines that stop answering and review requests from your workspaces appear here.
             </EmptyState>}
             {groups.map(([label, rows]) => rows.length > 0 && <div className="nt-group" key={label} role="group" aria-label={label}>
@@ -107,24 +151,33 @@ export default function NotificationsPage() {
             </div>)}
           </div>
         </section>
-        {data && <aside className="nt-side"><PreferencesPanel listing={data} refresh={() => setReload((n) => n + 1)}
-          saved={(p, revision) => setData({ ...data, preferences: p, revision })} /></aside>}
+        <aside className="nt-side">
+          {prefs && prefsError && <Banner tone="warn" action={<button className="btn sm" onClick={() => setPrefsReload(n => n + 1)}>Retry</button>}>
+            Showing the last saved preferences. {prefsError}
+          </Banner>}
+          {prefs ? <PreferencesPanel listing={prefs} refresh={() => setPrefsReload((n) => n + 1)}
+          saved={(p, revision) => setPrefs((prev) => !prev || prev.revision <= revision ? { preferences: p, revision } : prev)} /> : ["Preferences", "Quiet hours"].map((title) =>
+          <section className="card" aria-label={title} key={title}>
+            <div className="card-head"><h2>{title}</h2></div>
+            <div className="nt-quiet"><PanelPending label="Loading preferences…" error={prefsError} retry={() => setPrefsReload((n) => n + 1)} /></div>
+          </section>)}</aside>
       </div>
     </div>
   );
 }
 
-function PreferencesPanel({ listing, saved, refresh }: { listing: Listing; saved: (p: Preferences, revision: number) => void; refresh: () => void }) {
+function PreferencesPanel({ listing, saved, refresh }: { listing: Pick<Listing, "preferences" | "revision">; saved: (p: Preferences, revision: number) => void; refresh: () => void }) {
   const [draft, setDraft] = useState(listing.preferences);
-  const [base, setBase] = useState(listing.preferences);
+  const [base, setBase] = useState<Pick<Listing, "preferences" | "revision">>(listing);
   const [state, setState] = useState<"" | "saving" | "conflict" | "saved">("");
   const [error, setError] = useState("");
-  const dirty = !same(draft, base);
+  const dirty = !same(draft, base.preferences);
+  useDraftNavigationGuard(dirty, "Discard unsaved notification preferences?");
   const permission = typeof Notification === "undefined" ? "unsupported" : Notification.permission;
   const [adopt, setAdopt] = useState(false);
   useEffect(() => {
     // A newer saved value replaces an unchanged draft; an edit in progress is kept until the person chooses.
-    if (!dirty || adopt) { setDraft(listing.preferences); setBase(listing.preferences); setAdopt(false); }
+    if ((!dirty && listing.revision >= base.revision) || adopt) { setDraft(listing.preferences); setBase(listing); setAdopt(false); }
   }, [listing.revision, listing.preferences]);
   const toggle = (kind: keyof Preferences["kinds"], channel: "app" | "browser") =>
     setDraft({ ...draft, kinds: { ...draft.kinds, [kind]: { ...draft.kinds[kind], [channel]: !draft.kinds[kind][channel] } } });
@@ -133,8 +186,8 @@ function PreferencesPanel({ listing, saved, refresh }: { listing: Listing; saved
     setState("saving"); setError("");
     try {
       if (permission === "default" && Object.values(draft.kinds).some((k) => k.browser)) await Notification.requestPermission();
-      const result = await savePreferences(draft, listing.revision);
-      setBase(result.preferences); setDraft(result.preferences); saved(result.preferences, result.revision);
+      const result = await savePreferences(draft, base.revision);
+      setBase(result); setDraft(result.preferences); saved(result.preferences, result.revision);
       setState("saved");
       window.dispatchEvent(new Event(refreshEvent));
     } catch (e) {

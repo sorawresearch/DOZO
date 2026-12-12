@@ -2,8 +2,8 @@
 import fcntl
 import hashlib
 import json
-import os
-from tempfile import NamedTemporaryFile
+
+from dozo.core.records import write_json
 
 DEFAULTS = {"cpu_keep_warm_s": 4, "studio_idle_s": 60}
 
@@ -36,20 +36,6 @@ def save_policy(root, expected, values):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if read_policy(root)["revision"] != expected:
             raise ConfigChanged("The node policy changed. Reload it before saving.")
-        with NamedTemporaryFile(dir=folder, delete=False) as tmp:
-            try:
-                tmp.write(json.dumps(values, sort_keys=True).encode())
-                # The separate Studio service identity can read these two non-secret timers.
-                os.fchmod(tmp.fileno(), 0o644)
-                tmp.flush()
-                os.fsync(tmp.fileno())
-                os.replace(tmp.name, folder / "node-reclamation.json")
-            finally:
-                if os.path.exists(tmp.name):
-                    os.unlink(tmp.name)
-        directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        # Studio runs under a separate identity and reads these two non-secret timers.
+        write_json(folder / "node-reclamation.json", values, mode=0o644, sort_keys=True)
         return read_policy(root)

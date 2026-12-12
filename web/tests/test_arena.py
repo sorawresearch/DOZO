@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from http.server import ThreadingHTTPServer
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[2])]
@@ -190,6 +191,18 @@ class ArenaHttpTest(unittest.TestCase):
             for _ in range(2):
                 status, selected = self.call("POST", path, {"pull_id": "current"}, headers)
                 self.assertEqual((status, selected["state"]), (200, "stopping"))
+
+    def test_pull_over_http_can_name_the_sources_to_read(self):
+        headers = {"X-Workcell-Action": "arena"}
+        self.assertEqual(self.call("POST", "/api/arena/pull", {"sources": ["no-such-source"]}, headers)[0], 400)
+        self.assertIsNone(arena.load_state(self.root)["pull"])
+        chosen = arena.registry()["sources"][1]["id"]
+        def offline(url):
+            raise OSError("offline")
+        real = arena.start_pull
+        with patch.object(arena, "start_pull", lambda root, by, **kw: real(root, by, fetch=offline, background=False, **kw)):
+            status, pull = self.call("POST", "/api/arena/pull", {"sources": [chosen]}, headers)
+        self.assertEqual((status, pull["only"]), (202, [chosen]))
 
     def test_read_and_review_over_http(self):
         status, data = self.call("GET", "/api/arena")

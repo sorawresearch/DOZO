@@ -2,7 +2,9 @@
 
 Session routes (signed-in members; changes need a platform administrator):
   GET  /api/compute/state                 machines with their latest sample, and the jobs of every queue
-  GET  /api/compute/machines/<id>/history per-minute history of the last day
+       ?part=machines                      the machines and the page settings, without reading any queue
+       ?part=jobs                          the jobs, and which process on this host each running job holds
+  GET  /api/compute/machines/<id>/history per-minute history of the last day; ?window=recent every report of the last five minutes
   GET  /api/compute/usage?days=7|14|30    GPU-hours by day, workspace and machine; add format=csv for a file
   POST /api/compute/machines              create_join · update · pause · remove · hold
   POST /api/compute/settings              save the night window and scheduled kinds against their revision
@@ -17,18 +19,18 @@ Machine routes (no browser session; the machine key or a join code):
   GET  /api/compute/agent/code/<sha256>.tar.gz               the code bundle a run names
 """
 from collections import Counter
+from concurrent.futures import Future
 import csv
 from datetime import date, timedelta
 import gzip
 import hashlib
-from importlib.machinery import PathFinder
 import io
+import logging
 import os
 from pathlib import Path
 import re
 import sqlite3
 import ssl
-import sys
 import tarfile
 import threading
 import time
@@ -37,8 +39,10 @@ from urllib.parse import parse_qs, urlsplit
 from auth_routes import session_token
 from json_request import request_body
 from resource_catalog import ResourceCatalog
+from site_config import site
 from dozo.compute import agent
 from dozo.compute.registry import EDITABLE, LOCAL, PLACED, Conflict, Registry, save_settings
+from dozo.core.execution_revision import execution_manifest
 from dozo.core.paths import CONFIG_DIR, PACKAGE_ROOT
 from dozo.core.research_config import ConfigChanged, research_config
 from dozo.data.integrity import IntegrityError, verified_copy
@@ -55,40 +59,32 @@ _lock = threading.Lock()
 
 
 def registry(server):
-    """One registry per gateway, with a background sampler for the Simulation Computer itself."""
+    """One registry per gateway, with a background sampler for the gateway host."""
     with _lock:
         reg = getattr(server, "compute_registry", None)
         if reg is None:
             reg = server.compute_registry = Registry(server.launch_root)
             reg.local_hardware = agent.hardware()
-            sampler = agent.Sampler(tuple(reg.config["local_disks"]))
+            sampler = agent.Sampler(agent.disk_paths(reg.config["local_disks"], server.launch_root))
 
-            def listening():
+            accounted = 0.0
+
+            def sample():
+                nonlocal accounted
                 try:
-                    return server.socket.fileno() != -1
-                except (AttributeError, OSError):
-                    return False
+                    reg.record(LOCAL, sampler.sample())
+                except Exception as exc:  # A failed reading must not stop later ones.
+                    logging.getLogger(__name__).warning("Local compute sample failed (%s)", type(exc).__name__)
+                if time.time() - accounted >= 60:
+                    accounted = time.time()
+                    try:
+                        account_jobs(reg, server.launch_root)
+                        reg.local_hardware = agent.hardware()  # Addresses change with DHCP and VPNs.
+                    except Exception as exc:
+                        logging.getLogger(__name__).warning("Compute accounting refresh failed (%s)", type(exc).__name__)
 
-            def loop():
-                # A listener rebind closes the socket for a moment; a gateway closed for three readings has stopped.
-                missed, accounted = 0, 0.0
-                while missed < 3:
-                    missed = 0 if listening() else missed + 1
-                    if not missed:
-                        try:
-                            reg.record(LOCAL, sampler.sample())
-                        except Exception:  # A failed reading must not stop later ones.
-                            pass
-                        if time.time() - accounted >= 60:
-                            accounted = time.time()
-                            try:
-                                account_jobs(reg, server.launch_root)
-                            except Exception:  # The next minute accounts what this one missed.
-                                pass
-                    time.sleep(reg.config["heartbeat_s"])
-
-            if listening():
-                threading.Thread(target=loop, daemon=True, name="compute-local-sampler").start()
+            if hasattr(server, "start_poller"):
+                server.start_poller("compute-local-sampler", sample, lambda: reg.config["heartbeat_s"])
         return reg
 
 
@@ -98,15 +94,23 @@ def _status(sample, config, paused=False):
     return "paused" if paused else "online"
 
 
-def machines(reg, admin):
+def machines(reg, admin, config=None, *, workspace=None):
+    if config is None:
+        config = reg.config
     local = reg.latest(LOCAL)
-    rows = [{"id": LOCAL, "name": "Simulation Computer", "kind": "server", "builtin": True, "status": _status(local, reg.config),
-             "hardware": reg.local_hardware, "sample": local, "rules": {"accepts": ["training", "studies", "simulation"], "workspaces": "all",
+    hardware = reg.local_hardware
+    if hardware and not admin:
+        hardware = {**hardware, "interfaces": []}
+    rows = [{"id": LOCAL, "name": site()["labels"]["research"], "kind": "server", "builtin": True, "status": _status(local, config),
+             "hardware": hardware, "sample": local, "rules": {"accepts": ["training", "studies", "simulation"], "workspaces": "all",
              "max_jobs": 1, "keep_free_gb": 0, "availability": "always", "note": "Runs this gateway."}, "paused": False, "revision": None,
              "created_by": None, "created_at": None, "last_seen": local["time"] if local else None}]
     for m in reg.machines():
         sample = reg.latest(m["id"])
-        rows.append({**m, "builtin": False, "status": _status(sample, reg.config, m["paused"]), "sample": sample,
+        allowed = m["rules"]["workspaces"]
+        if not admin and allowed != "all" and workspace not in allowed and m.get("hardware"):
+            m = {**m, "hardware": {**m["hardware"], "interfaces": []}}
+        rows.append({**m, "builtin": False, "status": _status(sample, config, m["paused"]), "sample": sample,
                      "last_seen": sample["time"] if sample else m["last_seen"], "created_by": m["created_by"] if admin else None})
     return rows
 
@@ -124,26 +128,18 @@ def account_jobs(reg, root):
     reg.account(jobs(root, config, numerical=attempts), numerical_cursor=(before, cursor))
 
 
-def jobs(root, config, *, numerical=None):
-    """Every queue's active and recent jobs, each with where it runs and what it asked for."""
-    root, out, hours = Path(root), [], config["recent_jobs_h"]
+def _scan_jobs(root, hours, numerical=None, *, dashboard=False):
+    """Collect native records without applying any account or workspace permissions."""
+    root, out = Path(root), []
+    study_jobs_unavailable = False
     try:
-        from dozo.robot_learning.evaluation import study_registry, study_runs
-        studies = study_registry.registry()[0]
-        folder = study_runs.directory(root)
-        for path in folder.glob("study-run-*/job.json") if folder.is_dir() else []:
-            if not study_runs.RUN_ID.fullmatch(path.parent.name) or path.parent.is_symlink():
-                continue
-            try:
-                row = study_runs.status(path.parent)
-            except (OSError, ValueError, KeyError):
-                continue
+        from dozo.robot_learning.evaluation import study_runs
+        for folder, row in study_runs.run_records(root, include_linked_root=True):
             waiting = row["state"] == study_runs.WAITING  # Admitted and pinned; starts when its sweep or study has room.
             if row["state"] not in study_runs.ACTIVE and not waiting and not _recent(row.get("finished_at"), hours):
                 continue
-            entry = studies.get(row["study_id"], {})
-            phase = next((p["title"] for p in entry.get("phases", []) if p["id"] == row["phase"]), row["phase"])
-            progress = study_runs.read_progress(path.parent) if row["state"] == "running" else None
+            phase = study_runs.phase_title(row)
+            progress = study_runs.read_progress(folder) if row["state"] == "running" else None
             out.append({"id": row["id"], "source": "study", "kind": "Study", "title": f'{row.get("title") or row["study_id"]} · {phase}',
                         "workspace": row["workspace"], "owner": row.get("actor"), "state": "queued" if waiting else row["state"], "created_at": row["created_at"],
                         "started_at": row.get("started_at"), "finished_at": row.get("finished_at"), "progress": progress,
@@ -152,6 +148,11 @@ def jobs(root, config, *, numerical=None):
                         "href": f"?run={row['id']}#studies"})
     except ImportError:
         pass  # Studies are not installed in this release.
+    except OSError:
+        if not dashboard:
+            raise  # Placement and accounting need a complete occupancy scan.
+        out.clear()  # Discard any partial Study listing.
+        study_jobs_unavailable = True
     vla = root / "var/dozo/vla/runs"
     if vla.is_dir():
         from dozo.training import vla_runs
@@ -196,6 +197,42 @@ def jobs(root, config, *, numerical=None):
                         "requests": {"gpus": 1, "note": "exclusive GPU lease"}, "machine": LOCAL, "gpu_index": None, "href": "#runs"})
     except (OSError, ValueError, KeyError, ImportError):
         pass
+    return out, study_jobs_unavailable
+
+
+def jobs(root, config, *, numerical=None):
+    """Accounting and placement always need a new scan."""
+    rows, _ = _scan_jobs(root, config["recent_jobs_h"], numerical)
+    return _assign_jobs(root, rows)
+
+
+def dashboard_jobs(server, config):
+    """Share only an in-flight scan. Re-read grants and order a private copy per request."""
+    hours = config["recent_jobs_h"]
+    with _lock:
+        pending = getattr(server, "dashboard_scans", None)
+        if pending is None:
+            pending = server.dashboard_scans = {}
+        scan = pending.get(hours)
+        if scan is None:
+            scan = pending[hours] = Future()
+            owner = True
+        else:
+            owner = False
+    if owner:
+        try:
+            scan.set_result(_scan_jobs(server.launch_root, hours, dashboard=True))
+        except BaseException as error:
+            scan.set_exception(error)
+            raise
+        finally:
+            with _lock:
+                del pending[hours]
+    rows, study_jobs_unavailable = scan.result()
+    return _assign_jobs(server.launch_root, [row.copy() for row in rows]), study_jobs_unavailable
+
+
+def _assign_jobs(root, out):
     native = [(j, "run" if j["source"] == "simulation" else j["source"])
               for j in out if j["source"] in ("training", "vla", "simulation") and j.get("id")]
     if native:
@@ -294,7 +331,7 @@ def place(server, workspace, entry, choice):
     if choice == "auto":
         ready = sorted((r for r in rows if r["auto"]), key=lambda r: (r["active"] / r["max_jobs"], r["load"], -r["gpu_free_gb"]))
         if not ready:
-            raise ValueError("No registered machine can take this run now. Run it on the Simulation Computer or try later.")
+            raise ValueError(f"No registered machine can take this run now. Run it on {site()['labels']['research']} or try later.")
         chosen = ready[0]
     else:
         chosen = next((r for r in rows if r["id"] == choice), None)
@@ -305,7 +342,7 @@ def place(server, workspace, entry, choice):
     return {"machine": chosen["id"], "silence_s": registry(server).config["job_silence_s"]}
 
 
-def bundle(root, module):
+def bundle(root, module, expected_revision=None):
     """A deterministic archive of the code a study recipe runs: the dozo package, the recipe's package and configs.
 
     Only Python sources and JSON travel; names that look like credentials or local overrides are left out.
@@ -313,36 +350,41 @@ def bundle(root, module):
     """
     from dozo.robot_learning.evaluation import study_runs
     top = module.split(".")[0]
-    revision = study_runs.code_revision(module)
+    revision, manifest = execution_manifest(PACKAGE_ROOT, module)
+    if expected_revision and (revision or {}).get("revision") != expected_revision:
+        raise ValueError("The recipe sources changed after this run was admitted.")
+    if not any(name.split("/", 1)[0] == top for name in manifest):
+        raise ValueError(f"The recipe module {module} is not installed on the gateway.")
     key = (top, revision["revision"]) if revision and not revision["dirty"] else None
     cache = Path(root) / "var/dozo/compute/code"
     if key in _bundles and (cache / f"{_bundles[key]['sha256']}.tar.gz").is_file():
         return _bundles[key]
-    sources = [("dozo", PACKAGE_ROOT / "dozo"), ("configs", CONFIG_DIR)]
-    if top != "dozo":
-        search = [str(PACKAGE_ROOT), *filter(None, os.environ.get("PYTHONPATH", "").split(os.pathsep)), *sys.path]
-        spec = PathFinder.find_spec(top, search)
-        if spec is None or not spec.origin or spec.origin in ("built-in", "frozen"):
-            raise ValueError(f"The recipe module {module} is not installed on the gateway.")
-        origin = Path(spec.origin)
-        sources.append((top, origin.parent) if spec.submodule_search_locations else (origin.name, origin))
-    files = []
-    for name, path in sources:
-        if path.is_file():
-            files.append((name, path))
-            continue
-        for f in sorted(path.rglob("*")):
-            parts = f.relative_to(path).parts
-            if (f.suffix in (".py", ".json") and f.is_file() and not f.is_symlink() and not SECRET.search(f.name)
-                    and not any(x.startswith(".") or x in ("__pycache__", "node_modules") for x in parts)):
-                files.append((f"{name}/{f.relative_to(path).as_posix()}", f))
     buffer = io.BytesIO()
     with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as packed, tarfile.open(fileobj=packed, mode="w", format=tarfile.GNU_FORMAT) as tar:
-        for name, path in files:
+        for name, (path, digest) in sorted(manifest.items()):
+            # Single-file recipes are keyed by import name in the runtime manifest.
+            if "/" not in name:
+                name = path.name
+            elif (path.suffix not in (".py", ".json") or SECRET.search(path.name)
+                    or path.name == "workbench.overrides.json" or name.startswith("configs/robot_learning/extensions/")
+                    or any(part.startswith(".") for part in name.split("/"))):
+                continue
+            elif path.is_symlink():
+                # A deployed profile may name a curated example. Ship its bytes at the profile path.
+                path = path.resolve(strict=True)
+                if (not name.startswith("configs/") or not name.endswith(".json") or path.suffix != ".json"
+                        or not path.is_relative_to((CONFIG_DIR.parent / "examples").resolve())
+                        or SECRET.search(path.name) or path.name == "workbench.overrides.json"):
+                    continue
             data = path.read_bytes()
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError(f"The recipe sources changed during packaging: {name}.")
             info = tarfile.TarInfo(name)
             info.size, info.mode, info.mtime = len(data), 0o644, 0
             tar.addfile(info, io.BytesIO(data))
+    # Recheck admission before publishing the archive to the cache.
+    if expected_revision and (study_runs.code_revision(module) or {}).get("revision") != expected_revision:
+        raise ValueError("The recipe sources changed after this run was admitted.")
     data = buffer.getvalue()
     result = {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
     cache.mkdir(parents=True, exist_ok=True)
@@ -373,22 +415,35 @@ def redact(rows, actor):
     return projected
 
 
-def attach_processes(machine_rows, job_rows, admin=False):
-    """Project each process into this response without modifying shared telemetry."""
+def process_jobs(machine_rows, job_rows):
+    """The running job each process on this host belongs to, keyed by its process ID."""
     ids = [j["id"] for j in job_rows if j["state"] in ("running", "starting") and j.get("id")]
+    owners = {}
+    for machine in machine_rows:
+        if machine["id"] != LOCAL or not ids or not machine["sample"]:
+            continue
+        for process in machine["sample"]["processes"]:
+            try:
+                cmd = Path(f"/proc/{process['pid']}/cmdline").read_bytes().decode(errors="replace")
+            except OSError:
+                continue
+            job = next((i for i in ids if i in cmd), None)
+            if job:
+                owners[str(process["pid"])] = job
+    return owners
+
+
+def attach_processes(machine_rows, job_rows, admin=False, owners=None):
+    """Project each process into this response without modifying shared telemetry.
+    Without job rows, a process is unattributed and a non-administrator sees no label: the jobs read attributes it."""
+    owners = process_jobs(machine_rows, job_rows) if owners is None else owners
     for machine in machine_rows:
         sample = machine["sample"]
         if not sample:
             continue
         processes = []
         for process in sample["processes"]:
-            job = None
-            if machine["id"] == LOCAL and ids:
-                try:
-                    cmd = Path(f"/proc/{process['pid']}/cmdline").read_bytes().decode(errors="replace")
-                    job = next((i for i in ids if i in cmd), None)
-                except OSError:
-                    pass
+            job = owners.get(str(process["pid"])) if machine["id"] == LOCAL else None
             p = {**process, "job": job}
             if not admin and job is None:
                 p.update(label=None, name=None)
@@ -409,7 +464,7 @@ def usage_report(reg, days, workspace=None, now=None):
     today = date.fromtimestamp(now)
     dates = [today - timedelta(days=days - 1 - i) for i in range(days)]
     bounds = [time.mktime(d.timetuple()) for d in dates] + [now]
-    names = {LOCAL: "Simulation Computer", **{m["id"]: m["name"] for m in reg.machines()}}
+    names = {LOCAL: site()["labels"]["research"], **{m["id"]: m["name"] for m in reg.machines()}}
     cells, sampled, busy, idle = {}, 0.0, 0.0, 0.0
     legacy = 0
     for r in reg.usage(bounds[0], workspace, until=now):
@@ -470,11 +525,26 @@ def serve(h, path, actor):
             raise PermissionError("Sign in again.")
         admin = bool(current.get("admin"))
         if path == "/api/compute/state" and h.command in ("GET", "HEAD"):
-            rows, config = machines(reg, admin), reg.config
-            job_rows = redact(jobs(h.server.launch_root, config), current)
-            attach_processes(rows, job_rows, admin)
+            # The Machines and Jobs panels read their own part, so neither waits on the other.
+            part = parse_qs(urlsplit(h.path).query).get("part", [""])[0]
+            if part not in ("", "machines", "jobs"):
+                raise ValueError("Read part=machines, part=jobs or the whole state.")
+            config = reg.config
+            rows = ([{"id": LOCAL, "sample": reg.latest(LOCAL)}] if part == "jobs" else
+                    machines(reg, admin, config, workspace=current.get("workspace")))
+            body = {"can_manage": admin, "now": time.time()}
+            if part != "machines":
+                jobs_found, body["study_jobs_unavailable"] = dashboard_jobs(h.server, config)
+                job_rows = redact(jobs_found, current)
+                owners = process_jobs(rows, job_rows)
+                body["jobs"] = job_rows
+                if part == "jobs":
+                    local = rows[0]["sample"]
+                    return h.json_reply(200, {**body, "processes": owners,
+                                              "process_sample_time": local["time"] if local else None})
+            attach_processes(rows, [] if part else job_rows, admin, {} if part else owners)
             authority, moment = gateway_ca(h.server.launch_root), time.localtime()
-            return h.json_reply(200, {"machines": rows, "jobs": job_rows, "can_manage": admin, "now": time.time(), "hold": reg.hold(),
+            return h.json_reply(200, {**body, "machines": rows, "hold": reg.hold(),
                                       "clock": {"weekday": moment.tm_wday, "hour": moment.tm_hour, "minute": moment.tm_min},
                                       "ca_fingerprint": authority["fingerprint"] if authority else None,
                                       "config": {**{k: config[k] for k in ("heartbeat_s", "offline_after_s", "join_code_ttl_s", "kinds", "accepts",
@@ -514,7 +584,8 @@ def serve(h, path, actor):
             return h.json_reply(200, {"config": {k: saved[k] for k in ("night_window", "scheduled", "revision")}})
         match = HISTORY.fullmatch(path)
         if match and h.command in ("GET", "HEAD"):
-            return h.json_reply(200, {"machine": match.group(1), "points": reg.series(match.group(1))})
+            recent = parse_qs(urlsplit(h.path).query).get("window") == ["recent"]
+            return h.json_reply(200, {"machine": match.group(1), "points": reg.series(match.group(1), recent)})
         if path == "/api/compute/machines" and h.command == "POST":
             if h.headers.get("X-Workcell-Action") != ACTION:
                 return h.json_reply(403, {"error": "Use the Compute page to change machines."})
@@ -528,7 +599,7 @@ def serve(h, path, actor):
                 result = reg.create_join(current["user"], body.get("name"), body.get("kind"), body.get("rules", {}))
             elif action in ("update", "pause"):
                 if body.get("id") == LOCAL:
-                    raise ValueError("The Simulation Computer is managed by its deployment.")
+                    raise ValueError(f"{site()['labels']['research']} is managed by its deployment.")
                 if action == "update" and set(body) - {"action", "id", "revision", "name", "rules"}:
                     raise ValueError("Unexpected fields.")
                 if action == "pause" and (set(body) != {"action", "id", "revision", "paused"} or type(body["paused"]) is not bool):
@@ -665,11 +736,8 @@ def _serve_job(h, reg, path):
                 sha = spec.pop("pinned_bundle")
                 expected = spec.pop("admitted_code") or {}
                 if not sha:
-                    candidate = bundle(root, spec["module"])
-                    if expected.get("source") in ("checkout-runtime", "installed-runtime"):
-                        observed = study_runs.code_revision(spec["module"]) or {}
-                        if observed.get("revision") != expected["revision"]:
-                            raise ValueError("The recipe sources changed after this run was admitted.")
+                    revision = expected["revision"] if expected.get("source") in ("checkout-runtime", "installed-runtime") else None
+                    candidate = bundle(root, spec["module"], revision)
                     sha = study_runs.remote_code(root, machine, run, candidate["sha256"])
                 path = Path(root) / "var/dozo/compute/code" / f"{sha}.tar.gz"
                 spec["code"] = {"sha256": sha, "size": path.stat().st_size}
@@ -682,10 +750,11 @@ def _serve_job(h, reg, path):
                 raise ValueError("Send progress and log output.")
             return h.json_reply(200, study_runs.remote_report(root, machine, run, body.get("progress"), body.get("log"), body.get("log_offset"), body.get("log_b64")))
         problem = body.get("problem")
-        if set(body) - {"exit_code", "stopped", "problem", "artifacts", "runtime"} or body.get("stopped") not in (None, "cancelled", "timeout") \
+        if set(body) - {"exit_code", "stopped", "problem", "artifacts", "runtime", "log_bytes"} or body.get("stopped") not in (None, "cancelled", "timeout") \
                 or problem is not None and (not isinstance(problem, str) or len(problem) > 300):
             raise ValueError("Send the exit code, stopped when the gateway asked the run to stop, and a short problem when the agent failed.")
-        job = study_runs.remote_finish(root, machine, run, body.get("exit_code"), body.get("stopped"), problem or None, body.get("artifacts"), body.get("runtime"))
+        job = study_runs.remote_finish(root, machine, run, body.get("exit_code"), body.get("stopped"), problem or None,
+                                       body.get("artifacts"), body.get("runtime"), body.get("log_bytes"))
         return h.json_reply(200, {"state": job["state"], "reason": job["reason"], "message": job.get("message"),
                                   "delivery_receipt": job["remote"].get("delivery_receipt")})
     except (KeyError, FileNotFoundError):

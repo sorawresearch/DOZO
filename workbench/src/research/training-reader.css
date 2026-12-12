@@ -9,19 +9,6 @@
 .tr-header {
   gap: 12px 28px;
 }
-.tr-tabs {
-  align-self: stretch;
-  border-bottom: 0;
-  margin: -8px 0;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.tr-tabs > a {
-  height: auto;
-  min-height: 40px;
-  white-space: nowrap;
-}
 .tr-counters {
   margin: 0;
   display: flex;
@@ -65,28 +52,9 @@
   max-width: 100%;
 }
 .tr-picker .dozo-select {
-  appearance: none;
-  -webkit-appearance: none;
-  min-width: 0;
+  /* Wide enough for a recipe name and the run suffix that tells two runs of one recipe apart. */
+  min-width: min(100%, 300px);
   max-width: 100%;
-  height: 30px;
-  padding: 0 6px;
-  margin-left: -6px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-inner);
-  background: transparent;
-  color: var(--text);
-  font: 500 15px var(--mono);
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-.tr-picker .dozo-select:hover {
-  border-color: var(--stroke);
-}
-.tr-picker .dozo-select:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-dim);
 }
 .view-metrics .tr-header,
 .view-runs .tr-header {
@@ -101,7 +69,7 @@
   height: var(--control-md);
   padding: 0 4px 0 12px;
   border: 1px solid var(--stroke);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-raised);
   display: inline-flex;
   align-items: center;
@@ -110,8 +78,7 @@
   max-width: 100%;
 }
 .tr-picker-box .dozo-select {
-  font-size: 13px;
-  height: 26px;
+  height: var(--control-sm);
   max-width: 240px;
 }
 @media (max-width: 1500px) {
@@ -202,7 +169,7 @@
   margin-right: -6px;
 }
 .tr-step {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 500;
   padding-left: 12px;
   white-space: nowrap;
@@ -297,7 +264,7 @@
 }
 .tr-about h3 {
   margin: 0 0 6px;
-  font-size: 15px;
+  font-size: 16px;
   line-height: 22px;
   font-weight: 600;
 }
@@ -328,13 +295,11 @@
     gap: 8px 16px;
   }
   .tr-header h1 {
-    font-size: 17px;
+    font-size: 16px;
   }
-  .tr-tabs {
-    order: 3;
-    flex: 1 0 100%;
-    margin: 0 -16px -8px;
-    padding: 0 8px;
+  .tr-header > .tr-manage {
+    margin-left: auto;
+    min-height: 40px;
   }
   .tr-header > .spacer {
     display: none;

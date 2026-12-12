@@ -15,7 +15,7 @@ import { readSnapshot, watchMonitorReads } from "../responseCache";
 import { useToast, type ToastMessage } from "./index";
 import { usePreferences } from "./preferences";
 import { unavailableRead } from "../access/api";
-import { clearSummary, listNotifications, publish, quiet, refreshEvent, resourceHref, urgent, type Notification, type Preferences } from "../notifications/api";
+import { clearSummary, notificationScope, listNotifications, publish, quiet, refreshEvent, resourceHref, urgent, type Notification, type Preferences } from "../notifications/api";
 
 type RunState = { label: string; state: string; checkpoint: boolean; kind: string };
 type Index = { runs: { id: string; kind: string; label: string; state: string; has_checkpoint: boolean; suite: string | null }[] };
@@ -36,7 +36,9 @@ export function RunNotices() {
   const push = useRef(toast);
   push.current = toast;
   const mayObserve = useWorkcellAccess();
-  const {workspace,status,user} = useAuth();
+  const auth = useAuth();
+  const {workspace,status,user} = auth;
+  const scope = notificationScope(auth);
   const { checkpoints, tasks } = notices;
   const watchDevices = mayObserve && notices.devices;
   // The account's notifications are read whenever someone is signed in; run details only for the local notices.
@@ -90,8 +92,8 @@ export function RunNotices() {
         if (listing) {
           preferences = listing.preferences;
           if (latest !== null) announce(listing.items.filter((n) => n.id > latest! && !n.read));
-          latest = Math.max(latest ?? 0, listing.latest);
-          publish({ unread: listing.unread, counts: listing.counts, latest, preferences, revision: listing.revision });
+          latest = Math.max(latest ?? 0, listing.next_after ?? listing.latest);
+          publish({ unread: listing.unread, counts: listing.counts, latest: listing.latest, preferences, revision: listing.revision });
         }
         if (!index && !jobs) return;
         const now = new Map<string, RunState>();
@@ -155,7 +157,7 @@ export function RunNotices() {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [checkpoints, tasks, workspace, status, feed, user]);
+  }, [checkpoints, tasks, workspace, status, feed, user, scope]);
 
   return watchDevices ? <DeviceNotices /> : null;
 }

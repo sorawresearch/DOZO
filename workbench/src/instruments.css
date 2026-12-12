@@ -98,7 +98,7 @@
   place-items: center;
   overflow: hidden;
   border: 1px solid var(--rule);
-  border-radius: 10px;
+  border-radius: 8px;
   background: repeating-linear-gradient(
     135deg,
     var(--surface-raised) 0 10px,
@@ -238,7 +238,7 @@
   width: 44px;
   aspect-ratio: 1;
   border: 1px solid var(--rule);
-  border-radius: 6px;
+  border-radius: 4px;
   background:
     linear-gradient(90deg, transparent calc(50% - 0.5px), var(--stroke) 50%, transparent calc(50% + 0.5px)),
     linear-gradient(transparent calc(50% - 0.5px), var(--stroke) 50%, transparent calc(50% + 0.5px)),
@@ -472,7 +472,7 @@
   align-items: center;
   gap: 6px;
   padding: 1px 4px;
-  border-radius: 6px;
+  border-radius: 4px;
   white-space: nowrap;
 }
 .chart-readouts > div:is(:hover, :focus-within) {
@@ -669,12 +669,12 @@
 .chart-history-button:hover, .chart-history-button:focus-visible { color:var(--text); }
 .history-window { display:flex; align-items:end; gap:7px; flex-wrap:wrap; }
 .history-window label { display:grid; gap:5px; font-size:12px; color:var(--faint); }
-.history-window input { color:var(--text); background:var(--surface); border:1px solid var(--stroke); border-radius:6px; padding:5px; }
+.history-window input { color:var(--text); background:var(--surface); border:1px solid var(--stroke); border-radius:8px; padding:5px; }
 .dialog .history-window ~ .chart { min-height:220px; }
 .dialog .history-window ~ .chart .plot { min-height:150px; }
 .rtx-telemetry .card-head { flex-wrap:wrap; }
 .rtx-telemetry .card-head [role=combobox] { width:auto; }
-.health-list .device-last-seen { display:block; font-weight:400; color:var(--faint); font-size:10px; }
+.health-list .device-last-seen { display:block; font-weight:400; color:var(--faint); font-size:11px; }
 
 .chart-tail {
   position: absolute;
@@ -702,10 +702,6 @@
 
 .panel-title .chart-host-switch {
   width: auto;
-  min-height: 24px;
-  height: 24px;
-  padding: 0 4px;
-  gap: 4px;
-  font-size: 11px;
+  height: var(--control-sm);
 }
 .chart-host-switch + strong .chart-path > span { display: none; }

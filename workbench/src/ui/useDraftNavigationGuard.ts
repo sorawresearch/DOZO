@@ -2,14 +2,14 @@ import { useEffect } from "react";
 
 /** Keep a dirty editor mounted until the operator accepts the change of context. */
 export function useDraftNavigationGuard(
-  dirty: boolean, message: string, staysInEditor: (next: URL, current: URL) => boolean,
+  dirty: boolean, message: string, staysInEditor?: (next: URL, current: URL) => boolean,
 ) {
   useEffect(() => {
     if (!dirty) return;
     const original = new URL(location.href);
     const originalState = history.state;
     const confirmDiscard = () => window.confirm(message);
-    const leaves = (next: URL) => next.href !== original.href && !staysInEditor(next, original);
+    const leaves = (next: URL) => next.href !== original.href && !staysInEditor?.(next, original);
     const navigation = (window as Window & {navigation?: EventTarget & {currentEntry?: {index: number}}}).navigation;
     const originalIndex = navigation?.currentEntry?.index;
     let approved = "";

@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_workcell_entry as fixtures
@@ -56,6 +57,13 @@ class NotificationApiTest(unittest.TestCase):
         self.assertEqual(self.get("admin", "?filter=compute")[1]["items"][0]["workspace_name"], "Platform")
         self.assertEqual(self.get("viewer", "?filter=machines")[0], 400)
         self.assertEqual(self.get("viewer", "?after=x")[0], 400)
+        self.assertEqual(self.get("viewer", "?cursor=nan:1")[0], 400)
+        self.assertEqual(self.get("viewer", "?cursor=1:1&after=0")[0], 400)
+        first = self.get("admin", "?limit=2")[1]
+        self.store.add("new", "machine", "accent", "New", "", None, "#", {})
+        second = self.get("admin", "?cursor=" + first["next_cursor"])[1]
+        self.assertEqual([item["id"] for item in first["items"] + second["items"]], [machine, other, lab])
+        self.assertIsNone(second["next_cursor"])
         self.assertEqual(self.call(self.research, "/api/notifications")[0], 401)
         # Read state needs the action header, ignores events of other workspaces and is kept per account.
         self.assertEqual(self.post("viewer", "/read", {"ids": [lab]}, headers={})[0], 403)
@@ -63,7 +71,7 @@ class NotificationApiTest(unittest.TestCase):
         self.assertEqual((status, marked["marked"], marked["unread"]["all"]), (200, 1, 0))
         self.assertEqual(self.get("editor")[1]["unread"]["all"], 1)
         self.assertEqual(self.post("outsider", "/read", {"filter": "all"})[1]["marked"], 1)
-        self.assertEqual(self.get("admin")[1]["unread"]["all"], 3)
+        self.assertEqual(self.get("admin")[1]["unread"]["all"], 4)
         self.assertEqual(self.post("admin", "/read", {"ids": [1], "filter": "all"})[0], 400)
         # Losing the grant hides the workspace's events at once.
         self.research.accounts.manage("admin", {"action": "grant_workspace", "id": "lab", "subject_type": "user", "subject": "editor", "role": None})
@@ -91,6 +99,34 @@ class NotificationApiTest(unittest.TestCase):
         if workspace:
             ResourceCatalog(self.root).record("vla", identity, workspace, "editor")
 
+    def test_watcher_recovers_store_and_announces_each_attempt_once(self):
+        state = {"started": time.time(), "machines": {}}
+        with patch.object(notification_api, "_store", side_effect=OSError("private detail")), \
+                self.assertLogs(notification_api.__name__, level="WARNING") as logs:
+            notification_api.watch(self.research, state)
+        self.assertNotIn("private detail", str(logs.output))
+        now = time.time()
+        ResourceCatalog(self.root).record("training", "train-a", "lab", "editor")
+        events = [dict(id="train-a", state="failed", detail="Failed", at=now, recipe="model",
+                       attempt=attempt, epochs=3) for attempt in (1, 2)]
+        with patch("dozo.training.queue.TrainingQueue.terminal_events", return_value=events):
+            for _ in range(2):
+                notification_api.watch(self.research, state, now)
+        self.assertEqual(self.get("viewer")[1]["counts"]["all"], 2)
+        self.assertEqual(self.get("outsider")[1]["counts"]["all"], 0)
+
+    def test_upgrade_does_not_repeat_a_previously_announced_retry(self):
+        now = time.time()
+        for state in ("failed", "completed"):
+            identity = "train-" + state
+            self.store.add(f"training:{identity}:{state}", "failed" if state == "failed" else "finished",
+                           "neutral", "Job", "", "lab", "#", {"type": "training", "id": identity}, at=now)
+            ResourceCatalog(self.root).record("training", identity, "lab", "editor")
+            event = dict(id=identity, state=state, detail="", at=now, recipe="model", attempt=2, epochs=3)
+            with patch("dozo.training.queue.TrainingQueue.terminal_events", return_value=[event]):
+                notification_api.watch(self.research, {"started": now, "machines": {}}, now)
+        self.assertEqual(self.get("viewer")[1]["counts"]["all"], 2)
+
     def test_watcher_announces_training_once_in_its_workspace(self):
         now = time.time()
         self.vla_run("vla-" + "1" * 32, "completed", "lab", now)
@@ -117,6 +153,11 @@ class NotificationApiTest(unittest.TestCase):
         notification_api.watch(self.research, state, now)  # The first reading is the baseline.
         self.assertEqual(self.get("admin")[1]["items"], [])
         reg.live[joined["machine"]]["time"] = now - reg.config["offline_after_s"] - 5
+        with patch.object(self.research.notification_store, "add", side_effect=OSError("private detail")), \
+                self.assertLogs(notification_api.__name__, level="WARNING") as logs:
+            notification_api.watch(self.research, state, now)
+        self.assertNotIn("private detail", str(logs.output))
+        self.assertIn("machines (OSError)", str(logs.output))
         for _ in range(2):
             notification_api.watch(self.research, state, now)
         items = self.get("admin")[1]["items"]

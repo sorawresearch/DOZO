@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePoll } from "../data";
-import { Banner, EmptyState, Icon, Skeleton, useToast } from "../ui";
+import { Banner, EmptyState, Icon, PanelPending, useToast } from "../ui";
 import { Select } from "../ui/Select";
 import { useComputeAllocation } from "./ComputeAllocation";
+import { RegisterDataset } from "./FoundationRegister";
+import { handbookHref } from "../handbookLinks";
 import { useResearchSettings } from "./ResearchSettings";
 import { submitVlaRun } from "./VlaLaunch";
 import { stageLabels, type FoundationModel, type FoundationPreflight, type FoundationStage, type FoundationRecipe as Recipe, type TrainingParameters, type VlaIndex } from "./vlaApi";
@@ -48,7 +50,7 @@ function JobParameters({ recipe, registered, changes, onChange }: {
             {choices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
           </Select> : <input id={"parameter-" + name} type="number"
             step={Number.isInteger(recipe.sample_settings?.[name]) ? 1 : "any"}
-            placeholder={String(recipe.sample_settings?.[name] ?? "")} value={value}
+            className="input" placeholder={String(recipe.sample_settings?.[name] ?? "")} value={value}
             onChange={event => update(name, event.target.value)} />}
           <span className="label">{recipe.settings_help?.[name]}</span>
         </div>;
@@ -90,11 +92,28 @@ function FoundationRecipe({ model, stage, index, onSaved }: {
   };
   const compute = useComputeAllocation(index.execution, bounds.max !== 1, true, bounds);
   const datasets = check.data?.datasets ?? catalogCheck.data?.datasets ?? [];
+  // With one registered dataset there is nothing to choose, so the form opens with it selected once.
+  const preselected = useRef(false);
+  const only = datasets.length === 1 ? datasets[0].id : "";
+  useEffect(() => {
+    if (preselected.current || !only) return;
+    preselected.current = true;
+    setDataset(current => current || only);
+  }, [only]);
   const allocationReady = !!index.execution && compute.valid;
   const preflightDelayed = check.delayed || catalogCheck.delayed;
-  const inputReady = !preflightDelayed && !!check.data?.ready && allocationReady;
+  const current = check.readRevision === refresh && catalogCheck.readRevision === refresh &&
+    !preflightDelayed && !check.error && !catalogCheck.error;
+  const rechecked = refresh && current && catalogCheck.lastRead && check.lastRead
+    ? new Date(Math.max(catalogCheck.lastRead, check.lastRead)) : null;
+  const inputReady = current && !!check.data?.ready && allocationReady;
   const canSubmit = !!(!catalogCheck.error && index.operator && index.execution && datasets.some(item => item.id === dataset)
     && inputReady && !check.error && !busy);
+  const noGpu = !!index.execution && !index.execution.devices.length;
+  // The first thing that keeps Start disabled, in the order an operator would fix it.
+  const blocker = busy || canSubmit ? "" : !index.operator ? "" : noGpu ? "No CUDA GPU on the Simulation Computer."
+    : !datasets.some(item => item.id === dataset) ? "Choose a registered dataset."
+    : check.data && !check.data.ready ? check.data.message : !allocationReady ? "Review the selected GPU allocation." : "";
   const start = async () => {
     if (!canSubmit) return;
     setBusy(true);
@@ -120,6 +139,9 @@ function FoundationRecipe({ model, stage, index, onSaved }: {
           <h2 className="h2">{model.label}</h2>
           <p className="tl-text">{recipe.description}</p>
         </header>
+        {/* Say so before the form: without a CUDA GPU nothing on this page can start a run. */}
+        {noGpu && <Banner tone="warn">The Simulation Computer reports no CUDA GPU,
+          so foundation training cannot run on this installation. You can still register datasets and review their settings.</Banner>}
         <dl className="tl-kv foundation-facts">
           <div><dt>Training data</dt><dd>{recipe.inputs}</dd></div>
           {recipe.required_dataset_count && <div><dt>Published mixture</dt><dd>{recipe.required_dataset_count.toLocaleString()} dataset repositories</dd></div>}
@@ -134,9 +156,19 @@ function FoundationRecipe({ model, stage, index, onSaved }: {
             <option value="">{datasets.length ? "Choose a dataset" : "No registered datasets"}</option>
             {datasets.map(item => <option value={item.id} key={item.id}>{item.label}</option>)}
           </Select>
+          {catalogCheck.data && !datasets.length && <p className="tl-text" role="note">
+            No dataset is registered for {model.label} {stageLabels[stage].toLowerCase()} in this workspace yet.{" "}
+            {index.operator ? <>Register a Hugging Face dataset import with Register a dataset, or download one first under{" "}
+              <a href={location.pathname + "?tab=hub&import=dataset#integrations"}>Integrations → Hub imports</a>.</> : "An editor of this workspace registers datasets."}{" "}
+            Datasets built from runs on the Datasets page train in-app policies, not foundation models.
+          </p>}
+          {index.operator && <RegisterDataset model={model} stage={stage} revision={settings.revision} taken={datasets.map(item => item.id)}
+            onRegistered={id => { setRefresh(v => v + 1); setFailure(""); setParameters({}); setDataset(id); }} />}
         </div>
         {dataset && !!recipe.job_parameters?.length && <JobParameters recipe={recipe}
           registered={check.data?.registered_parameters ?? {}} changes={parameters} onChange={setParameters} />}
+        {!dataset && !!recipe.job_parameters?.length && <p className="label">Training parameters appear once you choose a dataset,
+          because each registered dataset carries its own settings.</p>}
         {compute.controls}
         <details className="foundation-sources">
           <summary>Official code and weights</summary>
@@ -158,12 +190,14 @@ function FoundationRecipe({ model, stage, index, onSaved }: {
             <Icon name="retry" size={14} /> Recheck
           </button>
         </header>
+        {rechecked && <span className="label" role="status">Rechecked at {rechecked.toISOString().slice(11, 19)} UTC.</span>}
         {preflightDelayed ? <Banner tone="warn">Showing the last recipe checks. Recheck compute availability before submitting.</Banner> :
           (check.error || catalogCheck.error) && <Banner tone="danger">{check.error || catalogCheck.error}</Banner>}
         {!check.data ? !check.error && <span role="status">Checking this training recipe…</span> : <>
             <span className={inputReady ? "tl-ready t-success" : "tl-ready t-warn"}>
               <Icon name={inputReady ? "ok" : "warn"} size={16} />
-              {preflightDelayed ? "Current availability is unconfirmed." : check.data.ready && !allocationReady ? "Review the selected GPU allocation." : check.data.message}
+              {preflightDelayed ? "Current availability is unconfirmed." : noGpu ? "The Simulation Computer reports no CUDA GPU."
+                : check.data.ready && !allocationReady ? "Review the selected GPU allocation." : check.data.message}
             </span>
             <ul className="foundation-checks">
               {check.data.checks.map(item => <li key={item.name}>
@@ -171,10 +205,15 @@ function FoundationRecipe({ model, stage, index, onSaved }: {
                 <span><strong>{item.name}</strong><span className="label">{item.message}</span></span>
               </li>)}
             </ul>
+            {check.data.checks.some(item => !item.ready) && <p className="label">
+              An administrator installs the trainer source, runtime and weights on the Simulation Computer. An editor registers the
+              dataset on this page. <a href={handbookHref("foundation", "en", "prepare-the-research-host")}>What each check needs</a>
+            </p>}
           </>}
         {failure && <Banner tone="danger">{failure}</Banner>}
         {!index.operator && <span className="label">Workspace editor access is required to submit training.</span>}
-        <button className="btn primary" type="button" disabled={!canSubmit} onClick={start}>
+        {blocker && <span className="label" id="foundation-blocker">{blocker}</span>}
+        <button className="btn primary" type="button" disabled={!canSubmit} onClick={start} aria-describedby={blocker ? "foundation-blocker" : undefined}>
           <Icon name={busy ? "running" : "play"} size={15} /> {busy ? "Submitting…" : "Start " + stageLabels[stage].toLowerCase()}
         </button>
       </aside>
@@ -186,8 +225,16 @@ export function FoundationTraining({ index, error, stage, selected, onChoose, on
   index: VlaIndex | null; error: string; stage: FoundationStage; selected: string;
   onChoose: (stage: FoundationStage, model: string) => void; onSaved: (id: string) => void;
 }) {
-  if (!index && error) return <Banner tone="danger">{error}</Banner>;
-  if (!index) return <div className="card tl-step" role="status">Loading model catalog<Skeleton height={54} /></div>;
+  // The stage switch needs no catalog: it is on screen while the models load.
+  if (!index) return <div className="foundation-workspace">
+    <div className="foundation-toolbar">
+      <div className="seg" role="group" aria-label="Training stage">
+        {(Object.keys(stageLabels) as FoundationStage[]).map(key => <button key={key} type="button" aria-pressed={stage === key}
+          className={stage === key ? "on" : ""} onClick={() => onChoose(key, "")}>{stageLabels[key]}</button>)}
+      </div>
+    </div>
+    <section className="card tl-step"><PanelPending label="Loading model catalog…" error={error} /></section>
+  </div>;
   const models = index.foundation_models ?? [];
   const available = models.filter(model => model.stages[stage]);
   const current = selected ? available.find(model => model.id === selected) : available[0];

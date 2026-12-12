@@ -11,7 +11,7 @@ export const libraryPath = "/api/hardware/library";
 export type CheckCounts = { pass: number; review: number; fail: number };
 export type PackageSummary = {
   id: string; entry: string | null; format: string | null; formats: string[];
-  bytes: number; files: number; checks: CheckCounts; missing?: false;
+  bytes: number; files: number; checks: CheckCounts; missing?: false; picture?: string | null;
 };
 export type Provenance = { kind: "github" | "huggingface"; repository: string; commit: string; group?: string; path?: string };
 export type Entry = {
@@ -27,8 +27,13 @@ export type Source = {
 export type Suggested = { kind: "github" | "huggingface"; repository: string; label: string; formats: string[] };
 export type Library = {
   can_edit: boolean; categories: string[]; kinds: Record<string, string[]>; entries: Entry[]; devices: Device[];
-  sources: Source[]; suggested_sources: Suggested[]; upload_bytes: number;
+  sources: Source[]; suggested_sources: Suggested[]; upload_bytes: number; counts: Counts;
 };
+export type Counts = { entries: number; devices: number; sources: number };
+/** What the My devices tab reads: the devices and each model's name, without reading any package. */
+export type DevicesPart = Pick<Library, "can_edit" | "devices" | "counts"> & { models: { id: string; name: string }[] };
+/** What the Sources tab reads: the linked sources and how many models were uploaded instead. */
+export type SourcesPart = Pick<Library, "can_edit" | "sources" | "suggested_sources" | "counts"> & { uploads: number };
 export type Check = { id: string; label: string; status: "pass" | "review" | "fail"; detail: string };
 export type Joint = { unit?: "rad" | "m"; name: string; type: string; parent?: string; child?: string; lower?: number | null; upper?: number | null; effort?: number | null; velocity?: number | null };
 export type Manifest = {
@@ -38,12 +43,20 @@ export type Manifest = {
   simulation?: { entry: string; format: "URDF" | "MJCF" | "USD" } | null;
   robot: { textures?: Record<string,string>; name: string; links: number; joints: Joint[]; mass_kg?: number; meshes?: Record<string, string> } | null;
 };
+/** A model in a linked library's public gallery, with the category, type and maker the site profile assigns. */
+export type CatalogEntry = {
+  folder: string; name: string; section: string; dofs: number | null; license: string | null; preview: string | null;
+  category: string | null; kind: string | null; maker: string | null;
+};
 export type TreeEntry = { name: string; path: string; size: number; type: "file" | "folder"; files?: number };
 
 const headers = { "Content-Type": "application/json", "X-Workcell-Action": "hardware-library" };
 
-export function useLibrary() {
-  return usePoll<Library>(libraryPath, site.ui.catalog_poll_ms);
+export function useLibrary(revision = 0, enabled = true) {
+  return usePoll<Library>(enabled ? libraryPath : null, site.ui.catalog_poll_ms, revision);
+}
+export function useLibraryPart<T extends DevicesPart | SourcesPart>(part: "devices" | "sources" | null, revision = 0) {
+  return usePoll<T>(part && libraryPath + "?part=" + part, site.ui.catalog_poll_ms, revision);
 }
 
 export function post<T = Library & { package?: Manifest }>(body: Record<string, unknown>) {
@@ -61,6 +74,8 @@ export function uploadArchive(file: File) {
 
 export const manifestPath = (id: string) => `${libraryPath}/packages/${id}`;
 export const fileUrl = (id: string, path: string) => `${manifestPath(id)}/files/${path.split("/").map(encodeURIComponent).join("/")}`;
+export const catalogPath = (source: string) => `${libraryPath}/sources/${source}/catalog`;
+export const sourceImageUrl = (source: string, path: string) => `${libraryPath}/sources/${source}/image?path=${encodeURIComponent(path)}`;
 export const treePath = (source: string, path: string) => `${libraryPath}/sources/${source}${path ? "?path=" + encodeURIComponent(path) : ""}`;
 
 export function bytes(n: number) {

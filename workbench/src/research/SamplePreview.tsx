@@ -1,7 +1,6 @@
 import { Select } from "../ui/Select";
-import { useResearchSettings } from "./ResearchSettings";
+import { useLoadedResearchSettings } from "./ResearchSettings";
 import { useState } from "react";
-import type uPlot from "uplot";
 import { Icon } from "../ui";
 import { usePoll } from "../data";
 import {
@@ -71,7 +70,7 @@ function ChannelTable({
   );
 }
 export function SamplePreview({ detail }: { detail: DatasetDetail }) {
-  const config = useResearchSettings();
+  const config = useLoadedResearchSettings();
   const pageSize = config.dataset.preview_page_size;
   const [runId, selectRun] = useState(detail.sources[0]?.run_id || "");
   const [offset, setOffset] = useState(0),
@@ -107,23 +106,22 @@ export function SamplePreview({ detail }: { detail: DatasetDetail }) {
     setOffset(next);
     inspect(null);
   }
-  const plot: uPlot.AlignedData = [[], []];
-  if (rows?.length) {
-    const last = rows[rows.length - 1];
-    // A transition stores x(t), u(t) and x(t+dt). Include the final measured state;
-    // its command is unknown until the following transition.
-    plot[0] = [...rows.map((s) => s.t_s), last.t_s + last.dt_s];
-    plot[1] = [...rows.map((s) => s.state[signal]), last.next_state[signal]];
-    if (hasAction)
-      plot.push([...rows.map((s) => s.action?.[signal] ?? null), null]);
-  }
+  // Include the final measured state. There is no command for the next transition.
+  const plot = (hasAction ? controls : measurements).map((label, i) => {
+    const points = (rows ?? []).map(s => ({
+      x: s.t_s, shown: i === 0 ? s.state[signal] : s.action?.[signal] ?? null,
+    }));
+    const last = rows?.[rows.length - 1];
+    if (last) points.push({ x: last.t_s + last.dt_s, shown: i === 0 ? last.next_state[signal] : null });
+    return { label, points };
+  });
   return (
     <section className="r-preview" aria-label="Trajectory explorer">
       <h2 className="h2">Trajectory explorer</h2>
       <div className="r-previewcontrols">
         <label className="r-field">
           Source run
-          <Select
+          <Select className="input"
             value={runId}
             onValueChange={(value) => {
               selectRun(value);
@@ -139,7 +137,7 @@ export function SamplePreview({ detail }: { detail: DatasetDetail }) {
         </label>
         <label className="r-field">
           Signal
-          <Select
+          <Select className="input"
             value={signal}
             onValueChange={(value) => setSignal(Number(value))}
           >
@@ -207,9 +205,7 @@ export function SamplePreview({ detail }: { detail: DatasetDetail }) {
             key={hasAction ? "control" : "state"}
             description={"Page trajectory of " + detail.features[signal]}
             xLabel="Simulated time (s)"
-            series={hasAction ? controls : measurements}
-            defaultIndex={rows.length - 1}
-            data={plot}
+            series={plot}
           />
           <details className="r-disclosure" open={showValues} onToggle={e => setShowValues(e.currentTarget.open)}><summary>Transition values</summary>
           <div className="r-tablewrap">

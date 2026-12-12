@@ -8,13 +8,12 @@ import { recordHref } from "../research/api";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { fmt, loadSetting, saveSetting, simulationUrl, usePoll } from "../data";
 import { RtxTelemetry } from "../Charts";
-import { onlineLibraryHref, studioHref } from "../studio/sceneApi";
-import { Banner, EmptyState, Icon, Segmented, Skeleton, StatusBadge, statusTone, type IconName, type Tone } from "../ui";
+import { demonstrationHref, onlineLibraryHref, studioHref } from "../studio/sceneApi";
+import { Banner, EmptyState, Icon, PanelPending, Segmented, Skeleton, StatusBadge, statusTone, type IconName, type Tone } from "../ui";
+import { humanize, outcomeTone } from "../research/format";
 import {
   describeRun,
-  humanize,
   indexCatalog,
-  outcomeTone,
   type RunIdentity,
   type SimulationCatalog,
 } from "../research/recordings/RunHistory";
@@ -228,9 +227,9 @@ function StudioNote({ run }: { run: Run }) {
     <details className="run-details">
       <summary>MuJoCo Studio · latest trajectory</summary>
       <p>Studio shows only the latest published MuJoCo trajectory. Use the replay for this selected run.</p>
-      <p>On your computer, keep this SSH tunnel open while using Studio.</p>
+      <p>Keep this SSH tunnel open while using Studio. If the host uses a different login, prefix its address with your SSH username and @.</p>
       <code>
-        ssh -N -L {studioAddress}:{studioAddress} ubuntu@{site.research.host}
+        ssh -N -L {studioAddress}:{studioAddress} {site.research.host}
       </code>
       <a className="btn sm" href={`http://${studioAddress}/`} target="_blank" rel="noreferrer">
         <Icon name="external" size={13} />
@@ -435,6 +434,9 @@ export function Simulation() {
   const stageHistory = useStages(id, stageRun === id && !!run?.artifacts?.includes("trajectory"));
   const isLive = server?.run.id === id && live;
   const hasModel = !!(model || method?.default_model);
+  const noExampleModel = !catalogError && simulators.length > 0 && !simulators.some(sim =>
+    sim.tasks.some(task => task.methods.some(method => method.default_model || method.models?.length)));
+  const studio = site.research_components?.studio !== false;
   const canStart = !catalogError && !error && !launchDelayed && !!method && hasModel && !needsWorkcell && !pausedCapture && !!server?.operator && server.gpu.ready && !live && !sending && !pendingLaunch;
   const detail = !!linkedId;
   const outcome = run?.status || run?.outcome;
@@ -456,7 +458,7 @@ export function Simulation() {
     <div className="sim-frame">
       <span className="sim-frame-empty">
         <Icon name="video" size={22} />
-        {!id ? "Select a run to view its output" : runError ? "Run data unavailable" : "Waiting for run frames"}
+        {runError ? "Run data unavailable" : "Waiting for run frames"}
       </span>
     </div>
   );
@@ -738,7 +740,12 @@ export function Simulation() {
           ) : method && !hasModel ? (
             <Banner tone="neutral">
               <strong>{method.models?.length ? "Choose a vision model" : "No vision model configured"}</strong>
-              <span className="banner-note">{method.models?.length ? "Select a model for this run." : "Set the model in the agentic policy profile and restart the research service."}</span>
+              <span className="banner-note">{method.models?.length ? "Select a model for this run." : <>
+                Ask a site administrator to set a vision model in the agentic policy profile (policy.local.json) and restart the research service.
+                For numerical training, find eligible recorded runs in <a href={recordHref("data")}>Datasets</a> → Create dataset.
+                {site.research_components?.studio !== false && <> <a href={studioHref()}>Scene Studio</a> can record demonstrations
+                  for scene policy training without a vision model. These episodes are separate from numerical datasets.</>}
+              </>}</span>
             </Banner>
           ) : server && needsWorkcell ? (
             <Banner tone="neutral" icon="lock">
@@ -750,7 +757,12 @@ export function Simulation() {
               <strong>Workcell capture paused</strong>
               <span className="banner-note">Include the Onboard Computer and camera in Device participation to record a workcell simulation.</span>
             </Banner>
-          ) : server && !live && !server.gpu.ready ? (
+          ) : server && live ? (
+            <Banner tone="neutral" icon="running">
+              <strong>A simulation is running</strong>
+              <span className="banner-note">One simulation runs at a time on the Simulation Computer. Start is available again when it finishes.</span>
+            </Banner>
+          ) : server && !server.gpu.ready ? (
             <Banner tone="warn">
               <strong>GPU not ready</strong>
               <span className="banner-note">{server.gpu.message || "The Simulation Computer has not reported a free GPU."}</span>
@@ -766,16 +778,15 @@ export function Simulation() {
           <section className="card sim-monitor" aria-label="Run monitor">
             <div className="sim-monitor-head">
               <h2 className="h2">Run monitor</h2>
-              <span className="sim-select sm mono">
-                <Select aria-label="Selected run" disabled={!library && !ids.length} value={id} onValueChange={choose}>
-                  {!id && <option value="">{unavailable ? "Linked run unavailable" : libraryError ? "Run history unavailable" : !library ? "Loading runs…" : "No run selected"}</option>}
+              {id && <span className="sim-select sm mono">
+                <Select aria-label="Selected run" value={id} onValueChange={choose}>
                   {[...new Set([id, ...ids])].filter(Boolean).map((v) => (
                     <option key={v} value={v}>
                       {runNames.get(v) || v}
                     </option>
                   ))}
                 </Select>
-              </span>
+              </span>}
               <span className="spacer" />
               {runLink}
               {latest && latest !== id && (
@@ -792,7 +803,24 @@ export function Simulation() {
                   onClick={() => setSelectorPage(library.page + 1)}>Older runs</button>
               </nav>
             )}
-            {libraryError && <Banner tone="warn">Run history unavailable. {libraryError}</Banner>}
+            {libraryError && library && <Banner tone="warn">Run history unavailable. {libraryError}</Banner>}
+            {!id && !library && <PanelPending label="Loading runs…" error={libraryError} retry={() => refresh(v => v + 1)} />}
+            {!id && library?.total === 0 && <EmptyState icon="video" title="No simulation runs yet"
+              action={<div className="empty-actions">
+                {library.operator && studio && <a className="btn sm" href={demonstrationHref()}>Set up a demonstration</a>}
+                {library.operator && <button className="btn sm" onClick={() => {
+                  if (examples.current) {
+                    examples.current.open = true;
+                    examples.current.querySelector("summary")?.focus();
+                  }
+                }}>View example tasks</button>}
+                {studio && <a className="btn sm" href={recordHref("runs", {scope:"scene"})}>Scene recordings</a>}
+              </div>}>
+              {!library.operator ? "A workspace editor can start a run. Its output will appear here."
+                : noExampleModel ? <>Built-in examples need a vision model. None is configured.
+                  {studio && " You can record robot demonstrations in the scene editor without one."}</>
+                : "Choose a built-in example to see its output here. Scene runs appear in Scene recordings."}
+            </EmptyState>}
             {inspected && (
               <p className="label inspected-context">
                 <span>{inspected.title}</span>
@@ -802,18 +830,18 @@ export function Simulation() {
             )}
             {viewControls}
             <PolicyDiagnostics run={run} />
-            {media}
+            {id && media}
           </section>
 
           <div className="sim-lower">
-            <section className="card facts-card" aria-labelledby="telemetry-title">
+            {id && <section className="card facts-card" aria-labelledby="telemetry-title">
               <div className="card-title">
                 <h2 className="h2" id="telemetry-title">
                   Run telemetry
                 </h2>
                 {datasetLink}
               </div>
-              {id ? <Facts run={run} /> : <p className="label">Select a run to see its telemetry.</p>}
+              <Facts run={run} />
               {run?.error && <Banner tone="danger">{run.error}</Banner>}
               {run && (
                 <details key={run.id} className="run-details">
@@ -822,7 +850,7 @@ export function Simulation() {
                 </details>
               )}
               {run && <StudioNote key={run.id + "-studio"} run={run} />}
-            </section>
+            </section>}
             <RtxTelemetry />
           </div>
         </div>

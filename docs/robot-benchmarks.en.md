@@ -26,6 +26,8 @@ Offline input consists of one instruction and one RGB image. Original LIBERO dem
 | Native task success | The LIBERO BDDL goal predicate after each applied policy action. A horizon timeout or an invalid policy action counts as a scored failure. Simulator or model-runtime errors are listed separately. |
 | Coverage and mean length | Completed scored episodes out of planned episodes, plus average applied actions per scored rollout. Compare success together with errors and coverage. |
 
+**Benchmarks** and **Compare** show the latest attempt for each checkpoint and suite. Offline evaluation can show **Running** before the first score arrives. In **Benchmarks → All suites → Export CSV**, each score column names its metric and unit. Success and token accuracy use fractions from 0 to 1. The π0.5 translation RMSE uses native LIBERO controller units. Missing scores leave empty cells, measured zeros remain `0`, and the adjacent run ID and state identify the attempt.
+
 ## How the camera and simulator interact
 
 The research host model process loads the verified base checkpoint and adapter. A second local process runs official LIBERO in MuJoCo using its existing environment. It restores a fixed initial state and waits ten control steps. On each policy step, the simulator sends the current RGB image; OpenVLA predicts a native 7D action; LIBERO applies that command and reports the next image, goal predicate and reward. A run-specific H.264 replay includes the initial view and each subsequent frame. The offline suite makes independent predictions on recorded frames and reports action agreement.

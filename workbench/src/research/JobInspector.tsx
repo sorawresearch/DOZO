@@ -15,9 +15,11 @@ import {
 } from "./api";
 import { useResearchSettings } from "./ResearchSettings";
 import { NumericalInference } from "./NumericalInference";
+import { downloadText } from "./eval/evalData";
 import { LossPlot } from "./LossPlot";
 import { TrainingPanel, type useTrainingPanels } from "./TrainingPanel";
-import { BaselineComparison, numberLabel } from "./TrainingMetrics";
+import { BaselineComparison } from "./TrainingMetrics";
+import { numberLabel } from "./format";
 import { utcLabel } from "./trainingMetricSeries";
 import {
   CancelRunDialog,
@@ -194,10 +196,6 @@ export function JobInspector({
               ["Train loss", displayMetric(j.metrics?.train_loss)],
               ["Validation loss", displayMetric(j.metrics?.validation_loss)],
               ["Learning rate", String(j.learning_rate)],
-              ...(j.launch_settings ? [
-                ["Workspace defaults", j.launch_settings.workspace_revision?.slice(0,12) ?? "Site defaults"],
-                ["Run overrides", Object.keys(j.launch_settings.overrides).join(", ") || "None"],
-              ] : []),
             ] as const
           ).map(([label, value]) => (
             <div key={label}>
@@ -206,6 +204,12 @@ export function JobInspector({
             </div>
           ))}
         </div>
+        {j.launch_settings && <p className="tl-text">
+          Settings: {j.launch_settings.workspace_revision ? "workspace defaults " + j.launch_settings.workspace_revision.slice(0, 12) : "site defaults"}
+          {Object.keys(j.launch_settings.overrides).length ? ", changed for this run: " + Object.entries(j.launch_settings.overrides)
+            .map(([key, value]) => key.replace(/_/g, " ") + " " + (typeof value === "object" ? JSON.stringify(value) : String(value))).join(", ")
+            : ", nothing changed for this run"}.
+        </p>}
         {(error || failed || j.error) && (
           <Banner tone="danger">{error || failed || j.error}</Banner>
         )}
@@ -279,7 +283,21 @@ export function JobInspector({
       <LogCard
         source="Epoch record and attempt history"
         lines={log}
-        download={j.has_checkpoint ? base + "/checkpoint" : undefined}
+        download={() => downloadText(
+          j.id + "-log.json",
+          JSON.stringify({
+            job_id: j.id,
+            recipe: j.recipe,
+            version_id: j.version_id,
+            dataset_digest: j.dataset_digest,
+            state: j.state,
+            updated_at: j.updated_at,
+            error: j.error,
+            events: j.events ?? null,
+            history: j.history,
+          }, null, 2),
+          "application/json",
+        )}
       />
       {inspectPrediction && <NumericalInference job={j} onClose={() => setPrediction(false)} />}
       <CancelRunDialog

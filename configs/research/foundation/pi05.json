@@ -323,7 +323,7 @@
         "batch_size": "Global examples per update, divisible by the selected GPU count.",
         "save_interval": "Positive interval in optimizer steps between native Orbax saves. The last step is also saved.",
         "seed": "Unsigned 32-bit seed for JAX and the dataset order.",
-        "memory_fraction": "Fraction of each selected GPU available to JAX, strictly between 0 and 1. DOZO defaults to 0.95 for the 24 GiB worker; openpi demonstrates 0.9."
+        "memory_fraction": "Fraction of each selected GPU available to JAX, strictly between 0 and 1. DOZO defaults to 0.95. The openpi example uses 0.9."
       },
       "memory_by_setting": {
         "key": "tuning",

@@ -181,7 +181,7 @@ def main():
         threading.Thread(target=server.serve_forever, daemon=True).start()
         origin = f"http://127.0.0.1:{server.server_port}"
         try:
-            if any(flag in sys.argv for flag in ("--test", "--arena-only", "--imports-only", "--assistant-only", "--sync-only", "--cache-only", "--shell-only")):
+            if any(flag in sys.argv for flag in ("--test", "--arena-only", "--imports-only", "--assistant-only", "--sync-only", "--cache-only", "--shell-only", "--panels-only")):
                 # A failed source read exercises persistence and the genuine protected refresh endpoint offline.
                 def unavailable(url):
                     raise OSError("Publisher offline in browser fixture")
@@ -194,11 +194,15 @@ def main():
                     return next(versions)
 
                 start_pull = arena.start_pull
-                with patch.object(arena, "start_pull", side_effect=lambda directory, user: start_pull(directory, user, fetch=unavailable)):
+                with patch.object(arena, "start_pull", side_effect=lambda directory, user, **kw: start_pull(directory, user, fetch=unavailable, **kw)):
                     env = {**os.environ, "DOZO_TEST_ACCOUNT_PASSWORD":password}
                     if "--test" in sys.argv or "--shell-only" in sys.argv:
                         subprocess.run(["node", str(Path(__file__).with_name("loading-shell.mjs")), origin], check=True, env=env)
                     if "--shell-only" in sys.argv:
+                        return
+                    if "--test" in sys.argv or "--panels-only" in sys.argv:
+                        subprocess.run(["node", str(Path(__file__).with_name("panel-loading.mjs")), origin, "arena"], check=True, env=env)
+                    if "--panels-only" in sys.argv:
                         return
                     if "--test" in sys.argv or "--cache-only" in sys.argv:
                         subprocess.run(["node", str(Path(__file__).with_name("navigation-cache.mjs")), origin], check=True, env=env)
@@ -215,10 +219,19 @@ def main():
                             subprocess.run(["node", str(Path(__file__).with_name("arena-imports.mjs")), origin], check=True, env=env)
                     if "--test" in sys.argv or "--assistant-only" in sys.argv:
                         # The research assistant runs the real pi agent worker against a scripted model.
+                        subprocess.run(["node", str(Path(__file__).with_name("assistant-models.mjs"))], check=True, env=env)
                         os.environ["DOZO_RA_FAUX"] = str(Path(__file__).with_name("assistant-script.json"))
+                        # No Claude Code or Codex is found, whatever this computer has installed.
+                        os.environ["DOZO_RA_TOOL_PATH"] = ""
                         directories = {"anthropic": ["claude-haiku-4-5", "claude-sonnet-4-6"],
                                        "flock": ["lab-flash", "lab-pro", "lab-other"]}
-                        with patch("dozo.assistant.model_catalog.fetch", side_effect=lambda provider, *_: directories[provider]):
+                        # Every Local server answers, so Local can be verified and turned on.
+                        servers = lambda endpoints, _key: [
+                            {"endpoint": url, "kind": "openai", "running": True, "error": None, "checked_at": time.time(),
+                             "models": [{"id": "lab-local", "window": None, "efforts": [], "effort_default": None}]}
+                            for url in endpoints]
+                        with patch("dozo.assistant.model_catalog.fetch", side_effect=lambda provider, *_: directories[provider]), \
+                                patch("dozo.assistant.local_servers.scan", side_effect=servers):
                             subprocess.run(["node", str(Path(__file__).with_name("assistant.mjs")), origin], check=True, env=env)
             else:
                 print(origin + "/workbench/#arena", flush=True)

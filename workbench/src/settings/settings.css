@@ -11,7 +11,7 @@
 .participation-state { display:block; margin-top:2px; }
 .settings-scope { display:block; margin:12px 0; }
 .settings-access { justify-content:space-between; margin:10px 0; }
-.settings-switch { width:36px; height:20px; padding:2px; flex:none; justify-content:flex-start; border-radius:99px; background:var(--stroke); }
+.settings-switch { width:36px; height:20px; padding:2px; flex:none; justify-content:flex-start; border-radius:999px; background:var(--stroke); }
 .settings-switch span { width:16px; height:16px; border-radius:50%; background:var(--muted); }
 .settings-switch[aria-checked=true] { justify-content:flex-end; background:var(--accent); }
 .settings-switch[aria-checked=true] span { background:var(--on-primary); }
@@ -25,3 +25,7 @@
 dialog[aria-label="Settings"][open] { display:flex; flex-direction:column; max-height:min(760px, calc(100dvh - 24px)); }
 dialog[aria-label="Settings"] .dialog-head, dialog[aria-label="Settings"] .dialog-foot { flex:none; }
 dialog[aria-label="Settings"] .dialog-body { overflow-y:auto; min-height:0; }
+.settings-component .settings-row .label { flex: 2 1 260px; }
+.settings-command { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 10px; }
+.settings-command .btn { flex: none; }
+.settings-component pre { flex: 1; margin: 0; padding: 8px 12px; border-radius: var(--radius-inner); background: var(--bg); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }

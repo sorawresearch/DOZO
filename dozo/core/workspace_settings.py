@@ -4,7 +4,7 @@ import json
 import sqlite3
 
 from dozo.core.research_config import ConfigChanged
-from dozo.data.integrity import IntegrityError, digest_json
+from dozo.core.records import IntegrityError, digest_json
 
 
 class WorkspaceSettings:

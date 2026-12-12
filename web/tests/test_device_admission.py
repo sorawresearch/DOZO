@@ -61,6 +61,27 @@ class DeviceAdmissionTest(unittest.TestCase):
         self.assertEqual(len(events), 2)
         self.assertEqual({e["actor"] for e in events}, {"admin"})
 
+    def test_unconfigured_devices_are_masked_refused_and_preserved(self):
+        status, _, saved = self.request({"revision": 0, "changes": {"arm_A": False}})
+        self.assertEqual((status, saved["revision"]), (200, 1))
+        status, _, saved = self.request({"revision": 1, "changes": {"arm_A": True}})
+        self.assertEqual((status, saved["revision"]), (200, 2))
+        unconfigured = {"workcell": True, "camera": False, "arm_A": True, "arm_B": True}
+        with patch("hardware_registry.initial_admission", return_value=unconfigured):
+            _, _, effective = self.request()
+            self.assertEqual(effective["devices"], unconfigured)
+            self.assertFalse(admission_enabled(self.research.accounts, "camera"))
+            self.assertFalse(recording_admission(self.root)["devices"]["camera"])
+            status, _, refused = self.request({"revision": 2, "changes": {"camera": True}})
+            self.assertEqual((status, refused["error"]), (409, "Configure the workcell in the site profile first."))
+            status, _, kept = self.request({"revision": 2, "changes": {"arm_B": False}})
+            self.assertEqual((status, kept["revision"], kept["devices"]["camera"]), (200, 3, False))
+            # Older clients send all four slots, including the masked value of an unconfigured device.
+            status, _, full = self.request({"revision": 3, "devices": {**kept["devices"], "arm_B": True}})
+            self.assertEqual((status, full["revision"], full["devices"]["camera"]), (200, 4, False))
+        _, _, restored = self.request()
+        self.assertEqual(restored["devices"], {"workcell": True, "camera": True, "arm_A": True, "arm_B": True})
+
     def test_visibility_revocation_and_concurrent_admins(self):
         authority = self.research.accounts
         initial = workcell_admission(authority, self.admin)

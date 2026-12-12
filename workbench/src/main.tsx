@@ -1,8 +1,9 @@
 import { DeviceParticipationProvider, type WorkcellDevice, useDeviceParticipation } from "./hardware/DeviceParticipation";
 import { armPowerState, packetVoltage } from "./spatial/monitorPresence";
+import { baseCount, calibratedBases, calibrationLabel } from "./spatial/sceneObservation";
 import { installAppNavigation, navigateInApp } from "./appNavigation";
 import { Select } from "./ui/Select";
-import { site, siteLabels } from "./site";
+import { configuredDevices, site, siteLabels, workcellConfigured } from "./site";
 import React, { useEffect, useState } from "react";
 import { useAuth, useWorkcellAccess } from "./auth";
 const IntegrationsPage = React.lazy(() => import("./integrations/IntegrationsPage"));
@@ -37,6 +38,7 @@ const SimulationPage = React.lazy(() => import("./simulation/SimulationPage"));
 const RunHistoryPage = React.lazy(() => import("./research/recordings/RunHistoryPage"));
 const BenchmarksPage = React.lazy(() => import("./research/eval/BenchmarksPage"));
 const StudiesPage = React.lazy(() => import("./research/studies/StudiesPage"));
+const RsiPage = React.lazy(() => import("./research/rsi/RsiPage"));
 const ComputePage = React.lazy(() => import("./compute/ComputePage"));
 const NotificationsPage = React.lazy(() => import("./notifications/NotificationsPage"));
 const ComparePage = React.lazy(() => import("./research/eval/ComparePage"));
@@ -44,10 +46,13 @@ const CheckpointsPage = React.lazy(() => import("./research/eval/CheckpointsPage
 const ArenaPage = React.lazy(() => import("./research/arena/ArenaPage"));
 const HardwarePage = React.lazy(() => import("./hardware/HardwarePage"));
 const HandbookPage = React.lazy(() => import("./HandbookPage"));
+const GettingStartedPage = React.lazy(() => import("./start/GettingStartedPage"));
+const HomePage = React.lazy(() => import("./start/HomePage"));
+import { SetupBanner } from "./start/SetupBanner";
 const AssistantPage = React.lazy(() => import("./assistant/AssistantPage"));
 const AssistantWindow = React.lazy(() => import("./assistant/AssistantWindow"));
 import { SettingsHost, normalizeSettingsLink } from "./settings/SettingsHost";
-import { routeById, routeFromLocation, type RouteId } from "./routes";
+import { routeAvailable, routeById, routeFromLocation, type RouteId } from "./routes";
 import { ErrorPreview, ForbiddenPage, NotFoundPage, PageBoundary } from "./errors/pages";
 import { PageLoading } from "./ui/LoadingState";
 import { ConnectedNav, Stamp } from "./ui/ConnectedNav";
@@ -55,6 +60,7 @@ import { deviceState } from "./hostTelemetry";
 import { HistoryProvider, MonitorProvider, useCameraConnection, useDeviceHistory, useHostLive, useLastObservation, useSpatialCloudMemory, useMonitorReading, useMonitorReadStatus, useResearchArchive, useSamples } from "./spatial/workcellReadings";
 import { RunNotices } from "./ui/RunNotices";
 import { EmptyState, Icon, Mark, StatusBadge, ToastProvider, type IconName } from "./ui";
+import { uiScale } from "./ui/useUiScale";
 import { usePreferences } from "./ui/preferences";
 import "./theme.css";
 import "./style.css";
@@ -105,12 +111,6 @@ const panelIcons: Record<string, IconName> = {
   arm_A: "arm",
   arm_B: "arm",
 };
-const initial = [
-  "scene",
-  "video",
-  "instruments",
-  ...["utilization", "network", "disk"].map((k) => "plot-" + k),
-];
 const config = (id: string): Layout => {
   const places: Record<string, number[]> = {
     scene: [0, 0, 12, 13],
@@ -153,7 +153,36 @@ function placeNewPanel(id:string, layout:Layout[]) {
   }
   return {...tile, y:Math.max(tile.y, ...windows.map(item => item.y + item.h))};
 }
-function readLayout(): Layout[] {
+/** Without a workcell only the Simulation Computer's charts exist. */
+export function panelAvailable(id: string, workcell: boolean): boolean {
+  return workcell || id.startsWith("plot-rtx-");
+}
+const tile = (id: string, [x, y, w, h]: number[]): Layout => ({...config(id), x, y, w, h});
+export function defaultLayout(workcell: boolean): Layout[] {
+  // The overlay fits 18 rows, so the bottom row shares its width between both computers, network and disk.
+  if (workcell) return [
+    ...["scene", "video", "instruments"].map(config),
+    tile("plot-utilization", [0, 13, 3, 5]), tile("plot-rtx-utilization", [3, 13, 3, 5]),
+    tile("plot-network", [6, 13, 3, 5]), tile("plot-disk", [9, 13, 3, 5]),
+  ];
+  return [
+    tile("plot-rtx-utilization", [0, 0, 12, 6]),
+    ...["cpu", "gpu", "memory", "vram"].map((id, n) => tile("plot-rtx-" + id, [3 * n, 6, 3, 5])),
+    tile("plot-rtx-network", [0, 11, 6, 5]),
+    tile("plot-rtx-disk", [6, 11, 6, 5]),
+  ];
+}
+// A workcell layout stays under its own key while the site has no workcell.
+const layoutKey = (workcell: boolean) => workcell ? "dozo.layout.4" : "dozo.layout.research.1";
+const validTile = (p: Layout) => p && [p.x, p.y, p.w, p.h].every(Number.isFinite) && p.w >= 1 && p.h >= 1 && p.w <= 12;
+function readLayout(workcell: boolean): Layout[] {
+  if (!workcell) {
+    const saved = loadSetting<Layout[] | null>(layoutKey(false), null);
+    if (!Array.isArray(saved)) return defaultLayout(false);
+    const entries = saved.filter((p, i) => validTile(p) && Object.hasOwn(panels, p.i) && panelAvailable(p.i, false)
+      && saved.findIndex(q => q?.i === p.i) === i);
+    return entries.length || !saved.length ? entries : defaultLayout(false);
+  }
   const current = loadSetting<Layout[] | null>("dozo.layout.4", null);
   const previous = loadSetting<Layout[] | null>("dozo.layout.3", null);
   let saved = current ?? previous ?? loadSetting<Layout[] | null>("dozo.layout.2", null);
@@ -193,7 +222,7 @@ function readLayout(): Layout[] {
           p.h >= 1 &&
           p.w <= 12,
       )
-    : initial.map(config);
+    : defaultLayout(true);
   // An older dashboard could have its scene tile closed. Open the new world once.
   if (current === null && previous === null && !entries.some((p) => p.i === "scene"))
     entries.push(config("scene"));
@@ -217,12 +246,17 @@ function ArmFeedback() {
 }
 
 type ArmReadings = {monitor: Monitor | null; last: Monitor | null};
+function calibrationTone(count: number | undefined) {
+  return !baseCount || count === undefined ? "" : count < baseCount ? "tone-warn" : "tone-success";
+}
 function livePose(monitor: Monitor | null, last: Monitor | null, id: (typeof arms)[number]) {
   const arm = monitor?.arms[id];
   return !!arm?.online && arm.sample === last?.arms[id]?.sample && joints.every(j => Number.isFinite(arm.sample?.[j]));
 }
 const Arms = React.memo(function Arms({ monitor, last }: ArmReadings) {
   const {included, ready} = useDeviceParticipation();
+  // Before the first monitor reading an arm is not silent yet: it is still being reached.
+  const {pending} = useMonitorReadStatus();
   const m = last?.metrics;
   const xyz = arms.map((id) => {
     const a = last?.arms[id],
@@ -235,7 +269,7 @@ const Arms = React.memo(function Arms({ monitor, last }: ArmReadings) {
       v ? v.slice(0, 2).map((n) => Math.ceil(Math.abs(n) / 100) * 100) : [],
     ),
   );
-  const registered = last?.scene?.registered_arms?.length;
+  const registered = calibratedBases(last?.scene);
   return (
     <div className="arms">
       <table className="joint-table">
@@ -258,8 +292,8 @@ const Arms = React.memo(function Arms({ monitor, last }: ArmReadings) {
               <tr key={id} data-live={live}>
                 <th scope="row">
                   {armName(id)}
-                  <small className={!included(id) ? "faint" : live ? armPowerState(packetVoltage(arm)) === "Online" ? "tone-success" : "tone-warn" : "tone-danger"}>
-                    {!ready ? "Checking settings…" : !included(id) ? "Not monitored" : live ? armPowerState(packetVoltage(arm)) : measured?.sample ? "Last pose" : "No feedback"}
+                  <small className={!included(id) || (pending && !live && !measured?.sample) ? "faint" : live ? armPowerState(packetVoltage(arm)) === "Online" ? "tone-success" : "tone-warn" : "tone-danger"}>
+                    {!ready ? "Checking settings…" : !included(id) ? "Not monitored" : live ? armPowerState(packetVoltage(arm)) : measured?.sample ? "Last pose" : pending ? "Connecting…" : "No feedback"}
                   </small>
                   {!live && measured?.received_at != null && <small>{clockTime(measured.received_at)}</small>}
                 </th>
@@ -314,8 +348,8 @@ const Arms = React.memo(function Arms({ monitor, last }: ArmReadings) {
         </div>
         <div className="wide">
           <span className="label">Base registration</span>
-          <span className={"num " + (registered === undefined ? "" : registered < 2 ? "tone-warn" : "tone-success")}>
-            {registered === undefined ? "—" : registered + " / 2 calibrated"}
+          <span className={"num " + calibrationTone(registered)}>
+            {calibrationLabel(registered)}
           </span>
         </div>
       </div>
@@ -324,7 +358,7 @@ const Arms = React.memo(function Arms({ monitor, last }: ArmReadings) {
 }, (before, after) => {
   const a = before.last, b = after.last;
   if (a === b && before.monitor === after.monitor) return true;
-  if (!a || !b || a.scene?.registered_arms?.length !== b.scene?.registered_arms?.length) return false;
+  if (!a || !b || calibratedBases(a.scene) !== calibratedBases(b.scene)) return false;
   return arms.every(id => {
     const x = a.arms[id], y = b.arms[id];
     const live = livePose(after.monitor, after.last, id);
@@ -465,8 +499,8 @@ function Health() {
   const deviceIds: Partial<Record<string,WorkcellDevice>> = {[siteLabels.camera]:"camera", [armName("arm_A")]:"arm_A", [armName("arm_B")]:"arm_B"};
 
   const m = last?.metrics;
-  const registered = last?.scene?.registered_arms?.length;
-  const rows: [string, string, string][] = [
+  const registered = calibratedBases(last?.scene);
+  const rows: [string, string, string][] = ([
     [
       siteLabels.camera,
       monitor?.camera.online ? "Live · " + fmt(m?.camera_age_s, 2) + " s" : "Offline",
@@ -485,8 +519,8 @@ function Health() {
     }),
     [
       "Base registration",
-      registered === undefined ? "—" : registered + " / 2 calibrated",
-      registered === undefined ? "" : registered < 2 ? "tone-warn" : "tone-success",
+      calibrationLabel(registered),
+      calibrationTone(registered),
     ],
     ["Default uplink", String(m?.system?.network_interface ?? "—"), ""],
     [
@@ -494,7 +528,11 @@ function Health() {
       String(m?.system?.disk_device ?? "—") + " · " + fmt(m?.system?.disk_free_gib) + " GiB free",
       "",
     ],
-  ];
+  ] as [string, string, string][]).filter(([k]) => {
+    // Only rows for devices the site profile configures.
+    const device = deviceIds[k];
+    return device ? configuredDevices[device] : k !== "Base registration" || baseCount > 0;
+  });
   const temperatures = Object.entries(
     (m?.system?.temperatures_c as Record<string, number> | undefined) ?? {},
   ).filter(([, v]) => Number.isFinite(v));
@@ -670,25 +708,27 @@ function WorkcellHistoryChart({id}: {id: string}) {
 }
 function WorkcellCamera() {
   const online = useCameraConnection();
-  const {denied} = useMonitorReadStatus();
+  const {denied, pending} = useMonitorReadStatus();
   const {ready, included} = useDeviceParticipation();
-  if (!included("camera")) return <span role="status">{ready ? siteLabels.camera + " · Not monitored" : "Waiting for device settings…"}</span>;
-  return denied ? <span role="status">Camera access unavailable</span> : <Camera online={online} />;
+  if (ready && !included("camera")) return <span role="status">{siteLabels.camera + " · Not monitored"}</span>;
+  // The feed is on screen while the device settings and the first reading load, and says it is connecting.
+  return denied ? <span role="status">Camera access unavailable</span> : <Camera online={online} pending={pending || !ready} />;
 }
-function CameraMeasurements({monitor}: {monitor: Monitor | null}) {
-  return <DepthCamera monitor={monitor} last={useLastObservation()} rows={useSamples()} historyLive={useHostLive()} />;
+function CameraMeasurements({monitor, pending, admitted}: {monitor: Monitor | null; pending: boolean; admitted: boolean}) {
+  return <DepthCamera monitor={monitor} last={useLastObservation()} rows={useSamples()} historyLive={useHostLive()} pending={pending} admitted={admitted} />;
 }
 function WorkcellDepth() {
   const {ready, included} = useDeviceParticipation();
   const monitor = useMonitorReading(included("camera") ? site.ui.monitor_poll_ms : null);
-  const {denied} = useMonitorReadStatus();
+  const {denied, pending} = useMonitorReadStatus();
   if (denied) return <EmptyState icon="lock" title="Workcell access required">
     Camera measurements are unavailable for this account.
   </EmptyState>;
-  if (!included("camera")) return <EmptyState icon="camera" title={ready ? siteLabels.camera + " · Not monitored" : "Waiting for device settings…"}>
-    {ready && "Include the camera and " + siteLabels.workcell + " in Device participation to see live images."}
+  if (ready && !included("camera")) return <EmptyState icon="camera" title={siteLabels.camera + " · Not monitored"}>
+    {"Include the camera and " + siteLabels.workcell + " in Device participation to see live images."}
   </EmptyState>;
-  return <CameraMeasurements monitor={monitor} />;
+  // The page does not wait for the device settings: its cards are on screen and say that the camera is connecting.
+  return <CameraMeasurements monitor={monitor} pending={pending} admitted={ready} />;
 }
 
 type SceneProps = Omit<React.ComponentProps<typeof Scene>, "monitor" | "monitorPending" | "lastObservation" | "cloudMemory">;
@@ -706,12 +746,16 @@ function Workbench() {
   const panelGroups = [
     {name:"Workspace", ids:workspacePanels},
     ...metricGroups(catalog, panelSource).map(group => ({name:group.name, ids:group.metrics.map(id => "plot-" + id)})),
-  ];
+  ].map(group => ({...group, ids:group.ids.filter(id => panelAvailable(id, workcellConfigured))})).filter(group => group.ids.length);
   const panelName = (id:string) => panels[id] ?? catalog.names[id.slice(5)] ?? "Device readings";
   const [address, setAddress] = useState(() => new URL(location.href));
   const viewQuery = address.search;
-  const page = routeFromLocation(address.hash, viewQuery);
-  const [layout, setLayout] = useState<Layout[]>(readLayout),
+  const located = routeFromLocation(address.hash, viewQuery);
+  // Without a workcell a depth camera bookmark opens Monitoring.
+  const routed = located === "depth" && !workcellConfigured ? "spatial" : located;
+  // A page of a research component that is not installed does not exist here.
+  const page = routed && routeAvailable(routed, site.research_components, workcellConfigured) ? routed : null;
+  const [layout, setLayout] = useState<Layout[]>(() => readLayout(workcellConfigured)),
     [menu, showMenu] = useState<"panels" | null>(null),
     [expanded, expand] = useState(""),
     [hud, setHud] = useState(true),
@@ -728,7 +772,7 @@ function Workbench() {
     [statusbar, setStatusbar] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     if (new URLSearchParams(location.search).has("panel")) return;
-    saveSetting("dozo.layout.4", layout);
+    saveSetting(layoutKey(workcellConfigured), layout);
     const positions = loadSetting<Record<string, Layout>>(
       "dozo.window.positions",
       {},
@@ -887,7 +931,7 @@ function Workbench() {
   const name = (id: string) =>
     id.startsWith("plot-") && !isDevicePanel(id) ? <ChartPath id={id.slice(5)} /> : panelName(id);
   const chartHostSwitch = (id:string) => {
-    if (!id.startsWith("plot-")) return null;
+    if (!id.startsWith("plot-") || !workcellConfigured) return null;
     const metric = id.slice(5).replace(/^rtx-/, "");
     if (!Object.hasOwn(spatialMetricNames,metric) || !Object.hasOwn(spatialMetricNames,"rtx-" + metric)) return null;
     const selected = id.startsWith("plot-rtx-") ? "research" : "workcell";
@@ -982,7 +1026,8 @@ function Workbench() {
       )}
     </section>
   );
-  const compact = width < 720;
+  // Instrument windows need 720 px of content at the interface scale; below that they become a strip.
+  const compact = width / uiScale() < 720;
   const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);
   const [overlaySize, setOverlaySize] = useState({ width: 0, height: 0 });
   useEffect(() => {
@@ -1044,9 +1089,11 @@ function Workbench() {
         {content(solo)}
       </main></HistoryProvider>
     );
-  const LocalPage = researchPages[page];
+  // World transfer is a dialog in Scene Studio. Keep the same editor and unsaved scene.
+  const pageKey = page === "transfer" ? "simulation" : page;
+  const LocalPage = researchPages[pageKey];
   const resetLayout = () => {
-    setLayout(initial.map(config));
+    setLayout(defaultLayout(workcellConfigured));
     setLoose([]);
     setHud(true);
     saveSetting("dozo.window.positions", {});
@@ -1106,10 +1153,11 @@ function Workbench() {
       <main className="app-main">
         {spatial && (
           <header className="spatial-head">
-            <h1>Spatial</h1>
+            <h1>{workcellConfigured ? "Spatial" : "Monitoring"}</h1>
+            <SetupBanner />
             <div className="spatial-tools" ref={setToolbar} />
             <div className="view-actions">
-              <button
+              {workcellConfigured && <button
                 className="btn icon-only"
                 aria-pressed={!hud}
                 title={hud ? "Hide instruments" : "Show instruments"}
@@ -1117,7 +1165,7 @@ function Workbench() {
                 onClick={() => setHud(!hud)}
               >
                 <Icon name={hud ? "eye" : "eye-off"} size={14} />
-              </button>
+              </button>}
               <button
                 className="btn panels-trigger"
                 aria-expanded={menu === "panels"}
@@ -1146,10 +1194,10 @@ function Workbench() {
         )}
         {LocalPage && (
           <React.Suspense fallback={<PageLoading title={routeById[page].label} />}>
-            <PageBoundary key={page}><LocalPage key={page === "simulation" ? new URLSearchParams(viewQuery).get("studio") : undefined} /></PageBoundary>
+            <PageBoundary key={pageKey}><LocalPage key={pageKey === "studies" ? viewQuery : pageKey === "simulation" ? new URLSearchParams(viewQuery).get("studio") : undefined} /></PageBoundary>
           </React.Suspense>
         )}
-        {page === "depth" && <React.Suspense fallback={<PageLoading title="Camera measurements" />}><WorkcellDepth /></React.Suspense>}
+        {page === "depth" && <React.Suspense fallback={<PageLoading title="Depth camera" />}><WorkcellDepth /></React.Suspense>}
         <div
           className="flight-deck"
           onDragOver={(e) => {
@@ -1180,7 +1228,7 @@ function Workbench() {
               {content("scene")}
             </section>
           )}
-          {spatial && !open("scene") && (
+          {spatial && workcellConfigured && !open("scene") && (
             <div className="restore-world">
               <EmptyState
                 icon="spatial"
@@ -1276,6 +1324,7 @@ const researchPages: Partial<Record<RouteId, React.ComponentType>> = {
   simulation: SimulationPage,
   runs: RunHistoryPage,
   studies: StudiesPage,
+  rsi: RsiPage,
   compute: ComputePage,
   notifications: NotificationsPage,
   data: DataWorkspace,
@@ -1292,6 +1341,8 @@ const researchPages: Partial<Record<RouteId, React.ComponentType>> = {
   checkpoints: CheckpointsPage,
   assistant: AssistantPage,
   handbook: HandbookPage,
+  start: GettingStartedPage,
+  home: HomePage,
 };
 
 normalizeSettingsLink();

@@ -4,6 +4,24 @@
 
 进入 **Benchmark Arena → Sources → Import**，先确认当前 workspace。编辑者可以读取来源、归档论文、发布对比列和审核外部结果。工作区成员可以查阅记录、下载证据。矩阵的 **Columns** 设置控制个人显示哪些榜单。
 
+## 比较公开成绩
+
+在 **Overview** 选择两到四个模型，打开 **Compare**。分组行优先采用基础模型自己的汇总分。缺少汇总分时，采用得分最高的变体。卡片会链接到实际参评的变体，所有子任务成绩均取自同一检查点。规格和硬件估算对应所选模型。要精确比较单个检查点，可开启 **Variants as rows** 或从 **Leaderboards** 选择。
+
+在 **Suite by suite** 中从 **Points** 切换到 **Heatmap**，可对比 0 到 100 范围内已核验的参考协议成绩。百分比与分值分图展示，短横线表示缺失或不可比。点击数值可查看来源。进入 **Leaderboards** 后，在 **Scores by memory budget** 中可按对数刻度查看内存需求与成绩的关系。展开 **View chart data** 可查看精确数值和证据。
+
+**Hardware fit** 将模型的内存需求与两档参考预算进行比较。[Arena 配置](../configs/model_arena/registry.json) 中的 `computers.simulation.capacity_gib` 默认为 24 GiB 独立显存，`computers.onboard.capacity_gib` 默认为 64 GiB 共享内存。两者均应为正数。例如，将显存预算改为 48 GiB 后，重启网关即可更新适配标记和筛选结果。已发布成绩、训练要求和历史运行记录保持不变。站点实际设备和当前用量可在 **Compute** 查看。
+
+Compare 默认选择所选模型中已核验且符合参考协议的成绩最多的基准。数量相同时，依次按已有成绩的覆盖数和列顺序选择。手动指定的基准或链接中的基准优先。查看来源后点击 **Compare** 标签，可回到原先选定的模型和基准。**Copy link** 也会保留这两项选择。
+
+分享的榜单链接保留当前查看范围（跟踪列表或完整列表），不覆盖阅读者已保存的个人偏好。具体条目仍由当前工作区和最新测量决定。名次斜杠后的数字是参与排名的条目总数。**Publisher** 按发布方完整官方榜单统计。**Arena** 按搜索和筛选前有成绩的行统计。Overview 默认合并变体，Leaderboards 则按检查点分别排名。开启 **Same protocol only** 后，Arena 排名仅采用已核验的参考协议成绩。Compare 也按此规则计算当前模型列表中的 Arena 名次，每个子任务的胜负仅根据所选模型中符合条件的成绩判断。**≠** 表示评测协议不同。
+
+在 **Overview** 点击已发布的成绩或列标题进入 **Leaderboards**，会保留所选的排名规则。手机上可横向滑动 **Overview** 矩阵，模型名保持固定。**Leaderboards** 将公开成绩和单位分组显示在对应模型下方。点击列表上方的指标可排序，点击分数可打开来源。参数量缺失时显示 **Not stated**，不显示来源标签。
+
+**Needs attention** 汇总待审核的变更、缺少已核验证据的成绩和无法访问的来源。**Sources** 标签上的数字只统计待审核的变更。
+
+上游来源发生变更或无法访问时，Compare 会提示当前展示的是已保存的成绩。点击来源链接可在 **Sources → All sources** 中定位到高亮行。**No live version** 表示尚未记录在线检查获取的版本，**Saved scores available** 表示仍可查看已保存的成绩。卡片注明榜单版本或证据核验日期。在 **Sources** 中，横向滚动到版本和重试按钮时仍可看到来源名称。
+
 ## 导入榜单或论文
 
 1. 对公开 HTTPS 榜单、Hugging Face Space、结构化导出、DOI 落地页或 arXiv 论文，选择 **Link**。已有本地 CSV、JSON 或 PDF 时选择 **Upload CSV, JSON or PDF**，再填写出版方引用地址。例如文件可以是下载的论文 PDF，引用地址可以是论文 DOI。

@@ -23,9 +23,9 @@ def serve_scene_runs(handler,path,writing=False,body=None,template=None):
                 return handler.json_reply(404,{'error':'Unknown scene operation'})
             options = {"template": template} if template else {}
             sealed = body.pop("sealed_evaluation", False)
-            if type(sealed) is not bool or (sealed and (body.get("mode") != "policy" or
+            if type(sealed) is not bool or (sealed and (body.get("mode") not in ("policy", "method") or
                                                         not body.get("family_id") or not body.get("world_id"))):
-                raise ValueError("Only a world-bound policy run can be prospectively sealed.")
+                raise ValueError("Only a world-bound policy or method run can be prospectively sealed.")
             if "family_id" in body or "world_id" in body:
                 if body.get("mode") == "adapter":
                     raise ValueError("Workspace adapter tasks run on an authored scene.")
@@ -52,7 +52,7 @@ def serve_scene_runs(handler,path,writing=False,body=None,template=None):
                            "capture_camera": camera_spec(family, scene)}
                 if sealed:
                     options["sealed_store"] = store
-                elif body["mode"] == "policy":
+                elif body["mode"] in ("policy", "method"):
                     options["development_store"] = store
             scope = getattr(handler, "resource_scope", None)
             with native_publication(handler, "scene-run") as reserve:

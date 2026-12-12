@@ -377,14 +377,17 @@ class Handler(BaseHTTPRequestHandler):
         self.json_reply(200, {"now": now, "runs": task_rows, "hardware": hardware(ROOT, now)})
 
     def json_reply(self, status, body):
-        payload = json.dumps(body, allow_nan=False).encode()
+        payload = json.dumps(body, allow_nan=False, separators=(",", ":")).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         if self.command != "HEAD":
-            self.wfile.write(payload)
+            try:
+                self.wfile.write(payload)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
 
     def log_message(self, *args):
         pass

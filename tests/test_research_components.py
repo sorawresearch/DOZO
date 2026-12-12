@@ -83,12 +83,12 @@ if args[0]=='venv':
             self.assertFalse((self.root / "bin/node").exists())
 
     def test_full_install_and_individual_checks_use_matching_commands(self):
-        self.assertEqual(components.installed(self.root), components.NAMES)
+        self.assertEqual(components.installed(self.root), components.DEFAULT)
         trace = self.installer("install")
         self.assertEqual(sum(a[:3] == ["uv", "pip", "install"] for a in trace), 3)
         self.assertTrue(any(a[0] == "node" and "--check" in a for a in trace))
         self.assertTrue(any(a[-2:] == ["dozo.scenes.astra", "install"] for a in trace))
-        for selected in components.NAMES:
+        for selected in components.DEFAULT:
             with self.subTest(selected=selected):
                 self.configure([selected])
                 trace = self.installer("check")
@@ -96,8 +96,33 @@ if args[0]=='venv':
                            "usd": any("from pxr import Usd" in word for a in trace for word in a),
                            "assistant": any(a[0] == "node" and "--check" in a for a in trace),
                            "astra": any("astra-e2e" in a for a in trace)}
-                self.assertEqual(enabled, components.flags([selected]))
+                self.assertEqual(enabled, {k: v for k, v in components.flags([selected]).items() if k in components.DEFAULT})
                 self.assertFalse(any(a[0] == "curl" or a[:3] == ["uv", "pip", "install"] for a in trace))
+
+    def test_full_excludes_opt_in(self):
+        self.assertEqual(components.selection("full"), ("studio", "usd", "assistant", "astra"))
+
+    def test_missing_receipt_excludes_opt_in(self):
+        self.assertEqual(components.installed(self.root), components.DEFAULT)
+        self.assertFalse(components.enabled(self.root, "rsi"))
+
+    def test_named_opt_in(self):
+        self.assertEqual(components.selection("studio,rsi"), ("studio", "rsi"))
+        self.assertEqual(components.selection(["rsi"]), ("rsi",))
+
+    def test_receipt_with_rsi(self):
+        self.configure(["rsi"])
+        self.assertTrue(components.enabled(self.root, "rsi"))
+        self.assertFalse(components.enabled(self.root, "studio"))
+        self.assertEqual(components.flags(("rsi",))["rsi"], True)
+
+    def test_full_cannot_be_combined_with_opt_in(self):
+        with self.assertRaises(ValueError):
+            components.selection("full,rsi")
+
+    def test_receipt_with_standard_components_leaves_rsi_off(self):
+        self.configure(list(components.DEFAULT))
+        self.assertFalse(components.enabled(self.root, "rsi"))
 
     def test_failed_astra_repair_preserves_selected_runtime(self):
         from dozo.scenes import astra

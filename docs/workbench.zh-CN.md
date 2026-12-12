@@ -2,6 +2,14 @@
 
 通过研究主机的 HTTPS 入口登录。**Simulation** 创建运行，**Runs** 归档原生结果，**Data** 管理数据与标注，**Training** 管理模型，**Spatial** 读取已接入设备。首次安装、账户和网络见[部署指南](deployment-guide.zh-CN.md)。物理设备名称与绑定由本站设置。
 
+## 第一次仿真
+
+工作区编辑者可选 **Home → Start from → Build a simulation scene → Set up a demonstration**。当 **Running work** 没有运行或排队的作业时，也可以点 **Set up a demonstration** 进入同一流程。在[场景编辑器](scene-studio.zh-CN.md)放入一台机械臂，点 **Save scene**。再点 **Set up a demonstration** 跳转到录制设置。确认仿真引擎、任务和机械臂后，点 **Run simulation** 才会提交仿真。
+
+在 **Compute** 点 **Check recipe readiness** 可查看主机能运行的训练配方和各自缺少的条件。**Training → Manage runs** 提供数据集准备、场景录制和基础模型设置入口。点 **OpenVLA setup guide** 可查看安装命令。从数值配方打开 **Datasets** 会选中对应的输入通道，选 **All channels** 可清除筛选。
+
+**Simulation** 监视器显示内置示例的输出。即使 GPU 空闲，内置示例也需要先配置视觉模型。场景预览和脚本演示可使用已安装的仿真器，无需视觉模型。在 **Run history → Scene recordings** 查看这些场景运行的结果。完成的演示可为场景策略训练提供回合数据。要构建数值数据集，请在 **Datasets** 选择符合条件的仿真记录。
+
 ## 模型榜（Model arena）
 
 登录后打开 **Evaluation → Model arena**。所有模型榜页面共用一个页头，包含四个视图：**Overview**、**Leaderboards**、**Compare** 和 **Sources**。单个模型的页面保留页头，并在下方显示返回总览的面包屑导航。**Refresh results** 重新读取已登记的来源，**Run in the lab** 打开 Benchmarks 页面。[打开模型榜](/workbench/#arena)
@@ -20,7 +28,11 @@
 
 ### 读懂分数和名次
 
-金色名次（如 **#28/60**）是官方榜单或导入榜单中发布方自己的名次。其他列显示矩阵各行之间的 **Arena** 名次。默认对所有成绩排名，评测协议不同的成绩标 **≠**；选择 **Same protocol only** 则只对参考协议下的成绩排名。斜纹单元格表示由第三方评测，虚线框表示本实验室的成绩，右上角的赭色三角表示数值尚未确认。每列标题下标有单位。RoboDojo 的官方策略排名依据综合得分，另有一列按百分比计算任务成功率。仿真和真机各有一组参评模型。例如，2026 年 11 月 18 日版的 Pi-05 在仿真中排 **28/60**（11.44 分，成功率 6.93%），在真机中排 **5/14**（22.90 分，成功率 12.80%）。[官方仿真榜](https://robodojo-benchmark.com/leaderboard?bench=sim) · [官方真机榜](https://robodojo-benchmark.com/leaderboard?bench=real)
+**Publisher #28/60** 表示在发布方官方榜单的 60 个参评条目中排第 28 名。**Workspace** 按导入表格排名。**Lab** 在协议和指标一致的条件下，按每个检查点最近一次可比较的成绩排名。
+
+**Arena** 按搜索和筛选前的成绩统计。**Overview** 默认合并变体，**Leaderboards** 将检查点单独计入。两者默认都纳入协议不同的成绩并标记 **≠**，可选 **Same protocol only** 只对已核验的参考协议成绩排名。**Compare** 按当前模型列表中已核验的参考协议成绩排名，并在所选检查点中逐项判断领先者。分组成绩来自变体时，卡片会链接到该检查点。[比较页面如何选择成绩](arena-ingestion.zh-CN.md#比较公开成绩)
+
+斜纹单元格表示由第三方评测，虚线框表示本实验室的成绩，右上角的赭色三角表示数值尚未确认。每列标题下标有单位。RoboDojo 的官方策略排名依据综合得分，另有一列按百分比计算任务成功率。仿真和真机各有一组参评模型。例如，2026 年 11 月 18 日版的 Pi-05 在仿真中排 **28/60**（11.44 分，成功率 6.93%），在真机中排 **5/14**（22.90 分，成功率 12.80%）。[官方仿真榜](https://robodojo-benchmark.com/leaderboard?bench=sim) · [官方真机榜](https://robodojo-benchmark.com/leaderboard?bench=real)
 
 同属 π0.5 的模型也会保留各自的训练条件。Hugging Face LeRobot 从 π0.5 LIBERO 检查点继续训练 6,000 步后报告 **97.50%**，OpenPI 发布的检查点报告 **96.85%**。Hugging Face 的社区 Space 还有自己的参榜模型名单。[LeRobot 评测说明](https://huggingface.co/docs/lerobot/en/libero#reproducing-published-results) · [OpenPI 结果](https://github.com/Physical-Intelligence/openpi/blob/2d70d966582e711128ad8358d8dbf23d2cc3d658/examples/libero/README.md#results) · [Hugging Face LIBERO 榜单](https://huggingface.co/spaces/HuggingFaceVLA/libero-vla-leaderboard)
 
@@ -51,7 +63,7 @@
 
 ### 刷新来源与审核变化
 
-已登录的查看者可以读取公开成绩以及获准访问的实验室记录。编辑者点 **Refresh results → Pull all now** 可手动拉取所有登记来源、查看各来源进度或停止拉取。配置了表格解析器的来源会重新提取成绩，其余来源核对模型版本、参数量等元数据。来源读取失败时，之前的有效成绩仍然保留。随部署提供的发布方快照已有可复核证据，符合参考协议即可进入排行。管理员可在 **Review** 单独确认快照、接受检测到的变化，或保留旧值。**Change log** 记录审核人和操作时间。
+已登录的查看者可以读取公开成绩以及获准访问的实验室记录。编辑者点 **Refresh results → Pull all now** 可手动拉取所有登记来源、查看各来源进度或停止拉取。拉取完成后，**Pull N with problems** 只重新读取有变化或无法访问的来源，每行的重试按钮只读取该行的来源，其余来源保留上次的读取结果。配置了表格解析器的来源会重新提取成绩，其余来源核对模型版本、参数量等元数据。来源读取失败时，之前的有效成绩仍然保留。随部署提供的发布方快照已有可复核证据，符合参考协议即可进入排行。管理员可在 **Review** 单独确认快照、接受检测到的变化，或保留旧值。**Change log** 记录审核人和操作时间。
 
 文档版本、内容摘要或评测回合数发生变化时，原来的可比条件需要重新核对。接受新成绩后，平台保存其证据并将其列在参考信息区。为这份文档重新登记参考协议后，它才进入正式排行。来源读取失败或表格不完整时，旧成绩保留，其他来源继续刷新。新接受的参数量会关联到固定版本的模型元数据。如果刷新成功且发布方已撤回该字段，系统会取消此前待审核的参数变更。
 
@@ -59,7 +71,7 @@
 
 ## 研究助理（Research assistant）
 
-在 **Experiments → Research assistant** 中比较榜单结果、查看运行记录或起草工作区文件。在其他页面按 **⌘J** 或 **Ctrl+J** 可打开浮窗。[科研助手操作指南](research-assistant.zh-CN.md) · [打开助手](/workbench/#assistant)
+在 **Platform → Research assistant** 中比较榜单结果、查看运行记录或起草工作区文件。用输入框里的模型按钮为下一条消息选择模型和 effort。点 **Expand** 可在右侧面板中放大查看结果。在其他页面按 **⌘J** 或 **Ctrl+J** 可打开浮窗。[科研助手操作指南](research-assistant.zh-CN.md) · [打开助手](/workbench/#assistant)
 
 ## 管理实验
 

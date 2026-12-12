@@ -1,5 +1,5 @@
 [tool.ruff]
-target-version = "py311"
+target-version = "py312"
 extend-exclude = ["third_party", "node_modules", "workbench/dist", "dozo/assistant/runtime/dist", "workbench/handbook-dist"]
 
 [tool.ruff.lint]

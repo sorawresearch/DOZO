@@ -72,20 +72,24 @@ def verify_interval(plan, row, window):
 
 
 def verify_control(folder, plan, report):
-    """Replay the negative control with its exact target, measured motion and open-jaw commands."""
+    """Replay a scored run without a checkpoint: the open-jaw control or a method with a host decision."""
     import json
     from .tasks import GraspYellowCube
 
+    method = plan.get("method")
     window = None
     count = 0
     with (folder / 'trace.jsonl').open() as stream:
         for count, line in enumerate(stream, 1):
             row = json.loads(line)
-            if (row["frame"] != count - 1 or row["target_joints_rad"][-1] != plan["grasp"]["motion"]["open_jaw_rad"]
-                    or row["action"][-1] != -1 or row["episode"] != plan["settings"]["episodes"][0]["id"]):
-                raise ValueError("The open-jaw control did not execute its admitted sequence.")
+            if (row["frame"] != count - 1 or (method is None and (row["target_joints_rad"][-1] != plan["grasp"]["motion"]["open_jaw_rad"]
+                    or row["action"][-1] != -1)) or row["episode"] != plan["settings"]["episodes"][0]["id"]):
+                raise ValueError("The run did not execute its admitted sequence.")
             window = verify_interval(plan, row, window)
     if (count != plan['settings']['demo_frames'] or report['frames'] != count or window is None
             or report['task_id'] != GraspYellowCube.id or report['target_id'] != plan['target_id']
-            or report['control'] != 'open_jaw' or report['metrics'] != window.metrics()):
-        raise ValueError("The open-jaw control report differs from its native measurements.")
+            or report['metrics'] != window.metrics()
+            or (report.get('control') != 'open_jaw' if method is None else
+                report.get('method') != {k: method[k] for k in ('id', 'digest')}
+                or report.get('decision') != json.loads((folder / 'policy-exchange/0.json').read_bytes()))):
+        raise ValueError("The report differs from its native measurements or host decision.")

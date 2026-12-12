@@ -1,9 +1,10 @@
+import { routeHref } from "../../routes";
 import { LoadingState } from "../../ui/LoadingState";
 import { Select } from "../../ui/Select";
 // Benchmark task matrix. Source: design/prototype/Benchmarks.dc.html.
 import { useEffect, useMemo, useState } from "react";
 import { site } from "../../site";
-import { Banner, Dialog, EmptyState, Icon, PageHeader, Segmented, Skeleton } from "../../ui";
+import { Banner, Dialog, EmptyState, Icon, PageHeader, Segmented, Skeleton, PanelPending } from "../../ui";
 import { timestamp } from "../api";
 import { useBenchmarkReports } from "../trainingReaderData";
 import { suitesForRun, type Benchmark, type BenchmarkTask, type VlaRun } from "../vlaApi";
@@ -40,12 +41,26 @@ type Row = {
   result?: Benchmark;
   base?: boolean;
 };
-type Column = { id: string; label: string; description?: string };
+type Column = { id: string; label: string; description?: string; headline?: MetricSpec };
 
 const ALL = "all";
 
+function metricUnit(metric: MetricSpec, suite: string) {
+  if (metric.fraction) return "fraction";
+  if (metric.key === "translation_rmse" || metric.key === "rotation_rmse") {
+    if (suite === "scene-heldout-actions") return metric.key === "translation_rmse" ? "m" : "rad";
+    return "native controller units";
+  }
+  return metric.unit ?? "steps";
+}
+
+function csvMetric(metric: MetricSpec, suite: string) {
+  return metric.key + " (" + metricUnit(metric, suite) + ")";
+}
+
 export default function BenchmarksPage() {
-  const { data: index, error } = useCheckpointRegistry();
+  const [revision, setRevision] = useState(0);
+  const { data: index, error } = useCheckpointRegistry(revision);
   const checkpoints = useMemo(() => vlaCheckpoints(index, true), [index]);
   const suites = index?.suites ?? [];
   const runs = index?.runs ?? [];
@@ -99,17 +114,19 @@ export default function BenchmarksPage() {
   }
   const notRun = visible.filter((c) => !rows.some((r) => r.id === c.id));
   const columns: Column[] =
-    suite === ALL ? suites.map((s) => ({ id: s.id, label: s.label, description: s.description })) : taskColumns(inSuite.map((r) => r.result));
+    suite === ALL ? suites.map(s => ({ ...s, headline: specOf(headlineKey(s.kind, s.headline_metric)) })) : taskColumns(inSuite.map((r) => r.result));
 
   // Metrics this suite actually records.
   const available = metricSpecs.filter((m) =>
-    inSuite.some((r) => r.result.tasks.some((t) => isNum(t.metrics[m.key]) || isNum(t.base_metrics?.[m.key]))),
+    inSuite.some(({result}) => isNum(result.metrics?.[m.key]) || result.tasks.some(t => isNum(t.metrics[m.key]) || isNum(t.base_metrics?.[m.key]))),
   );
+  const headline = specOf(headlineKey(suiteInfo?.kind, suiteInfo?.headline_metric));
   const metric: MetricSpec =
     available.find((m) => m.key === metricParam) ??
-    available.find((m) => m.key === headlineKey(suiteInfo?.kind, suiteInfo?.headline_metric)) ??
+    available.find((m) => m.key === headline.key) ??
     available[0] ??
-    specOf("success_rate");
+    headline;
+  const showScale = suite === ALL ? columns.some(c => c.headline?.fraction) : metric.fraction;
   const selectedTask = columns.find((c) => c.id === task) ?? (suite === ALL ? undefined : columns[0]);
 
   useEffect(() => {
@@ -122,10 +139,10 @@ export default function BenchmarksPage() {
   }, [suiteParam, metricParam, task, hidden, suite]);
 
   function cellValue(row: Row, col: Column): { value?: number; spec: MetricSpec; task?: BenchmarkTask; running: boolean; state?: string } {
-    if (suite === ALL) {
+    if (col.headline) {
       const entry = reports.find((r) => r.run.parent_id === row.id && r.run.suite === col.id);
-      const spec = specOf(headlineKey(suites.find((s) => s.id === col.id)?.kind, suites.find((s) => s.id === col.id)?.headline_metric));
-      const v = entry?.result.metrics[spec.key];
+      const spec = col.headline;
+      const v = entry?.result.metrics?.[spec.key];
       const run = attemptFor(row.id, col.id);
       return { value: isNum(v) ? v : undefined, spec, running: !!run && isActive(run), state: run?.state };
     }
@@ -135,13 +152,13 @@ export default function BenchmarksPage() {
     return { value: isNum(v) ? v : undefined, spec: metric, task: t, running, state: row.run?.state };
   }
   function rowAggregate(row: Row) {
-    const v = row.base ? row.result?.base_metrics?.[metric.key] : row.result?.metrics[metric.key];
+    const v = row.base ? row.result?.base_metrics?.[metric.key] : row.result?.metrics?.[metric.key];
     return isNum(v) ? v : undefined;
   }
 
   function exportCsv() {
     const head = suite === ALL
-      ? ["Checkpoint", "Checkpoint ID", ...columns.flatMap(c => [c.label, c.label + " run ID", c.label + " state"])]
+      ? ["Checkpoint", "Checkpoint ID", ...columns.flatMap(c => [c.label + " · " + csvMetric(c.headline!, c.id), c.label + " run ID", c.label + " state"])]
       : ["Checkpoint", "Checkpoint ID", "Benchmark run ID", "Run state", ...columns.map(c => c.label), "All tasks"];
     const lines = rows.map(row => {
       const source = row.base ? row.run?.parent_id ?? "" : row.id;
@@ -152,7 +169,7 @@ export default function BenchmarksPage() {
       return [row.name, source, row.run?.id ?? "", row.run?.state ?? "",
         ...columns.map(c => cellValue(row, c).value ?? ""), rowAggregate(row) ?? ""];
     });
-    const note = suite === ALL ? "headline score per suite (fraction)" : metric.key + (metric.fraction ? " (fraction)" : metric.unit ? " (" + metric.unit + ")" : "");
+    const note = suite === ALL ? "headline score per suite" : csvMetric(metric, suite);
     downloadText(
       "dozo-" + (suite || "benchmarks") + "-" + (suite === ALL ? "headline" : metric.key) + ".csv",
       ["# " + (suiteInfo?.label ?? "All suites") + " · " + note, head, ...lines].map((l) => (typeof l === "string" ? l : l.map(csvCell).join(","))).join("\n") + "\n",
@@ -166,7 +183,7 @@ export default function BenchmarksPage() {
   return (
     <div className="page ev-page">
       <PageHeader title="Benchmarks">
-        {suites.length > 0 && (
+        {checkpoints.length > 0 && suites.length > 0 && (
           <Segmented
             label="Suite"
             value={suite}
@@ -178,10 +195,10 @@ export default function BenchmarksPage() {
             options={[...suites.map((s) => [s.id, s.label] as const), [ALL, "All suites"] as const]}
           />
         )}
-        <div className="ev-tools">
-          <button className="btn" onClick={() => setFilterOpen(true)} disabled={!checkpoints.length}>
+        {checkpoints.length > 0 && <div className="ev-tools">
+          <button className="btn" onClick={() => setFilterOpen(true)}>
             <Icon name="filter" size={14} />
-            {!index ? "Checkpoints" : visible.length === checkpoints.length ? checkpoints.length + " checkpoints" : visible.length + " of " + checkpoints.length + " checkpoints"}
+            {visible.length === checkpoints.length ? checkpoints.length + " checkpoints" : visible.length + " of " + checkpoints.length + " checkpoints"}
           </button>
           <button className="btn" onClick={exportCsv} disabled={!rows.length}>
             <Icon name="download" size={14} />
@@ -191,37 +208,45 @@ export default function BenchmarksPage() {
             <Icon name="play" size={14} stroke={2} />
             Run benchmark
           </a>}
-        </div>
+        </div>}
       </PageHeader>
 
-      {error && <Banner tone="danger">Could not load the benchmark registry. {error}</Banner>}
+      {error && index && <Banner tone="danger">Could not load the benchmark registry. {error}</Banner>}
       {refreshing && <span className="label" role="status">Showing the last measured reports while newer results load.</span>}
       {reportError && <Banner tone="warn">Some reports could not be read. {reportError}</Banner>}
-      {!index && error ? null : !index ? (
+      {!index ? (
+        // A failed first read keeps the frame and says so in the matrix it would fill.
         <>
           <LoadingCards />
           <section className="card ev-card"><div className="card-head"><h2>Task matrix</h2></div>
-            <div className="ev-pad"><LoadingState label="Loading benchmark registry…" /></div>
+            <div className="ev-pad"><PanelPending label="Loading benchmark registry…" error={error && "Could not load the benchmark registry. " + error} retry={() => setRevision((n) => n + 1)} /></div>
           </section>
         </>
       ) : !checkpoints.length ? (
         <div className="card">
-          <EmptyState icon="gauge" title="No saved checkpoints yet">
-            Fine-tune a policy in Manage runs, then run a benchmark on its checkpoint.
+          <EmptyState icon="gauge" title="No compatible policy checkpoint" action={
+            <div className="empty-actions">
+              <a className="btn" href={routeHref("metrics")}>Compare in Metrics</a>
+              <a className="btn" href={routeHref("checkpoints")}>Test predictions in Checkpoints</a>
+            </div>
+          }>
+            Benchmarks score policies. Fine-tune one in <a href={routeHref("foundation")}>Foundation models</a> or{" "}
+            <a href={routeHref("jobs")}>Manage runs</a>. For state-dynamics models, compare training curves or test predictions.
           </EmptyState>
         </div>
       ) : (
         <>
-          {suite !== ALL && <SummaryCards rows={rows} columns={columns} spec={specOf(headlineKey(suiteInfo?.kind, suiteInfo?.headline_metric))} />}
+          {suite !== ALL && (pending && !rows.some((r) => r.result) ? <LoadingCards /> : <SummaryCards rows={rows} columns={columns} spec={headline} />)}
 
           <section className="card ev-card" aria-labelledby="matrix-title">
             <div className="card-head">
               <h2 id="matrix-title">Task matrix</h2>
               <span className="label">
-                {suite === ALL ? "Headline score per suite · task success, token accuracy or continuous-action RMSE" : suiteDescription(inSuite.map((r) => r.result), suiteInfo?.kind)}
+                {suite === ALL ? "Headline score per suite" : suiteDescription(inSuite.map((r) => r.result), suiteInfo?.kind)}
+                {suite !== ALL && !metric.fraction && " · " + metric.label + " (" + metricUnit(metric, suite) + ")"}
               </span>
               <span className="spacer" />
-              <ScaleLegend />
+              {showScale && <ScaleLegend />}
               {suite !== ALL && available.length > 1 && available.length <= 3 && (
                 <Segmented label="Matrix metric" value={metric.key} onChange={(v: MetricKey) => setMetric(v)} options={available.map((m) => [m.key, m.label] as const)} />
               )}
@@ -246,8 +271,8 @@ export default function BenchmarksPage() {
                   <caption className="visually-hidden">
                     {(suite === ALL ? "Headline score per suite" : metric.label + " per task") +
                       " for each checkpoint. Each cell states its value. " +
-                      (metric.fraction || suite === ALL
-                        ? "Shading runs from darkest at 0% to brightest at 100% in five steps. "
+                      (showScale
+                        ? "Only percentages are shaded, from darkest at 0% to brightest at 100% in five steps. "
                         : "This metric is not shaded. ") +
                       "Dashed cells are not evaluated or still running."}
                   </caption>
@@ -256,8 +281,10 @@ export default function BenchmarksPage() {
                       <th scope="col" className="ev-rowhead">Checkpoint · policy</th>
                       {columns.map((c, i) => (
                         <th scope="col" key={c.id} title={c.description}>
-                          {suite === ALL ? (
-                            <span className="ev-colhead">{c.label}</span>
+                          {c.headline ? (
+                            <span className="ev-colhead">{c.label}
+                              <span>{c.headline.label} ({c.headline.fraction ? "%" : metricUnit(c.headline, c.id)})</span>
+                            </span>
                           ) : (
                             <button className="ev-colhead" aria-pressed={c.id === selectedTask?.id} onClick={() => setTask(c.id)}>
                               <span className="mono label">T{i + 1}</span>
@@ -429,21 +456,23 @@ function ScaleLegend() {
 function SummaryCards({ rows, columns, spec }: { rows: Row[]; columns: Column[]; spec: MetricSpec }) {
   const scored = rows.filter((r) => !r.base);
   const agg = (r: Row) => {
-    const v = r.base ? r.result?.base_metrics?.[spec.key] : r.result?.metrics[spec.key];
+    const v = r.base ? r.result?.base_metrics?.[spec.key] : r.result?.metrics?.[spec.key];
     return isNum(v) ? v : undefined;
   };
   // Offline suites evaluate each checkpoint on its own pinned frames. Use one complete
   // report for the headline, its paired base, and its lowest-scoring task.
   const latest = scored.filter(row => row.run?.state === "completed" && row.result?.status === "completed" &&
-    row.result.episodes > 0 && row.result.episodes === row.result.planned_episodes && agg(row) !== undefined)
+    isNum(row.result.episodes) && row.result.episodes > 0 && row.result.episodes === row.result.planned_episodes && agg(row) !== undefined)
     .sort((a, b) => b.run!.created_at - a.run!.created_at)[0];
   const taskCount = latest?.result?.tasks.filter(t => t.episodes > 0).length ?? 0;
   const baseValue = latest?.result?.base_metrics?.[spec.key];
   const gain = latest && isNum(baseValue) ? agg(latest)! - baseValue : undefined;
   const lowest = latest?.result?.tasks.filter(t => isNum(t.metrics[spec.key]))
     .sort((a, b) => (spec.higher ? 1 : -1) * (a.metrics[spec.key]! - b.metrics[spec.key]!))[0];
-  const episodes = scored.reduce((n, r) => n + (r.result?.episodes ?? 0), 0);
-  const planned = scored.reduce((n, r) => n + (r.result?.planned_episodes ?? 0), 0);
+  const counts = scored.flatMap(({result}) => result && isNum(result.episodes) && isNum(result.planned_episodes)
+    ? [{ episodes: result.episodes, planned: result.planned_episodes }] : []);
+  const episodes = counts.reduce((n, r) => n + r.episodes, 0);
+  const planned = counts.reduce((n, r) => n + r.planned, 0);
   const running = scored.some((r) => r.run && isActive(r.run));
   return (
     <section className="ev-stats" aria-label="Suite summary">
@@ -496,9 +525,10 @@ function SummaryCards({ rows, columns, spec }: { rows: Row[]; columns: Column[];
       </div>
       <div className="card ev-stat">
         <span className="label">Episodes scored in this suite</span>
-        <span className="ev-stat-value">{episodes.toLocaleString()}</span>
+        <span className="ev-stat-value">{counts.length ? episodes.toLocaleString() : "—"}</span>
         <span className={"ev-stat-sub" + (running ? " accent" : "")}>
-          {planned > episodes ? (planned - episodes).toLocaleString() + " more planned" + (running ? " · evaluating now" : "") : "of " + planned.toLocaleString() + " planned"}
+          {!counts.length ? "No episode counts yet" : planned > episodes ? (planned - episodes).toLocaleString() + " more planned" : "of " + planned.toLocaleString() + " planned"}
+          {running && " · evaluating now"}
         </span>
       </div>
     </section>

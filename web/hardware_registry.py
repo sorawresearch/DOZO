@@ -123,12 +123,8 @@ def retire_binding(db, source):
 
 def initial_admission():
     """A new gateway only requests the collectors bound by its operator during setup."""
-    from site_config import site
-    profile = site()
-    station = profile["network"]["workcell"]["enabled"]
-    ports = profile["arms"]["ports"]
-    return dict(workcell=station, camera=station and bool(profile["camera"]["serial"]),
-                arm_A=station and "arm_A" in ports, arm_B=station and "arm_B" in ports)
+    from site_config import configured_devices, site
+    return configured_devices(site())
 
 
 def advance_admission(db):
@@ -138,11 +134,19 @@ def advance_admission(db):
                [int(defaults[name]) for name in ADMISSION_DEVICES])
 
 
-def builtin_policy(db):
-    """The high-frequency camera, arm and archive gateways need only these four flags."""
+def saved_policy(db):
+    """The stored selection, kept for devices the site profile does not configure today."""
     row = db.execute("SELECT revision,workcell,camera,arm_A,arm_B FROM workcell_admission WHERE singleton=1").fetchone()
     devices = dict(zip(ADMISSION_DEVICES, map(bool, row[1:]))) if row else initial_admission()
     return {"scope": "workcell", "revision": row[0] if row else 0, "devices": devices}
+
+
+def builtin_policy(db):
+    """The high-frequency camera, arm and archive gateways need only these four flags."""
+    state = saved_policy(db)
+    configured = initial_admission()
+    state["devices"] = {name: state["devices"][name] and configured[name] for name in ADMISSION_DEVICES}
+    return state
 
 
 def admission_snapshot(db):
@@ -215,14 +219,20 @@ def workcell_admission(accounts, token, changes=None, workspace=None):
         # Older clients send exactly four reserved slots; preserve every other selection.
         elif set(submitted) not in (set(ADMISSION_DEVICES), known):
             raise ValueError("Include the registered device selections from the current revision.")
-        devices = {**state["devices"], **submitted}
-        if devices == state["devices"]:
+        configured = initial_admission()
+        if any(submitted.get(name) and not configured[name] for name in ADMISSION_DEVICES):
+            raise InventoryConflict("Configure the workcell in the site profile first.")
+        # An unconfigured device keeps its saved value; clients only ever see it masked off.
+        submitted = {name: value for name, value in submitted.items() if configured.get(name, True)}
+        saved = {**state["devices"], **saved_policy(db)["devices"]}
+        devices = {**saved, **submitted}
+        if devices == saved:
             return state
         now = time.time()
         for item in state.get("instances", []):
             key = item["key"]
-            if (devices[key] != state["devices"][key] or
-                    (devices["workcell"] != state["devices"]["workcell"] and devices[key])):
+            if (devices[key] != saved[key] or
+                    (devices["workcell"] != saved["workcell"] and devices[key])):
                 db.execute("UPDATE hardware_instance_policy SET enabled=?,since=? WHERE device=?",
                            (int(devices[key]), now, item["id"]))
         version = state["revision"] + 1
@@ -230,7 +240,7 @@ def workcell_admission(accounts, token, changes=None, workspace=None):
                       ON CONFLICT(singleton) DO UPDATE SET revision=excluded.revision,workcell=excluded.workcell,
                       camera=excluded.camera,arm_A=excluded.arm_A,arm_B=excluded.arm_B""",
                    (version, *(int(devices[name]) for name in ADMISSION_DEVICES)))
-        changed = {name: value for name, value in submitted.items() if value != state["devices"][name]}
+        changed = {name: value for name, value in submitted.items() if value != saved[name]}
         accounts._audit(db, actor["user"], "workcell_device_admission", json.dumps({"revision":version, "changes":changed}))
         return admission_snapshot(db)
 

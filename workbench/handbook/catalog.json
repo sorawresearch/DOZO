@@ -4,7 +4,10 @@
     "guide": "handbook/start",
     "group": "orientation",
     "title": "Start here",
-    "routes": [],
+    "routes": [
+      "home",
+      "start"
+    ],
     "publicSections": "all"
   },
   {
@@ -61,7 +64,9 @@
     "guide": "world-transfer",
     "group": "experiments",
     "title": "Transfer a policy between simulation and a workcell",
-    "routes": [],
+    "routes": [
+      "transfer"
+    ],
     "publicSections": [
       "run-your-first-simulation-experiment",
       "start-from-an-observation",
@@ -123,6 +128,16 @@
     "publicSections": "all"
   },
   {
+    "slug": "rsi",
+    "guide": "rsi",
+    "group": "experiments",
+    "title": "Run RSI lines",
+    "routes": [
+      "rsi"
+    ],
+    "publicSections": "all"
+  },
+  {
     "slug": "compute",
     "guide": "compute",
     "group": "tools",
@@ -175,6 +190,14 @@
     ]
   },
   {
+    "slug": "openvla-finetune",
+    "guide": "../dozo/robot_learning/policies/vla/openvla/openvla-finetune",
+    "group": "models",
+    "title": "Set up and fine-tune OpenVLA",
+    "routes": [],
+    "publicSections": "all"
+  },
+  {
     "slug": "foundation",
     "guide": "foundation-training",
     "group": "models",
@@ -183,6 +206,7 @@
       "foundation"
     ],
     "publicSections": [
+      "register-a-dataset-in-the-browser",
       "register-a-dataset-and-tune-a-run"
     ]
   },

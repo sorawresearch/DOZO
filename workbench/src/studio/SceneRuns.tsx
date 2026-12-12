@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Banner, Icon, Segmented, StatusBadge } from "../ui";
 import { usePoll } from "../data";
 import { site } from "../site";
@@ -39,7 +39,10 @@ const runTypes = [
 ] as const;
 const engineNames: Record<Engine, string> = { isaac: "Isaac Sim", mujoco: "MuJoCo" };
 
+export type SceneRunControls = { demonstrating: boolean; prepareDemonstration: () => void };
+
 export function SceneRuns({
+  controls,
   sceneId,
   objects,
   assets,
@@ -50,6 +53,7 @@ export function SceneRuns({
   selectRun,
   openTransfer,
 }: {
+  controls: Ref<SceneRunControls>;
   sceneId: string;
   objects: SceneObject[];
   assets: Asset[];
@@ -171,8 +175,18 @@ export function SceneRuns({
   const [axis, setAxis] = useState("z");
   const [lower, setLower] = useState("");
   const [upper, setUpper] = useState("");
+  // The simulator needs a free CUDA GPU on the Simulation Computer; say so before a launch is refused.
+  const gpu = usePoll<{ gpu: { ready: boolean; message: string } }>(sceneId ? "/api/launch" : null, site.ui.launch_poll_ms).data?.gpu;
   const templates = usePoll<{templates: Record<string,string>}>(sceneId ? sceneApi + "/templates" : null, site.ui.catalog_poll_ms, revision);
   const linkedRevision = context.get("scene") === sceneId ? context.get("templateRevision") : null;
+  useImperativeHandle(controls, () => ({
+    demonstrating: mode === "demonstrate" && !usesFamily && !linkedRevision,
+    prepareDemonstration() {
+      setMode("demonstrate");
+      launchForm.current?.focus({ preventScroll: true });
+      launchForm.current?.scrollIntoView({ block: "start" });
+    },
+  }), [mode, usesFamily, linkedRevision]);
   const linkedName = context.get("templateName") ?? "";
   const [loaded, setLoaded] = useState<{name:string;revision:string} | null>(null);
   const [opening, setOpening] = useState(Boolean(linkedRevision));
@@ -351,7 +365,8 @@ export function SceneRuns({
           {!!sceneRuns.length && <RecordedRuns runs={sceneRuns} selected={run?.id ?? ""} select={selectRun} />}
         </div>
         <div className="sr-side">
-          <div className="sr-launch" ref={launchForm}>
+          <div className="sr-launch" id="scene-simulation-settings" ref={launchForm}
+            role="group" aria-label="Scene simulation settings" tabIndex={-1}>
             <header className="sr-row">
               <h2 className="h2">Scene simulation</h2>
               <span className="spacer" />
@@ -379,6 +394,8 @@ export function SceneRuns({
               <span>Run</span>
               <Segmented label="Run type" className="sr-seg" value={currentMode} onChange={setMode} options={runTypes.filter(([key]) => key !== "adapter" || allowAdapters)}
                 disabled={!robots.length ? ["demonstrate", "policy", "control", "adapter"] : !activeTarget ? ["control"] : []} />
+              {!robots.length && catalog.operator && !archived &&
+                <span className="label">Only Preview is available until you place a robot in the scene.</span>}
             </div>
             {currentMode !== "preview" && (
               <label className="field">
@@ -419,6 +436,12 @@ export function SceneRuns({
             {currentMode === "control" && (
               <p className="label">The expert path runs with the fingers left open. A pass would show the score does not need a closed grasp.</p>
             )}
+            {/* Only the server knows its MuJoCo renderer, so a CPU-rendered run stays possible and Run stays enabled. */}
+            {gpu && !gpu.ready && <p className="label t-warn" role="note">Isaac Sim, policy tests and GPU-rendered MuJoCo runs need a free
+              CUDA GPU on the Simulation Computer, which reports: {gpu.message}.</p>}
+            {catalog.operator && !archived && (!sceneId || dirty) && (
+              <p className="label">Use Save scene before running this layout.</p>
+            )}
             <button className="btn primary sr-run" disabled={locked} onClick={() => launch()}>
               <Icon name={busy === "run" ? "running" : "play"} />
               {currentMode === "policy" ? "Run policy test" : currentMode === "control" ? "Run open-jaw control" : "Run simulation"}
@@ -443,9 +466,6 @@ export function SceneRuns({
               <p className="label">
                 Restore this file from Trash to run a new simulation.
               </p>
-            )}
-            {(!sceneId || dirty) && (
-              <p className="label">Save the scene to run this arrangement.</p>
             )}
             {engines.length === 1 && (
               <p className="label">

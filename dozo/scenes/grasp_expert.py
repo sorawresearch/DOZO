@@ -7,7 +7,8 @@ from scipy.spatial.transform import Rotation
 from .grasp_evidence import phase_frames
 
 
-def commands(plan, backend):
+def commands(plan, backend, center=None):
+    """The expert reads the settled cube pose. A method supplies its own estimate of the centre."""
     grasp = plan["grasp"]
     engine = plan["engine"]
     motion = grasp["motion"]
@@ -17,7 +18,7 @@ def commands(plan, backend):
     closed = grasp[engine]["closed_jaw_rad"]
     robot = next(obj for obj in plan["scene"]["objects"] if obj["id"] == plan["robot_id"])
     forward = Rotation.from_euler("xyz", robot["rotation_deg"], degrees=True).apply([1, 0, 0])
-    center = np.asarray(backend.state()["body_centers_m"][plan["target_id"]], dtype=float)
+    center = np.asarray(backend.state()["body_centers_m"][plan["target_id"]] if center is None else center, dtype=float)
     # Transport the reference TCP offsets to the observed cube centre. Z stays vertical in gravity.
     offset = grasp[engine].get("approach_offset_xy_m", [0.0, 0.0])
     yaw = np.arctan2(forward[1], forward[0])

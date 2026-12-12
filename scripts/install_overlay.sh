@@ -69,7 +69,9 @@ case "$role" in
     cp -p "$repo/web/site_config.py" "$target/deploy/"
     cp -p "$repo/web/site_config.py" "$target/mujoco/"
     mkdir -p "$target/mujoco/dozo/core"
-    cp -p "$repo/dozo/core/node_policy.py" "$target/mujoco/dozo/core/"
+    cp -p "$repo/dozo/core/"{node_policy,records}.py "$target/mujoco/dozo/core/"
+    # Studio has a separate interpreter and cannot fall back to the research package.
+    (cd "$target/mujoco" && python3 -IB -c 'import sys; sys.path.insert(0, "."); from dozo.core.node_policy import read_policy')
     cp -p "$repo/scripts/"{check_cuda_training,verify_scene_training,verify_scene_policy}.py "$target/deploy/"
     cp -p "$repo/scripts/roarm_observation/"{collect_tcp,tcp_sample,arm_a_calibration,snapshot}.py "$repo/scripts/roarm_observation/collect_tcp.html" "$repo/jetson/src/scene_geometry.py" "$target/deploy/"
     cp -p "$repo/web/"*.py "$target/deploy/"
@@ -103,14 +105,11 @@ cp -p "$repo/configs/project/site.example.yaml" "$target/configs/project/"
 cp -p "$repo/"{LICENSE,THIRD_PARTY.md} "$target/"
 cp -p "$repo/configs/project/"{security,resource-access,versions}.json "$target/configs/project/"
 if [[ "$role" == simulation ]]; then cp -p "$repo/web/access-requirements.txt" "$target/deploy/"; fi
+# Both roles install the linked operator chapters. Keep project plans and local notes out.
 cp -p "$repo"/docs/{architecture,configuration,site-setup,project-operations,foundation-training,gateway-https,roarm-observation,scene-studio,world-transfer,photo-reconstruction,world-learning,physical-station,integrations,inference-adapters}.{en,zh-CN}.md "$target/docs/"
-cp -p "$repo/docs/deployment.md" "$target/docs/"
-if [[ "$role" == simulation ]]; then
-    cp -p "$repo"/docs/agent-deployment.{en,zh-CN}.md "$target/docs/"
-    cp -R "$repo/docs/handbook" "$target/docs/"
-    cp -p "$repo"/docs/{experiment-records,studies,research-config,research-assistant,arena-ingestion}.{en,zh-CN}.md "$target/docs/"
-fi
-cp -p "$repo"/docs/monitoring-metrics{,.zh-CN}.md "$target/docs/"
+cp -p "$repo"/docs/{agent-deployment,compute,data-training,experiment-records,grasp-protocol,mujoco-grasp,research,research-config,research-assistant,arena-ingestion,robot-benchmarks,rsi,studies,training-benchmarks,workbench}.{en,zh-CN}.md "$target/docs/"
+cp -p "$repo"/docs/{deployment,monitoring-metrics,monitoring-metrics.zh-CN,contributing.zh-CN,deployment-guide.zh-CN,jetson-monitor,remote-access,source-map}.md "$target/docs/"
+cp -R "$repo/docs/handbook" "$target/docs/"
 python3 "$repo/scripts/export_guides.py" "$target/docs"
 python3 "$repo/scripts/stage_modules.py" "$target" --units "$role"
 if [[ "$role" == jetson ]]; then

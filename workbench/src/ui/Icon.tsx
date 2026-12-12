@@ -14,6 +14,7 @@ const paths = {
   gripper: "M12 3v5M7 8h10M7 8v6l2.5 3v3M17 8v6l-2.5 3v3",
   joint: C(12, 12, 3) + "M4 20l5.8-5.8M14.2 9.8L20 4M18.5 13.5a7 7 0 0 1-5 5.5",
   spatial: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5",
+  home: "M4 10.5L12 4l8 6.5V20h-5v-6H9v6H4z",
   depth: R(2.5, 8, 19, 8, 4) + C(8, 12, 1.8) + C(16, 12, 1.8) + "M11.9 12h.2",
   camera: R(3, 7, 18, 12, 2.5) + C(12, 13, 3) + "M9 7l1.2-2.2h3.6L15 7",
   video: R(3, 6, 13, 12, 2.5) + "M16 10.5l5-3v9l-5-3",
@@ -56,6 +57,8 @@ const paths = {
   // The research assistant: a robot head on a two-link arm, with the DOZO cube at its base. Source: RAIcon.dc.html.
   bot: "M11.5 3.5h6a3 3 0 0 1 3 3v3a3 3 0 0 1-3 3h-6a3 3 0 0 1-3-3v-3a3 3 0 0 1 3-3zM12.5 6.9v1.6M16.5 6.9v1.6M14.5 12.5V15L8.5 18v3M5.5 21h6M17.1 17.3h1.8a.8 .8 0 0 1 .8 .8v1.8a.8 .8 0 0 1-.8 .8h-1.8a.8 .8 0 0 1-.8-.8v-1.8a.8 .8 0 0 1 .8-.8z",
   spark: "M11 3.5l1.9 5.6 5.6 1.9-5.6 1.9L11 18.5l-1.9-5.6L3.5 11l5.6-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z",
+  // recursive self-improvement: one turn of the loop that lifts the artifact
+  improve: "M20 12a8 8 0 1 1-2.6-5.9M20 4v4.5h-4.5M12 16V8.5M9 11.5l3-3 3 3",
   // hardware telemetry
   chip: R(6, 6, 12, 12, 2) + R(9.5, 9.5, 5, 5, 0.8) + "M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3",
   memory: R(3, 7, 18, 10, 2) + "M7 10v4M11 10v4M15 10v4M6 17v3M12 17v3M18 17v3",
@@ -150,8 +153,8 @@ export function Icon({
   return (
     <svg
       className={"icon" + (name === "running" ? " icon-spin" : "") + (className ? " " + className : "")}
-      width={size}
-      height={size}
+      width={size / 16 + "rem"}
+      height={size / 16 + "rem"}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from site_config import FILE, public_site, read_site, site
+from site_config import FILE, public_site, read_site, site, validate_site
 
 
 class SiteConfigTests(unittest.TestCase):
@@ -67,6 +67,30 @@ class SiteConfigTests(unittest.TestCase):
             self.assertEqual(loaded["response_cache_entries"], 48)
             self.assertEqual(loaded["response_cache_bytes"], 8 * 1024 * 1024)
             self.assertEqual(loaded["response_cache_item_bytes"], 1024 * 1024)
+
+    def test_browser_profile_publishes_configured_workcell_devices(self):
+        profile = read_site(FILE)
+        profile["network"]["workcell"]["enabled"] = False
+        with patch("site_config.site", return_value=profile):
+            self.assertEqual(public_site("research")["workcell_devices"],
+                             {"workcell": False, "camera": False, "arm_A": False, "arm_B": False})
+        station = json.loads(json.dumps(profile))
+        station["network"]["workcell"]["enabled"] = True
+        station["camera"]["serial"] = "123456789012"
+        station["arms"]["ports"] = {"arm_A": "/dev/serial/by-id/usb-arm-a"}
+        with patch("site_config.site", return_value=station):
+            published = public_site("research")
+        self.assertEqual(published["workcell_devices"],
+                         {"workcell": True, "camera": True, "arm_A": True, "arm_B": False})
+        self.assertNotIn("usb-arm-a", json.dumps(published))
+        self.assertNotIn("123456789012", json.dumps(published))
+
+    def test_hosts_default_to_their_product_names(self):
+        raw = json.loads(Path(FILE).read_text(encoding="utf-8"))
+        self.assertEqual((raw["labels"]["research"], raw["labels"]["workcell"]), ("Simulation Computer", "Onboard Computer"))
+        raw.pop("labels")
+        labels = validate_site(raw)["labels"]
+        self.assertEqual((labels["research"], labels["workcell"]), ("Simulation Computer", "Onboard Computer"))
 
     def test_private_topology_is_never_in_the_browser_profile(self):
         research = public_site("research")

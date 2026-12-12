@@ -7,8 +7,7 @@ import re
 import sys
 
 
-def _check_robot_data(root, repo_id, state, action, cameras=()):
-    data = root / repo_id
+def _check_robot_data(data, repo_id, state, action, cameras=()):
     info = data / "meta/info.json"
     if not info.is_file():
         raise ValueError(f"Missing LeRobot v3 metadata for {repo_id}.")
@@ -47,6 +46,12 @@ def _check_robot_data(root, repo_id, state, action, cameras=()):
             raise ValueError(f"{repo_id} has reversed q01 and q99 bounds for {key}.")
 
 
+def _custom_dataset(root, repo_id):
+    """Prefer the original collection layout. A single Hub snapshot can itself be the repository."""
+    nested = root / repo_id
+    return nested if (nested / "meta/info.json").is_file() else root
+
+
 def validate(ctx):
     """Check a trusted operator binding without importing PyTorch or starting workers."""
     p = ctx.settings
@@ -66,7 +71,7 @@ def validate(ctx):
         # Resolve every constituent before a research job can acquire an accelerator.
         for repo_id in repos:
             action = channels["action_overrides"].get(repo_id, channels["action_key"])
-            _check_robot_data(ctx.dataset, repo_id, channels["state_key"], action)
+            _check_robot_data(ctx.dataset / repo_id, repo_id, channels["state_key"], action)
     elif p.get("mixture") == "custom":
         keys.update(("repo_id", "camera_keys", "state_key", "action_key", "horizon", "setup_type", "control_mode"))
         repo_id = p.get("repo_id", "")
@@ -80,7 +85,8 @@ def validate(ctx):
                 raise ValueError(f"Set the MolmoAct2 {name} for this dataset.")
         if type(p.get("horizon")) is not int or not 1 <= p["horizon"] <= 256:
             raise ValueError("Choose an action horizon between 1 and 256 samples.")
-        _check_robot_data(ctx.dataset, repo_id, p["state_key"], p["action_key"], cameras)
+        data = _custom_dataset(ctx.dataset, repo_id)
+        _check_robot_data(data, repo_id, p["state_key"], p["action_key"], cameras)
     else:
         raise ValueError("Choose a custom LeRobot mixture or the released pretraining mixture.")
     if set(p) - keys:
@@ -113,7 +119,15 @@ def prepare(ctx):
         # This is the documented continuous-action, action-expert-only fine-tuning recipe.
         argv.extend(["--packing=false", "--dynamic_seq_len=true", "--ft_vlm=false", "--ft_action_expert=true",
                      "--ft_embedding=none", "--lora_enable=false", "--action_expert_learning_rate=5e-5"])
-    env = {"PYTHONPATH": f"{project}:{project / 'lerobot/src'}", "LEROBOT_DATA_ROOT": str(ctx.dataset),
+    data_root = ctx.dataset
+    if p["mixture"] == "custom" and _custom_dataset(ctx.dataset, p["repo_id"]) == ctx.dataset:
+        # The upstream reader joins LEROBOT_DATA_ROOT and repo_id. Keep the mapping
+        # in this job, outside both the sealed snapshot and the exported checkpoint.
+        data_root = ctx.output.parent / "molmo-lerobot"
+        link = data_root / p["repo_id"]
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(ctx.dataset.resolve(), target_is_directory=True)
+    env = {"PYTHONPATH": f"{project}:{project / 'lerobot/src'}", "LEROBOT_DATA_ROOT": str(data_root),
            "HF_HOME": str(ctx.output.parent / "molmo-hf-cache"), "LEROBOT_VIDEO_BACKEND": "pyav", "HF_HUB_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1",
            "TRANSFORMERS_OFFLINE": "1", "WANDB_MODE": "disabled", "PYTHONDONTWRITEBYTECODE": "1"}
     return argv, env, project

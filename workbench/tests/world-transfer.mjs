@@ -34,6 +34,53 @@ try {
   const dialog = page.getByRole("dialog", { name: "World transfer" });
   await openTransfer();
   await dialog.getByRole("link", { name: "Experiment walkthrough" }).waitFor();
+  // Hold a local file read while a second tab changes the gateway's active workspace.
+  // A late reader must never submit its contents with the new identity.
+  const otherSpace = "capture-inputs";
+  const directory = async data => {
+    const response = await context.request.post(origin + "/api/admin/directory", {
+      headers:{Origin:origin, "X-Workcell-Action":"access"}, data,
+    });
+    assert.equal(response.status(),200, (await response.json()).error);
+  };
+  await directory({action:"create_workspace", id:otherSpace, name:"Capture inputs"});
+  const peer = await context.newPage();
+  await peer.goto(origin + "/workbench/#access");
+  const switcher = peer.getByRole("combobox", {name:"Active workspace"});
+  const activeSpace = page.getByRole("combobox", {name:"Active workspace"});
+  await dialog.getByText("Reconstruct from camera observations",{exact:true}).click();
+  await dialog.getByText("Import calibrated views",{exact:true}).click();
+  const bundle = dialog.getByLabel("View bundle (JSON)");
+  await bundle.setInputFiles({name:"bundle.json", mimeType:"application/json", buffer:Buffer.from('{"views":[]}')});
+  await bundle.evaluate(input => {
+    const file = input.files[0];
+    const read = file.text.bind(file);
+    file.text = async () => {
+      const text = await read();
+      return new Promise(resolve => { window.releaseViews = () => resolve(text); });
+    };
+    const send = window.fetch;
+    window.reconstructionPosts = 0;
+    window.fetch = (path, init) => {
+      if (String(path).endsWith("/api/scenes/reconstructions") && init?.method === "POST") {
+        window.reconstructionPosts++;
+        return Promise.reject(Error("Unexpected reconstruction upload."));
+      }
+      return send(path,init);
+    };
+  });
+  await button("Reconstruct scene").click();
+  await page.waitForFunction(() => typeof window.releaseViews === "function");
+  await choose(switcher, otherSpace);
+  await activeSpace.getByText("Capture inputs").waitFor();
+  await page.evaluate(() => { window.releaseViews(); });
+  await choose(switcher, "legacy");
+  await page.locator('[aria-label="Active workspace"][value="legacy"]').first().waitFor();
+  assert.equal(await page.evaluate(() => window.reconstructionPosts),0);
+  await peer.close();
+  await directory({action:"delete_workspace", id:otherSpace});
+  await page.goto(origin + "/workbench/?studio=scene#simulation");
+  await openTransfer();
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "The beginner entry must fit a narrow screen.");
   await button("Load example layout").click();
@@ -55,7 +102,12 @@ try {
   await button("Place Yellow cube").click();
   await page.getByLabel("Position X", { exact: true }).fill("0.25");
   await page.getByLabel("Position X", { exact: true }).press("Enter");
-  await page.getByLabel("Scene name", { exact: true }).fill("Transfer workcell");
+  const draftName = page.getByLabel("Scene name", { exact: true });
+  await draftName.fill("Transfer workcell");
+  await page.getByRole("link", { name: "World transfer", exact: true }).click();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  assert.equal(await draftName.inputValue(), "Transfer workcell");
+  assert.equal(Number(await page.getByLabel("Position X", { exact: true }).inputValue()), 0.25);
   await button("Save scene").click();
   await page.waitForURL((url) => url.searchParams.has("scene"));
   const reference = new URL(page.url()).searchParams.get("scene");

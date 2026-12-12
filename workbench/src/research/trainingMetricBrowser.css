@@ -17,12 +17,15 @@
   background: transparent;
 }
 .tc-head {
+  container-type: inline-size;
   display: flex;
   align-items: flex-start;
   gap: 8px 12px;
+  flex-wrap: wrap;
   min-width: 0;
 }
 .tc-title {
+  overflow-wrap: anywhere;
   flex: 1 1 0;
   min-width: 0;
   display: flex;
@@ -73,14 +76,53 @@
 }
 .tc-values {
   flex: none;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 2px;
 }
+.tc-values.tc-legend {
+  order: 1;
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(218px, 100%), 1fr));
+  gap: 4px 18px;
+}
+.tc-legend .tc-value {
+  min-width: 0;
+  padding-block: 3px;
+}
+.tc-swatch {
+  flex: none;
+  width: 18px;
+  border-top-width: 2px;
+}
+.tc-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--sans);
+  margin-right: auto;
+}
 .tc-x {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-size: 11px;
   color: var(--faint);
+}
+.tc-head > .tc-x {
+  flex: 0 0 min(44%, 30ch);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+@container (max-width: 360px) {
+  .tc-head > .tc-x {
+    order: 1;
+    flex-basis: 100%;
+    text-align: left;
+  }
 }
 .tc-value {
   display: inline-flex;
@@ -89,6 +131,8 @@
   padding: 0;
   font: inherit;
   color: var(--text);
+  max-width: 100%;
+  overflow: hidden;
   white-space: nowrap;
 }
 .tc-value .dot {
@@ -99,17 +143,14 @@ button.tc-value[aria-pressed="false"] {
   color: var(--faint);
   text-decoration: line-through;
 }
-button.tc-value[aria-pressed="false"] .dot {
+button.tc-value[aria-pressed="false"] :is(.dot, .tc-swatch) {
   opacity: 0.35;
 }
 .tc-plot {
   position: relative;
   width: 100%;
   min-width: 0;
-  /* uPlot catches up with a narrower container one frame later; never widen the page meanwhile. */
   overflow: hidden;
-}
-.tc-plot .u-over {
   cursor: crosshair;
 }
 .tc-empty,
@@ -274,7 +315,7 @@ button.tc-value[aria-pressed="false"] .dot {
 }
 .tm-heading h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: 16px;
   line-height: 24px;
   font-weight: 500;
 }

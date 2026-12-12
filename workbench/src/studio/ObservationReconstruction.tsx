@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type SceneRecord, sceneApi, sceneRequest, studioHref } from "./sceneApi";
 
 type Reconstruction = { scene: SceneRecord; mesh_url: string; obj_url: string; bundle_url: string };
@@ -22,8 +22,16 @@ export function ObservationReconstruction({revision, disabled}: {revision:string
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Reconstruction|null>(null);
   const [error, fail] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const cancel = () => pending.current?.abort();
+    window.addEventListener("dozo:session-changed", cancel);
+    return () => { window.removeEventListener("dozo:session-changed", cancel); cancel(); };
+  }, []);
   async function submit(mode:"example"|"bundle"|"media") {
-    if (disabled || busy) return;
+    if (disabled || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
     setBusy(true);
     fail("");
     try {
@@ -37,9 +45,14 @@ export function ObservationReconstruction({revision, disabled}: {revision:string
           throw Error("Choose smaller images or a shorter clip. The encoded request must fit within 16 MiB.");
         body = {camera_capture:{settings:JSON.parse(await settings.text()),files:await Promise.all(media.map(encode)),video_stride:stride,holdout_every:holdout}};
       } else return;
-      setResult(await sceneRequest<Reconstruction>(api,revision,body));
-    } catch(e) { fail(e instanceof Error ? e.message : String(e)); }
-    finally {setBusy(false);}
+      // File reads can outlive this dialog or its workspace. Never start a write
+      // with the credentials of the next session.
+      if (controller.signal.aborted) return;
+      const saved = await sceneRequest<Reconstruction>(api, revision, body, controller.signal);
+      if (!controller.signal.aborted) setResult(saved);
+    } catch(e) {
+      if (!controller.signal.aborted) fail(e instanceof Error ? e.message : String(e));
+    } finally { pending.current = null; setBusy(false); }
   }
   return <details className="world-evaluation"><summary>Reconstruct from camera observations</summary>
     <p className="label">Capture the stationary object from several sides. Keep the measured calibration board visible, or import views with known camera poses. The fitter reserves a separate view to measure reconstruction quality.</p>

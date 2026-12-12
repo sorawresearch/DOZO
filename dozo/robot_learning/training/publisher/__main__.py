@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 
 import subprocess
-from tempfile import NamedTemporaryFile
 
 from dozo.core.paths import CONFIG_DIR
 
@@ -81,28 +80,12 @@ def main():
                                            "adapter_probe": verify is not None})
         print("Verified runtime", venv)
         return
-    if not registry.ID.fullmatch(args.id) or args.stage not in model["stages"] or not args.label.strip():
-        cli.error("Choose a stable dataset ID, label and supported stage")
-    dest = registry.binding_directory(args.root.resolve(), args.workspace, args.model, args.stage)
-    dest.mkdir(parents=True, exist_ok=True)
-    folder = args.dataset.resolve(strict=True)
     settings = json.loads(args.settings.read_bytes()) if args.settings else {}
-    if not isinstance(settings, dict):
-        cli.error("Native settings must be a JSON object")
-    document = dict(id=args.id, label=args.label, model=args.model, stage=args.stage, workspace=args.workspace,
-                    path=str(folder), settings=settings, digest=registry.dataset_identity(folder))
-    ctx = registry.context(home, model, args.stage, document, dest, model["stages"][args.stage].get("min_gpus", 1))
-    registry.adapter(model).validate(ctx)
-    path = dest / (args.id + ".json")
-    with NamedTemporaryFile(dir=dest, mode="w") as stage:
-        json.dump(document, stage, indent=2)
-        stage.flush()
-        os.fsync(stage.fileno())
-        try:
-            os.link(stage.name, path)
-        except FileExistsError:
-            if json.loads(path.read_bytes()) != document:
-                cli.error("The binding already exists. Use a new ID for changed data or settings.")
+    try:
+        document = registry.register(args.root.resolve(), args.workspace, model, args.stage, args.id, args.label,
+                                     args.dataset, settings, home=home)
+    except ValueError as exc:
+        cli.error(str(exc))
     print("Registered native dataset", args.id, document["digest"])
 
 

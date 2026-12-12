@@ -4,6 +4,7 @@ import { readSnapshot } from "../responseCache";
 import { Banner, Dialog } from "../ui";
 import { Select } from "../ui/Select";
 import { displayMetric, jobsPath, resource, versionsPath, type DatasetDetail, type Job, type Sample } from "./api";
+import "./numericalInference.css";
 
 type Prediction = {
   sample: Sample;
@@ -65,12 +66,12 @@ function PredictionDialog({ job, onClose }: Props) {
   </>}>
     <div className="r-previewcontrols">
       <label className="r-field">Recorded source
-        <Select disabled={busy || !sources.length} value={source} onValueChange={(s) => {
+        <Select className="input" disabled={busy || !sources.length} value={source} onValueChange={(s) => {
           setSource(s); setIndex("0"); setResult(undefined); setFailure("");
         }}>{sources.map((s) => <option key={s.run_id} value={s.run_id}>{s.split} · {s.run_id}</option>)}</Select>
       </label>
       <label className="r-field">Transition index
-        <input type="number" min={0} max={row ? row.sample_count - 1 : 0} step={1} disabled={busy} value={index}
+        <input className="input" type="number" min={0} max={row ? row.sample_count - 1 : 0} step={1} disabled={busy} value={index}
           onChange={(e) => { setIndex(e.target.value); setResult(undefined); setFailure(""); }}/>
       </label>
     </div>
@@ -78,15 +79,32 @@ function PredictionDialog({ job, onClose }: Props) {
     {failure && <Banner tone={result ? "warn" : "danger"}>{result ? "Showing the last prediction for this transition. " : ""}{failure}</Banner>}
     {result && <>
       <p className="label">Frame time {displayMetric(result.sample.t_s)} s · interval {displayMetric(result.sample.dt_s)} s · checkpoint {result.checkpoint_sha256.slice(0, 12)}</p>
-      <div className="table-scroll"><table className="data-table" aria-label="Checkpoint prediction">
-        <thead><tr><th>Signal</th><th>Unit</th><th>Current</th>{result.sample.action && <th>Command</th>}
-          <th>Predicted</th><th>Measured next</th><th>Signed error</th></tr></thead>
-        <tbody>{result.features.map((feature, i) => <tr key={feature}>
-          <th scope="row">{feature}</th><td>{result.units[i]}</td><td>{displayMetric(result.sample.state[i])}</td>
-          {result.sample.action && <td>{displayMetric(result.sample.action[i])}</td>}
-          <td>{displayMetric(result.prediction[i])}</td><td>{displayMetric(result.sample.next_state[i])}</td><td>{displayMetric(result.error[i])}</td>
-        </tr>)}</tbody>
-      </table></div>
+      <PredictionTable result={result} />
     </>}
   </Dialog>;
+}
+
+function PredictionTable({ result }: { result: Prediction }) {
+  const { sample } = result;
+  const measurements = [
+    { label: "Current", values: sample.state },
+    ...(sample.action ? [{ label: "Command", values: sample.action }] : []),
+    { label: "Predicted", values: result.prediction },
+    { label: "Measured next", values: sample.next_state },
+    { label: "Signed error", values: result.error },
+  ];
+  return <div className="table-scroll">
+    <table className="data-table r-prediction" aria-label="Checkpoint prediction">
+      <thead><tr>
+        <th>Signal</th><th>Unit</th>
+        {measurements.map(({ label }) => <th key={label}>{label}</th>)}
+      </tr></thead>
+      <tbody>{result.features.map((feature, i) => <tr key={feature}>
+        <th scope="row">{feature}</th>
+        <td data-label="Unit">{result.units[i]}</td>
+        {measurements.map(({ label, values }) =>
+          <td key={label} data-label={label}>{displayMetric(values[i])}</td>)}
+      </tr>)}</tbody>
+    </table>
+  </div>;
 }

@@ -25,7 +25,7 @@ try {
   await opening.addInitScript(() => {
     const write = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
-      if (key === "dozo.layout.4" && location.hash === "#runs") {
+      if (key.startsWith("dozo.layout.") && location.hash === "#runs") {
         Storage.prototype.setItem = write;
         location.hash = "simulation";
       }

@@ -37,6 +37,8 @@ make lint PYTHON=python
 make test-python PYTHON=python
 ```
 
+The Python targets run on the minor version in `.python-version`, 3.12, and stop with a message under another version. Without `PYTHON`, they use the `.venv` that `make setup` creates.
+
 The baseline algorithm tests use synthetic inputs. Some domain tests need optional native libraries and report skips when those runtimes are unavailable. Use `make setup` and `make test-browser` for the workbench and its disposable browser fixtures. The full overlay check needs the pinned upstream components and a built workbench. See the [project operations guide](docs/project-operations.en.md) for prerequisites. Record which validations actually ran and keep native simulator results and physical results distinct.
 
 Review [third-party terms](THIRD_PARTY.md) before adding code, models, reference data or marks. Keep local settings, credentials, runtime outputs and private captures out of a source change. The original project code is distributed under the [Apache License 2.0](LICENSE).

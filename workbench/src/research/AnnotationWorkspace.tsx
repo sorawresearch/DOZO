@@ -1,3 +1,5 @@
+import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
+import { routeHref } from "../routes";
 import { useWorkbenchPrompt } from "../ui/useWorkbenchPrompt";
 import { SuggestionInput } from "../ui/SuggestionInput";
 // Label episodes of a dataset version. Source: design/prototype/Annotate.dc.html.
@@ -5,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePoll } from "../data";
 import { readSnapshot } from "../responseCache";
 import { Banner, Dialog, EmptyState, Icon, Segmented, Skeleton, useToast, type IconName } from "../ui";
+import { LoadingState } from "../ui/LoadingState";
 import { ResearchSettings, useResearchSettings } from "./ResearchSettings";
 import {
   cameraNames,
@@ -47,14 +50,15 @@ function Annotation() {
   const version = choice.version;
   const [refresh, setRefresh] = useState(0);
   const { data: detail, error: detailError } = usePoll<DatasetDetail>(
-    version ? resource(versionsPath, version.id) + "/manifest" : null,
+    choice.id ? resource(versionsPath, choice.id) + "/manifest" : null,
     config.ui.detail_poll_ms,
   );
-  const { episodes, indexed } = useEpisodes(detail, refresh);
-  const listing = usePoll<Listing>(version ? resource(versionsPath, version.id) + "/annotations" : null, config.ui.versions_poll_ms, refresh);
+  const { episodes, indexed } = useEpisodes(detail, refresh, choice.id);
+  const listing = usePoll<Listing>(choice.id ? resource(versionsPath, choice.id) + "/annotations" : null, config.ui.versions_poll_ms, refresh);
   const [queue, setQueue] = useState<Queue>("todo");
   const [runId, setRunId] = useState<string | null>(null);
-  const dirty = useRef<string | null>(null);
+  const [dirtyRun, setDirtyRun] = useState<string | null>(null);
+  useDraftNavigationGuard(!!dirtyRun, "Discard unsaved labels?");
   const status = new Map(listing.data?.items.map((i) => [i.run_id, i.status]));
   const inQueue = (e: Episode, q: Queue) => {
     const s = status.get(e.run_id);
@@ -64,33 +68,17 @@ function Annotation() {
   for (const e of episodes ?? []) for (const q of ["todo", "review", "done"] as Queue[]) if (inQueue(e, q)) counts[q]++;
   const list = (episodes ?? []).filter((e) => inQueue(e, queue));
   // Keep an in-progress edit attached to its actual episode if a peer changes the queue.
-  const current = useEpisodeFacts(version?.id ?? "", episodes?.find((e) => e.run_id === dirty.current) ?? list.find((e) => e.run_id === runId) ?? list[0]);
+  const current = useEpisodeFacts(version?.id ?? "", episodes?.find((e) => e.run_id === dirtyRun) ?? list.find((e) => e.run_id === runId) ?? list[0]);
   const { ask, prompt } = useWorkbenchPrompt();
   async function confirmLeave() {
-    return !dirty.current || !!await ask({ title: "Discard unsaved labels?", description: dirty.current, action: "Discard changes" });
+    return !dirtyRun || !!await ask({ title: "Discard unsaved labels?", description: dirtyRun, action: "Discard changes" });
   }
   async function choose(id: string) {
     if (id !== current?.run_id && await confirmLeave()) {
-      dirty.current = null;
+      setDirtyRun(null);
       setRunId(id);
     }
   }
-  useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => {
-      if (dirty.current) e.preventDefault();
-    };
-    const confirmDiscard = (e: Event) => {
-      if (dirty.current && !window.confirm("Discard unsaved labels?")) e.preventDefault();
-    };
-    window.addEventListener("beforeunload", warn);
-    window.addEventListener("dozo:before-route", confirmDiscard);
-    window.addEventListener("dozo:before-account-change", confirmDiscard);
-    return () => {
-      window.removeEventListener("beforeunload", warn);
-      window.removeEventListener("dozo:before-route", confirmDiscard);
-      window.removeEventListener("dozo:before-account-change", confirmDiscard);
-    };
-  }, []);
   const [schemaOpen, setSchemaOpen] = useState(false);
   const operator = !!listing.data?.operator;
   const total = detail?.run_count ?? 0;
@@ -121,7 +109,7 @@ function Annotation() {
           value={version?.id}
           onChange={async (id) => {
             if (await confirmLeave()) {
-              dirty.current = null;
+              setDirtyRun(null);
               setRunId(null);
               choice.select(id);
             }
@@ -153,17 +141,22 @@ function Annotation() {
       )}
       {choice.data && !choice.versions.length && (
         <div className="card">
-          <EmptyState icon="data" title="No dataset versions yet">
+          <EmptyState icon="data" title="No dataset versions yet" action={<a className="btn primary" href={routeHref("data")}>Open Datasets</a>}>
             Create a dataset from recorded runs, then label its episodes here.
           </EmptyState>
         </div>
       )}
-      {version && (!episodes || (!listing.data && !listing.error)) && !detailError && (
-        <div className="card ds-pad" aria-busy="true">
-          <span className="label" role="status">
-            Loading episodes
-          </span>
-          <Skeleton height={240} />
+      {(version || choice.pending) && (!detail || !episodes || (!listing.data && !listing.error)) && !detailError && (
+        <div className="ds-annotate" aria-busy="true">
+          <aside className="card ds-queue" aria-label="Episode queue">
+            <Segmented label="Queue" value={queue} onChange={setQueue} options={[["todo", "To do"], ["review", "Review"], ["done", "Done"]]} />
+            <div className="ds-queue-list ds-pad">
+              <LoadingState label="Loading episodes…" />
+            </div>
+          </aside>
+          <div className="card ds-pad">
+            <Skeleton height={240} />
+          </div>
         </div>
       )}
       {/* Wait for the label list: it decides which episode opens first, and switching after
@@ -176,7 +169,7 @@ function Annotation() {
               value={queue}
               onChange={async (next) => {
                 if (next !== queue && await confirmLeave()) {
-                  dirty.current = null;
+                  setDirtyRun(null);
                   setRunId(null);
                   setQueue(next);
                 }
@@ -202,10 +195,10 @@ function Annotation() {
             canSave={operator}
             labelsAvailable={!!listing.data}
             indexed={indexed}
-            dirty={dirty}
+            setDirtyRun={setDirtyRun}
             confirmLeave={confirmLeave}
             onSaved={(next) => {
-              dirty.current = null;
+              setDirtyRun(null);
               setRefresh((n) => n + 1);
               const order = list.filter((e) => e.run_id !== current.run_id);
               if (next) {
@@ -262,7 +255,7 @@ function Editor({
   canSave,
   labelsAvailable,
   indexed,
-  dirty,
+  setDirtyRun,
   confirmLeave,
   onSaved,
 }: {
@@ -272,7 +265,7 @@ function Editor({
   canSave: boolean;
   labelsAvailable: boolean;
   indexed: boolean;
-  dirty: React.MutableRefObject<string | null>;
+  setDirtyRun: (run: string | null) => void;
   confirmLeave: () => Promise<boolean>;
   onSaved: (next: boolean) => void;
 }) {
@@ -313,10 +306,10 @@ function Editor({
   const setDraft = useCallback(
     (change: (d: Label) => Label) => {
       if (!canSave || !record || busy) return;
-      dirty.current = episode.run_id;
+      setDirtyRun(episode.run_id);
       setDraftState(change);
     },
-    [dirty, episode.run_id, canSave, record, busy],
+    [setDirtyRun, episode.run_id, canSave, record, busy],
   );
   const objects = Array.from(new Set([...draft.boxes.map((b) => b[5]), ...draft.points.map((p) => p[3])]));
   const palette = Array.from(new Set([...(schema?.object_labels ?? []), ...objects]));
@@ -378,7 +371,6 @@ function Editor({
       const saved = await put<LabelRecord>(url, { label: draft, status, revision: record?.revision ?? null }, config.revision);
       setRecord(saved);
       setDraftState(saved.label ?? blank);
-      dirty.current = null;
       toast({ tone: "success", title: status === "review" ? "Flagged for review" : "Labels saved", body: episode.run_id });
       onSaved(next);
     } catch (e) {
@@ -724,7 +716,6 @@ function Editor({
               onClick={async () => {
                 if (await confirmLeave()) {
                   setDraftState(record?.label ?? blank);
-                  dirty.current = null;
                   onSaved(true);
                 }
               }}

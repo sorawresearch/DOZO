@@ -1,3 +1,4 @@
+import { routeHref } from "../routes";
 import { useState } from "react";
 import {
   ExternalReadings,
@@ -35,7 +36,7 @@ export default function IntegrationsPage() {
   }
   return (
     <section className="int-page">
-      <PageHeader title="Integrations" eyebrow="Experiments" />
+      <PageHeader title="Integrations" eyebrow="Platform" />
       <Segmented<Tab>
         value={tab}
         options={[
@@ -80,8 +81,8 @@ export default function IntegrationsPage() {
             <dt>Model weights or dataset</dt>
             <dd>
               Use Hub imports to pin a public repository revision and download
-              verified files. Connect compatible artifacts to a model runtime or
-              convert episodes for a <a href="./#data">training dataset</a>.
+              verified files. Select a compatible model under <a href={routeHref("foundation")}>Foundation models</a>,
+              then choose Register a dataset. <a href={routeHref("data")}>Datasets</a> builds numerical versions from recorded runs.
             </dd>
             <dt>Hardware</dt>
             <dd>

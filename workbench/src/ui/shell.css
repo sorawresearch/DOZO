@@ -13,13 +13,15 @@
   position: sticky;
   top: 0;
   height: 100dvh;
-  flex: 0 0 248px;
+  flex: 0 0 232px;
+  /* A long workspace name ellipsizes rather than widening the sidebar. */
+  min-width: 0;
   background: var(--sidebar);
   border-right: 1px solid var(--rule);
-  padding: 16px 12px;
+  padding: 12px 10px 8px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 8px;
   color: var(--muted);
   z-index: 10;
 }
@@ -27,6 +29,17 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 2px;
+}
+/* Sized in pixels like the wordmark beside it, so the two fit at every interface scale. */
+.sidebar-head .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+/* The wordmark gives way before the collapse button leaves the sidebar. */
+.sidebar-head .brand {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .brand {
   display: flex;
@@ -42,14 +55,14 @@
   min-width: 0;
 }
 .brand b {
-  font-size: 15px;
+  font-size: 16px;
   line-height: 18px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
 }
 .brand small {
   font-size: 11px;
-  line-height: 14px;
+  line-height: 15px;
   color: var(--faint);
 }
 .nav-scroll {
@@ -58,13 +71,13 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 0;
   scrollbar-width: thin;
 }
 .nav-section {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 .nav-heading {
   font-size: 11px;
@@ -72,21 +85,24 @@
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--faint);
-  padding: 0 10px 6px;
+  color: var(--disabled);
+  padding: 9px 10px 2px;
 }
 .nav-link {
-  height: 36px;
-  border-radius: 10px;
+  height: 28px;
+  border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: flex-start;
   text-align: start;
   gap: 10px;
   padding: 0 10px;
-  font-weight: 500;
+  font-size: 14px;
   color: var(--muted);
   text-decoration: none;
+}
+.nav-link .icon {
+  color: var(--faint);
 }
 .nav-link:hover {
   color: var(--text);
@@ -95,6 +111,8 @@
 .nav-link[aria-current="page"] {
   background: var(--surface-raised);
   color: var(--text);
+  font-weight: 500;
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 .nav-link[aria-current="page"] .icon {
   color: var(--accent);
@@ -141,6 +159,18 @@
 .is-collapsed .brand {
   padding-inline: 0;
 }
+.is-collapsed .brand.wordmark {
+  align-items: center;
+}
+.is-collapsed .brand.wordmark .dozo-mark {
+  top: 0;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+}
+.is-collapsed .brand.wordmark .dozo-mark path:first-of-type {
+  stroke-width: 11;
+}
 .is-collapsed :is(.brand span, .nav-heading, .nav-user, .nav-workspace, .nav-count, .device-line) {
   display: none;
 }
@@ -150,11 +180,9 @@
   height: 1px;
   clip-path: inset(50%);
 }
-.is-collapsed .nav-scroll {
-  gap: 8px;
-}
 .is-collapsed .nav-section + .nav-section {
-  padding-top: 8px;
+  margin-top: 6px;
+  padding-top: 6px;
   border-top: 1px solid var(--rule);
 }
 .is-collapsed :is(.nav-link, .device-card) {
@@ -217,7 +245,6 @@
 .device-popover {
   position: fixed;
   left: 12px;
-  bottom: 120px;
   z-index: 40;
   width: 272px;
   background: var(--popover);
@@ -386,13 +413,14 @@
     background: var(--bg);
     border-bottom: 1px solid var(--rule);
   }
+  #phone-assistant:empty { display: none; }
   .phone-bar .brand {
     flex: 1 1 0;
     padding: 0;
   }
   .phone-bar .brand b {
     letter-spacing: 0;
-    font-size: 17px;
+    font-size: 16px;
   }
   .phone-bar .icon-btn {
     width: 44px;
@@ -440,20 +468,23 @@
   .phone-menu nav {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 4px;
+  }
+  .phone-menu {
+    z-index: 70;
   }
   .phone-menu .nav-foot {
     margin-top: auto;
   }
   .phone-menu .nav-link {
-    height: 44px;
+    height: 42px;
   }
   .phone-menu-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     min-height: 52px;
-    font-size: 17px;
+    font-size: 16px;
   }
   .phone-menu-head .icon-btn {
     width: 44px;
@@ -466,7 +497,6 @@
     left: 16px;
     right: 16px;
     width: auto;
-    bottom: 96px;
   }
 }
 
@@ -476,7 +506,10 @@
 .device-popover .device-row { height: auto; min-height: 60px; padding-block: 5px; }
 .device-popover .device-row > div { flex: 1; min-width: 0; }
 .device-popover .device-row b { font-weight: 500; }
-.device-popover .device-row small { display: block; color: var(--faint); font-size: 10px; font-variant-numeric: tabular-nums; }
+.device-popover .device-row small { display: block; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.device-actions { display: flex; flex-direction: column; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--rule); }
+.device-actions button { display: flex; align-items: center; height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.device-actions button:hover, .device-actions button:focus-visible { background: var(--rule-soft); }
 .device-events { list-style:none; margin:0; padding:0; }
 .device-events li { display:flex; gap:10px; padding:10px 0; border-bottom:1px solid var(--stroke); }
 .device-events time, .device-events small { display:block; color:var(--faint); font-size:12px; }
@@ -487,15 +520,19 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.nav-workspace { display: grid; gap: 5px; min-width:0; padding:0 4px; }
+.nav-workspace { display: grid; gap: 5px; min-width:0; padding:0 2px; }
 .nav-workspace .label { font-size:11px; }
-.nav-workspace .dozo-select { max-width:100%; width:100%; }
-@media(min-width:701px) and (max-height:850px) { .app-sidebar { gap:10px; } .nav-foot {gap:4px;} }
+.nav-workspace .dozo-select { max-width:100%; width:100%; height: 34px; border-color: var(--rule); border-radius: 8px; color: var(--muted); }
+/* With one workspace the picker has nothing to choose, so it reads as the workspace's name rather than a disabled field. */
+.nav-workspace .dozo-select:disabled { color: var(--muted); }
+.nav-workspace .dozo-select:disabled .dozo-select-arrow { display: none; }
+.nav-workspace-pick { display:grid; min-width:0; }
 
 /* The account's notifications, with the unread count. */
 .sidebar-actions { display: flex; align-items: center; gap: 2px; }
 .is-collapsed .sidebar-actions { flex-direction: column; }
-.nav-bell { position: relative; display: inline-grid; place-items: center; }
+.nav-bell { position: relative; }
+.nav-bell.icon-btn { display: inline-grid; place-items: center; }
 .nav-bell[aria-current="page"] { color: var(--accent); background: var(--surface-raised); }
 .nav-bell i {
   position: absolute;
@@ -513,25 +550,33 @@
 }
 .device-summary { display: none; }
 
-/* Compact sidebar for short screens: denser rows, and the footer becomes one row of the device status
-   and icon buttons. Labels stay in the document as accessible names; titles give the tooltips. */
-@media (min-width: 720px) and (max-height: 860px) {
-  .app-sidebar { padding: 10px 10px 8px; gap: 8px; }
+/* On a desktop the sidebar footer is one row of the device status and icon buttons, as in the walkthrough.
+   Labels stay in the document as accessible names; titles give the tooltips. */
+@media (min-width: 720px) {
   .app-sidebar .nav-workspace > .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .app-sidebar .nav-scroll { gap: 6px; }
-  .app-sidebar .nav-section { gap: 0; }
-  .app-sidebar .nav-heading { padding: 0 10px 2px; }
-  .app-sidebar .nav-scroll .nav-link { height: 25px; font-size: 13px; border-radius: 8px; }
-  .app-sidebar .nav-foot { flex-direction: row; align-items: center; gap: 2px; padding-top: 8px; border-top: 1px solid var(--rule); }
-  .app-sidebar .nav-foot > .nav-link { width: 30px; height: 30px; flex: none; justify-content: center; padding: 0; border-radius: 8px; color: var(--faint); }
-  .app-sidebar .nav-foot > .nav-link[aria-current="page"] { color: var(--accent); }
+  .app-sidebar .nav-foot { flex-direction: row; align-items: center; gap: 0; padding-top: 8px; border-top: 1px solid var(--rule); }
+  .app-sidebar .nav-foot > .nav-link { width: 28px; height: 30px; flex: none; justify-content: center; padding: 0; border-radius: 8px; color: var(--faint); }
+  .app-sidebar .nav-foot > .nav-link[aria-current="page"] { color: var(--accent); box-shadow: none; }
   .app-sidebar .nav-foot > .nav-link :is(.nav-text, .nav-user) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .app-sidebar:not(.is-collapsed) .nav-foot > .device-card { flex: 1 1 0; min-width: 0; border: 0; background: none; padding: 0 4px; }
+  .app-sidebar:not(.is-collapsed) .nav-foot > .device-card { flex: 1 1 0; min-width: 0; border: 0; background: none; padding: 0 2px; }
   .app-sidebar:not(.is-collapsed) .device-card .device-line { display: none; }
-  .app-sidebar:not(.is-collapsed) .device-summary { display: flex; align-items: center; gap: 8px; height: 30px; font: 12px var(--mono); color: var(--muted); }
+  .app-sidebar:not(.is-collapsed) .device-summary { display: flex; align-items: center; gap: 6px; height: 30px; font: 12px var(--mono); color: var(--muted); }
+  .device-summary > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .device-summary i { width: 7px; height: 7px; border-radius: 999px; flex: none; background: var(--danger); }
   .device-summary i.ok { background: var(--success); }
   .device-summary i.warn { background: var(--warn); }
   .device-summary i.unknown { background: var(--faint); }
   .app-sidebar.is-collapsed .nav-foot { flex-direction: column; border-top: 0; }
+}
+/* When the sidebar has less than about 980 px of height at the current scale step (theme.css), the rows tighten so every
+   page, the workcell group included, still fits a 1280 x 800 window without scrolling. */
+@media (min-width: 720px) and (max-height: 979px), (min-width: 1620px) and (min-height: 990px) and (max-height: 1101px),
+  (min-width: 1800px) and (min-height: 1100px) and (max-height: 1224px), (min-width: 1980px) and (min-height: 1210px) and (max-height: 1347px),
+  (min-width: 2160px) and (min-height: 1320px) and (max-height: 1469px), (min-width: 2520px) and (min-height: 1540px) and (max-height: 1714px),
+  (min-width: 2880px) and (min-height: 1760px) and (max-height: 1959px) {
+  .app-sidebar { gap: 6px; }
+  .app-sidebar .nav-section { gap: 0; }
+  .app-sidebar .nav-heading { padding: 3px 10px 0; }
+  .app-sidebar .nav-scroll .nav-link { height: 22px; }
+  .app-sidebar .nav-workspace .dozo-select { height: 30px; }
 }

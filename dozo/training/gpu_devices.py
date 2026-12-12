@@ -30,6 +30,11 @@ def inventory(refresh=False):
         return list(_cached)
 
 
+def simulation_index():
+    """The physical card the operator assigned to simulation work: execution.gpu_index of the simulation catalog."""
+    return json.loads((CONFIG_DIR / "simulation/workbench.json").read_bytes())["execution"]["gpu_index"]
+
+
 def _discover():
     if not shutil.which("nvidia-smi"):
         return []

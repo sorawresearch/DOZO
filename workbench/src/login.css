@@ -18,6 +18,7 @@
   --accent-dim: #a5b1ff24;
   --danger: #ec8079;
   --danger-dim: #ec807929;
+  --sidebar: #100f0e;
   color-scheme: dark;
   position: relative;
   min-height: 100vh;
@@ -49,14 +50,12 @@
     display: flex;
   }
 }
-.login-intro .brand {
+.login-intro .brand.wordmark {
+  --word: 34px;
   padding: 0;
-  gap: 12px;
 }
-.login-intro .brand b {
-  font-size: 17px;
-  line-height: 20px;
-  letter-spacing: 0.1em;
+.login-intro .brand.wordmark small {
+  font-size: 14px;
 }
 .login-copy {
   display: flex;
@@ -66,7 +65,7 @@
 }
 .login-copy h1 {
   margin: 0;
-  font-size: clamp(28px, 2.8vw, 40px);
+  font-size: var(--fs-display);
   line-height: 1.15;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -95,14 +94,13 @@
 .login-phase i {
   width: 8px;
   height: 8px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: var(--accent);
 }
 .login-side {
   position: relative;
-  flex: 0 1 520px;
+  flex: 1 1 0;
   min-width: 0;
-  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;

@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Banner, Dialog, Icon } from "../../ui";
 import { NumericalInference } from "../NumericalInference";
 import { timestamp } from "../api";
-import { manageRunsHref } from "./evalData";
-import { checkpointPath as path, checkpointTitle as name, formatScore, metricLabel, type Scores, type Card, type Catalog, type Checkpoint } from "./checkpointData";
+import { manageRunsHref, pageHref } from "./evalData";
+import { checkpointPath as path, checkpointTitle as name, inferenceJob, formatScore, metricLabel, type Scores, type Card, type Catalog, type Checkpoint } from "./checkpointData";
 
 function ScoreList({ scores, scene }: { scores: Scores; scene?: boolean }) {
   const entries = Object.entries(scores);
@@ -107,9 +107,15 @@ export function CheckpointDetails({
       setBusy(false);
     }
   }
-  const testable = item.kind !== "foundation" && item.inference_available && item.state === "completed" && !item.card.trashed;
-  if (inference && testable && item.dataset) {
-    return <NumericalInference job={{ id: item.id, version_id: item.dataset }} onClose={() => setInference(false)} />;
+  if (item.archive_error) {
+    return <Dialog open title={name(item)} subtitle={item.id} icon="checkpoint" onClose={close}>
+      <Banner tone="warn">{item.archive_error} Downloads and changes are unavailable until the archive is verified.</Banner>
+      {discard && <button className="btn" onClick={onClose}>Discard label edits and close</button>}
+    </Dialog>;
+  }
+  const job = inferenceJob(item);
+  if (inference && job) {
+    return <NumericalInference job={job} onClose={() => setInference(false)} />;
   }
   return (
     <Dialog
@@ -213,7 +219,7 @@ export function CheckpointDetails({
       )}
       {purge && (
         <section className="ck-purge" aria-label="Permanent weight deletion">
-          <h3>Delete {item.files.length} files permanently?</h3>
+          <h3>Delete {item.files.length} {item.files.length === 1 ? "file" : "files"} permanently?</h3>
           <p>
             The checkpoint contains {item.bytes?.toLocaleString()} bytes. This
             removes the stored weights and retains the run history.{" "}
@@ -314,13 +320,14 @@ export function CheckpointDetails({
         >
           Open training run
         </a>{" "}
-        {testable && item.dataset && (
+        {job && (
           <button className="btn sm" onClick={() => setInference(true)}>Run inference</button>
         )}{" "}
         {(item.kind !== "foundation" || !!item.benchmark_suites?.length) && !item.card.trashed && item.state === "completed" && (
           <a
             className="btn sm"
-            href={manageRunsHref(item.id)}
+            href={item.kind === "adapter" || item.kind === "foundation" ? manageRunsHref(item.id)
+              : pageHref("training", { view: "runs", job: item.id, launch: "new" })}
           >
             {item.kind === "adapter" || item.kind === "foundation"
               ? "Run benchmark"
@@ -334,7 +341,7 @@ export function CheckpointDetails({
           {item.bytes === null
             ? "Package incomplete"
             : item.bytes.toLocaleString() + " bytes"}{" "}
-          · {item.files.length} files
+          · {item.files.length} {item.files.length === 1 ? "file" : "files"}
         </p>
         {item.files.map((f) => (
           <div className="ck-file" key={f.name}>

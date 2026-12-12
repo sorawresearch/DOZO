@@ -1,10 +1,12 @@
 import { Select } from "../ui/Select";
 import { useState } from "react";
+import { useAuth } from "../auth";
 import { usePoll } from "../data";
 import { site } from "../site";
 import { recordHref } from "../research/api";
-import { Banner, Icon, StatusBadge } from "../ui";
+import { Banner, EmptyState, Icon, PanelPending, StatusBadge } from "../ui";
 import {
+  demonstrationHref,
   experimentNames,
   liveRun,
   policyOutcome,
@@ -15,9 +17,13 @@ import {
 } from "./sceneApi";
 
 export function SceneRecordings() {
+  const { status, access } = useAuth();
+  const editor = status === "open" || access?.workspace_edit;
+  const [revision, refresh] = useState(0);
   const { data, error } = usePoll<{ runs: SceneRun[] }>(
     sceneApi + "/runs",
     site.ui.library_poll_ms,
+    revision,
   );
   const scenes = usePoll<{ scenes: SceneSummary[] }>(
     sceneApi,
@@ -97,13 +103,22 @@ export function SceneRecordings() {
               <option key={value} value={value}>{label}</option>)}
           </Select>
         </div>
-        {(error || scenes.error) && (
+        {((data && error) || scenes.error) && (
           <Banner tone="warn">{error || scenes.error}</Banner>
         )}
         {!data ? (
-          <p role="status">Loading scene recordings…</p>
+          <PanelPending label="Loading scene recordings…" error={error} retry={() => refresh(n => n + 1)} />
+        ) : !data.runs.length ? (
+          <EmptyState icon="video" title="No scene recordings yet"
+            action={editor && <a className="btn sm" href={demonstrationHref()}>Set up a demonstration</a>}>
+            {editor ? "Save a scene with a robot, choose Demonstrations under Scene simulation, then select Run simulation."
+              : "A workspace editor can run a saved scene. Its recording will appear here."}
+          </EmptyState>
         ) : !rows.length ? (
-          <p>No matching scene recordings.</p>
+          <EmptyState icon="search" title="No matching scene recordings."
+            action={<button className="btn sm" onClick={() => {
+              setQuery(""); setEngine(""); setExperiment(""); setPage(0);
+            }}>Clear filters</button>} />
         ) : (
           <div className="table-scroll">
             <table className="data-table">

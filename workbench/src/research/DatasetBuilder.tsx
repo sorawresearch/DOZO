@@ -1,11 +1,15 @@
+import { routeHref } from "../routes";
 import { Select } from "../ui/Select";
+import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
+import { useWorkbenchPrompt } from "../ui/useWorkbenchPrompt";
 // Create a dataset or its next version. Source: design/prototype/DatasetBuilder.dc.html.
-import { useResearchSettings } from "./ResearchSettings";
+import { useLoadedResearchSettings } from "./ResearchSettings";
 import { useState } from "react";
 import { usePoll } from "../data";
 import { Banner, EmptyState, Icon, Skeleton } from "../ui";
 import {
   channelName,
+  sourceHint,
   outcomeView,
   resource,
   splitName,
@@ -21,6 +25,7 @@ import "./data/data.css";
 
 export type BuilderStart = { name: string; channel?: string; sourceIds?: string[]; from?: string };
 const PAGE = 25;
+const discardTitle = "Discard unsaved dataset changes?";
 
 export function DatasetBuilder({
   start,
@@ -33,7 +38,7 @@ export function DatasetBuilder({
   onSaved: (dataset: Dataset) => void;
   onClose: () => void;
 }) {
-  const config = useResearchSettings();
+  const config = useLoadedResearchSettings();
   const { data, error } = usePoll<{ operator: boolean; sources: Source[] }>(
     "/api/data/sources",
     config.ui.sources_poll_ms,
@@ -58,27 +63,32 @@ export function DatasetBuilder({
   const seed = Number(seedText);
   const priorSeed = parent.data?.split_policy?.seed;
   const validSeed = /^\d+$/.test(seedText) && Number.isSafeInteger(seed) && seed <= 2147483647 && seed !== priorSeed;
-  const channels = Array.from(new Set((data?.sources || []).map((row) => row.channel)));
   const [picked, pick] = useState(start.channel || "");
+  const channels = Array.from(new Set([start.channel, ...(data?.sources || []).map(row => row.channel)]
+    .filter((id): id is string => !!id)));
   const channel = picked || channels[0] || "";
   const eligible = (data?.sources || []).filter((row) => row.channel === channel);
-  const selectedIds = eligible.filter((row) => chosen.includes(row.id)).map((row) => row.id);
-  const missing = data ? chosen.filter((id) => !selectedIds.includes(id)) : [];
+  const chosenSet = new Set(chosen);
+  const selected = eligible.filter(row => chosenSet.has(row.id));
+  const selectedIds = selected.map(row => row.id);
+  const selectedSet = new Set(selectedIds);
+  const missing = data ? chosen.filter((id) => !selectedSet.has(id)) : [];
   const simulators = Array.from(new Set(eligible.map((r) => r.simulator)));
+  const term = query.trim().toLowerCase();
   const shown = eligible.filter(
     (row) =>
       (!simulator || row.simulator === simulator) &&
       [row.id, row.task, row.method, row.simulator, row.model].some((value) =>
         String(value || "")
           .toLowerCase()
-          .includes(query.trim().toLowerCase()),
+          .includes(term),
       ),
   );
   const page = shown.slice(offset, offset + PAGE);
   const max = config.dataset.max_sources;
   const before = new Map(parent.data?.sources.map((s) => [s.run_id, s]));
   const kept = selectedIds.filter((id) => before.has(id));
-  const labelsCarried = parentLabels.data?.items.filter((l) => selectedIds.includes(l.run_id)).length;
+  const labelsCarried = parentLabels.data?.items.filter((l) => selectedSet.has(l.run_id)).length;
   const features = versions.find((v) => v.channel === channel)?.features;
   const fraction = (config.dataset as { validation_fraction?: number }).validation_fraction;
   const nextVersion = existingName
@@ -90,36 +100,50 @@ export function DatasetBuilder({
     const prior = before.get(id)?.group_label;
     return newPlan && prior ? prior : groups[id] ?? prior ?? "";
   }
-  async function save(e: React.FormEvent) {
+  // Compare the draft to the original selection, independent of filtering, polling and row order.
+  const initialIds = new Set(start.sourceIds);
+  const dirty = name !== existingName || newPlan || channel !== (start.channel || channels[0] || "")
+    || chosen.length !== initialIds.size
+    || chosen.some(id => !initialIds.has(id) || groupLabel(id) !== (before.get(id)?.group_label ?? ""));
+  useDraftNavigationGuard(dirty, discardTitle);
+  const { ask, prompt } = useWorkbenchPrompt();
+  async function close() {
+    if (!busy && (!dirty || await ask({ title: discardTitle, action: "Discard changes" }))) onClose();
+  }
+  async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (invalid) return;
+    const form = e.currentTarget;
     setBusy(true);
     fail("");
     try {
-      onSaved(
-        await submit<Dataset>(
-          versionsPath,
-          "dataset",
-          { name: name.trim(), run_ids: selectedIds,
-            split_groups: Object.fromEntries(selectedIds.map(id => [id, (newPlan ? groupLabel(id) : groups[id] ?? "").trim()])
-              .filter(([, label]) => label)),
-            ...(start.from ? { labels_from: start.from } : {}),
-            ...(newPlan ? { split_seed: seed } : start.from ? { split_from: start.from } : {}) },
-          config.revision,
-        ),
+      const saved = await submit<Dataset>(
+        versionsPath,
+        "dataset",
+        { name: name.trim(), run_ids: selectedIds,
+          split_groups: Object.fromEntries(selectedIds.map(id => [id, (newPlan ? groupLabel(id) : groups[id] ?? "").trim()])
+            .filter(([, label]) => label)),
+          ...(start.from ? { labels_from: start.from } : {}),
+          ...(newPlan ? { split_seed: seed } : start.from ? { split_from: start.from } : {}) },
+        config.revision,
       );
+      // A confirmed exit during the request must not redirect the next page.
+      if (form.isConnected) onSaved(saved);
     } catch (e) {
       fail(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   }
-  const visibleIds = shown.map((r) => r.id);
-  const allVisible = visibleIds.length > 0 && visibleIds.every((id) => chosen.includes(id));
+  const statusLabel = parent.data ? "In v" + parent.data.version : "Status";
+  const visibleIds = new Set(shown.map(r => r.id));
+  const allVisible = shown.length > 0 && shown.every(row => chosenSet.has(row.id));
   return (
+    <>
+    {prompt}
     <form className="page ds-page" onSubmit={save} aria-labelledby="dataset-form-title">
       <DataHeader
-        back={{ onClick: () => !busy && onClose(), label: "Back to Datasets" }}
+        back={{ onClick: close, label: "Back to Datasets" }}
         title={
           <>
             <span className="label">{existingName ? "Datasets · " + existingName : "Datasets"}</span>
@@ -127,7 +151,7 @@ export function DatasetBuilder({
           </>
         }
       />
-      <div className="ds-builder">
+      <div className="ds-builder" inert={busy}>
         <div className="ds-builder-main">
           <section className="card ds-pad ds-fields">
             <label className="field">
@@ -154,13 +178,15 @@ export function DatasetBuilder({
                 className="input"
                 aria-label="Data channel"
                 value={channel}
-                disabled={!!start.channel}
+                disabled={!!(start.channel && (start.from || start.sourceIds)) || !channels.length}
                 onValueChange={(value) => {
                   pick(value);
+                  setSimulator("");
                   setChosen([]);
                   setOffset(0);
                 }}
               >
+                {!channels.length && <option value={channel}>{data ? "No eligible trajectories" : "Waiting for trajectories"}</option>}
                 {channels.map((c) => (
                   <option key={c} value={c}>
                     {channelName(c)}
@@ -176,7 +202,7 @@ export function DatasetBuilder({
                 <h2 id="source-runs-title">Source runs</h2>
                 <span className="label">Choose the complete set of recorded trajectories for this version.</span>
               </div>
-              <label className="search ds-search sm">
+              {!!eligible.length && <label className="search ds-search sm">
                 <Icon name="search" size={14} />
                 <input
                   type="search"
@@ -188,7 +214,7 @@ export function DatasetBuilder({
                     setOffset(0);
                   }}
                 />
-              </label>
+              </label>}
               {simulators.length > 1 && (
                 <Select
                   className="btn ds-select"
@@ -207,18 +233,18 @@ export function DatasetBuilder({
                   ))}
                 </Select>
               )}
-              <button
+              {!!eligible.length && <button
                 type="button"
                 className="btn"
-                disabled={!visibleIds.length || (!allVisible && new Set([...chosen, ...visibleIds]).size > max)}
+                disabled={!visibleIds.size || (!allVisible && new Set([...chosen, ...visibleIds]).size > max)}
                 onClick={() =>
                   setChosen((old) =>
-                    allVisible ? old.filter((id) => !visibleIds.includes(id)) : Array.from(new Set([...old, ...visibleIds])),
+                    allVisible ? old.filter((id) => !visibleIds.has(id)) : Array.from(new Set([...old, ...visibleIds])),
                   )
                 }
               >
-                {allVisible ? "Clear " + visibleIds.length : "Select all " + visibleIds.length}
-              </button>
+                {allVisible ? "Clear " + visibleIds.size : "Select all " + visibleIds.size}
+              </button>}
             </div>
             {missing.length > 0 && (
               <div className="ds-pad-x">
@@ -235,7 +261,7 @@ export function DatasetBuilder({
                 </Banner>
               </div>
             )}
-            <div className="table-scroll">
+            {(!data || !!shown.length) && <div className="table-scroll">
               <table className="data-table ds-runs">
                 <thead>
                   <tr>
@@ -247,17 +273,17 @@ export function DatasetBuilder({
                     <th>Capture session</th>
                     <th className="num">Transitions</th>
                     <th>Outcome</th>
-                    <th>{parent.data ? "In v" + parent.data.version : "Status"}</th>
+                    <th>{statusLabel}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {page.map((row) => {
-                    const on = chosen.includes(row.id);
+                    const on = chosenSet.has(row.id);
                     const prior = before.get(row.id);
                     const outcome = outcomeView(typeof row.outcome === "string" ? row.outcome : null);
                     return (
                       <tr key={row.id} aria-selected={on}>
-                        <td>
+                        <td className="ds-run-check">
                           <input
                             type="checkbox"
                             aria-label={"Include " + row.id}
@@ -269,28 +295,30 @@ export function DatasetBuilder({
                             }
                           />
                         </td>
-                        <td>
+                        <td className="ds-run-task">
                           <span className="ds-cell">
                             <span>{taskName(row.task)}</span>
                             <code className="label mono">{row.id}</code>
                           </span>
                         </td>
-                        <td className="ds-muted ds-clip">{[row.simulator, row.method].filter(Boolean).join(" · ")}</td>
-                        <td><input aria-label={"Capture session for " + row.id} maxLength={128} disabled={!on}
-                          placeholder="Optional" value={groupLabel(row.id)}
-                          readOnly={prior?.group_origin === "recorded_session" || (newPlan && !!prior?.group_label)}
-                          onChange={event => setGroups({...groups, [row.id]: event.target.value})} /></td>
-                        <td className="num mono">{prior ? prior.sample_count.toLocaleString() : "—"}</td>
-                        <td className={"ds-tone-" + outcome.tone}>{outcome.text}</td>
-                        <td className="label">
-                          {prior ? splitName(prior.split) : on && parent.data ? <span className="ds-accent">New</span> : row.versioned ? "In a version" : "—"}
+                        <td className="ds-run-method ds-muted ds-clip">{[row.simulator, row.method].filter(Boolean).join(" · ")}</td>
+                        <td className="ds-run-session" data-label="Capture session">
+                          <input className="input" aria-label={"Capture session for " + row.id} maxLength={128} disabled={!on}
+                            placeholder="Optional" value={groupLabel(row.id)}
+                            readOnly={prior?.group_origin === "recorded_session" || (newPlan && !!prior?.group_label)}
+                            onChange={event => setGroups({...groups, [row.id]: event.target.value})} />
+                        </td>
+                        <td className="ds-run-count num mono" data-label="Transitions">{prior ? prior.sample_count.toLocaleString() : "On save"}</td>
+                        <td className={"ds-run-outcome ds-tone-" + outcome.tone}>{outcome.text}</td>
+                        <td className="ds-run-status label" data-label={statusLabel}>
+                          {prior ? splitName(prior.split) : on && parent.data ? <span className="ds-accent">New</span> : row.versioned ? "In a version" : "Unversioned"}
                         </td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
-            </div>
+            </div>}
             {!data && !error && (
               <div className="ds-pad" aria-busy="true">
                 <span className="label" role="status">Loading trajectories</span>
@@ -298,9 +326,13 @@ export function DatasetBuilder({
               </div>
             )}
             {data && !shown.length && (
-              <EmptyState icon="search" title={query || simulator ? "No matching trajectories." : "No completed runs with usable trajectories."} />
+              query || simulator ? <EmptyState icon="search" title="No matching trajectories." /> :
+              <EmptyState icon="data" title="No completed runs with usable trajectories."
+                action={<a className="btn" href={routeHref("simulation")}>Open Simulation</a>}>
+                {sourceHint(channel)}
+              </EmptyState>
             )}
-            <div className="ds-pager">
+            {!!shown.length && <div className="ds-pager">
               <span className="mono label">
                 {shown.length ? offset + 1 + "–" + Math.min(shown.length, offset + PAGE) : 0} of {shown.length} eligible runs
               </span>
@@ -310,7 +342,7 @@ export function DatasetBuilder({
               <button type="button" className="btn" disabled={offset + PAGE >= shown.length} onClick={() => setOffset(offset + PAGE)}>
                 Next
               </button>
-            </div>
+            </div>}
           </section>
         </div>
         <aside className="card ds-pad ds-summary" aria-label="Version summary">
@@ -371,6 +403,23 @@ export function DatasetBuilder({
               <span className="label">
                 {Math.round(fraction * 100)}% is the target for independent groups. Use one label for runs from the same capture session.
               </span>
+              {(() => {
+                // Whole groups go to one split, so a handful of groups cannot approach the target share.
+                const identities = selected.map(({ id, capture_session_id }) => {
+                  const prior = before.get(id);
+                  const recorded = capture_session_id || (prior?.group_origin === "recorded_session" && prior.group_label);
+                  if (recorded) return "recorded:" + recorded;
+                  const label = groupLabel(id).trim();
+                  if (label) return "declared:" + label;
+                  return !newPlan && prior?.split_group || null;
+                });
+                if (identities.includes(null)) return <span className="label" role="note">
+                  The independent group count is unknown until the split plan is saved.</span>;
+                const count = new Set(identities).size;
+                return count > 0 && count < 5 && <span className="label t-warn" role="note">
+                  With {count} independent group{count === 1 ? "" : "s"} the split moves whole groups, so the share can be far from
+                  {" "}{Math.round(fraction * 100)}%. Add runs from more capture sessions for a representative validation split.</span>;
+              })()}
             </div>
           )}
           <label className="field">Split plan
@@ -401,11 +450,12 @@ export function DatasetBuilder({
             <Icon name="tag" size={14} />
             {busy ? "Saving version…" : "Save version"}
           </button>
-          <button type="button" className="btn lg" disabled={busy} onClick={onClose}>
+          <button type="button" className="btn lg" disabled={busy} onClick={close}>
             Cancel
           </button>
         </aside>
       </div>
     </form>
+    </>
   );
 }

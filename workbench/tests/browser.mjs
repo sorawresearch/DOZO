@@ -6,7 +6,9 @@ const browser = await chromium.launch({
   channel: "chrome",
   args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
 });
-const entry = process.env.WORKBENCH_URL || "https://localhost:8765/workbench/";
+// The workbench opens on Home. This check drives Spatial, so an address without a page opens it.
+const entry = new URL(process.env.WORKBENCH_URL || "https://localhost:8765/workbench/");
+if (!entry.hash) entry.hash = "spatial";
 const ctx = await browser.newContext({
   viewport: { width: 1500, height: 1000 },
   storageState: process.env.WORKBENCH_STORAGE_STATE,
@@ -34,7 +36,7 @@ async function assertSceneControlsAccessible() {
   assert.ok(overlay.y + overlay.height <= bounds.y + 1);
 }
 try {
-  await page.goto(entry, { waitUntil: "domcontentloaded" });
+  await page.goto(entry.href, { waitUntil: "domcontentloaded" });
   const url = page.url();
   const spatial = page.getByRole("heading", { name: "Spatial", exact: true });
   const login = page.getByRole("form", { name: "Sign in" });
@@ -464,11 +466,11 @@ try {
     r.fulfill({ status: 503, body: "offline" }),
   );
   // Losing the camera/arm monitor does not stop independently recorded Jetson host counters.
-  await page.locator(".device-card .device-line").filter({ hasText: "Workcell" }).getByText("Online", { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector(".app-sidebar .device-card")?.getAttribute("aria-label")?.includes("Onboard Computer Online"));
   await page.getByText("Live joints", { exact: true }).waitFor({ state: "detached" });
   await page.locator('canvas[data-visible-arms=""]').waitFor();
   await page.unroute("**/api/monitor");
-  await page.locator(".device-card .device-line").filter({ hasText: "Workcell" }).getByText("Online", { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector(".app-sidebar .device-card")?.getAttribute("aria-label")?.includes("Onboard Computer Online"));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator(".mobile-panels").waitFor();
   // On a phone the world spans the screen width under the header; windows form a scrolling strip.
@@ -522,6 +524,8 @@ try {
   await direct.getByRole("heading", { name: "Spatial", exact: true }).waitFor();
   assert.equal(new URL(direct.url()).origin, new URL(url).origin);
   await direct.goto(simUrl.href.split("#")[0]);
+  await direct.getByRole("heading", { name: "Home", exact: true }).waitFor();
+  await direct.goto(simUrl.href.split("#")[0] + "#spatial");
   await direct.getByRole("heading", { name: "Spatial", exact: true }).waitFor();
   assert.equal(new URL(direct.url()).origin, new URL(url).origin);
   // Upgrade an existing operator who previously closed the scene tile. Keep their other windows.

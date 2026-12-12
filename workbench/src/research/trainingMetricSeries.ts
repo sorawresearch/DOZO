@@ -1,4 +1,3 @@
-import type uPlot from "uplot";
 import type { MetricDefinition, Step } from "./vlaApi";
 
 export type MetricRun = {
@@ -80,52 +79,12 @@ export function prepareMetricSeries(
     const points = compatible ? readPoints(run, metric, options) : [];
     return { run, label: runLabel(run, i), compatible, points };
   });
-  // Align on coordinates recorded by the trainer, preserving repeated timestamps.
-  // uPlot treats undefined as an alignment slot and null as a break in a run.
-  const counts = new Map<number, number>();
-  for (const { points } of entries) {
-    let previousX: number | undefined,
-      count = 0;
-    for (const { x } of points) {
-      count = x === previousX ? count + 1 : 1;
-      counts.set(x, Math.max(count, counts.get(x) ?? 0));
-      previousX = x;
-    }
-  }
-  const coordinates = [...counts.keys()].sort((a, b) => a - b);
-  const xValues: number[] = [];
-  const offsets = new Map<number, number>();
-  for (const x of coordinates) {
-    offsets.set(x, xValues.length);
-    for (let i = 0; i < counts.get(x)!; i++) xValues.push(x);
-  }
-  const data: uPlot.AlignedData = [xValues];
-  const raw: uPlot.AlignedData = [xValues];
-  let hasData = false,
-    nonpositive = 0;
-  for (const { points } of entries) {
-    const shown = new Array<number | null | undefined>(xValues.length);
-    const measured = new Array<number | null | undefined>(xValues.length);
-    let previousX: number | undefined,
-      slot = 0;
-    for (const point of points) {
-      slot = point.x === previousX ? slot + 1 : offsets.get(point.x)!;
-      shown[slot] = point.shown;
-      measured[slot] = point.raw;
-      hasData ||= point.shown !== null;
-      if (point.raw !== null && point.raw <= 0) nonpositive++;
-      previousX = point.x;
-    }
-    data.push(shown);
-    raw.push(measured);
-  }
+  // Each trace retains its own recorded coordinates, including repeated timestamps.
   return {
     entries,
-    labels: entries.map((entry) => entry.label),
-    data,
-    raw,
-    hasData,
-    nonpositive,
+    hasData: entries.some(entry => entry.points.some(p => p.shown !== null)),
+    nonpositive: entries.reduce((n, entry) => entry.points.reduce(
+      (count, p) => count + (p.raw != null && p.raw <= 0 ? 1 : 0), n), 0),
   };
 }
 

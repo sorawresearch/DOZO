@@ -68,7 +68,17 @@
   --radius-container: 16px;
   --control-sm: 28px;
   --control-md: 32px;
-  --control-lg: 36px;
+  --control-lg: 40px;
+  --radius-small: 4px;
+  /* Type scale: captions 11-12, body 13-14, section 16, page 20, figures 24; one display size for the login, error and handbook titles. */
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-24: 24px;
+  --fs-display: clamp(28px, 2.8vw, 40px);
   --row-h: 44px;
   --sans: Figtree, "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
@@ -77,68 +87,27 @@
   color-scheme: dark;
   color: var(--text);
   background: var(--bg);
-  font: 14px/1.43 var(--sans);
+  /* The root size is the interface scale (16px = 1); body text is 14px at that scale. */
+  font: 16px/1.43 var(--sans);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   scrollbar-color: #3a3835 var(--bg);
 }
-/* Paper is for projectors and print. Same roles, light values. */
-:root[data-theme="paper"] {
-  --bg: #f4f1ea;
-  --surface: #fbfaf6;
-  --surface-raised: #efebe3;
-  --popover: #ffffff;
-  --sidebar: #ece8df;
-  --rule: #1a191717;
-  --rule-soft: #1a191710;
-  --stroke: #1a19172e;
-  --text: #1a1917;
-  --muted: #57534c;
-  --faint: #6e6960;
-  --disabled: #a7a299;
-  --primary: #1a1917;
-  --primary-hover: #000000;
-  --on-primary: #f4f1ea;
-  --accent: #4a55a8;
-  --accent-hover: #3b4594;
-  --accent-dim: #4a55a824;
-  --accent-soft: #4a55a814;
-  --accent-deep: #a5b1ff;
-  --success: #2f7a55;
-  --success-dim: #2f7a5524;
-  --warn: #8a6414;
-  --warn-dim: #8a641424;
-  --danger: #b23b33;
-  --danger-dim: #b23b3324;
-  --info: #2d6ca8;
-  --info-dim: #2d6ca824;
-  --series-1: #c4643a;
-  --series-2: #2f7fae;
-  --series-3: #2a8f80;
-  --series-4: #8f5c99;
-  --series-5: #9a7d22;
-  --series-6: #b24c6c;
-  --series-base: #8a857c;
-  --scale-1: #ebe9f3;
-  --scale-2: #cfd3f2;
-  --scale-3: #a5b1ff;
-  --scale-4: #6773c4;
-  --scale-5: #3b4594;
-  --chart-grid: #1a191712;
-  --overlay: #1a191766;
-  --shadow-pop: 0 2px 2px rgb(0 0 0 / 0.06), 0 18px 48px rgb(0 0 0 / 0.16);
-  color-scheme: light;
-  scrollbar-color: #c9c4ba var(--bg);
-}
-:root[data-density="comfortable"] {
-  --row-h: 56px;
-}
 * {
   box-sizing: border-box;
 }
+/* Type, controls and the sidebar keep one size on every desktop window: a larger window gives its room to the page.
+   Every px length in this source is served in rem (vite.config.ts), so the root size is the one scale. A small desktop
+   window steps down once; phones and touch screens keep the base scale. */
+@media (min-width: 720px) and (max-width: 1179px) and (pointer: fine), (min-width: 720px) and (max-height: 699px) and (pointer: fine) {
+  :root { font-size: 93.75%; }
+}
 body {
   margin: 0;
+  font-size: 14px;
   background: var(--bg);
+  /* boot.css paints the first frame dark; once the theme loads, text follows it. */
+  color: var(--text);
 }
 button,
 input,

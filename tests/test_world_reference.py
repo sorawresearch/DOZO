@@ -9,7 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from dozo.scenes.store import SceneStore
 from dozo.scenes.world_reference import measured_reference
@@ -162,7 +162,8 @@ class MeasuredReferenceTest(unittest.TestCase):
         from scene_api import serve_scenes
         serial = "100000000003"
         self.enterContext(patch("site_config.site", return_value={"camera": {"serial": serial}}))
-        from workspace_scope import ScopeDenied
+        from contextlib import nullcontext
+        from workspace_scope import Scope
         parent = self.family(camera_serial=serial)
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
@@ -175,15 +176,14 @@ class MeasuredReferenceTest(unittest.TestCase):
         path = self.root / "var/dozo/calibrations" / rec["id"] / "record.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps(rec))
-        allowed = {parent["scene_id"]}
-        def require(kind, key):
-            if key not in allowed: raise ScopeDenied("Unknown")
-        catalog = MagicMock()
-        catalog.record.side_effect = lambda kind, key, *_: allowed.add(key)
-        scope = SimpleNamespace(workspace="lab-a", viewer=False, editor=True, user="tester", require=require, catalog=catalog)
-        handler = SimpleNamespace(server=SimpleNamespace(launch_root=self.root, accounts=SimpleNamespace(transaction=lambda **_: db)),
-                                  resource_scope=scope, command="POST", operator_request=lambda _: True,
+        accounts = SimpleNamespace(transaction=lambda **_: db, ownership_write=lambda *a, **kw: nullcontext())
+        handler = SimpleNamespace(server=SimpleNamespace(launch_root=self.root, accounts=accounts),
+                                  command="POST", operator_request=lambda _: True,
                                   json_reply=lambda status, value:(status,value))
+        principal = dict(user="tester", workspaces=[dict(id="lab-a", role="editor")])
+        handler.resource_scope = scope = Scope(handler, principal, "lab-a")
+        catalog = scope.catalog
+        catalog.record("scene", parent["scene_id"], "lab-a", "tester")
         def post(body=None, action="measured-reference"):
             raw = json.dumps(body or dict(annotation="cube_top_face_center", expected_revision=1)).encode()
             handler.rfile = io.BytesIO(raw)
@@ -196,16 +196,22 @@ class MeasuredReferenceTest(unittest.TestCase):
         scope.editor = False
         self.assertEqual(post()[0], 403)
         scope.editor = True
-        allowed.remove(parent["scene_id"])
+        catalog.change("scene", parent["scene_id"], "archive", workspace="lab-a", user="tester")
         self.assertEqual(post()[0], 404)
-        allowed.add(parent["scene_id"])
-        code, result = post()
-        self.assertEqual(code, 200, result)
-        self.assertEqual(post(), (code, result))
+        catalog.change("scene", parent["scene_id"], "restore", workspace="lab-a", user="tester")
+        with patch("dozo.scenes.library.publish", side_effect=OSError("Cannot write scene")):
+            self.assertEqual(post()[0], 503)
+        [failed] = [r for r in catalog.entries("lab-a", "scene").values() if r["id"] != parent["scene_id"]]
+        self.assertEqual(failed["publication"], "failed")
+        with patch.object(catalog, "record", wraps=catalog.record) as register:
+            code, result = post()
+            self.assertEqual(code, 200, result)
+            self.assertEqual(post(), (code, result))
+            self.assertEqual(register.call_count, 1)
         self.assertTrue(result["ok"])
         self.assertEqual(result["family"]["scene_id"], result["scene"]["id"])
-        self.assertIn(result["scene"]["id"], allowed)
-        self.assertEqual(catalog.record.call_count, 1)
+        self.assertEqual(result["scene"]["id"], failed["id"])
+        self.assertTrue(scope.allowed("scene", result["scene"]["id"]))
         self.assertEqual(WorldStore(self.root, "lab-a").get(result["family"]["id"]), result["family"])
 
         from dozo.hardware.deployment.station_protocol import report, latest

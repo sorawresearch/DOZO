@@ -17,6 +17,7 @@ aside a{display:block;padding:4px 8px;color:#b3aea4;text-decoration:none;border-
 aside a:hover,aside a[aria-current=page]{color:var(--text);background:var(--raised);box-shadow:inset 2px 0 0 var(--accent)}
 input{display:block;width:100%;padding:8px 10px;color:inherit;font:inherit;background:var(--surface);border:1px solid var(--stroke);border-radius:10px}
 article{min-width:0;overflow-wrap:anywhere;color:var(--body)}
+article [id]{scroll-margin-top:4.5rem}
 article h1,article h2,article h3{color:var(--text);font-weight:560;letter-spacing:-.025em}
 article h1{font-size:clamp(26px,4vw,40px);margin:0 0 .7em;line-height:1.12;letter-spacing:-.045em}
 article h2{margin:1.55em 0 .4em;font-size:23px}article h3{margin:1.4em 0 .4em;font-size:18px}

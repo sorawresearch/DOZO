@@ -67,6 +67,16 @@ class XiaomiFoundationTests(unittest.TestCase):
         self.assertEqual(config["data"]["params"]["train_datasets"]["std"], self.stats["std"])
         self.assertFalse((self.ctx.source / "xr1/assets/config.py").exists())
 
+    def test_validation_checks_later_annotations_before_registration(self):
+        later = self.annotation.parent / "second/episode.json"
+        later.parent.mkdir()
+        later.write_bytes(self.annotation.read_bytes())
+        xr1.validate(self.ctx)
+        del self.example["observations"]["ego"]
+        later.write_text(json.dumps(self.example))
+        with self.assertRaisesRegex(ValueError, "json/second/episode.json"):
+            xr1.validate(self.ctx)
+
     def test_metrics_report_one_rank_and_one_update(self):
         events = []
         def record(step, **values):

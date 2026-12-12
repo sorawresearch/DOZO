@@ -4,6 +4,24 @@ The default Arena matrix includes ready workspace model imports and active algor
 
 In **Benchmark Arena → Sources → Import**, select the workspace that should own the evidence. Editors can read sources, archive papers, publish comparison columns and review external results. Workspace members can inspect saved results and download their evidence. Personal column selections control which boards appear in the matrix.
 
+## Compare published results
+
+Select two to four models in **Overview** and open **Compare**. A grouped row uses the base model's summary score if available, then the highest reported variant score. The card links to the evaluated variant. Each suite on that card uses the same checkpoint. Specifications and hardware estimates describe the selected model. For exact checkpoints, enable **Variants as rows** or start from **Leaderboards**.
+
+Under **Suite by suite**, switch from **Points** to **Heatmap** to compare verified reference scores from 0 to 100. Percentages and points use separate grids. A dash marks an unavailable or incomparable result. Select a number for its source. In **Leaderboards**, use **Scores by memory budget** to compare model scores against memory on a logarithmic axis. Open **View chart data** for exact values and sources.
+
+**Hardware fit** compares each model's memory needs with two reference budgets. The [Arena registry](../configs/model_arena/registry.json) sets `computers.simulation.capacity_gib` to 24 GiB of dedicated GPU memory and `computers.onboard.capacity_gib` to 64 GiB of shared memory. Both values must be positive. For example, setting the GPU budget to 48 GiB updates the fit indicators and filters after the gateway restarts. Published scores, training requirements and saved runs stay unchanged. Open **Compute** to inspect the devices at your site and their current usage.
+
+Compare opens the benchmark with the most verified reference results for the selection. Reported coverage and column order break ties. Choosing a benchmark or opening a link that names one keeps that benchmark selected. The **Compare** tab restores the selection and explicit benchmark after a visit to Sources. **Copy link** includes both.
+
+A shared leaderboard link keeps the tracked or full model list for that view without saving a preference for the reader. The workspace and its current measurements still determine the rows. The number after the slash counts ranked entries. **Publisher** uses the full official board. **Arena** counts scored rows before search and filters. Overview groups variants by default and Leaderboards counts each checkpoint separately. **Same protocol only** restricts Arena ranks to verified reference scores. Compare uses this restriction for Arena ranks across the current model list and considers only selected reference results for each suite verdict. A **≠** marks another protocol.
+
+Opening a published score or column heading in **Overview** carries the rank setting into **Leaderboards**. On a phone, swipe across the **Overview** matrix beside the pinned model names. **Leaderboards** groups the published scores and their units under each model. Tap a metric above the list to sort or a score to open its source. A missing parameter count appears as **Not stated** without a provenance badge.
+
+**Needs attention** totals pending changes, scores without verified evidence and unreachable sources. The badge on **Sources** counts only changes awaiting review.
+
+If a source changes or becomes unreachable, Compare flags the saved evidence and links to the highlighted row in **Sources → All sources**. **No live version** means no version has been recorded from a live check. **Saved scores available** identifies results you can still inspect. Check the edition or evidence date on the card. In **Sources**, the name stays visible as you scroll to the revision and retry controls.
+
 ## Import a leaderboard or paper
 
 1. Choose **Link** for a public HTTPS leaderboard, Hugging Face Space, structured export, DOI landing page or arXiv paper. Choose **Upload CSV, JSON or PDF** for a local copy and supply its publisher citation URL. A PDF file and its publisher URL can refer to different locations, for example a downloaded article and its DOI.

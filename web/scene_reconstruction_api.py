@@ -17,9 +17,8 @@ from dozo.scenes.reconstruction import profile, reconstruct
 from dozo.scenes.reconstruction_mesh import geometry, obj_bytes
 from dozo.scenes.store import SCENE, publish, text_value
 from research_api import read_body
-from scene_api import public_scene
+from scene_api import public_scene, save_scene
 from workbench_http import send_file
-from workspace_scope import record_created
 
 BASE = '/api/scenes/reconstructions'
 workers = BoundedSemaphore(1)
@@ -137,9 +136,7 @@ def serve(handler, path, scenes, writing):
                 objects.append((oid,points,piece['faces']))
             mesh_bytes(folder/'mesh.obj', obj_bytes(objects))
             publish(folder/'receipt.json', receipt, immutable=True)
-            scene, file = scenes.library.save(draft, workspace=scope.workspace if not scope.legacy else None, reconstructed=pins,
-                on_create=lambda identity: record_created(handler, 'scene', identity))
-            scope.require('scene', file['id'])
+            scene, file = save_scene(handler, scenes, draft, reconstructed=pins)
             publish(base/'scenes'/(scene['id']+'.json'), {'key':key}, immutable=True)
             prefix = BASE+'/'+scene['id']
             return handler.json_reply(201, {'scene':dict(public_scene(scene, scenes.limits),file=file), 'reconstruction':receipt,

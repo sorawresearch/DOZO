@@ -1,6 +1,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from test_workspace_scope import Request, actor
 from research_api import DEFAULTS, serve_research, write_action
@@ -21,6 +22,28 @@ class WorkspaceDefaults(unittest.TestCase):
         if authorize(req, DEFAULTS, user, user["workspace"]):
             serve_research(req, DEFAULTS, writing=values is not None)
         return req
+
+    def test_save_receipt_reports_this_write_and_rechecks_permissions(self):
+        from dozo.core.workspace_settings import WorkspaceSettings
+        from dozo.core import research_config as config
+        original = WorkspaceSettings.save
+        def followed_by_edit(store, kind, name, value, expected):
+            revision = original(store, kind, name, value, expected)
+            original(store, kind, name, {"default_epochs": 11}, revision)
+            return revision
+        with patch("research_api.ownership_write", side_effect=PermissionError):
+            self.assertEqual(self.call(actor(), {"default_epochs": 7}).status, 403)
+        before = config._active_defaults()
+        changed = (None, unittest.mock.Mock(revision="changed"), None)
+        with patch.object(config, "_active_defaults", side_effect=[before, before, changed]):
+            self.assertEqual(self.call(actor(), {"default_epochs": 7}).status, 409)
+        self.assertEqual(self.call(actor()).body["overrides"], {})
+        with patch.object(WorkspaceSettings, "save", followed_by_edit):
+            saved = self.call(actor(), {"default_epochs": 7}).body
+        current = self.call(actor()).body
+        self.assertEqual(saved["training"]["default_epochs"], 7)
+        self.assertEqual(current["training"]["default_epochs"], 11)
+        self.assertNotEqual(saved["workspace_revision"], current["workspace_revision"])
 
     def test_defaults_are_scoped_validated_and_removable(self):
         alice, bob, viewer = actor(), actor("bob", "beta"), actor("v", role="viewer")

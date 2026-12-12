@@ -1,11 +1,11 @@
-import { useMemo, useState } from "react";
-import type uPlot from "uplot";
+import { useEffect, useMemo, useState } from "react";
 import { errorText } from "../../access/api";
 import { usePoll } from "../../data";
 import { site } from "../../site";
 import { Banner, Icon, StatusBadge } from "../../ui";
 import { LoadingState } from "../../ui/LoadingState";
 import { timestamp } from "../api";
+import { digest, lineHref, linesPath, type RsiLine } from "../rsi/api";
 import { TrainingChart } from "../LossPlot";
 import {
   pending,
@@ -37,21 +37,33 @@ function bytes(size: number | null) {
 }
 
 /** An editor's note and tags on a run. They describe it; they are not part of its pinned files. */
-function RunNotes({ id, notes, revision, writable, changed }: { id: string; notes: Notes; revision: string; writable: boolean; changed: () => void }) {
-  const [editing, setEditing] = useState(false);
+function RunNotes({ id, notes: reading, revision, writable, changed, setDirty }: {
+  id: string; notes: Notes; revision: string; writable: boolean; changed: () => void; setDirty: (dirty: boolean) => void;
+}) {
+  // A successful write can arrive before the next detail poll. Never reopen the previous revision.
+  const [saved, setSaved] = useState<Notes | null>(null);
+  const notes = saved && !reading.error && (saved.revision ?? 0) > (reading.revision ?? 0) ? saved : reading;
+  const [editing, setEditing] = useState<Notes | null>(null);
   const [note, setNote] = useState(notes.note ?? "");
   const [tags, setTags] = useState((notes.tags ?? []).join(", "));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const dirty = !!editing && (note !== (editing.note ?? "") || tags !== (editing.tags ?? []).join(", "));
+  useEffect(() => {
+    setDirty(dirty);
+    return () => setDirty(false);
+  }, [dirty, setDirty]);
   async function save() {
+    if (!editing || busy || !writable) return;
     setBusy(true);
     setProblem("");
     try {
-      await saveNotes(revision, id, { note, tags: tags.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean) });
-      setEditing(false);
+      setSaved(await saveNotes(revision, id, { base_revision: editing.revision ?? 0, note, tags: tags.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean) }));
+      setEditing(null);
       changed();
     } catch (e) {
       setProblem(errorText(e));
+      changed();
     } finally {
       setBusy(false);
     }
@@ -59,14 +71,20 @@ function RunNotes({ id, notes, revision, writable, changed }: { id: string; note
   return (
     <section className="card study-block" aria-label="Notes">
       <div className="study-row"><h3>Notes</h3><span className="spacer" />
-        {writable && !editing && <button className="btn sm" onClick={() => { setNote(notes.note ?? ""); setTags((notes.tags ?? []).join(", ")); setEditing(true); }}>
+        {writable && !notes.error && !editing && <button className="btn sm" onClick={() => {
+          setNote(notes.note ?? "");
+          setTags((notes.tags ?? []).join(", "));
+          setProblem("");
+          setEditing(notes);
+        }}>
           <Icon name="edit" size={13} />Edit</button>}</div>
+      {notes.error && <Banner tone="danger">{notes.error}</Banner>}
       {editing ? <>
-        <textarea className="input" aria-label="Note" rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
-        <input className="input mono" aria-label="Tags" placeholder="baseline, seed-fix" value={tags} onChange={(e) => setTags(e.target.value)} />
+        <textarea disabled={busy} className="input" aria-label="Note" rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+        <input disabled={busy} className="input mono" aria-label="Tags" placeholder="baseline, seed-fix" value={tags} onChange={(e) => setTags(e.target.value)} />
         {problem && <Banner tone="danger">{problem}</Banner>}
-        <div className="study-actions end"><button className="btn sm" disabled={busy} onClick={() => setEditing(false)}>Cancel</button>
-          <button className="btn sm primary" disabled={busy} onClick={() => void save()}>Save note</button></div>
+        <div className="study-actions end"><button className="btn sm" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
+          <button className="btn sm primary" disabled={busy || !writable || !!notes.error} onClick={() => void save()}>Save note</button></div>
       </> : <>
         {(notes.tags ?? []).length > 0 && <div className="study-row wrap">{notes.tags!.map((t) => <span key={t} className="chip">{t}</span>)}</div>}
         <span className={notes.note ? "" : "label"}>{notes.note || "No note yet."}</span>
@@ -76,42 +94,39 @@ function RunNotes({ id, notes, revision, writable, changed }: { id: string; note
   );
 }
 
-/** Lines of one chart on a shared x axis. A line has no sample where another line has one. */
-function aligned(chart: ReportChart): uPlot.AlignedData {
-  const xs = Array.from(new Set(chart.lines.flatMap((line) => line.points.map((point) => point[0] as number)))).sort(
-    (a, b) => a - b,
-  );
-  return [
-    xs,
-    ...chart.lines.map((line) => {
-      const values = new Map(line.points.map((point) => [point[0] as number, point[1]]));
-      return xs.map((x) => values.get(x) ?? null);
-    }),
-  ] as uPlot.AlignedData;
-}
-
 export function ReportChartView({ chart }: { chart: ReportChart }) {
-  const data = useMemo(() => aligned(chart), [chart]);
+  const series = useMemo(() => {
+    const used = new Set(chart.lines.map(line => line.name));
+    const next = new Map<string, number>();
+    for (const line of chart.lines) next.set(line.name, next.has(line.name) ? 1 : 0);
+    return chart.lines.map((line, index) => {
+      let label = line.name, suffix = next.get(label)!;
+      if (suffix) {
+        do { label = line.name + " (" + suffix++ + ")"; } while (used.has(label));
+        next.set(line.name, suffix);
+        used.add(label);
+      }
+      return {
+        label,
+        style: (["solid", "dashed", "dotted"] as const)[Math.floor(index / 6) % 3],
+        color: lineColor(index),
+        points: line.points.flatMap(([x, shown, low, high]) =>
+          x == null ? [] : [{ x, shown, low, high }]).sort((a, b) => a.x - b.x),
+      };
+    });
+  }, [chart]);
   const intervals = chart.lines.some((line) => line.points.some((point) => point.length === 4));
   return (
     <div className="study-chart">
       <TrainingChart
         title={chart.title}
         caption={chart.y_label}
-        series={chart.lines.map((line, index) => ({ label: line.name, color: lineColor(index) }))}
-        data={data}
+        series={series}
         xLabel={chart.x_label}
-        height={160}
+        namedLegend
+        height={198}
         description={chart.title + ": " + chart.y_label + " by " + chart.x_label}
       />
-      <ul className="study-legend" aria-label={chart.title + " lines"}>
-        {chart.lines.map((line, index) => (
-          <li key={line.name}>
-            <i className="dot" style={{ background: `var(${lineColor(index)})` }} />
-            {line.name}
-          </li>
-        ))}
-      </ul>
       <details>
         <summary>{intervals ? "Values and intervals" : "Values"}</summary>
         <div className="table-scroll">
@@ -125,10 +140,10 @@ export function ReportChartView({ chart }: { chart: ReportChart }) {
               </tr>
             </thead>
             <tbody>
-              {chart.lines.flatMap((line) =>
+              {chart.lines.flatMap((line, i) =>
                 line.points.map((point, index) => (
-                  <tr key={line.name + ":" + index}>
-                    <td>{line.name}</td>
+                  <tr key={i + ":" + index}>
+                    <td>{series[i].label}</td>
                     <td className="num">{formatNumber(point[0])}</td>
                     <td className="num">{formatNumber(point[1])}</td>
                     {intervals && (
@@ -195,29 +210,50 @@ export function StudyRun({
   id,
   revision,
   writable,
-  phaseTitle,
-  needsGpu,
+  phaseTitle: currentPhaseTitle,
+  canCancel = writable,
   machineName,
   open,
   changed,
+  refresh,
+  setNoteDirty,
 }: {
   id: string;
   revision: string;
   writable: boolean;
   phaseTitle: (phase: string) => string;
-  needsGpu: boolean;
+  canCancel?: boolean;
   machineName: (id: string) => string;
   open: (run: string) => void;
   changed: () => void;
+  refresh: number;
+  setNoteDirty: (dirty: boolean) => void;
 }) {
   const [live, setLive] = useState(true);
-  const { data, error, delayed, unavailable } = usePoll<RunDetail>(runPath(id), live ? site.ui.run_poll_ms : site.ui.library_poll_ms);
+  const { data, error, delayed, unavailable } = usePoll<RunDetail>(runPath(id), live ? site.ui.run_poll_ms : site.ui.library_poll_ms, refresh);
   const run = data?.id === id ? data : null;
   const running = !!run && pending(run);
   if (run && running !== live) setLive(running);
+  // A run an RSI line started, or one that pinned an RSI revision, names that line; its title comes from the line list.
+  const owned = run?.owner?.kind === "rsi";
+  const lineTitles = usePoll<{ lines: RsiLine[] }>(owned || run?.rsi_inputs ? linesPath : null, site.ui.library_poll_ms).data;
+  const lineTitle = (line: string) => lineTitles?.lines.find((l) => l.id === line)?.title ?? line;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [copied, setCopied] = useState(false);
+  async function copyLink() {
+    const url = new URL(location.href);
+    url.searchParams.set("run", id);
+    setProblem("");
+    try {
+      await navigator.clipboard.writeText(url.href);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+      setProblem("Could not copy the link. Copy the run URL from the address bar.");
+    }
+  }
   async function cancel() {
     if (busy) return;
     setBusy(true);
@@ -227,6 +263,7 @@ export function StudyRun({
       changed();
     } catch (e) {
       setProblem(errorText(e));
+      changed();
     } finally {
       setBusy(false);
     }
@@ -235,18 +272,23 @@ export function StudyRun({
     return <section className="card card-pad study-run" aria-label="Study run"><Banner tone="warn">This run is unavailable in the selected workspace.</Banner></section>;
   if (!run)
     return <section className="card card-pad study-run" aria-label="Study run">{error ? <Banner tone="warn">{error}</Banner> : <LoadingState label="Opening the run…" />}</section>;
+  const phaseTitle = (id: string) => run.study_entry?.phases.find(p => p.id === id)?.title ?? currentPhaseTitle(id);
+  const needsGpu = run.needs_gpu ?? run.study_entry?.needs_gpu;
   const outcome = run.reason ? (reasons[run.reason] ?? run.reason) : running ? "In progress" : "—";
   const failure = !running && run.state !== "completed";
+  const capture = run.remote?.log_capture;
+  const partial = running || (run.remote && !capture);
   return (
     <section className={"card study-run " + tone(run.state)} aria-label="Study run" data-run={run.id} data-state={run.state}>
       <header className="study-run-head">
         <div className="study-row wrap">
           <h2>{phaseTitle(run.phase)}</h2><span className="mono label">{run.id.slice(-8)}</span><StatusBadge status={run.state} />
           <span className="spacer" />
-          <button type="button" className="btn sm" onClick={() => { void navigator.clipboard?.writeText(location.href); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
+          <button type="button" className="btn sm" onClick={() => void copyLink()}>
             <Icon name="link" size={14} />{copied ? "Copied" : "Copy link"}</button>
-          {writable && running && <button className="btn sm danger-outline" disabled={busy} onClick={() => void cancel()}>Cancel run</button>}
+          {canCancel && running && !owned && <button className="btn sm danger-outline" disabled={busy} onClick={() => void cancel()}>Cancel run</button>}
         </div>
+        {owned && run.owner?.line && <span>Run by RSI line <a href={lineHref(run.owner.line)}>{lineTitle(run.owner.line)}</a></span>}
         <span className="label">{run.actor} · submitted {timestamp(run.created_at)} · run time {duration(run)}</span>
       </header>
       <div className="study-run-body">
@@ -260,7 +302,7 @@ export function StudyRun({
             ) : (
               <LoadingState label={run.state === "waiting" ? (run.message ?? "Waiting to start.") : run.state === "queued" ? (run.remote ? `Waiting for ${machineName(run.remote.machine)} to start it…` : "Waiting for the supervisor…") : "The recipe has not reported progress yet."} />
             )}
-            {run.state !== "waiting" && <a className="study-placement" href="?view=queue#compute"><Icon name="chip" size={16} />
+            {run.state !== "waiting" && needsGpu != null && <a className="study-placement" href="?view=queue#compute"><Icon name="chip" size={16} />
               {run.remote ? (
                 <span>Runs on <b>{machineName(run.remote.machine)} · {needsGpu ? "GPU" : "CPU"}</b>, from a verified code bundle. Files return with their digests.</span>
               ) : (
@@ -298,17 +340,41 @@ export function StudyRun({
               </section>
             )}
             <details className="card study-block study-log">
-              <summary>Log</summary>
+              <summary>{capture?.truncated ? "Log · truncated" : "Log"}</summary>
+              {capture?.truncated && (
+                <Banner tone="warn">
+                  The gateway kept {capture.stored_bytes.toLocaleString()} of {capture.original_bytes.toLocaleString()} bytes.
+                  The download contains the first {(capture.stored_bytes - capture.tail_bytes).toLocaleString()} bytes
+                  and the final {capture.tail_bytes.toLocaleString()} bytes. The agent saved the original in
+                  {" "}<code>retained-logs/{run.id}.log</code> under its work directory.
+                </Banner>
+              )}
+              {!running && run.remote && !capture && run.log_available && (
+                <p className="label">The agent did not report the original log size. This download may be incomplete.</p>
+              )}
               {run.log_tail ? <pre>{run.log_tail}</pre> : <p className="label">The recipe has written no output.</p>}
-              <a href={filePath(run.id, "log.txt")} download>Download the full log</a>
+              {run.log_available && <a href={filePath(run.id, "log.txt")} download>
+                {capture?.truncated ? "Download truncated log" : partial ? "Download available log" : "Download the full log"}
+              </a>}
             </details>
           </div>
           <aside className="study-run-side">
-            <RunNotes id={run.id} notes={run.notes ?? {}} revision={revision} writable={writable} changed={changed} />
+            <RunNotes id={run.id} notes={run.notes ?? {}} revision={revision} writable={writable && !owned} changed={changed} setDirty={setNoteDirty} />
             {run.report && <section className="card study-block"><h3>Pinned inputs</h3>
               <Facts entries={Object.entries(run.report.pins).map(([k, v]) => [k, pin(v)])} empty="The recipe reported no pinned inputs." /></section>}
             <section className="card study-block"><h3>Parameters</h3>
               <Facts entries={Object.entries(run.params).map(([k, v]) => [k, String(v)])} empty="This phase takes no parameters." /></section>
+            {run.rsi_inputs && Object.keys(run.rsi_inputs).length > 0 && (
+              <section className="card study-block">
+                <h3>RSI inputs</h3>
+                <dl className="study-facts">
+                  {Object.entries(run.rsi_inputs).map(([name, input]) => (
+                    <div key={name}><dt>{name}</dt>
+                      <dd><a className="mono" href={lineHref(input.line)}>{input.revision}</a>
+                        <span className="label"> · {lineTitle(input.line)} · SHA-256 {digest(input.sha256)}</span></dd></div>))}
+                </dl>
+              </section>
+            )}
             {Object.keys(run.parents).length > 0 && (
               <section className="card study-block">
                 <h3>Parent runs</h3>

@@ -7,9 +7,43 @@ import { defineConfig } from "vite";
 // UI cannot start a run or change records on the lab machines by accident.
 const api = process.env.DOZO_DEV_API;
 
+// The workbench's own CSS is written in px at the base scale and served in rem, so the whole interface follows
+// the root font size (theme.css). Hairlines of 1px or less stay in px so they remain crisp.
+const rem = (value: string) =>
+  value.replace(/(-?\d*\.?\d+)px\b/g, (px, n: string) => (Math.abs(+n) <= 1 ? px : +(+n / 16).toFixed(4) + "rem"));
+const own = (node: { source?: { input: { file?: string } } }) => !!node.source?.input.file?.includes("/workbench/src/");
+const scaled = {
+  postcssPlugin: "dozo-scaled-px",
+  Declaration(decl: { value: string; source?: { input: { file?: string } } }) {
+    if (own(decl)) decl.value = rem(decl.value);
+  },
+  // A container query's rem follows the root font size; a media query's does not, so viewport breakpoints stay in px.
+  AtRule: {
+    container(rule: { params: string; source?: { input: { file?: string } } }) {
+      if (own(rule)) rule.params = rem(rule.params);
+    },
+  },
+};
+
 // The development server presents the same public projection as the installed workbench.
 export default defineConfig({
-  build: { license: { fileName: "assets/third-party-licenses.md" } },
+  build: {
+    license: { fileName: "assets/third-party-licenses.md" },
+    // Each small shared chunk costs a new TLS connection on the installed HTTP/1.0 gateway.
+    // Keep route components and heavy chart, video and scene libraries lazy.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            { name: "react", test: /\/node_modules\/(?:react|react-dom|scheduler)\// },
+            { name: "session", test: /\/src\/(?:auth|site)\.ts$/ },
+          ],
+        },
+      },
+    },
+  },
+  css: { postcss: { plugins: [scaled] } },
   server: api ? { proxy: { "/api": { target: api, changeOrigin: true } } } : undefined,
   plugins: [{
     name: "dozo-site-settings",

@@ -1,5 +1,8 @@
 """The notification log: dedupe, retention, access by workspace, preferences, and study runs and sweeps announcing themselves."""
+from concurrent.futures import ThreadPoolExecutor
 import json
+import threading
+from unittest.mock import patch
 from pathlib import Path
 import sys
 import tempfile
@@ -74,6 +77,42 @@ class StoreTests(unittest.TestCase):
             self.store.listing("viewer", ["lab"], False, "machines")
         with self.assertRaises(ValueError):
             self.store.mark_read("viewer", ["lab"], False, ids=["1"])
+
+    def test_concurrent_edits_have_one_winner(self):
+        gate = threading.Barrier(12)
+        def save(index):
+            value = json.loads(json.dumps(self.config["defaults"]))
+            value["quiet_hours"]["start"] = f"22:{index:02d}"
+            gate.wait(timeout=10)
+            try:
+                return self.store.save_preferences("alice", value, 0)
+            except notifications.Conflict:
+                return None
+
+        with ThreadPoolExecutor(12) as pool:
+            winners = [result for result in pool.map(save, range(12)) if result]
+        self.assertEqual(winners, [self.store.preferences("alice")])
+        self.assertEqual(winners[0]["revision"], 1)
+
+    def test_poll_pages_follow_commit_order_and_share_a_snapshot_with_counts(self):
+        now = time.time()
+        one = event(self.store, "first", at=now)
+        two = event(self.store, "late", at=now - 100)
+        event(self.store, "private", workspace="other")
+        db = self.store._db()
+        def insert(sql):
+            if sql.startswith("SELECT e.kind, count"):
+                event(self.store, "during-count", at=now + 1)
+        db.set_trace_callback(insert)
+        with patch.object(self.store, "_db", side_effect=[db, self.store._db()]):
+            first = self.store.listing("u", ["lab"], False, after=0, limit=1)
+        self.assertEqual((first["latest"], first["counts"]["all"], first["next_after"]), (two, 2, one))
+        self.assertEqual(first["items"][0]["id"], one)
+        second = self.store.listing("u", ["lab"], False, after=one)
+        self.assertEqual([item["id"] for item in second["items"]], [second["latest"], two])
+        self.assertIsNone(second["next_after"])
+        with self.assertRaises(ValueError):
+            self.store.mark_read("u", ["lab"], False, ids=[2**80])
 
     def test_preferences_are_validated_and_saved_by_revision(self):
         current = self.store.preferences("alice")

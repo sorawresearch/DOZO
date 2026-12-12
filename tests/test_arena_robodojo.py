@@ -100,6 +100,33 @@ class OfficialLeaderboardTest(unittest.TestCase):
         fresh = arena.review(self.root, [{'id':'seed:' + self.src['id'], 'accept':True}], 'reviewer2')
         self.assertEqual(pi(fresh)['confirmed_by'], 'reviewer2')
 
+    def test_pull_reads_minified_identifiers_and_remediation_notices(self):
+        self.module = '/assets/index-sample_1.js'
+        self.bundle = lambda: (Path(__file__).parent / 'fixtures/robodojo-sample.js').read_bytes()
+        data = self.pull()
+        self.assertEqual(data['sources'][0]['state'], 'current')
+        rows = {}
+        for r in data['published']:
+            self.assertEqual(r['edition'], '2026-12-10T00:00:00.000Z')
+            if r['suite'] == 'average':
+                rows.setdefault(r['benchmark'], []).append((r['official_rank'], r['reported_model'], r['value'], r['ranked_entries']))
+        # Equal simulation scores are ordered by success rate.
+        self.assertEqual(sorted(rows['robodojo-sim']), [
+            (1, 'North', 48.4, 4), (2, 'South', 48.4, 4), (3, 'Pi-05', 11.44, 4), (4, 'West', 0.21, 4)])
+        self.assertEqual(sorted(rows['robodojo-real']), [(1, 'North', 25, 2), (2, 'Pi-05', 22.9, 2)])
+        # Trial-A is ineligible. The other agents rank by their weighted dimensions without Open.
+        self.assertEqual(sorted(rows['robodojo-agent']), [(1, 'Sample A²', 9, 2), (2, 'Sample B', 7, 2)])
+        success = next(r['value'] for r in data['published'] if r['model'] == 'pi05-robodojo'
+                       and r['benchmark'] == 'robodojo-sim' and r['suite'] == 'success_rate')
+        self.assertEqual(success, 6.93)
+        details = data['breakdowns']
+        self.assertEqual(details['robodojo-sim:pi05-robodojo']['tasks']['arrange_largest_number'], [5.13, 1.33])
+        self.assertEqual(details['robodojo-real:pi05-robodojo'], {
+            'dimensions': {'ARX X5': [27.7, 13.3]}, 'tasks': {'stack': [4.5, 0.5], 'carry': [0, 0]}})
+        agent = next(r for r in data['published'] if r['reported_model'] == 'Sample A²' and r['suite'] == 'success_rate')
+        self.assertEqual(agent['value'], 4)
+        self.assertEqual(details['robodojo-agent:' + agent['model']]['tasks'], {'stack': [3, 2]})
+
     def test_does_not_follow_external_module_or_execute_expressions(self):
         self.module = 'https://other.example/assets/index-test.js'
         with self.assertRaisesRegex(ValueError, 'module'):

@@ -157,6 +157,10 @@ export const experimentNames: Record<SceneRun["mode"], string> = {
   preview: "Physics preview", demonstrate: "Demonstrations", policy: "Policy test", control: "Open-jaw control", adapter: "Workspace adapters",
 };
 
+export function isTrainingRecording(run: Pick<SceneRun, "state" | "mode" | "demonstrations_sha256">) {
+  return run.state === "completed" && run.mode === "demonstrate" && !!run.demonstrations_sha256;
+}
+
 export function policyOutcome(run: SceneRun) {
   if (run.mode !== "policy" && run.mode !== "control") return "";
   const passed = run.metrics?.task_success;
@@ -216,6 +220,11 @@ export function studioHref(scene?: string, run?: string) {
   if (run) url.searchParams.set("sceneRun", run);
   return url.href;
 }
+export function demonstrationHref(scene?: string) {
+  const url = new URL(studioHref(scene));
+  url.searchParams.set("sceneMode", "demonstrate");
+  return url.href;
+}
 export function onlineLibraryHref() {
   const url = new URL(studioHref());
   url.searchParams.set("assets", "online");
@@ -239,11 +248,12 @@ export function rememberOnlineLibrary(open: boolean, search?: AssetSearch) {
   history.replaceState(history.state, "", url);
 }
 
-export function rememberStudio(scene?: string, run?: string) {
+export function rememberStudio(scene?: string, run?: string, demonstrate = false) {
   const url = new URL(location.href);
   if (url.searchParams.get("scene") !== (scene || null)) {
     for (const key of ["templateRevision", "templateName", "worldExperiment", "world", "transfer", "transferTab", "sceneTask", "sceneMode", "sceneFamily", "sceneWorld", "sceneRobot", "sceneTarget"])
       url.searchParams.delete(key);
+    if (demonstrate) url.searchParams.set("sceneMode", "demonstrate");
   }
   for (const [key, value] of [
     ["scene", scene],

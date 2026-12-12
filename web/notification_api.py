@@ -1,6 +1,6 @@
 """Notifications of the signed-in account, and the watcher for transitions that have no single writer.
 
-GET  /api/notifications[?filter=all|runs|compute|reviews&after=<id>&limit=<n>]
+GET  /api/notifications[?filter=all|runs|compute|reviews&after=<id>|cursor=<page>&limit=<n>]
                                        events this account may read, newest first, with counts, unread counts,
                                        the latest event ID and the account's preferences
 POST /api/notifications/read           {"ids": [...]} or {"filter": "all" | "runs" | "compute" | "reviews"}
@@ -13,6 +13,7 @@ machines, reach platform administrators, who manage the machines. Study runs, sw
 announced by their writers. This watcher announces training runs, whose writers are separate workers and whose
 workspace is held by the resource catalog, and machines, whose silence is the absence of a report.
 """
+import logging
 from pathlib import Path
 import re
 import sqlite3
@@ -26,6 +27,7 @@ from dozo.core import notifications
 ACTION = "notifications"
 RECENT_S = 86400  # The watcher announces transitions of the last day; older ones are history.
 _lock = threading.Lock()
+_log = logging.getLogger(__name__)
 
 
 def _scope(actor):
@@ -52,7 +54,8 @@ def serve(h, path, actor):
                 after, limit = number("after"), number("limit")
                 if after is None or limit is None:
                     raise ValueError("after and limit are whole numbers.")
-                data = store.listing(user, workspaces, admin, query.get("filter", ["all"])[0], after, limit or None)
+                data = store.listing(user, workspaces, admin, query.get("filter", ["all"])[0],
+                                     after if "after" in query else None, limit or None, query.get("cursor", [None])[0])
                 names = {w["id"]: w["name"] for w in actor.get("workspaces") or []}
                 for item in data["items"]:
                     item["workspace_name"] = names.get(item["workspace"]) if item["workspace"] else "Platform"
@@ -86,27 +89,22 @@ def serve(h, path, actor):
 
 # The watcher ---------------------------------------------------------------------------------------------
 
-def _workspace(catalog, kind, identity):
-    """The workspace a training resource belongs to, "legacy" for one created before grants, None when archived."""
-    entry = catalog.entry(kind, identity)
-    if entry is None:
-        return "legacy"
-    return None if entry["archived"] else entry["workspace"]
-
-
 def _training(root, store, since, now):
     from resource_catalog import ResourceCatalog
-    catalog = ResourceCatalog(root)
-    ended = []
+    pending = {}
+    since = max(since, now - RECENT_S)
     try:
         from dozo.training.queue import TrainingQueue
-        for job in TrainingQueue(root).jobs():
-            if job["state"] in ("completed", "failed"):
-                ended.append(("training", job["id"], job["state"], job.get("updated_at"), job.get("recipe") or "model",
-                              f"{job['epochs']} epochs · checkpoint saved" if job["state"] == "completed" else job.get("error") or "The job failed.",
-                              "Training"))
-    except Exception:  # The training queue is optional on a fresh installation.
-        pass
+        for job in TrainingQueue(root).terminal_events(since):
+            state, identity = job["state"], job["id"]
+            detail = (f"{job['epochs']} epochs · checkpoint saved" if state == "completed"
+                      else job["detail"] or "The job failed.")
+            key = f"training:{identity}:{state}"
+            if state == "failed" and job["attempt"] > 1:
+                key += f":{job['attempt']}"
+            pending[key] = ("training", identity, state, job["at"], job["recipe"] or "model", detail, "Training")
+    except Exception as exc:
+        _log.warning("Notification queue read failed (%s)", type(exc).__name__)
     folder = root / "var/dozo/vla/runs"
     if folder.is_dir():
         from dozo.training import vla_runs
@@ -117,22 +115,36 @@ def _training(root, store, since, now):
                 item = vla_runs.read(run / "job.json")
                 if item["state"] in vla_runs.ACTIVE:
                     item = vla_runs.record(run)  # A worker that died is read as interrupted.
-            except Exception:  # An unreadable run must not hide the others.
+                if not isinstance(item.get("id"), str):
+                    raise ValueError("Missing run ID")
+            except FileNotFoundError:
+                continue
+            except Exception as exc:
+                _log.warning("Notification VLA record unreadable (%s)", type(exc).__name__)
                 continue
             if item["state"] in ("completed", "failed", "interrupted"):
                 benchmark = item.get("kind") == "benchmark"
                 detail = (("Results saved" if benchmark else "Checkpoint saved") if item["state"] == "completed"
                           else item.get("error") or "The run did not finish.")
-                ended.append(("vla", item["id"], item["state"], item.get("updated_at"), item.get("label") or item["id"],
-                              detail, "Benchmark" if benchmark else "Training"))
-    for kind, identity, state, at, label, detail, noun in ended:
-        if not isinstance(at, (int, float)) or at < since or now - at > RECENT_S:
+                at = item.get("updated_at")
+                if isinstance(at, (int, float)) and at >= since:
+                    pending[f"vla:{item['id']}:{item['state']}"] = (
+                        "vla", item["id"], item["state"], at, item.get("label") or item["id"],
+                        detail, "Benchmark" if benchmark else "Training")
+    if not pending or not (unseen := store.unseen(pending)):
+        return
+    if any(key.startswith("training:") and ":failed:" in key for key in unseen):
+        recorded = store.recorded_failures(since)
+        unseen = {key for key in unseen if (pending[key][1], pending[key][3]) not in recorded}
+    grants = ResourceCatalog(root).job_grants({pending[key][:2] for key in unseen})
+    for key in sorted(unseen, key=lambda k: (pending[k][3], k)):
+        kind, identity, state, at, label, detail, noun = pending[key]
+        grant = grants.get((kind, identity))
+        if grant and grant["archived"]:
             continue
-        workspace = _workspace(catalog, kind, identity)
-        if workspace is None:
-            continue
+        workspace = grant["workspace"] if grant else "legacy"
         done = state == "completed"
-        store.add(f"{kind}:{identity}:{state}", "finished" if done else "failed", "success" if done else "danger",
+        store.add(key, "finished" if done else "failed", "success" if done else "danger",
                   f"{noun} {'finished' if done else state} · {label}", str(detail)[:300], workspace,
                   f"?view=runs&job={identity}#training", {"type": kind, "id": identity}, at)
 
@@ -152,8 +164,8 @@ def _machines(server, store, state, now):
         sample = reg.latest(machine["id"])
         silent = compute_api._status(sample, config) == "offline"
         before = seen.get(machine["id"])
-        seen[machine["id"]] = silent
         if before is None or before == silent:
+            seen[machine["id"]] = silent
             continue
         last = int(sample["time"] if sample else machine["last_seen"] or now)
         if silent:
@@ -168,18 +180,24 @@ def _machines(server, store, state, now):
             store.add(f"machine:{machine['id']}:back:{last}", "machine", "success", f"{machine['name']} is answering again",
                       "Reports resumed. It takes new work under its rules.", None, f"?machine={machine['id']}#compute",
                       {"type": "machine", "id": machine["id"]})
+        seen[machine["id"]] = silent
 
 
 def watch(server, state, now=None):
     """One pass: announce ended training runs and machines that went silent or came back."""
     now = time.time() if now is None else now
     root = Path(server.launch_root)
-    store = _store(server)
-    for check in (lambda: _training(root, store, store.since, now), lambda: _machines(server, store, state, now)):
+    try:
+        store = _store(server)
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        _log.warning("Notification store unavailable (%s)", type(exc).__name__)
+        return
+    for source, check in (("training", lambda: _training(root, store, store.since, now)),
+                          ("machines", lambda: _machines(server, store, state, now))):
         try:
             check()
-        except Exception:  # One unreadable source must not stop the others.
-            pass
+        except Exception as exc:  # Retry this source independently on the next pass.
+            _log.warning("Notification check failed for %s (%s)", source, type(exc).__name__)
 
 
 def ensure_watcher(server):
@@ -188,25 +206,10 @@ def ensure_watcher(server):
         if getattr(server, "notification_watcher", None) is not None or getattr(server, "launch_root", None) is None:
             return
 
-        def listening():
-            try:
-                return server.socket.fileno() != -1
-            except (AttributeError, OSError):
-                return False
-
-        if not listening():
+        if not hasattr(server, "start_poller"):
             server.notification_watcher = False
             return
         state = {"started": time.time(), "machines": {}}
         interval = notifications.settings()["watch_s"]
-
-        def loop():
-            missed = 0  # A listener rebind closes the socket for a moment; a closed gateway stays closed.
-            while missed < 3:
-                missed = 0 if listening() else missed + 1
-                if not missed:
-                    watch(server, state)
-                time.sleep(interval)
-
-        server.notification_watcher = threading.Thread(target=loop, daemon=True, name="notification-watcher")
-        server.notification_watcher.start()
+        server.notification_watcher = server.start_poller(
+            "notification-watcher", lambda: watch(server, state), lambda: interval)

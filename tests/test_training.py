@@ -260,6 +260,61 @@ class TrainingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Validation overlaps"):
             self.queue.enqueue(joint_version, parent_job_id=previous_job_id)
 
+    @gpu_double()
+    def test_declared_session_is_local_to_the_workspace_dataset_across_plans(self):
+        self.version(3)
+        def source(i):
+            folder = self.root / f"source-{i}"
+            return dict(id=folder.name, state="finished", task="yellow_cube_grasp", simulator="isaac"), folder
+
+        groups = {"source-0": "a", "source-1": "b"}
+        child = self.store.create("trial", [source(0), source(1)], split_seed=17, split_groups=groups)
+        label = next(s["group_label"] for s in child["sources"] if s["split"] == "validation")
+        parent = self.store.create("trial", [source(2)], split_seed=11, split_groups={"source-2": label})
+        job = self.queue.enqueue(parent["id"], epochs=1)["id"]
+        self.assertTrue(run_once(self.queue, "worker"))
+        with self.assertRaisesRegex(ValueError, "capture session"):
+            self.queue.enqueue(child["id"], parent_job_id=job)
+        other = self.store.create("unrelated", [source(0), source(1)], split_seed=17, split_groups=groups)
+        self.queue.enqueue(other["id"], parent_job_id=job)
+
+    @gpu_double()
+    def test_recorded_session_stays_out_of_descendant_validation_across_split_plans(self):
+        self.version(4)
+        def source(index, session):
+            folder = self.root / f"source-{index}"
+            return dict(id=folder.name, state="finished", task="yellow_cube_grasp", simulator="isaac",
+                        capture_session_id=session), folder
+
+        child = self.store.create("trial", [source(0, "a"), source(1, "b")], split_seed=17)
+        held = next(s for s in child["sources"] if s["split"] == "validation")
+        ancestor = self.store.create("trial", [source(2, held["group_label"])], split_seed=11)
+        self.assertNotEqual(ancestor["sources"][0]["channel_sha256"], held["channel_sha256"])
+        self.assertNotEqual(ancestor["split_policy"]["plan_id"], child["split_policy"]["plan_id"])
+        parent = self.store.create("trial", [source(3, "other")], split_seed=12)
+        previous = None
+        for version in (ancestor, parent):
+            previous = self.queue.enqueue(version["id"], parent_job_id=previous, epochs=1)["id"]
+            self.assertTrue(run_once(self.queue, "worker"))
+        with self.assertRaisesRegex(ValueError, "capture session"):
+            self.queue.enqueue(child["id"], parent_job_id=previous)
+
+        # Reconstruct a job admitted under the earlier shard-only rule, before and after its first epoch.
+        old = self.queue.enqueue(child["id"], epochs=1)["id"]
+        with self.queue._db(write=True) as db:
+            db.execute("UPDATE jobs SET parent_job_id=? WHERE id=?", (previous, old))
+        self.assertTrue(run_once(self.queue, "worker"))
+        self.assertIn("capture session", self.queue.get(old)["error"])
+        self.assertEqual(self.queue.get(old)["epoch"], 0)
+        self.queue.retry(old)
+        job = self.queue.claim("worker", device="CUDA")
+        shards = self.queue.checkpoint(previous)["training_shards"] + [
+            s["channel_sha256"] for s in child["sources"] if s["split"] == "train"]
+        self.queue.save_epoch("worker", job, {"epoch": 1}, [[0.0] * 5 for _ in range(3)], sorted(shards))
+        with self.assertRaisesRegex(IntegrityError, "capture session"):
+            self.queue.checkpoint_bytes(old)
+        self.assertEqual(self.queue.detail(old)["epoch"], 1)
+
     def test_block_moments_match_per_sample_loss_and_gradient_on_each_split(self):
         for spec in (RESIDUAL_LINEAR_GRASP, RESIDUAL_LINEAR_JOINT):
             with self.subTest(spec=spec.name):

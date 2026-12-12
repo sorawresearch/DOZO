@@ -22,9 +22,9 @@ try {
   await page.goto(origin + "/workbench/#runs");
   const nav = page.locator(".app-sidebar");
 
-  // The compact sidebar fits 1280 × 800 without scrolling and keeps every action named.
+  // The dense sidebar lists every page, the workcell group included, at 1280 × 800 without scrolling and keeps every action named.
   const scroll = nav.locator(".nav-scroll");
-  await nav.getByRole("link", { name: "Compute", exact: true }).waitFor();
+  await nav.locator('.nav-section[aria-label="Platform"]').waitFor();
   assert.ok(await scroll.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), "The navigation fits a 1280 × 800 screen");
   for (const [role, name] of [["button", "Settings"], ["link", "User guide"], ["link", "Account & access"]]) {
     const control = nav.getByRole(role, { name, exact: true });
@@ -64,8 +64,43 @@ try {
   assert.equal(await list.getByRole("article").count(), 1);
   await filter.getByRole("button", { name: /^Reviews/ }).click();
   await list.getByText("Nothing here").waitFor();
+  // Use the real feed with shorter pages to check both directions and reset on filter change.
+  const limited = (url) => url.pathname === "/api/notifications" && url.searchParams.get("filter") === "runs";
+  await page.route(limited, (route) => {
+    const url = new URL(route.request().url());
+    url.searchParams.set("limit", "2");
+    return route.continue({ url: url.href });
+  });
+  await filter.getByRole("button", { name: /^Runs/ }).click();
+  const pager = list.getByRole("group", { name: "Notification pages" });
+  const articleNames = () => list.getByRole("article").evaluateAll(rows => rows.map(row => row.getAttribute("aria-label")));
+  const two = list.getByRole("status").filter({ hasText: "2 shown · 5 unread" });
+  await two.waitFor();
+  const first = await articleNames();
+  await pager.getByRole("button", { name: "Older" }).click();
+  await pager.getByText("Page 2").waitFor();
+  await two.waitFor();
+  const second = await articleNames();
+  await pager.getByRole("button", { name: "Older" }).click();
+  await list.getByRole("status").filter({ hasText: "1 shown · 5 unread" }).waitFor();
+  assert.equal(new Set([...first, ...second, ...await articleNames()]).size, 5);
+  assert.ok(await pager.getByRole("button", { name: "Older" }).isDisabled());
+  await pager.getByRole("button", { name: "Newer" }).click();
+  await two.waitFor();
+  assert.deepEqual(await articleNames(), second);
+  await page.unroute(limited);
+  await filter.getByRole("button", { name: /^Compute/ }).click();
+  await list.getByRole("status").filter({ hasText: "1 shown · 1 unread" }).waitFor();
   await filter.getByRole("button", { name: /^Runs/ }).click();
   await list.getByRole("status").filter({ hasText: "5 shown · 5 unread" }).waitFor();
+  const quietHours = page.getByRole("switch", { name: "Quiet hours" });
+  await quietHours.click();
+  page.once("dialog", d => d.dismiss());
+  const openRun = list.getByRole("article", { name: "Training finished · OpenVLA 7B LoRA" }).getByRole("link", { name: "Open run" });
+  await openRun.click();
+  assert.ok(page.url().endsWith("#notifications"));
+  assert.equal((await (await context.request.get(origin + "/api/notifications")).json()).unread.all, 6);
+  await quietHours.click();
 
   // Opening an item reads it and goes to its resource; the count follows.
   await list.getByRole("article", { name: "Training finished · OpenVLA 7B LoRA" }).getByRole("link", { name: "Open run" }).click();
@@ -76,7 +111,8 @@ try {
   assert.ok(!(await list.getByRole("article", { name: "Training finished · OpenVLA 7B LoRA" }).getAttribute("class")).includes("unread"));
   await page.getByRole("button", { name: "Mark all read" }).click();
   await nav.getByRole("link", { name: "Notifications", exact: true }).waitFor();
-  assert.equal(await list.locator(".nt-item.unread").count(), 0);
+  // The badge follows the write at once; the list reads again after it.
+  await list.locator(".nt-item.unread").first().waitFor({ state: "detached" });
 
   // A new arrival surfaces as a notice through the run notices and raises the count.
   let latest = 0;
@@ -108,20 +144,26 @@ try {
   assert.equal(saved.revision, 1);
   assert.equal(saved.preferences.kinds.finished.browser, true);
   assert.equal(saved.preferences.quiet_hours.enabled, true);
+  await prefs.getByRole("checkbox", { name: "In app: Review requested" }).uncheck();
+  saved.preferences.quiet_hours.start = "20:00";
   const other = await context.request.post(origin + "/api/notifications/preferences", {
     headers: { Origin: origin, "X-Workcell-Action": "notifications" }, data: { preferences: saved.preferences, revision: 1 } });
   assert.equal(other.status(), 200);
-  await prefs.getByRole("checkbox", { name: "In app: Review requested" }).uncheck();
+  // The list refresh sees the other window's revision. Our draft still belongs to revision 1.
+  await filter.getByRole("button", { name: /^Reviews/ }).click();
+  await list.getByText("Nothing here").waitFor();
   await page.getByRole("button", { name: "Save preferences" }).click();
   await page.getByText("changed in another window").waitFor();
   await page.getByRole("button", { name: "Use saved preferences" }).click();
   await prefs.locator('input[aria-label="In app: Review requested"]:checked').waitFor();
+  assert.equal(await page.getByLabel("Quiet hours start").inputValue(), "20:00");
   await page.reload();
   await page.getByRole("region", { name: "Preferences" }).locator('input[aria-label="Browser: Run, sweep or training finished"]:checked').waitFor();
 
-  // On a taller screen the sidebar keeps its labelled footer.
-  await page.setViewportSize({ width: 1440, height: 900 });
-  assert.ok((await nav.getByRole("button", { name: "Settings", exact: true }).boundingBox()).width > 100);
+  // A taller window relaxes the rows; the footer stays one row of icon buttons at every desktop height.
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.waitForFunction(() => document.querySelector(".nav-scroll .nav-link").getBoundingClientRect().height > 26);
+  assert.ok((await nav.getByRole("button", { name: "Settings", exact: true }).boundingBox()).width <= 32);
 
   // A viewer of one workspace sees only that workspace: not another team's run, not the machines.
   const viewer = await browser.newContext({ viewport: { width: 1280, height: 800 } });

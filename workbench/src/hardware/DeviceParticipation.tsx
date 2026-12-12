@@ -58,7 +58,7 @@ function valid(value: Admission | null): value is Admission {
 }
 
 type Participation = {
-  devices: DeviceSelection | null; instances:HardwareInstance[]; revision:number | null; ready:boolean; current:boolean; error:string;
+  devices: DeviceSelection | null; instances:HardwareInstance[]; revision:number | null; ready:boolean; current:boolean; accessDenied:boolean; error:string;
   included: (id:string) => boolean;
   reload: () => void;
   save: (revision:number, changes:Record<string, boolean>) => Promise<void>;
@@ -107,8 +107,9 @@ export function DeviceParticipationProvider({children}: {children:ReactNode}) {
       throw error;
     }
   }, [admin, current, reload]);
-  const state = useMemo(() => ({devices, instances, revision, ready:!!snapshot, current, error, included, reload, save}),
-    [devices, instances, revision, snapshot, current, error, included, reload, save]);
+  const accessDenied = !allowed || read.accessDenied;
+  const state = useMemo(() => ({devices, instances, revision, ready:!!snapshot, current, accessDenied, error, included, reload, save}),
+    [devices, instances, revision, snapshot, current, accessDenied, error, included, reload, save]);
   return <Context.Provider value={state}><SubscriptionContext.Provider value={subscribe}>
     <ReadingsContext.Provider value={readings}>{children}</ReadingsContext.Provider>
   </SubscriptionContext.Provider></Context.Provider>;

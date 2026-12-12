@@ -5,6 +5,7 @@ import { drawTail, historyPath } from "./chartTail";
 import { Dialog, Icon } from "./ui";
 import { Select } from "./ui/Select";
 import uPlot from "uplot";
+import { useUiScale } from "./ui/useUiScale";
 import "uplot/dist/uPlot.min.css";
 import {
   fmt,
@@ -14,8 +15,6 @@ import {
 } from "./data";
 
 import { ChartPath, charts, rtxMetrics, type Channel, type RtxRow, type Spec } from "./chartSpecs";
-import { useThemeKey } from "./ui/useThemeKey";
-export { useThemeKey } from "./ui/useThemeKey";
 
 // Keep arm identities consistent across charts, including sample age where the camera is first.
 function seriesToken(label: string, index: number) {
@@ -96,7 +95,7 @@ function Timeline<T extends { time: number }>({
   const data = useRef<[number[], ...(number | null)[][]]>([[], ...spec.channels.map(() => [])]);
   const priorRows = useRef<T[]>([]);
   const reveal = useRef(false);
-  const theme = useThemeKey();
+  const scale = useUiScale();
   const [hover, setHover] = useState<Hover | null>(null);
   const setting = "dozo.chart.hidden." + id;
   const readHidden = () => {
@@ -126,12 +125,11 @@ function Timeline<T extends { time: number }>({
     };
   }, [id, setting, spec]);
 
-  // Colours come from the theme tokens, so the plot is rebuilt when the theme changes.
   useEffect(() => {
     const el = ref.current!;
     const css = getComputedStyle(el);
     const tone = (name: string) => css.getPropertyValue(name).trim();
-    const axisFont = "10px " + tone("--mono");
+    const axisFont = 10 * scale + "px " + tone("--mono");
     const axis = {
       font: axisFont,
       stroke: tone("--faint"),
@@ -143,7 +141,7 @@ function Timeline<T extends { time: number }>({
       {
         width: Math.max(90, el.clientWidth),
         height: Math.max(48, el.clientHeight),
-        padding: [8, 10, 0, 0],
+        padding: [8 * scale, 10 * scale, 0, 0],
         legend: { show: false },
         scales: spec.unit === "%" ? { y: { range: [0, 100] } } : {},
         cursor: {
@@ -154,23 +152,23 @@ function Timeline<T extends { time: number }>({
         axes: [
           {
             ...axis,
-            size: 20,
-            space: 70,
+            size: 20 * scale,
+            space: 70 * scale,
             grid: { show: false },
             values: (_u, ticks) =>
               ticks.map((t) => hms.format(t * 1000).slice(3)),
           },
           {
             ...axis,
-            size: 40,
-            space: 28,
+            size: 40 * scale,
+            space: 28 * scale,
             grid: { stroke: tone("--chart-grid"), width: 1 },
             ...(spec.unit === "%"
               ? {
                   // Percentage endpoints stay meaningful even when a dashboard tile is short.
                   splits: (u: uPlot) => {
                     const height = u.bbox.height / uPlot.pxRatio;
-                    return height >= 112 ? [0, 25, 50, 75, 100] : height >= 50 ? [0, 50, 100] : [0, 100];
+                    return height >= 112 * scale ? [0, 25, 50, 75, 100] : height >= 50 * scale ? [0, 50, 100] : [0, 100];
                   },
                   values: (_u: uPlot, ticks: number[]) =>
                     ticks.map((v) => v + "%"),
@@ -259,7 +257,7 @@ function Timeline<T extends { time: number }>({
       p.destroy();
       plot.current = null;
     };
-  }, [spec, theme, archived]);
+  }, [spec, scale, archived]);
   useEffect(() => {
     const p = plot.current;
     p?.batch(() =>

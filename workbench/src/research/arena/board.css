@@ -113,7 +113,7 @@
   padding-top: 10px;
 }
 .ab-tabgroup .cap {
-  font-size: 10px;
+  font-size: 11px;
   line-height: 12px;
 }
 .ab-tabgroup > div {
@@ -154,7 +154,7 @@
   height: 32px;
   width: 240px;
   max-width: 100%;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--bg);
   font-size: 13px;
 }
@@ -169,7 +169,7 @@
   padding: 0 16px 10px;
 }
 .ab-fchip {
-  height: 30px;
+  height: var(--control-sm);
   padding: 0 10px;
   border: 1px solid var(--stroke);
   border-radius: 999px;
@@ -277,7 +277,7 @@
 .ab-achip button {
   width: 20px;
   height: 20px;
-  border-radius: 6px;
+  border-radius: 4px;
   color: var(--muted);
 }
 .ab-achip button:hover {
@@ -315,7 +315,7 @@
   border-collapse: collapse;
   font-size: 13px;
 }
-.ab-table.lab {
+.ab-lab .ab-table {
   min-width: 760px;
 }
 .ab-table.deploy {
@@ -552,7 +552,7 @@ a.ab-inlab:hover {
 .ab-scale {
   width: 120px;
   height: 8px;
-  border-radius: 3px;
+  border-radius: 4px;
 }
 .ab-ne {
   font: 600 12px var(--mono);
@@ -561,7 +561,7 @@ a.ab-inlab:hover {
 .ab-hatch {
   width: 14px;
   height: 10px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: repeating-linear-gradient(135deg, var(--stroke) 0 2px, transparent 2px 4px);
 }
 .ab-corner {
@@ -584,7 +584,7 @@ a.ab-inlab:hover {
   align-items: center;
   gap: 8px 12px;
   padding: 8px 8px 8px 16px;
-  border-radius: 14px;
+  border-radius: 16px;
   background: color-mix(in srgb, var(--surface-raised) 95%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
   box-shadow: var(--shadow-pop);
@@ -620,67 +620,54 @@ a.ab-inlab:hover {
 }
 .ab-chart-head .h2 {
   flex: 1 1 auto;
-  font-size: 17px;
+  font-size: 16px;
   line-height: 24px;
 }
-.ab-plot {
-  position: relative;
-  min-width: 0;
+.ab-budgets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
 }
-.ab-plot svg {
+.ab-budgets span {
+  border-left: 3px solid var(--success);
+  padding-left: 6px;
+}
+.ab-budgets span + span {
+  border-color: var(--info);
+}
+.ab-plot-data {
+  border-top: 1px solid var(--rule-soft);
+  font-size: 13px;
+}
+.ab-plot-data summary {
+  cursor: pointer;
+  padding: 10px 0 4px;
+  color: var(--muted);
+}
+.ab-plot-data table {
+  table-layout: fixed;
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.ab-plot-data th,
+.ab-plot-data td {
+  overflow-wrap: anywhere;
+  text-align: left;
+  vertical-align: top;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.ab-plot-data th {
+  font-weight: 500;
+}
+.ab-plot-data small {
   display: block;
-  overflow: visible;
+  color: var(--muted);
+  font-size: 12px;
 }
-.ab-plot-empty {
-  position: absolute;
-  inset: 40% 0 auto;
-  text-align: center;
-}
-.ab-zone {
-  fill: var(--success);
-  opacity: 0.06;
-}
-.ab-grid {
-  stroke: var(--chart-grid);
-}
-.ab-axis {
-  font: 500 10px var(--mono);
-  fill: var(--faint);
-}
-.ab-vline {
-  stroke-width: 1;
-  stroke-dasharray: 3 3;
-}
-.ab-vline.sim {
-  stroke: var(--success);
-}
-.ab-vline.onb {
-  stroke: var(--info);
-}
-.ab-vlabel {
-  font: 500 11px var(--sans);
-}
-.ab-vlabel.sim {
-  fill: var(--success);
-}
-.ab-vlabel.onb {
-  fill: var(--info);
-}
-.ab-frontier {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.5;
-  stroke-dasharray: 5 4;
-}
-.ab-dotlabel {
-  font: 500 11px var(--sans);
-  fill: var(--text);
-  paint-order: stroke;
-  stroke: var(--surface);
-  stroke-width: 3px;
-}
-.ab-dotlabel.dim {
-  fill: var(--muted);
+.ab-plot-data a {
+  color: var(--accent);
 }
 .ab-strips {
   display: flex;
@@ -702,7 +689,7 @@ a.ab-inlab:hover {
 .ab-lane {
   position: relative;
   height: 34px;
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--rule-soft);
 }
 .ab-lane .tick {
@@ -742,7 +729,7 @@ a.ab-inlab:hover {
 .ab-lane-axis {
   position: relative;
   height: 14px;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--faint);
 }
 .ab-lane-axis span {
@@ -778,6 +765,13 @@ a.ab-inlab:hover {
     grid-template-columns: 52px minmax(0, 1fr) 72px;
     gap: 8px;
   }
+  .ab-strip-best {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .ab-strip-best b {
+    display: block;
+  }
   .ab-chart {
     padding: 14px 14px 16px;
   }
@@ -786,3 +780,125 @@ a.ab-inlab:hover {
   }
 }
 .ab-pop-panel { max-height: min(28rem, 60vh); overflow-y: auto; }
+
+/* Keep a Lab measurement and its evidence together when the table cannot fit. */
+.ab-lab {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 760px) {
+  .ab-lab .ab-table,
+  .ab-lab tbody {
+    display: block;
+    min-width: 0;
+  }
+  .ab-lab thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .ab-lab tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 10px;
+    padding: 14px 0;
+    border-top: 1px solid var(--rule);
+  }
+  .ab-lab .ab-table tbody tr > * {
+    grid-column: 1 / -1;
+    padding: 0;
+    border: 0;
+    height: auto;
+    min-width: 0;
+    white-space: normal;
+  }
+  .ab-lab .lab tbody tr {
+    grid-template-columns: auto minmax(0, 1fr) fit-content(34%);
+    align-items: center;
+  }
+  .ab-lab .lab tbody tr > .ab-lab-rank { grid-area: 1 / 1; }
+  .ab-lab .lab tbody tr > .ab-lab-name { grid-area: 1 / 2; }
+  .ab-lab .lab tbody tr > .ab-lab-score { grid-area: 1 / 3; text-align: right; }
+  .ab-lab .ar-cell > span::after { content: "%"; }
+  .ab-lab .ab-ckpt input { flex: none; margin: 0; width: 20px; height: 20px; }
+  .ab-lab .ab-lab-date { color: var(--muted); font-size: 12px; }
+  .ab-lab tbody a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+  .ab-lab .ab-table tbody tr > [data-label] {
+    grid-column: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 6px;
+  }
+  .ab-lab [data-label]::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 12px;
+  }
+}
+
+/* Keep each published score beside its model, including suites with several metrics. */
+.ab-published { container-type: inline-size; }
+@container (max-width: 720px) {
+  .ab-published .ab-table,
+  .ab-published thead,
+  .ab-published tbody { display: block; min-width: 0; }
+  .ab-published thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 10px;
+    border-top: 1px solid var(--rule);
+  }
+  .ab-published thead tr::before { content: "Sort by"; font-size: 12px; color: var(--muted); }
+  .ab-published .ab-table tr > th { padding: 0; border: 0; width: auto; }
+  .ab-published th:not(:has(.ab-sort)) { position: absolute; clip-path: inset(50%); }
+  .ab-published .ab-sort {
+    min-height: 40px;
+    padding: 4px 8px;
+    border: 1px solid var(--stroke);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .ab-published .ab-sort.on { border-color: var(--accent); background: var(--accent-soft); }
+  .ab-published tbody tr:where(:not(.ab-famrow, .ab-missing)) {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px 6px;
+    padding: 12px 10px;
+    border-top: 1px solid var(--rule-soft);
+    align-items: center;
+    overflow-wrap: anywhere;
+  }
+  .ab-published tbody tr:not(.ab-famrow, .ab-missing) > td {
+    height: auto;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+  }
+  .ab-published tbody tr > td {
+    grid-column: span 2;
+    text-align: center;
+  }
+  .ab-published tbody tr > td:has(.ab-pick) { grid-column: span 1; }
+  .ab-published tbody tr > td.ab-model { grid-column: span 3; text-align: left; }
+  .ab-published .ab-model b { white-space: normal; }
+  .ab-published .ab-pick { padding: 8px; }
+  .ab-published [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    font: 12px/15px var(--sans);
+    color: var(--muted);
+  }
+  .ab-published tbody tr > td.sc { align-self: end; }
+  .ab-published tbody tr > td:nth-last-child(2) { grid-column: 1 / span 3; }
+  .ab-published tbody tr > td:last-child { grid-column: span 3; }
+  .ab-published .ar-chip { height: auto; min-height: 22px; white-space: normal; }
+  .ab-published :is(.ab-famrow, .ab-missing),
+  .ab-published :is(.ab-famrow, .ab-missing) td { display: block; }
+  .ab-published .ab-famrow div, .ab-published .ab-missing-marks { flex-wrap: wrap; }
+}

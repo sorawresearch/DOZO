@@ -2,6 +2,14 @@
 
 Sign in at the HTTPS entry for your research host. **Simulation** launches experiments, **Runs** keeps their records, **Data** manages datasets and annotations, **Training** tracks models, and **Spatial** displays enrolled devices. Configure host identity, hardware and access for your own installation. [Install the platform](deployment.md) · [Configure the site](configuration.en.md)
 
+## First simulation
+
+Workspace editors can select **Home → Start from → Build a simulation scene → Set up a demonstration**. When **Running work** is empty, **Set up a demonstration** opens the same flow. In the [scene editor](scene-studio.en.md), place a robot and select **Save scene**. Use **Set up a demonstration** to jump to the recording controls. Check the engine, task and robot, then click **Run simulation**. Opening the controls leaves the scene idle.
+
+From **Compute**, choose **Check recipe readiness** to see which training recipes the host can run and what each needs. **Training → Manage runs** links to dataset preparation, scene recordings and foundation model setup. Use **OpenVLA setup guide** for the installation commands. Each numerical recipe opens **Datasets** with its input channel selected. Choose **All channels** to clear the filter.
+
+The **Simulation** monitor shows output from built-in examples. These require a configured vision model, even when the GPU is free. Scene previews and scripted demonstrations use the installed simulator without a vision model. Find their results under **Run history → Scene recordings**. A completed demonstration can supply episodes for scene policy training. Numerical datasets use eligible simulation runs listed under **Datasets**.
+
 ## Model arena
 
 Open **Evaluation → Model arena**. Every arena page shares one header with four views: **Overview**, **Leaderboards**, **Compare** and **Sources**. A model page keeps the header and adds a breadcrumb back to the overview. **Refresh results** reads the registered sources again. **Run in the lab** opens Benchmarks. [Open the arena](/workbench/#arena)
@@ -20,7 +28,11 @@ Open **Columns**. The default view shows **RoboDojo Sim**, **RoboDojo Real**, **
 
 ### Read a ranking
 
-A gold rank such as **#28/60** is the publisher's own rank in its comparison pool, for official and imported boards. Other columns show an **arena** rank among the rows. By default every result is ranked and a result from another protocol is marked **≠**. Choose **Same protocol only** to rank only results on the reference protocol. Hatched cells were run by a third party. A dashed outline marks our lab. An ochre corner marks a value not yet confirmed. Read the unit below each column. RoboDojo's official policy rank uses its composite score in points. Binary task success is a separate percentage. The simulation and hardware tracks have separate entrants and denominators. In the 18 November 2026 edition, the publisher lists Pi-05 at **28/60** in simulation (11.44 points, 6.93% success) and **5/14** on hardware (22.90 points, 12.80% success). [RoboDojo Sim](https://robodojo-benchmark.com/leaderboard?bench=sim) · [RoboDojo Real](https://robodojo-benchmark.com/leaderboard?bench=real)
+**Publisher #28/60** means the publisher ranked the entry 28th among 60 entries on the official board. **Workspace** ranks use the imported table. **Lab** ranks use the latest comparable run per checkpoint under the same protocol and metric.
+
+**Arena** ranks count scores before search and filters. **Overview** groups variants by default. **Leaderboards** counts individual checkpoints. Both include other protocols marked **≠** unless you select **Same protocol only**. **Compare** ranks verified reference results across the current model list and identifies the leader among the selected checkpoints for each suite. When a grouped score comes from a variant, its card links to that checkpoint. [How Compare selects results](arena-ingestion.en.md#compare-published-results)
+
+Hatched cells were run by a third party. A dashed outline marks our lab. An ochre corner marks a value not yet confirmed. Read the unit below each column. RoboDojo's official policy rank uses its composite score in points. Binary task success is a separate percentage. The simulation and hardware tracks have separate entrants and denominators. In the 18 November 2026 edition, the publisher lists Pi-05 at **28/60** in simulation (11.44 points, 6.93% success) and **5/14** on hardware (22.90 points, 12.80% success). [RoboDojo Sim](https://robodojo-benchmark.com/leaderboard?bench=sim) · [RoboDojo Real](https://robodojo-benchmark.com/leaderboard?bench=real)
 
 Model profiles preserve checkpoint and training differences. For example, the Hugging Face LeRobot LIBERO result of **97.50%** used another 6,000 training steps starting from the π0.5 LIBERO checkpoint. OpenPI reports **96.85%** for its checkpoint. The community Space is another source with its own list of models. [LeRobot evaluation](https://huggingface.co/docs/lerobot/en/libero#reproducing-published-results) · [OpenPI results](https://github.com/Physical-Intelligence/openpi/blob/2d70d966582e711128ad8358d8dbf23d2cc3d658/examples/libero/README.md#results) · [Hugging Face LIBERO leaderboard](https://huggingface.co/spaces/HuggingFaceVLA/libero-vla-leaderboard)
 
@@ -51,7 +63,7 @@ Open the model profile for parameter count, inputs, supported arms, license and 
 
 ### Refresh and review sources
 
-A signed-in viewer can read public measurements and permitted lab results. An editor can select **Refresh results → Pull all now**, follow per-source progress or stop a pull. Sources with table readers re-extract the scores. Other sources update metadata such as model revision or parameter count. A source error preserves its last usable measurements. Packaged publisher snapshots with reproducible evidence can appear in the reference ranking immediately. **Review** records a separate administrator decision to confirm a snapshot, accept a detected change or keep the previous value. **Change log** records the reviewer and decision time.
+A signed-in viewer can read public measurements and permitted lab results. An editor can select **Refresh results → Pull all now**, follow per-source progress or stop a pull. After a pull, **Pull N with problems** reads only the changed and unreachable sources again, and the retry button on a row reads that one source. The other sources keep their last readings. Sources with table readers re-extract the scores. Other sources update metadata such as model revision or parameter count. A source error preserves its last usable measurements. Packaged publisher snapshots with reproducible evidence can appear in the reference ranking immediately. **Review** records a separate administrator decision to confirm a snapshot, accept a detected change or keep the previous value. **Change log** records the reviewer and decision time.
 
 A changed document revision, document digest or trial count can change which experiments are comparable. Accepting the new score saves its evidence and places it in the contextual results until the reference protocol is registered for that document. A failed or incomplete table leaves the previous scores available and the pull continues with other sources. Newly accepted parameter counts link to their pinned model metadata. A successful pull that finds the field has been withdrawn clears its pending proposal.
 
@@ -59,7 +71,7 @@ Families, logos, source identity, reported values and benchmark protocols live i
 
 ## Research assistant
 
-Under **Experiments → Research assistant**, compare arena results, inspect runs or draft a workspace file. Press **⌘J** or **Ctrl+J** to open the floating window on another page. [Using the research assistant](research-assistant.en.md) · [Open assistant](/workbench/#assistant)
+Under **Platform → Research assistant**, compare arena results, inspect runs or draft a workspace file. Choose the model and effort for the next message from the model button in the composer. **Expand** opens a result in a side panel at a larger size. Press **⌘J** or **Ctrl+J** to open the floating window on another page. [Using the research assistant](research-assistant.en.md) · [Open assistant](/workbench/#assistant)
 
 ## Manage experiments
 

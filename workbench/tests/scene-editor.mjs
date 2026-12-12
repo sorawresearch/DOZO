@@ -18,14 +18,28 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const button = (name) => page.getByRole("button", { name, exact: true });
+  // The fixture host may have no CUDA GPU; the GPU state the launch endpoint reports is set per check.
+  let gpu = { ready: true, message: "GPU ready" };
+  await page.route("**/api/launch", async (r) => {
+    if (r.request().method() !== "GET") return r.continue();
+    // Always read a full body and hand back one without a validator, so a cached copy never hides a GPU change.
+    const { "if-none-match": _, ...headers } = r.request().headers();
+    const response = await r.fetch({ headers });
+    const { etag: __, ...kept } = response.headers();
+    r.fulfill({ status: 200, headers: kept, json: { ...(await response.json()), gpu } });
+  });
   await page.goto(origin + "/workbench/#simulation");
   await page.getByRole("link", { name: "Scene editor", exact: true }).click();
   await page
     .getByRole("heading", { name: "Scene editor", exact: true })
     .waitFor();
   await page.getByText("Scene is empty.").waitFor();
+  await page.getByText(/To record a demonstration, place a robot/).waitFor();
+  assert.equal(await page.getByText(/Demonstration setup · Step/).count(), 0);
   await page.getByLabel("Scene name", { exact: true }).fill("Bench layout");
   await button("Place RoArm-M3").click();
+  await page.getByText(/before recording a demonstration/).waitFor();
+  assert.ok(await button("Run simulation").isDisabled());
   await page.waitForFunction(
     () =>
       document.querySelector(".studio-canvas canvas")?.dataset.objects === "1",
@@ -45,6 +59,9 @@ try {
   );
   const saved = new URL(page.url()).searchParams.get("scene"),
     link = page.url();
+  await button("Set up a demonstration").click();
+  assert.equal(await button("Demonstrations").getAttribute("aria-pressed"), "true");
+  assert.ok(await page.locator(".sr-launch").evaluate(node => node === document.activeElement));
   const rec = await (
     await page.request.get(origin + "/api/scenes/" + saved)
   ).json();
@@ -120,6 +137,11 @@ try {
     "roarm-m3-1",
   );
   assert.equal(await button("Run simulation").isEnabled(), true);
+  // Without a free CUDA GPU the editor says so before Run.
+  gpu = { ready: false, message: "CUDA GPU unavailable" };
+  await simulation.getByText("need a free CUDA GPU on the Simulation Computer, which reports: CUDA GPU unavailable.", { exact: false }).waitFor();
+  gpu = { ready: true, message: "GPU ready" };
+  await simulation.getByText("need a free CUDA GPU", { exact: false }).waitFor({ state: "detached" });
   await simulation.getByRole("group", {name:"Run type"}).getByRole("button",{name:"Preview", exact:true}).click();
   await simulation.getByText("Save as a workspace task template",{exact:true}).click();
   await simulation.getByLabel("Template name",{exact:true}).fill("Parcel position");
@@ -227,6 +249,47 @@ try {
       new URL(r.url()).searchParams.get("frame") === "2",
   );
   assert.ok(frames.has("1"));
+  // The recording entry starts with an empty scene. Preparing the run never submits it.
+  const submitted = [];
+  await page.route("**/api/scenes/runs", route => {
+    if (route.request().method() === "POST") submitted.push(route.request().postData());
+    return route.fulfill({ json: { runs: [] } });
+  });
+  await page.goto(origin + "/workbench/?scope=scene#runs");
+  await page.getByText("No scene recordings yet").waitFor();
+  assert.equal(await page.getByText("No matching scene recordings.").count(), 0);
+  await page.getByRole("link", { name: "Set up a demonstration" }).click();
+  const guide = page.locator(".studio-recording");
+  await guide.getByText("Demonstration setup · Step 1 of 3").waitFor();
+  assert.match(await guide.innerText(), /Asset library.*Save scene.*recording settings/);
+  assert.ok(await guide.evaluate(node => {
+    const bounds = node.getBoundingClientRect();
+    return bounds.top >= 0 && bounds.bottom <= window.innerHeight;
+  }));
+  assert.equal(await button("Set up a demonstration").count(), 0);
+  assert.equal(await button("Preview").getAttribute("aria-pressed"), "true");
+  assert.ok(await button("Demonstrations").isDisabled());
+  await button("Place RoArm-M3").click();
+  await guide.getByText("Demonstration setup · Step 2 of 3").waitFor();
+  assert.match(await guide.innerText(), /Robot placed.*Save scene/);
+  assert.equal(await button("Set up a demonstration").count(), 0);
+  assert.equal(await button("Demonstrations").getAttribute("aria-pressed"), "true");
+  assert.ok(await button("Run simulation").isDisabled());
+  await button("Save scene").click();
+  await page.waitForURL(url => url.searchParams.has("scene") && url.searchParams.get("sceneMode") === "demonstrate");
+  await guide.getByText("Demonstration setup · Step 3 of 3").waitFor();
+  assert.match(await guide.innerText(), /Run simulation.*to record/);
+  await button("Set up a demonstration").press("Enter");
+  const settings = page.getByRole("group", { name: "Scene simulation settings" });
+  assert.ok(await settings.evaluate(node => node === document.activeElement));
+  assert.ok(await settings.evaluate(node => {
+    const top = node.getBoundingClientRect().top;
+    return top >= 0 && top < window.innerHeight;
+  }));
+  assert.equal(await button("Demonstrations").getAttribute("aria-pressed"), "true");
+  await page.getByRole("button", { name: "Run simulation", exact: true, disabled: false }).waitFor();
+  assert.equal(await page.locator("html").evaluate(el => el.scrollWidth - el.clientWidth), 0);
+  assert.deepEqual(submitted, []);
   await scenePolicyWorkflow(browser, origin, link);
   assert.deepEqual(errors, []);
   console.log(

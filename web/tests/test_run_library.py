@@ -2,6 +2,7 @@
 
 import fcntl
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from functools import partial
 import http.client
 from http.server import ThreadingHTTPServer
@@ -259,6 +260,53 @@ class RunLibraryTests(unittest.TestCase):
             self.assertEqual(start.call_args.kwargs["env"]["DOZO_SIM_MODEL"], body["model"])
         details = self.request("/api/runs/" + run["id"] + "/status")[1]
         self.assertEqual((details["method"], details["model"]), ("Open-jaw control", body["model"]))
+
+    def test_observations_are_discovered_only_for_status_and_views(self):
+        import workbench_runs
+        observations = self.folder / "sim/observations"
+        observations.mkdir(parents=True)
+        for name in ("1", "9", "0010", "11.tmp", "1\u0662"):
+            (observations / name).mkdir()
+        (observations / "12").write_bytes(b"not a directory")
+        (observations / "13").symlink_to(observations / "9")
+        (observations / "0010/cam_high.png").write_bytes(b"step ten")
+        (observations / "0010/cam_left_wrist.png").write_bytes(b"left")
+        (observations / "0010/cam_right_wrist.png").symlink_to(self.logs / "private.png")
+        (self.logs / "private.png").write_bytes(b"private")
+        with patch("workbench_runs._stat", wraps=workbench_runs._stat) as check:
+            status = self.request(self.base + "/status")[1]
+            self.assertEqual((status["step"], status["views"]), (10, ["frame", "left-wrist"]))
+            self.assertEqual([c.args[0].name for c in check.call_args_list if c.args[0].parent == observations], ["0010"])
+        self.assertEqual(self.request(self.base + "/left-wrist"), (200, b"left"))
+        self.assertEqual(self.request(self.base + "/right-wrist")[0], 404)
+        (observations / "14").mkdir()
+        self.assertEqual(self.request(self.base + "/frame")[0], 404)
+        (observations / "14/cam_high.png").write_bytes(b"new frame")
+        self.assertEqual(self.request(self.base + "/frame"), (200, b"new frame"))
+        with patch("workbench_runs._latest_observation", wraps=workbench_runs._latest_observation) as scan:
+            self.assertEqual(self.request(self.base + "/replay"), (200, b"original recording"))
+            self.assertEqual(self.request(self.base + "/result")[0], 200)
+            self.assertEqual(self.request(self.base + "/trajectory")[0], 404)
+            self.assertEqual(self.request(self.base + "/configuration")[0], 404)
+            scan.assert_not_called()
+
+    def test_observation_replaced_by_a_link_during_scan_is_rejected(self):
+        step = self.folder / "sim/observations/0001"
+        step.mkdir(parents=True)
+        (self.folder / "cam_high.png").write_bytes(b"unrelated")
+
+        @contextmanager
+        def replace_step(path):
+            with os.scandir(path) as entries:
+                yield entries
+            if path == step.parent:
+                step.rmdir()
+                step.symlink_to(self.folder)
+
+        with patch("workbench_runs.os", wraps=os) as filesystem:
+            filesystem.scandir = replace_step
+            self.assertEqual(self.request(self.base + "/frame")[0], 404)
+        self.assertTrue(step.is_symlink())
 
     def test_nested_cli_metadata_media_and_trash_are_run_scoped(self):
         archive = self.folder.parent

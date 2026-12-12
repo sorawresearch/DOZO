@@ -7,12 +7,14 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from test_workspace_scope import Request, actor
 from dozo.scenes import SceneStore
 from dozo.scenes.runtime import plan_run
 from scene_api import serve_scenes
+from resource_catalog import ResourceCatalog
 from workspace_scope import authorize
 
 
@@ -36,9 +38,18 @@ class ReconstructionHTTP(unittest.TestCase):
 
     def test_owner_retry_review_and_private_artifacts(self):
         self.assertEqual(self.call(self.viewer,self.path,{'example':True}).status,403)
+        SceneStore(self.root).library.read()
+        with patch("dozo.scenes.library.publish", side_effect=OSError("Cannot write scene")):
+            self.assertEqual(self.call(self.alice, self.path, {"example": True}).status, 503)
+        catalog = ResourceCatalog(self.root)
+        self.assertFalse(catalog.has_resources("workcell"))
+        [failed] = catalog.entries("workcell", "scene").values()
+        self.assertEqual(failed["publication"], "failed")
         created = self.call(self.alice,self.path,{'example':True})
         self.assertEqual(created.status,201,created.body)
         scene = created.body['scene']
+        self.assertEqual(scene["id"], failed["id"])
+        self.assertTrue(catalog.has_resources("workcell"))
         self.assertTrue(created.body['reconstruction']['heldout_pass'])
         self.assertEqual(self.call(self.alice,self.path,{'example':True}).body['scene']['id'],scene['id'])
         read = self.call(self.alice,self.path+'/'+scene['id'])

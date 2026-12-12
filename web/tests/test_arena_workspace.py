@@ -82,8 +82,8 @@ class ArenaWorkspaceTest(unittest.TestCase):
         auth.select_workspace(viewer, "bench")
         auth.select_workspace(self.admin, "bench")
 
-        def read(token):
-            status, _, body = self.request("", token)
+        def read(token, query=""):
+            status, _, body = self.request(query, token)
             self.assertEqual(status, 200)
             return json.loads(body)
         tracked = read(viewer)
@@ -93,6 +93,9 @@ class ArenaWorkspaceTest(unittest.TestCase):
             r["model"] == "pi05-robodojo" and r["benchmark"] == "robodojo-sim" and r["suite"] == "average"), 5)
         self.assertEqual(self.request("/preferences", viewer, {"full_list": True})[0], 200)
         self.assertGreater(len(read(viewer)["models"]), len(tracked["models"]))
+        self.assertEqual(read(viewer, "?list=tracked")["models"], tracked["models"])
+        self.assertTrue(read(viewer)["full_list"])
+        self.assertTrue(read(editor, "?list=full")["full_list"])
         self.assertFalse(read(editor)["full_list"])
         self.assertEqual(self.request("/preferences", viewer, {"full_list": False})[0], 200)
         defaults = read(viewer)["matrix"]
@@ -120,7 +123,28 @@ class ArenaWorkspaceTest(unittest.TestCase):
         status, _, body = self.request("/imports/save", editor, add)
         self.assertEqual(status, 200, body)
         board = json.loads(body)
+        with self.assertRaisesRegex(ValueError, "still owns resources"):
+            auth.manage("admin", {"action": "delete_workspace", "id": "bench"})
         self.assertEqual(read(viewer)["imports"][0]["id"], board["id"])
+        # The Sources view reads its own part: the same rows the whole arena gives each reader, without any
+        # imported board, matrix preference or workspace evaluation.
+        from arena_api import SOURCES_PART
+        auth.manage("admin", {"action":"create_workspace","id":"other","name":"Other lab"})
+        auth.manage("admin", {"action":"create_account","user":"outsider","password":"temporary test password"})
+        auth.manage("admin", {"action":"grant_workspace","id":"other","subject_type":"user","subject":"outsider","role":"editor"})
+        outsider = auth.sign_in("outsider", "temporary test password")["token"]
+        auth.select_workspace(outsider, "other")
+        for token, workspace in ((viewer, "bench"), (editor, "bench"), (outsider, "other")):
+            status, _, body = self.call(self.research, "/api/arena", token=token, headers={"X-Dozo-Workspace": workspace})
+            whole = json.loads(body)
+            status, _, body = self.call(self.research, "/api/arena?part=sources", token=token, headers={"X-Dozo-Workspace": workspace})
+            self.assertEqual(status, 200, body)
+            part = json.loads(body)
+            self.assertEqual(part, {key: whole[key] for key in SOURCES_PART if key in whole})
+            self.assertTrue({"imports", "matrix", "lab", "checkpoints"}.isdisjoint(part))
+            self.assertEqual(len(whole["imports"]), 1 if workspace == "bench" else 0)
+        self.assertEqual(self.call(self.research, "/api/arena?part=matrix", token=viewer, headers={"X-Dozo-Workspace": "bench"})[0], 400)
+        self.assertEqual(self.call(self.research, "/api/arena?part=sources")[0], 401)
         self.assertEqual(board["sha256"], hashlib.sha256(raw.encode()).hexdigest())
         link = "/imports/" + board["id"] + "/snapshot/" + board["sha256"]
         status, headers, content = self.request(link, viewer)
@@ -139,3 +163,4 @@ class ArenaWorkspaceTest(unittest.TestCase):
         auth.select_workspace(self.admin, "bench")
         self.assertEqual(self.request("/imports/remove", self.admin, rev)[0], 200)
         self.assertEqual(self.request(link, viewer)[0], 404)
+        auth.manage("admin", {"action": "delete_workspace", "id": "bench"})

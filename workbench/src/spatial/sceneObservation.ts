@@ -1,6 +1,20 @@
 // Geometry describes a calibrated workcell. A device heartbeat may omit any of
 // it. Only the publication fields describe the depth capture in this packet.
-import type { Monitor } from "../data";
+import { arms, type Monitor } from "../data";
+import { configuredDevices } from "../site";
+
+const configuredArms = arms.filter(id => configuredDevices[id]);
+export const baseCount = configuredArms.length;
+
+export function calibratedBases(scene: Monitor["scene"]) {
+  const ids = scene?.registered_arms;
+  return Array.isArray(ids) ? configuredArms.filter(id => ids.includes(id)).length : undefined;
+}
+
+export function calibrationLabel(count: number | undefined) {
+  if (!baseCount) return "No arms configured";
+  return count === undefined ? "—" : count + " / " + baseCount + " calibrated";
+}
 
 export function mergeSceneObservation(previous: Monitor["scene"], next: Monitor["scene"]): Monitor["scene"] {
   const {cloud_status: _status, cloud_stamp: _stamp, points: _count, ...geometry} = previous ?? {};

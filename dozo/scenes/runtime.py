@@ -150,10 +150,13 @@ def list_runs(root, include=None):
 
 def plan_run(root,body,source=CONFIG,*,workspace="legacy"):
     from dozo.scenes import SceneStore
-    if not isinstance(body,dict) or not {'scene_id','engine','mode'} <= set(body) <= {'scene_id','engine','mode','robot_id','checkpoint_id','checkpoint_digest','task_id','target_id','station_budget','adapter_pair'}:
+    if not isinstance(body,dict) or not {'scene_id','engine','mode'} <= set(body) <= {'scene_id','engine','mode','robot_id','checkpoint_id','checkpoint_digest','task_id','target_id','station_budget','adapter_pair','method'}:
         raise ValueError('Choose a saved scene, native engine and run mode')
-    if body['engine'] not in ('isaac','mujoco') or body['mode'] not in ('preview','demonstrate','policy','control','adapter'):
+    if body['engine'] not in ('isaac','mujoco') or body['mode'] not in ('preview','demonstrate','policy','control','adapter','method'):
         raise ValueError('Unknown native engine or mode')
+    from .method_target import METHODS
+    if (body['mode'] == 'method') != ('method' in body) or body.get('method', METHODS[0]) not in METHODS:
+        raise ValueError('Select a registered method for a method run.')
     adapter_run = body['mode'] == 'adapter'
     if adapter_run and (body['engine'] != 'mujoco' or
             set(body) != {'scene_id','mode','engine','robot_id','adapter_pair'} or not body['robot_id']):
@@ -190,7 +193,7 @@ def plan_run(root,body,source=CONFIG,*,workspace="legacy"):
         raise ValueError('Select an articulated robot placed in this scene')
     if body['mode']=='policy' and not selected:
         raise ValueError('Select a placed RoArm to test the policy.')
-    if body['mode'] in ('demonstrate', 'control') and not selected:
+    if body['mode'] in ('demonstrate', 'control', 'method') and not selected:
         if not robots:
             raise ValueError('Add a robot to record a demonstration')
         selected=robots[0]
@@ -208,10 +211,10 @@ def plan_run(root,body,source=CONFIG,*,workspace="legacy"):
     if 'task_id' in body:
         settings['task_id'] = body['task_id']
     target_id = None
-    if body['mode'] in ('policy', 'demonstrate', 'control'):
+    if body['mode'] in ('policy', 'demonstrate', 'control', 'method'):
         task = configured_task(settings)
-        if body['mode'] == 'control' and task is not GraspYellowCube:
-            raise ValueError('The open-jaw control requires the yellow cube grasp task.')
+        if body['mode'] in ('control', 'method') and task is not GraspYellowCube:
+            raise ValueError('The open-jaw control and method runs require the yellow cube grasp task.')
         if task is GraspYellowCube:
             cubes = [obj['id'] for obj in scene['objects'] if obj['asset_id'] == 'cube']
             target_id = body.get('target_id', cubes[0] if len(cubes) == 1 else None)
@@ -296,6 +299,15 @@ def _launch(root,body,gpu_status,on_create,sealed_store,world_binding,capture_ca
         plan["world_binding"] = world_binding
         if capture_camera is not None:
             plan["capture_camera"] = capture_camera
+    if plan['mode'] == 'method':
+        if 'capture_camera' not in plan:
+            raise ValueError('A method run requires a transfer world with a calibrated camera.')
+        if choice is not None:
+            raise ValueError("Matrix cells require a checkpoint policy.")
+        if (development_store is None) == (sealed_store is None):
+            raise ValueError("Record a method trial as development or sealed evaluation.")
+        from .method_target import identity as method_identity
+        plan['method'] = method_identity(body['method'])
     with ExitStack() as stack:
         (root/'logs').mkdir(parents=True,exist_ok=True)
         if plan['mode']=='policy':
@@ -343,6 +355,10 @@ def _launch(root,body,gpu_status,on_create,sealed_store,world_binding,capture_ca
                              "gpu_uuids": uuids, "exclusive_host_gpu": uuids is None}
         if card and plan["mode"] == "policy":
             plan["policy_runtime"]["gpu_uuid"] = card["uuid"]
+        wheel_fds = ()
+        if plan["mode"] == "adapter":
+            from .adapter_binding import reserve_wheels
+            wheel_fds = reserve_wheels(root, workspace, plan["adapter_pair"], stack)
         identity=identity or 'scene-run-'+uuid.uuid4().hex
         if on_create is not None:
             on_create(identity)
@@ -364,12 +380,14 @@ def _launch(root,body,gpu_status,on_create,sealed_store,world_binding,capture_ca
             job["template_revision"] = template[0]
         if world_binding:
             job["world_binding"] = world_binding
-        if plan['mode'] in ('demonstrate', 'policy', 'control'):
+        if plan['mode'] in ('demonstrate', 'policy', 'control', 'method'):
             task = configured_task(plan['settings'])
             job.update(task_id=task.id, instruction=task.instruction)
         if plan['mode']=='policy':
             model=plan['checkpoint']
             job.update(checkpoint_id=model['id'],checkpoint_digest=model['digest'],metrics=None)
+        if plan['mode']=='method':
+            job.update(method_id=plan['method']['id'],method_digest=plan['method']['digest'],metrics=None)
         if sealed_store is not None:
             job['evaluation_protocol'] = plan['sealed_evaluation']['protocol']
         write(folder/'job.json',job)
@@ -377,8 +395,8 @@ def _launch(root,body,gpu_status,on_create,sealed_store,world_binding,capture_ca
             try:
                 if development_store is not None:
                     family = development_store.get(world_binding["family_id"])
-                    event = {k:job[k] for k in ("scene_id","task_id","checkpoint_id","checkpoint_digest","engine","plan_digest")}
-                    event.update(run_id=identity, world_id=world_binding["world_id"])
+                    from .sealed_evaluation import trial_receipt
+                    event = trial_receipt(plan, job)
                     development_store.bind(family["id"], "development_started", event, family["revision"])
                 else:
                     reserve(sealed_store, family, plan, job)
@@ -387,7 +405,7 @@ def _launch(root,body,gpu_status,on_create,sealed_store,world_binding,capture_ca
                 write(folder/'job.json',job)
                 raise
         output=stack.enter_context((folder/'runtime.log').open('ab'))
-        fds = (*gpu_fds, owner.fileno())
+        fds = (*gpu_fds, *wheel_fds, owner.fileno())
         env = {**os.environ, 'DOZO_SCENE_RUN_ID': identity, 'DOZO_SCENE_ROOT': str(root.resolve())}
         if renderer == "isaac" and uuids:
             env["DOZO_GPU_UUID"] = uuids[0]
@@ -451,12 +469,12 @@ def finish(folder,plan):
         from .adapter_binding import verify
         verify(folder, plan, report)
         return None
-    if plan['mode']=='control':
+    if plan['mode'] in ('control', 'method'):
         from .grasp_evidence import verify_control
         try:
             verify_control(folder, plan, report)
         except (ValueError, TypeError, KeyError, IndexError) as exc:
-            raise IntegrityError(f'Invalid open-jaw control evidence: {exc}') from exc
+            raise IntegrityError(f'Invalid native grasp evidence: {exc}') from exc
         return None
     if plan['mode']=='preview':
         return None
@@ -514,6 +532,10 @@ def worker(root,identity,leases):
                 from dozo.scenes.policy_ipc import inference_process
                 processes.enter_context(inference_process(root,folder,plan,PACKAGE,leases))
                 timeout=plan['settings']['policy']['timeout_s']
+            if plan['mode']=='method':
+                from dozo.scenes.method_target import inference_process as selector
+                processes.enter_context(selector(root,folder,plan,PACKAGE))
+                timeout+=plan['method']['policy']['episode_wall_time_s']
             try:
                 subprocess.run(cmd,check=True,stdin=subprocess.DEVNULL,timeout=timeout,pass_fds=leases)
             except subprocess.SubprocessError:
@@ -530,7 +552,7 @@ def worker(root,identity,leases):
         if "position_goal" in plan:
             from .templates import evaluate
             job["goal_result"] = evaluate(plan["position_goal"], read(folder/"report.json")["object_state_final"])
-        if plan['mode']=='control':
+        if plan['mode'] in ('control', 'method'):
             job['metrics'] = read(folder/'report.json')['metrics']
         if plan['mode']=='policy':
             report=read(folder/'report.json')

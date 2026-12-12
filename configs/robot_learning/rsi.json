@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "limits": {
+    "max_lines_per_workspace": 32,
+    "max_active_lines_per_workspace": 4,
+    "max_generations": 64,
+    "max_ledger_cases": 64,
+    "max_promotion_cases": 64,
+    "max_library_cases": 64
+  },
+  "line_defaults": {
+    "stream_key": 0,
+    "ledger_cases": 12,
+    "promotion_cases": 24,
+    "library_cases": 48,
+    "shortlist_cases": 12,
+    "shortlist": 8,
+    "min_predicted_gain": 0.02
+  },
+  "plugins": [
+    {
+      "id": "example",
+      "title": "Example rule table",
+      "description": "A rule-table supervisor that repairs a tilted lift on a simulated target with two hidden explanations.",
+      "module": "dozo.robot_learning.rsi.example.improver",
+      "artifact_kind": "rule_table_v1",
+      "credit": ["outcome", "forecast_miss", "random"],
+      "proposers": ["single_rule", "search"],
+      "gates": ["paired_fixed", "paired_sequential"],
+      "predictor": true,
+      "needs_gpu": false,
+      "gpu_memory_gb": 0,
+      "parameters": [
+        {
+          "name": "difficulty",
+          "type": "choice",
+          "choices": ["none", "default", "hard"],
+          "default": "default",
+          "doc": "none: no fault, so no key fails. default: 7 to 11 mm offsets, 0.8 mm reading noise. hard: 5 to 13 mm offsets, 1.4 mm reading noise."
+        }
+      ]
+    }
+  ],
+  "gate_defaults": {
+    "paired_fixed": {"gain_margin": null, "healthy_loss_tolerance": null},
+    "paired_sequential": {
+      "accept": 0.95,
+      "reject": 0.05,
+      "final_accept": 0.8,
+      "rollback": 0.2,
+      "min_signal": 1.0,
+      "outcome_variance_floor": 0.05,
+      "untrusted_bias": 0.5,
+      "healthy_loss_tolerance": 0.0
+    }
+  }
+}

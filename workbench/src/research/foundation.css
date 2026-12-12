@@ -21,3 +21,7 @@
   .foundation-picker .dozo-select { flex: 1; }
 }
 .foundation-parameters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 14px; margin: 12px 0; }
+.foundation-recipe .field > .btn { align-self: flex-start; justify-self: start; margin-top: 8px; }
+.foundation-recipe .field > [role="note"] { margin: 8px 0 0; }
+.foundation-help { display: grid; gap: 8px; margin: 8px 0 0; font-size: 13px; }
+.foundation-help dd { margin: 0; color: var(--muted); }

@@ -161,6 +161,15 @@ def dependency_message(identity):
     return f"Run {identity} references this checkpoint. Its weights are required for reproducibility."
 
 
+def _scene_dependencies(root, include=None, *, project=None):
+    from dozo.scenes.policy_registry import dependencies
+    from dozo.scenes.worlds import matrix_checkpoints
+    # Matrix receipts can belong to a different workspace. Do not expose their identity.
+    blocked = {key: "A preregistered evaluation matrix requires this checkpoint." for key in matrix_checkpoints(root)}
+    blocked.update({key: dependency_message(run) for key, run in dependencies(root, include, project=project).items()})
+    return blocked
+
+
 def update(root, config, identity, body):
     from . import vla_runs
     from .queue import TrainingQueue
@@ -178,11 +187,9 @@ def update(root, config, identity, body):
             children = (vla_runs.read(p/"job.json") for p in folder.parent.glob("vla-*") if
                         vla_runs.RUN_ID.fullmatch(p.name) and not p.is_symlink() and (p/"job.json").is_file())
             child = next((c["id"] for c in children if c.get("parent_id") == identity), None)
-            if child is None:
-                from dozo.scenes.policy_registry import dependencies
-                child = dependencies(root).get(identity)
-            if child:
-                raise ConfigChanged(dependency_message(child))
+            blocked = dependency_message(child) if child else _scene_dependencies(root).get(identity)
+            if blocked:
+                raise ConfigChanged(blocked)
             if current.get("purged"):
                 return purge_receipt(identity, body, current, record["artifact_digest"], 0, 0, None)
             files = _vla_weight_files(folder, vla_runs.artifact_manifest(folder, record))
@@ -200,10 +207,17 @@ def _scalar_metrics(values):
     return {k: v for k, v in (values or {}).items() if type(v) in (int, float) or v is None}
 
 
-def _evidence(project, folder, job, name):
+def _evidence(project, folder, job, name, parent=None):
     from . import vla_runs
     revision = (job["artifact_digest"], registry_index.stamp(folder / "artifacts.json"),
                 registry_index.stamp(folder / name))
+
+    if name == "benchmark.json":
+        # The same suite can use different validation data or normalization.
+        source = folder.parent / parent["id"]
+        revision += ("protocol-v1", job.get("config_digest"), job.get("suite"), parent["artifact_digest"],
+                     registry_index.stamp(folder / "config.json"), registry_index.stamp(folder / "actions.jsonl"),
+                     registry_index.stamp(source / "artifacts.json"), registry_index.stamp(source / "dataset.json"))
 
     def build():
         manifest = vla_runs.artifact_manifest(folder, job)
@@ -213,7 +227,14 @@ def _evidence(project, folder, job, name):
             raise IntegrityError("VLA artifact failed verification")
         report = json.loads(raw)
         if name == "benchmark.json":
-            return {"kind": report.get("kind"), "episodes": report.get("episodes"), "samples": report.get("samples"),
+            from dozo.model_arena import lab
+            try:
+                protocol, _ = lab.protocol_identity(folder, job, parent, report, manifest[name])
+            except lab.READ_ERRORS:
+                # A readable score can still be shown without claiming it is comparable.
+                protocol = None
+            return {"protocol_id": protocol, "kind": report.get("kind"), "episodes": report.get("episodes"), "samples": report.get("samples"),
+                    **{key: report[key] for key in ("headline_metric", "config_revision") if isinstance(report.get(key), str)},
                     "metrics": _scalar_metrics(report.get("metrics"))}
         return {"base_model": report.get("model", job.get("policy_id")), "dataset": report.get("dataset_id", report.get("dataset_sha256")),
                 "metrics": _scalar_metrics(report.get("metrics") if job["kind"] == "foundation" or job.get("policy_id", "openvla") != "openvla" else
@@ -256,16 +277,15 @@ def _weight_list(folder, job, weights):
 
 def _vla_rows(root, project, visible):
     from . import vla_runs
-    from dozo.scenes import policy_registry
     records = vla_runs.listed_runs(root, project, (lambda key: visible("vla", key)) if visible else None)
     saved = [r for r in records if "checkpoint_card" in r]
     if not saved:
         return []
-    dependencies = policy_registry.dependencies(root, (lambda key: visible("scene-run", key)) if visible else None, project=project)
+    dependencies = _scene_dependencies(root, (lambda key: visible("scene-run", key)) if visible else None, project=project)
     benchmarks = {}
     for job in records:
         if job.get("parent_id"):
-            dependencies[job["parent_id"]] = job["id"]
+            dependencies[job["parent_id"]] = dependency_message(job["id"])
         if job["kind"] == "benchmark" and job["state"] == "completed":
             benchmarks.setdefault(job["parent_id"], []).append(job)
     suites = vla_runs.catalog()[0]["suites"]
@@ -291,7 +311,7 @@ def _vla_rows(root, project, visible):
                 raise IntegrityError("A benchmark refers to a different checkpoint digest.")
             archive = vla_runs.run_path(root, child["id"])
             evaluations.append({"id": child["id"], "suite": child["suite"], "label": child["label"],
-                                "saved_at": child["updated_at"], **_evidence(project, archive, child, "benchmark.json")})
+                                "saved_at": child["updated_at"], **_evidence(project, archive, child, "benchmark.json", job)})
         foundation = job["kind"] == "foundation"
         rows.append({"id": identity, "kind": "foundation" if foundation else "adapter", "recipe": job["recipe"], "label": job["label"],
                      "state": job["state"], "created_at": job["created_at"], "saved_at": job["updated_at"],
@@ -300,7 +320,7 @@ def _vla_rows(root, project, visible):
                      "benchmark_suites": vla_runs.benchmark_suites(job, suites) if job["has_checkpoint"] else [],
                      "scene_input": job.get("scene_input"), "digest": job["artifact_digest"], "files": files,
                      "bytes": 0 if purged else (sum(f["bytes"] for f in files) if files and all(f["bytes"] is not None for f in files) else None),
-                     "purge_blocked": dependency_message(dependencies[identity]) if identity in dependencies else blocked,
+                     "purge_blocked": dependencies.get(identity, blocked),
                      "card": card, "metrics": evidence["metrics"],
                      **({"unverified_benchmarks": unverified} if unverified else {}),
                      "benchmarks": sorted(evaluations, key=lambda e: e["saved_at"], reverse=True)})

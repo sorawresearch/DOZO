@@ -20,7 +20,7 @@ try {
     return response.json();
   };
   const start = await read();
-  const names = {camera:"Depth camera", arm_A:"Arm channel A", arm_B:"Arm channel B", workcell:"Workcell"};
+  const names = {camera:"Depth camera", arm_A:"Arm channel A", arm_B:"Arm channel B", workcell:"Onboard Computer"};
   const dialog = tab => tab.getByRole("dialog", {name:"Settings",exact:true});
   const toggle = (tab,id) => dialog(tab).getByRole("switch", {name:"Include "+names[id],exact:true});
   const open = async tab => {
@@ -95,8 +95,9 @@ try {
   await mapDevice("Arm channel A").waitFor({state:"hidden"});
   await mapDevice("Depth camera").waitFor({state:"hidden"});
   await page.getByTitle("Depth camera optical view").waitFor({state:"hidden"});
-  const devices = page.getByTitle("Device connections",{exact:true});
-  await devices.locator(".device-line").filter({hasText:"Camera & arms"}).getByText("Not monitored",{exact:true}).waitFor();
+  // The desktop sidebar shows one status dot; the device button's name carries each line.
+  const deviceStatus = (text) => page.waitForFunction(t => document.querySelector(".app-sidebar .device-card")?.getAttribute("aria-label")?.includes(t), text);
+  await deviceStatus("Camera & arms Not monitored");
   await page.waitForTimeout(450);
   const quiet = {...counts};
   await page.waitForTimeout(1200);
@@ -126,7 +127,7 @@ try {
     record.devices.camera = {state:"online",state_since:now,last_seen:now,observed_at:now};
     return route.fulfill({response,json:record});
   });
-  await devices.locator(".device-line").filter({hasText:"Camera & arms"}).getByText("1/1 online",{exact:true}).waitFor();
+  await deviceStatus("Camera & arms 1/1 online");
   await mapDevice("Arm channel A").waitFor({state:"hidden"});
   await mapDevice("Arm channel B").waitFor({state:"hidden"});
   await page.unroute(statusRead);
@@ -192,6 +193,8 @@ try {
   fault = "denied";
   await dialog(page).getByRole("button",{name:"Reload device settings"}).click();
   await toggle(page,"arm_A").waitFor({state:"detached"});
+  await page.getByText("Workcell access required", {exact:true}).waitFor({timeout:5000});
+  assert.equal(await page.getByAltText("Depth camera rgb feed", {exact:true}).count(), 0);
   fault = "";
   await dialog(page).getByRole("button",{name:"Reload device settings"}).click();
   await toggle(page,"arm_A").waitFor();

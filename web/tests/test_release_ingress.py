@@ -92,6 +92,12 @@ class ReleaseIngressTest(unittest.TestCase):
             self.assertEqual(request("GET", "/docs/examples/world-transfer/capture.json")[:2],
                              (200, b'{"origin":"simulated"}'))
             self.assertEqual(request("GET", "/docs/examples/world-transfer/operator.json")[0], 404)
+            font = root / "workbench/docs/assets/fonts/figtree.woff2"
+            font.parent.mkdir(parents=True)
+            font.write_bytes(b"wOF2 font")
+            code, content, headers = request("GET", "/docs/assets/fonts/figtree.woff2")
+            self.assertEqual((code, content, headers["Content-Type"]), (200, b"wOF2 font", "font/woff2"))
+            self.assertEqual(request("GET", "/docs/assets/fonts/../reader.css")[0], 404)
             model = root / "workbench/model/arm.stl"
             model.parent.mkdir(parents=True)
             model.write_bytes(b"Original geometry")

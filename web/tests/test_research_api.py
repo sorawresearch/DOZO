@@ -257,6 +257,76 @@ class ResearchApiTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertEqual(set(result), keys)
 
+    def test_vla_readiness_separates_device_and_recipe_requirements_without_host_paths(self):
+        from accounts import Accounts
+        from dozo.training import vla_runs
+
+        accounts = self.server.accounts = Accounts(self.root)
+        password = "temporary lab account passphrase"
+        accounts.bootstrap("admin", password)
+        self.server.gateway_role = "research"
+        self.server.allow_unauthenticated_fixture = False
+        accounts.manage("admin", dict(action="create_account", user="member", password=password))
+        cookies = {}
+        for workspace, role in (("alpha", "editor"), ("beta", "viewer")):
+            accounts.manage("admin", dict(action="create_workspace", id=workspace, name=workspace))
+            accounts.manage("admin", dict(action="grant_workspace", id=workspace, subject_type="user",
+                                          subject="member", role=role))
+            token = accounts.sign_in("member", password)["token"]
+            accounts.select_workspace(token, workspace)
+            cookies[role] = "dozo_session=" + token
+
+        profile, configs, revision = vla_runs.catalog()
+        profile["python"] = str(self.root / "private-python")
+        for recipe in profile["recipes"]:
+            config = configs[recipe["id"]]
+            config["checkpoint"] = str(self.root)
+            if "dataset_root" in config:
+                config["dataset_root"] = str(self.root)
+        gpu = dict(index=0, uuid="GPU-fixture", ready=True)
+
+        def read(role="editor"):
+            code, result = self.request("/api/training/vla", cookie=cookies[role])
+            self.assertEqual(code, 200, result)
+            self.assertEqual(result["operator"], role == "editor")
+            self.assertNotIn(str(self.root), json.dumps(result))
+            return result["readiness"], {r["id"]: r["readiness"] for r in result["recipes"]}
+
+        with (patch.object(vla_runs, "catalog", return_value=(profile, configs, revision)),
+              patch.object(vla_runs.gpu_devices, "inventory", return_value=[gpu]) as inventory):
+            common = ["interpreter", "weights_manifest"]
+            for role in cookies:
+                status, recipes = read(role)
+                self.assertEqual(status["issues"], common)
+                self.assertIn("interpreter", status["message"])
+                self.assertNotIn("LIBERO", status["message"])
+                self.assertEqual(recipes["openvla-lora"]["issues"], common + ["libero_demos"])
+                for key in ("openvla-scene-lora", "openvla-world-lora"):
+                    self.assertEqual(recipes[key]["issues"], common)
+            with patch.object(vla_runs, "PACKAGE", self.root):
+                self.assertIn("trainer", read()[0]["issues"])
+            inventory.return_value = []
+            self.assertEqual(read()[0]["issues"], ["gpu_undetected", *common])
+            inventory.return_value = [gpu]
+            profile["python"] = sys.executable
+            (self.root / "dozo-source.json").write_text("{}")
+            status, recipes = read()
+            self.assertTrue(status["ready"] and recipes["openvla-scene-lora"]["ready"])
+            self.assertEqual(recipes["openvla-lora"]["issues"], ["libero_demos"])
+            for task in configs["openvla-lora"]["tasks"]:
+                (self.root / (task + "_demo.hdf5")).touch()
+            self.assertTrue(read()[1]["openvla-lora"]["ready"])
+            with vla_runs.gpu_devices.reservation(self.root, [gpu["uuid"]]):
+                status, recipes = read()
+                self.assertEqual(status["issues"], ["gpu_busy"])
+                self.assertTrue(recipes["openvla-lora"]["ready"])
+            self.assertTrue(read()[0]["ready"])
+
+        # A future failure may carry raw probe details. The gateway only forwards known issues.
+        private = {"ready": False, "message": str(self.root), "issues": ["interpreter", str(self.root)]}
+        with patch.object(vla_runs, "overview", return_value={"operator": False, "runs": [], "recipes": [], "readiness": private}):
+            self.assertEqual(read("viewer")[0]["issues"], ["interpreter"])
+
     def test_vla_launch_requires_operator_and_both_current_profiles(self):
         url = "/api/training/vla"
         code, index = self.request(url)
@@ -354,6 +424,45 @@ class ResearchApiTests(unittest.TestCase):
             self.assertIn("SHA-256", reply["error"])
             blob.write_bytes(original)
         self.assertEqual(self.request(base + "/samples")[0], 200)
+
+    def test_damaged_training_archive_only_blocks_that_job_and_its_weights(self):
+        from dozo.core.research_config import CONFIG_PATH
+        from dozo.training import TrainingQueue
+        from dozo.training.worker import run_once
+        jobs = "/api/training/jobs"
+        datasets = "/api/data/versions"
+        _, data = self.request(datasets, {"name": "Source", "run_ids": [self.run_id]}, "dataset")
+        submit = {"version_id": data["id"], "epochs": 1}
+        _, first = self.request(jobs, submit, "train")
+        self.assertTrue(run_once(TrainingQueue(self.root), "worker"))
+        config = self.root / "workbench.json"
+        settings = json.loads(CONFIG_PATH.read_bytes())
+        settings["ui"]["jobs_poll_ms"] += 100
+        config.write_text(json.dumps(settings))
+        with patch("dozo.core.research_config.CONFIG_PATH", config):
+            _, fresh = self.request(datasets, {"name": "Fresh", "run_ids": [self.run_id]}, "dataset")
+            _, second = self.request(jobs, {"version_id": fresh["id"], "epochs": 1}, "train")
+            self.assertTrue(run_once(TrainingQueue(self.root), "worker"))
+            archive = self.root / "var/dozo/config/research" / (first["config_revision"] + ".json")
+            archive.chmod(0o600)
+            archive.write_bytes(b"{}")
+            for path in (jobs, jobs + "?view=registry"):
+                status, result = self.request(path)
+                self.assertEqual(status, 200, result)
+                rows = {j["id"]: j for j in result["jobs"]}
+                self.assertIn("SHA-256", rows[first["id"]]["archive_error"])
+                self.assertFalse(rows[first["id"]]["has_checkpoint"])
+                self.assertTrue(rows[second["id"]]["has_checkpoint"])
+            status, result = self.request("/api/training/checkpoints")
+            self.assertEqual(status, 200, result)
+            rows = {j["id"]: j for j in result["checkpoints"]}
+            self.assertEqual(rows[first["id"]]["files"], [])
+            self.assertFalse(rows[first["id"]]["inference_available"])
+            self.assertIn("SHA-256", rows[first["id"]]["purge_blocked"])
+            self.assertTrue(rows[second["id"]]["files"])
+            for suffix in ("", "/checkpoint"):
+                self.assertEqual(self.request(jobs + "/" + first["id"] + suffix)[0], 409)
+                self.assertEqual(self.request(jobs + "/" + second["id"] + suffix)[0], 200)
 
     def test_checkpoint_http_consistency_and_trash_restore(self):
         from dozo.training import TrainingQueue

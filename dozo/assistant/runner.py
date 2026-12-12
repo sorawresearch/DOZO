@@ -294,6 +294,7 @@ class Turn(threading.Thread):
         self.place, self.text, self.context, self.route = place, text, context, route
         self.key, self.token = route.key, None
         self.partial = {"text": "", "thinking": ""}
+        self.active_user_seq = None
         self.updates = TurnUpdates()
         self.approvals = {}  # approval id -> {"event": Event, "decision": str|None}
         self.stopping = threading.Event()
@@ -315,6 +316,8 @@ class Turn(threading.Thread):
             list[dict]: The stored events, including assigned ``seq`` and ``at``.
         """
         stored = conversations.append(self.caller.root, self.caller.user, self.caller.workspace, self.sid, entries)
+        if stored and stored[0]["type"] == "user":
+            self.active_user_seq = stored[0]["seq"]
         self.updates.notify()
         return stored
 

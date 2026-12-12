@@ -1,6 +1,6 @@
 # 将模型、算法、数据集或硬件接入 DOZO
 
-在研究主机网页选好工作区，打开 **Experiments → Integrations**。**Registered adapters** 管理可执行推理版本，**Hub imports** 管理下载的文件，**Evaluation → Checkpoints** 保存训练生成的权重及指标。
+在研究主机网页选好工作区，打开 **Platform → Integrations**。**Registered adapters** 管理可执行推理版本，**Hub imports** 管理下载的文件，**Evaluation → Checkpoints** 保存训练生成的权重及指标。
 
 ## 试跑自己的模型或算法
 
@@ -19,8 +19,8 @@
 1. 打开 **Hub imports → Import from Hub**，选 **Model** 或 **Dataset**，输入公开仓库 ID 或仓库地址。可填分支、标签或完整提交号。平台将分支和标签解析成不可变提交号，再按提交校验下载内容。[Hugging Face 版本说明](https://huggingface.co/docs/huggingface_hub/guides/download)
 2. 第一次试模型可填 `hf-internal-testing/tiny-random-bert`，文件填 `model.safetensors`。试数据集可选 `cornell-movie-review-data/rotten_tomatoes`，文件填 `test.parquet`。多个文件每行一个仓库内的完整路径，留空会下载该版本所有受支持的文件。
 3. 点击 **Start import** 后可关闭网页。重新打开仍可查看任务状态、字节数、提交号和错误原因。点开 **Import details** 可按路径查找文件、查看 SHA-256 并下载校验过的文件。同一工作区内，仓库、提交和所选文件一致的快照共享存储。
-4. 如果模型仓库带有 DOZO 适配器清单，先导入该 JSON，再在已完成记录的 **DOZO adapter manifest in this import** 输入文件路径，点击 **Register from import**。版本会记录来源提交号、文件及摘要。普通 Transformers 配置有自己的接口。要推理，还需匹配模型运行时及预处理；要训练，还需把原始样本转换为对应配方所需的 episode。
-5. 在详情中可取消传输或删除已结束的导入。默认每次上限为 32 GiB、20,000 个文件，每个工作区的快照上限为 128 GiB，至少保留 4 GiB 磁盘空间。大仓库可指定分片。文件保存于研究主机的 `/opt/dozo/current/var/dozo/hub`，详情显示具体路径。导入支持可公开下载的文件，压缩包按原样保存，使用时遵守发布方许可证。[导入配置和文件类型](../configs/project/hub.json)
+4. 如果模型仓库带有 DOZO 适配器清单，先导入该 JSON，再在已完成记录的 **DOZO adapter manifest in this import** 输入文件路径，点击 **Register from import**。版本会记录来源提交号、文件及摘要。普通 Transformers 配置有自己的接口。要推理，还需匹配模型运行时及预处理；要训练，还需把原始样本转换为对应配方所需的 episode。符合某个基础模型数据格式的数据集导入，可在 **Training → Foundation models → Register a dataset** 登记用于训练。[基础模型训练](foundation-training.zh-CN.md)
+5. 在详情中可取消传输或删除已结束的导入。已有基础模型训练数据集从中登记的导入会被保留，不能删除。默认每次上限为 32 GiB、20,000 个文件，每个工作区的快照上限为 128 GiB，至少保留 4 GiB 磁盘空间。大仓库可指定分片。文件保存于研究主机的 `/opt/dozo/current/var/dozo/hub`，详情显示具体路径。导入支持可公开下载的文件，压缩包按原样保存，使用时遵守发布方许可证。[导入配置和文件类型](../configs/project/hub.json)
 
 ## 统一接入与验收
 

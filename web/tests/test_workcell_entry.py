@@ -184,6 +184,17 @@ class WorkcellEntryTest(unittest.TestCase):
             status, headers, body = self.call(self.research, path, token=self.admin)
             self.assertEqual((status, headers["Retry-After"], headers["ETag"], body), (503, "10", '"device-body"', content))
 
+    def test_no_onboard_computer_answers_every_relay_read_without_the_key(self):
+        self.key.unlink()
+        off = dict(workcell=False, camera=False, arm_A=False, arm_B=False)
+        with patch("hardware_registry.initial_admission", return_value=off):
+            for path in ("/api/monitor", "/api/telemetry?seconds=4", "/api/telemetry?device=arm_A",
+                         "/api/workcell-controls?history=1", "/api/calibration"):
+                status, _, body = self.call(self.research, path, token=self.admin)
+                body = json.loads(body)
+                self.assertEqual((status, body.get("code")), (409, "workcell_not_configured"), path)
+                self.assertEqual(body["error"], "No Onboard Computer is configured for this installation.")
+
     def test_disabled_devices_keep_explicit_historical_reads_and_host_metrics(self):
         from telemetry_archive import TelemetryArchive
 
@@ -384,6 +395,13 @@ class WorkcellEntryTest(unittest.TestCase):
             self.assertEqual(self.call(self.research, path)[0], 200, path)
         for path in ("/workbench/model/notes.txt", "/workbench/errors.json", "/workbench/errors/../model/roarm.urdf.bak"):
             self.assertEqual(self.call(self.research, path)[0], 404, path)
+
+    def test_sign_in_scene_models_are_public(self):
+        model = self.root / "workbench/assets/franka-0a1b2c3d.glb"
+        model.parent.mkdir(parents=True, exist_ok=True)
+        model.write_bytes(b"glTF")
+        self.assertEqual(self.call(self.research, "/workbench/assets/franka-0a1b2c3d.glb")[0], 200)
+        self.assertEqual(self.call(self.research, "/workbench/assets/franka-0a1b2c3d.gltf")[0], 404)
 
     def test_unknown_document_never_depends_on_identity(self):
         page = self.root / "workbench/index.html"

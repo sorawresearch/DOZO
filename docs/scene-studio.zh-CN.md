@@ -4,6 +4,12 @@
 
 在 **Simulation → Scene editor** 打开空场景，把机械臂、桌面和道具拖到需要的位置，再将保存的版本提交给研究主机。编辑器内的机械臂和相机属于当前仿真。真实机械臂的安装位置、相机标定和关节反馈在研究主机工作台的 Spatial 页面查看。[直接访问研究主机](/workbench/?studio=scene#simulation) · [English manual](scene-studio.en.md)
 
+## 录制第一次演示
+
+用工作区编辑者账号打开 [Set up a demonstration](/workbench/?studio=scene&sceneMode=demonstrate#simulation)。在 **Asset library** 点 **RoArm-M3** 旁的加号，再点 **Save scene**。也可以打开已有机械臂的场景。点 **Set up a demonstration**，页面会跳到 **Scene simulation** 并选中 **Demonstrations**。选择兼容的仿真引擎和 **Sweep left and return** 任务，确认 **Demonstration robot** 后点 **Run simulation**。这个任务无需视觉模型。使用 Isaac Sim 或通过 GPU 渲染的 MuJoCo 时，需要空闲的 CUDA GPU。
+
+在 **Run history → Scene recordings** 查看运行。列表为空时可直接进入录制设置。如果搜索或筛选隐藏了已有的记录，点 **Clear filters** 恢复显示。**Preview** 用来检查布局，**Demonstrations** 录制用于训练场景策略的回合数据。
+
 ## 从空地面开始
 
 1. 点 **New scene**，输入名称。场景采用 Z 轴向上的世界坐标系，默认有地面。将 **Table platform** 拖到地面，再把 **RoArm-M3** 拖到桌面。触屏或键盘可直接使用资产的放置按钮，在右侧输入精确坐标。拖动空白区域环绕观察，滚轮缩放，互相遮挡的物体可从对象列表选中。

@@ -53,6 +53,7 @@ export async function checkFoundationTraining(browser, { origin, profile, resear
   const starts = [];
   let operator = true;
   const checks = [];
+  const registered = [];
   let preflightDelayed = false;
   await page.route("**/api/training/foundation/preflight?**", route => {
     const q = new URL(route.request().url()).searchParams;
@@ -63,7 +64,7 @@ export async function checkFoundationTraining(browser, { origin, profile, resear
     return route.fulfill({ json: {
       ready, message, min_gpus: q.get("stage") === "pretrain" ? 2 : 1, max_gpus: 2,
       min_memory_gib: ready ? 16 : 0, min_total_memory_gib: ready ? 26.5 : 0,
-      datasets: [{ id: dataId, label: "Pinned reach data" }, { id: "missing", label: "Unavailable data" }],
+      datasets: [{ id: dataId, label: "Pinned reach data" }, { id: "missing", label: "Unavailable data" }, ...registered.map(r => ({ id: r.id, label: r.label }))],
       registered_parameters: { steps: 3 }, checks: [{ name: "Dataset", ready, message }],
     } });
   });
@@ -98,7 +99,7 @@ export async function checkFoundationTraining(browser, { origin, profile, resear
   });
   try {
     await page.goto(origin + "/workbench/?view=overview#training");
-    await page.getByRole("navigation", { name: "Training views" }).getByRole("link", { name: "Foundation models" }).click();
+    await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Foundation models", exact: true }).click();
     await page.waitForURL(url => url.searchParams.get("view") === "foundation");
     const model = page.getByRole("combobox", { name: "Model", exact: true });
     await choose(model, "fine");
@@ -129,6 +130,28 @@ export async function checkFoundationTraining(browser, { origin, profile, resear
     preflightDelayed = false;
     await page.getByRole("button", {name:"Recheck"}).click();
     await page.getByText(/Showing the last recipe checks/).waitFor({state:"hidden"});
+
+    // An editor registers a ready Hugging Face dataset import for this stage without leaving the page.
+    const imported = { id: "c".repeat(32), kind: "dataset", state: "ready", repository: "lab/Reach_Demos", commit: "c".repeat(40) };
+    await page.route("**/api/hub/imports", route => route.fulfill({ json: { can_edit: true, imports: [
+      imported, { ...imported, id: "d".repeat(32), kind: "model", repository: "lab/weights" }] } }));
+    await page.route("**/api/training/foundation/datasets", route => {
+      assert.equal(route.request().headers()["x-dozo-config"], research);
+      registered.push(route.request().postDataJSON());
+      return route.fulfill({ status: 201, json: { id: registered.at(-1).id, label: registered.at(-1).label, digest: "e".repeat(64) } });
+    });
+    await page.getByRole("button", { name: "Register a dataset" }).click();
+    const register = page.getByRole("dialog", { name: "Register a dataset for Two-stage fixture" });
+    assert.equal(await register.getByLabel("Dataset ID").inputValue(), "reach_demos");
+    await register.getByLabel("Folder inside the import (optional)").fill("data/reach");
+    await register.getByRole("button", { name: "Register dataset" }).click();
+    await register.waitFor({ state: "hidden" });
+    assert.deepEqual(registered, [{ model: "dual", stage: "pretrain", import_id: imported.id, folder: "data/reach", id: "reach_demos",
+      label: "lab/Reach_Demos", settings: { steps: 3 } }]);
+    for (let i = 0; i < 50 && await selectedValue(dataset) !== "reach_demos"; i++) await page.waitForTimeout(100);
+    assert.equal(await selectedValue(dataset), "reach_demos", "the registered dataset is selected");
+    await choose(dataset, dataId);
+    await page.getByText("Inputs verified", { exact: true }).first().waitFor();
 
     await page.getByText("Official code and weights", {exact:true}).click();
     assert.equal(await page.getByRole("link", {name:"Official code"}).first().getAttribute("href"), source.url);
@@ -166,7 +189,7 @@ export async function checkFoundationTraining(browser, { origin, profile, resear
     await choose(dataset,dataId);
     await page.getByText("Inputs verified", {exact:true}).first().waitFor();
     assert.ok(await page.getByRole("button", {name:"Start fine-tuning"}).isDisabled());
-    await page.getByText(/This recipe requires at least 26.5 GiB in total/).waitFor();
+    await page.getByText(/This recipe needs 26.5 GiB of GPU memory/).waitFor();
     assert.equal(await page.locator("html").evaluate(e => e.scrollWidth - e.clientWidth),0);
     await page.route("**/api/training/checkpoints", route => route.fulfill({ json: {
       operator: false, revision, checkpoints: [{

@@ -225,9 +225,8 @@ function MetricChart({
       title={title}
       caption={[metric.label, unit].filter(Boolean).join(" · ")}
       actions={actions}
-      series={result.labels.map((label) => ({ label }))}
-      data={result.data}
-      raw={options.smoothing > 0 ? result.raw : undefined}
+      series={result.entries}
+      smoothing={options.smoothing}
       xLabel={result.xLabel}
       unit={unit}
       height={height}

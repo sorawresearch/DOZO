@@ -363,6 +363,9 @@ def check_runtime_layout(root):
     receipt = root / "var/dozo/releases/simulation.json"
     if receipt.is_file():
         for rel in json.loads(receipt.read_text())["files"]:
+            # The isolated Studio interpreter ships two policy modules without a package root.
+            if rel in ("mujoco/dozo/core/node_policy.py", "mujoco/dozo/core/records.py"):
+                continue
             parts = Path(rel).parts
             if len(parts) >= 3 and parts[1] == "dozo" and parts[0] not in ("runtime", "var") and rel.endswith(".py"):
                 raise ValueError(message)
@@ -508,7 +511,7 @@ def main():
     action.add_argument("--deploy", action="store_true", help="Install or update the complete research platform with protected maintenance")
     action.add_argument("--preflight", action="store_true", help="Inspect research host, dependencies, pending jobs and service state")
     args.add_argument("--sudo-interactive", action="store_true", help="Open a remote terminal for sudo authentication during --deploy")
-    args.add_argument("--research-components", metavar="SELECTION", help="core, full or comma-separated studio,usd,assistant,astra for research preflight/deploy")
+    args.add_argument("--research-components", metavar="SELECTION", help="core, full or comma-separated studio,usd,assistant,astra,rsi (rsi is never part of full) for research preflight/deploy")
     args.add_argument("--external-gpu-root", metavar="PROJECT", help="Allow verified independent Python GPU scripts during research maintenance")
     args.add_argument("--backup-dir", metavar="DIRECTORY", help="Private directory on the research host for this deployment backup and verified restore")
     options = args.parse_args()
@@ -533,8 +536,12 @@ def main():
         args.error("--sudo-interactive requires --deploy")
     repo = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(repo / "web"))
-    from site_config import profile_path, read_site, require_workcell
-    private_site = profile_path(options.site_profile or repo / "configs/project/site.local.json")
+    from site_config import check_site_profile_path, profile_path, read_site, require_workcell
+    private_site = profile_path(options.site_profile or repo / SITE_PROFILE)
+    try:
+        check_site_profile_path(private_site, allow_template=True)
+    except (OSError, ValueError) as error:
+        args.error(str(error))
     if not private_site.is_file():
         args.error("Run python3 scripts/setup_site.py before selecting a remote installation.")
     profile = read_site(private_site)

@@ -18,7 +18,7 @@ from dozo.scenes.mesh_preview import open_mesh, PreviewAbandoned
 from dozo.scenes.store import ASSET, SCENE, CatalogChanged
 from access_gateway import research_can_edit
 from research_api import read_body
-from workspace_scope import ScopeDenied, dependencies, record_created
+from workspace_scope import ScopeDenied, dependencies, native_publication, ownership_write
 from workbench_http import PRIVATE_REVALIDATE, send_file
 
 BASE = '/api/scenes'
@@ -32,6 +32,16 @@ def preview_disconnected(connection):
         return False
     except (OSError, ValueError):
         return True
+
+
+def save_scene(handler, store, body, *, reconstructed=None):
+    scope = getattr(handler, "resource_scope", None)
+    workspace = scope.workspace if scope and not scope.legacy else None
+    with native_publication(handler, "scene") as reserve:
+        record, file = store.library.save(body, workspace=workspace, reconstructed=reconstructed, on_create=reserve)
+    if scope:
+        scope.require("scene", file["id"])
+    return record, file
 
 
 def public_scene(row, limits):
@@ -123,13 +133,13 @@ def serve_scenes(handler, path, writing=False):
                     if body["catalog_revision"] != get_catalog()["revision"]:
                         raise ConfigChanged("The example catalog changed. Review the available choices.")
                     value = compose_example(body["example"])
-                    revision = versions.save("simulation", body["name"], value, body["expected"])
-                    return handler.json_reply(201, {"revision": revision})
-                if set(body) != {"name", "expected", "inputs", "goal"} or not isinstance(body["inputs"], dict):
+                elif set(body) != {"name", "expected", "inputs", "goal"} or not isinstance(body["inputs"], dict):
                     raise ValueError("Supply a template name, previous revision, run inputs and optional position goal.")
-                dependencies(handler, BASE + "/runs", body["inputs"])
-                value = compose(handler.server.launch_root, body["inputs"], body["goal"], workspace=versions.workspace)
-                revision = versions.save("simulation", body["name"], value, body["expected"])
+                else:
+                    dependencies(handler, BASE + "/runs", body["inputs"])
+                    value = compose(handler.server.launch_root, body["inputs"], body["goal"], workspace=versions.workspace)
+                with ownership_write(handler):
+                    revision = versions.save("simulation", body["name"], value, body["expected"])
                 return handler.json_reply(201, {"revision": revision})
             if body.keys() - {"template_revision", "request_id"}:
                 raise ValueError("A saved template already binds the complete scene run.")
@@ -151,11 +161,7 @@ def serve_scenes(handler, path, writing=False):
             return serve_scene_runs(handler, path, writing=writing, body=body)
         if writing:
             if path == BASE:
-                ctx = getattr(handler, "resource_scope", None)
-                record, file = store.library.save(body, workspace=ctx.workspace if ctx and not ctx.legacy else None,
-                                                  on_create=lambda key: record_created(handler, "scene", key))
-                if ctx:
-                    ctx.require("scene",file["id"])
+                record, file = save_scene(handler, store, body)
                 return handler.json_reply(201, dict(public_scene(record, store.limits), file=file))
             match = re.fullmatch(rf'{BASE}/files/({SCENE})', path)
             if match:
@@ -251,6 +257,8 @@ def serve_scenes(handler, path, writing=False):
         return handler.json_reply(428, {'error': str(exc)})
     except FileNotFoundError as exc:
         return handler.json_reply(404, {'error': str(exc)})
+    except PermissionError:
+        return handler.json_reply(403, {'error': 'Active workspace editor access is required.'})
     except (ValueError, TypeError, KeyError) as exc:
         return handler.json_reply(400, {'error': str(exc)})
     except (HTTPError, URLError, TimeoutError, TimeoutExpired, OSError, RuntimeError) as exc:

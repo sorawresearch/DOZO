@@ -4,6 +4,7 @@ import re
 from urllib.parse import parse_qs, urlsplit
 
 from dozo.model_arena import leaderboards as arena, imports as arena_imports, matrix as arena_matrix
+from workspace_scope import ownership_write
 
 PREFIX = "/api/arena/imports/"
 IMPORT_ACTIONS = {PREFIX + action for action in ("preview", "save", "refresh", "remove")}
@@ -19,17 +20,24 @@ def identity(handler):
     return "fixture", "fixture"
 
 
-def personalize(handler, data):
+# The Sources view reads only what it shows: no imported board, matrix preference or workspace evaluation.
+SOURCES_PART = ("sources", "pending", "pull", "log", "history", "can_review", "operator", "revision", "protocols",
+                "families", "models", "published", "full_list", "tracked_models", "lab_snapshot_ready")
+
+
+def personalize(handler, data, part=""):
+    if part not in ("", "sources"):
+        raise ValueError("Read part=sources or the whole arena.")
     root = handler.server.launch_root
     user, workspace = identity(handler)
-    imports = arena_imports.boards(root, workspace)
-    config = arena_imports.settings()
-    columns = arena_matrix.allowed_columns(data["protocols"], imports, data["lab_suites"])
-    full = arena_matrix.full_list(root, user, workspace)
+    imports = [] if part else arena_imports.boards(root, workspace)
     local, matched = arena_matrix.workspace_models(root, workspace, data["models"])
     models = [*data["models"], *local]
     tracked = arena_matrix.tracked_ids(models, data["checkpoints"], matched)
     query = parse_qs(urlsplit(handler.path).query)
+    # A shared rank pins the population for this read without changing anyone's saved preference.
+    population = query.get("list", [""])[0]
+    full = population == "full" if population in ("full", "tracked") else arena_matrix.full_list(root, user, workspace)
     focus = query.get("models", [""])[0].split(",")[:4]
     detail_id = query.get("details", [""])[0]
     shown = {m["id"] for m in models} if full else tracked | set(focus)
@@ -45,11 +53,15 @@ def personalize(handler, data):
                for board in imports]
     models = [m for m in models if m["id"] in shown]
     families = {m["family"] for m in models}
-    return dict(data, models=models, families=[f for f in [*data["families"], arena_matrix.WORKSPACE_FAMILY] if f["id"] in families],
+    whole = dict(data, models=models, families=[f for f in [*data["families"], arena_matrix.WORKSPACE_FAMILY] if f["id"] in families],
                 published=[p for p in data["published"] if p["model"] in shown],
                 breakdowns={k: v for k, v in data["breakdowns"].items() if detail_id == "published" and k.partition(":")[2] in shown},
-                full_list=full, tracked_models=sorted(tracked), imports=imports,
-                import_config={key: config[key] for key in ("example", "upload_bytes", "upload_pdf_bytes")},
+                full_list=full, tracked_models=sorted(tracked), imports=imports)
+    if part:
+        return {key: whole[key] for key in SOURCES_PART if key in whole}
+    config = arena_imports.settings()
+    columns = arena_matrix.allowed_columns(data["protocols"], imports, data["lab_suites"])
+    return dict(whole, import_config={key: config[key] for key in ("example", "upload_bytes", "upload_pdf_bytes")},
                 matrix=arena_matrix.preferences(root, user, workspace, columns))
 
 
@@ -90,10 +102,12 @@ def manage(handler, path):
         elif path == PREFIX + "remove":
             data = arena_imports.remove(root, workspace, body)
         elif path in (PREFIX + "save", PREFIX + "refresh"):
-            action = arena_imports.save if path.endswith("/save") else arena_imports.refresh
             published = arena.catalog_for_workspace(root)["models"]
             local, _ = arena_matrix.workspace_models(root, workspace, published)
-            data = action(root, workspace, body, user, [*published, *local])
+            if path == PREFIX + "save":
+                data = arena_imports.save(root, workspace, body, user, [*published, *local], ownership=ownership_write(handler))
+            else:
+                data = arena_imports.refresh(root, workspace, body, user, [*published, *local])
         else:
             return handler.json_reply(404, {"error": "Unknown leaderboard action."})
         return handler.json_reply(200, data)
@@ -103,6 +117,8 @@ def manage(handler, path):
         return handler.json_reply(409, {"error": str(exc)})
     except (ValueError, TypeError) as exc:
         return handler.json_reply(400, {"error": str(exc) or "Invalid leaderboard request."})
+    except PermissionError:
+        return handler.json_reply(403, {"error": "Active workspace editor access is required."})
     except OSError:
         return handler.json_reply(502, {"error": "The leaderboard source or storage is unavailable."})
 

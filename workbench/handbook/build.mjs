@@ -68,13 +68,40 @@ function adaptLinks(filename, lang, page, publicEdition) {
     };
   };
 }
+// Fumadocs indexes Markdown slices. Store plain text, keeping the whole paragraph searchable.
+const parser = unified().use(remarkParse).use(remarkGfm);
+function plainText(markdown) {
+  const parts = [];
+  visit(parser.parse(markdown), node => {
+    if (node.type === 'text' || node.type === 'inlineCode' || node.type === 'code') parts.push(node.value);
+    if (node.type === 'tableCell' || node.type === 'paragraph' || node.type === 'break') parts.push(' ');
+  });
+  return parts.join('').replace(/\s+/g, ' ').trim();
+}
+
+// The paired chapters follow the same outline. Two extra English sections share
+// the Chinese section on running and reusing a study.
+function pairSections(slug, english, chinese) {
+  let index = 0;
+  for (const section of english) {
+    const merged = slug === 'world-learning' && ['apply-a-saved-skill', 'study-settings'].includes(section.id);
+    const counterpart = chinese[merged ? index - 1 : index++];
+    if (!counterpart) throw new Error('Missing Chinese guide section for ' + slug + '#' + section.id);
+    section.translation = counterpart.id;
+    counterpart.translation ??= section.id;
+  }
+  if (index !== chinese.length) throw new Error('Unpaired Chinese guide sections in ' + slug);
+}
+
 async function compile() {
+  const editions = [];
   for (const lang of languages) {
     const folder = path.join(output, lang);
     if (!standalone) await mkdir(folder, {recursive:true});
     const save = (file, value) => standalone ? Promise.resolve() : writeFile(path.join(folder, file + '.json'), JSON.stringify(value));
     const files = [];
     const publicPages = [];
+    const readerPages = [];
     for (const page of catalog) {
       const title = lang === 'en' ? page.title : translation.titles[page.slug];
       const filename = fileFor(page, lang);
@@ -87,6 +114,7 @@ async function compile() {
       const source = markdown.replace(/^# [^\n]*\n/, '');
       async function render(markdown, publicEdition = false) {
         const structuredData = structure(markdown, [remarkGfm]);
+        for (const record of [...structuredData.headings, ...structuredData.contents]) record.content = plainText(record.content);
         const toc = [];
         const processor = unified().use(remarkParse).use(remarkGfm).use(adaptLinks(filename, lang, page, publicEdition))
           .use(() => tree => {
@@ -95,7 +123,7 @@ async function compile() {
               const item = structuredData.headings[heading++];
               if (!item) throw new Error('Missing heading in ' + filename);
               node.data = {...node.data, hProperties:{id:item.id}};
-              if (node.depth <= 3) toc.push(item);
+              if (node.depth <= 3) toc.push({...item});
             });
             visit(tree, 'code', (node, index, parent) => {
               if (node.lang !== 'mermaid') return;
@@ -116,7 +144,7 @@ async function compile() {
       }
       publicPages.push({slug:page.slug,title,...published});
       const reader = previewRoot ? await render(publicSource) : {toc, html, structuredData};
-      await save(page.slug, {title, slug:page.slug, routes:page.routes, toc:reader.toc, html:reader.html});
+      readerPages.push({title, slug:page.slug, routes:page.routes, toc:reader.toc, html:reader.html});
       files.push({type:'page', path:page.group + '/' + page.slug + '.md', data:{title, structuredData:reader.structuredData, slug:page.slug}});
     }
     for (const [group, titles] of Object.entries(groups)) files.push({type:'meta',path:group + '/meta.json',data:{title:lang === "en" ? titles : translation.groups[group],pages:catalog.filter(p=>p.group===group).map(p=>p.slug)}});
@@ -131,13 +159,21 @@ async function compile() {
     const pageGroups=tree(source.getPageTree().children);
     await save('index',{groups:pageGroups});
     const english = {guide:'User guide', topics:'Topics', onPage:'On this page', search:'Search the guide', none:'No results', error:'Search unavailable. Try again.', loading:'Searching…'};
-    await publish({outDir:publicDir,groups:pageGroups,pages:publicPages,lang,
+    editions.push({save, readerPages, outDir:publicDir,groups:pageGroups,pages:publicPages,lang,
       labels:{...(lang === 'en' ? english : translation.reader),language:translation.language}});
     const search = createSearchAPI('advanced',{indexes:pages.map(p=>({id:p.data.slug,title:p.data.title,url:'/manual/' + p.data.slug,structuredData:p.data.structuredData}))});
     await save('search', await (await search.staticGET()).json());
     console.log('Built ' + pages.length + ' operator guides (' + lang + ').');
   }
 
+  for (const key of ['pages', 'readerPages']) {
+    const [english, chinese] = editions.map(edition => edition[key]);
+    english.forEach((page, i) => pairSections(page.slug, page.toc, chinese[i].toc));
+  }
+  for (const {save, readerPages, ...edition} of editions) {
+    for (const page of readerPages) await save(page.slug, page);
+    await publish(edition);
+  }
   await finishPublicSite(publicDir, here);
 }
 

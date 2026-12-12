@@ -91,6 +91,8 @@ export type Pull = {
   by: string;
   state: "running" | "stopping" | "stopped" | "done";
   sources: Record<string, { state: SourceState; note?: string | null; took?: number; version?: string }>;
+  /** Present when the pull read only these sources; the others keep their last readings. */
+  only?: string[];
 };
 export type Suite = { id: string; label: string; metric_unit?: string; episodes?: number | null };
 export type Protocol = { label: string; reference: string; primary_summary_suite?: string; suites: Suite[] };
@@ -121,10 +123,15 @@ export type Arena = {
 };
 
 export const arenaPath = "/api/arena";
+/** What the Sources view reads with part=sources: no imported board, matrix preference or workspace evaluation. */
+export type ArenaSources = Pick<Arena, "sources" | "pending" | "pull" | "log" | "history" | "can_review" | "operator" | "revision"
+  | "protocols" | "families" | "models" | "published" | "full_list" | "tracked_models" | "lab_snapshot_ready">;
 
 /** Poll faster while a pull is running so its progress moves. */
-export function useArena(revision = 0, pulling = false, focus = "", details = "") {
+export function useArena(revision = 0, pulling = false, focus = "", details = "", population: string | null = null, part = "") {
   const query = new URLSearchParams();
+  if (part) query.set("part", part);
+  if (population === "full" || population === "tracked") query.set("list", population);
   if (focus) query.set("models", focus);
   if (details) query.set("details", details);
   return usePoll<Arena>(arenaPath + (query.size ? "?" + query : ""), pulling ? site.ui.run_poll_ms : site.ui.insights_poll_ms, revision);

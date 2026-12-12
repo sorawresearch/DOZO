@@ -1,5 +1,6 @@
 """Validated, immutable snapshots of the research settings shared by HTTP, workers and readers."""
 
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, fields
 from functools import lru_cache
 from hashlib import sha256
@@ -11,8 +12,8 @@ import re
 from tempfile import NamedTemporaryFile
 from pathlib import Path
 
-
 from dozo.core.paths import CONFIG_DIR
+from dozo.core.records import write_json
 
 CONFIG_PATH = CONFIG_DIR / "research/workbench.json"
 
@@ -261,14 +262,21 @@ def research_config():
         raise ConfigError(f"Cannot load {CONFIG_PATH}: {exc}") from exc
 
 
-def save_research_defaults(expected, changes):
-    """Compare and replace under one lock shared by all HTTP processes on the research host."""
+@contextmanager
+def checked_defaults(expected, *, writing=False):
+    """Pin the verified site revision while updating site or workspace defaults."""
     guard = CONFIG_PATH.with_name(".workbench.settings.lock")
     with guard.open("a") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX if writing else fcntl.LOCK_SH)
         base, current, overlay = _active_defaults()
         if current.revision != expected:
             raise ConfigChanged("Another operator changed these settings. Reload the current values before saving.")
+        yield base, current, overlay
+
+
+def save_research_defaults(expected, changes):
+    """Compare and replace under one lock shared by all HTTP processes on the research host."""
+    with checked_defaults(expected, writing=True) as (base, current, overlay):
         original = current.public()
         del original["revision"]
         candidate = _merge_defaults(original, changes)
@@ -280,22 +288,7 @@ def save_research_defaults(expected, changes):
             diff = {key: candidate[group][key] for key in keys if candidate[group][key] != base[group][key]}
             if diff:
                 overrides[group] = diff
-        with NamedTemporaryFile(dir=overlay.parent, delete=False) as stream:
-            temp = Path(stream.name)
-        try:
-            with temp.open("wb") as stream:
-                stream.write(json.dumps(overrides, sort_keys=True, indent=2).encode() + b"\n")
-                stream.flush()
-                os.fchmod(stream.fileno(), 0o644)
-                os.fsync(stream.fileno())
-            os.replace(temp, overlay)
-            fd = os.open(overlay.parent, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-        finally:
-            temp.unlink(missing_ok=True)
+        write_json(overlay, overrides, mode=0o644, sort_keys=True)
         # Freeze the revision from the exact representation that readers will load
         # (e.g. a restored integer-valued default originally written as 1.0).
         return _decode(_canonical(_merge_defaults(base, overrides)))

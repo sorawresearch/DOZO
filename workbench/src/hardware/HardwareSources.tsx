@@ -1,22 +1,27 @@
 // Sources: lab uploads and linked Hugging Face or GitHub libraries, pinned to a commit and browsable by folder.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { readJson } from "../access/api";
 import { Banner, Icon, useToast } from "../ui";
 import { Select } from "../ui/Select";
-import { bytes, post, sourceUrl, treePath, type Library, type Manifest, type Source, type TreeEntry } from "./libraryApi";
+import { bytes, post, sourceUrl, treePath, type SourcesPart, type Manifest, type Source, type TreeEntry } from "./libraryApi";
 
-export type Imported = { package: Manifest; source: { id: string; path: string } };
+export type Imported = {
+  package: Manifest; source: { id: string; path: string };
+  prefill?: Partial<{ name: string; manufacturer: string; category: string; kind: string; license: string }>;
+};
 
-export function HardwareSources({ library, onAdd }: {
-  library: Library; onAdd: (imported?: Imported) => void;
+export function HardwareSources({ library, onAdd, pending }: {
+  library: SourcesPart | null; onAdd: (imported?: Imported) => void; pending: ReactNode;
 }) {
   const toast = useToast();
-  const [selected, select] = useState<string | null>(library.sources[0]?.id ?? null);
+  // The first linked source is open until the operator picks another, also when the library answers after this mounts.
+  const [picked, select] = useState<string | null | undefined>(undefined);
+  const selected = picked === undefined ? library?.sources[0]?.id ?? null : picked;
   const [form, setForm] = useState({ kind: "github", repository: "", revision: "", label: "" });
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const uploads = library.entries.filter(e => !e.source).length;
-  const linked = new Set(library.sources.map(s => s.kind + ":" + (s.group === "datasets" ? "datasets/" : "") + s.repository.toLowerCase()));
+  const uploads = library?.uploads;
+  const linked = new Set(library?.sources.map(s => s.kind + ":" + (s.group === "datasets" ? "datasets/" : "") + s.repository.toLowerCase()));
 
   async function link(body: Record<string, string>) {
     setBusy("link"); setError("");
@@ -37,17 +42,18 @@ export function HardwareSources({ library, onAdd }: {
     finally { setBusy(""); }
   }
 
-  const current = library.sources.find(s => s.id === selected);
+  const current = library?.sources.find(s => s.id === selected);
   return (
     <div className="hw-sources">
       <div className="hw-source-list">
         {error && <Banner tone="danger">{error}</Banner>}
         <section className="card card-pad hw-source">
           <div><strong>Lab uploads</strong><span className="label">Model folders uploaded as .zip archives. Stored on the Simulation Computer by content digest.</span></div>
-          <span className="mono label">{uploads} {uploads === 1 ? "model" : "models"}</span>
-          {library.can_edit && <button type="button" className="btn sm" onClick={() => onAdd()}><Icon name="upload" size={14} />Upload</button>}
+          {library && <span className="mono label">{uploads} {uploads === 1 ? "model" : "models"}</span>}
+          {library?.can_edit && <button type="button" className="btn sm" onClick={() => onAdd()}><Icon name="upload" size={14} />Upload</button>}
         </section>
-        {library.sources.map(s => (
+        {!library && pending}
+        {library?.sources.map(s => (
           <section key={s.id} className={"card card-pad hw-source" + (s.id === selected ? " is-selected" : "")}>
             <button type="button" className="hw-source-pick" onClick={() => select(s.id)} aria-pressed={s.id === selected}>
               <strong>{s.label}</strong>
@@ -59,7 +65,7 @@ export function HardwareSources({ library, onAdd }: {
               <Icon name="trash" size={14} /></button>}
           </section>
         ))}
-        {library.can_edit && (
+        {library?.can_edit && (
           <section className="card card-pad hw-link">
             <h2 className="label">Link a library</h2>
             <div className="hw-suggested">
@@ -88,7 +94,7 @@ export function HardwareSources({ library, onAdd }: {
           </section>
         )}
       </div>
-      {current ? <SourceBrowser key={current.id} source={current} canEdit={library.can_edit} onImported={onAdd} />
+      {current ? <SourceBrowser key={current.id} source={current} canEdit={library!.can_edit} onImported={onAdd} />
         : <section className="card card-pad hw-browser"><p className="label">Choose a linked library to browse its folders.</p></section>}
     </div>
   );

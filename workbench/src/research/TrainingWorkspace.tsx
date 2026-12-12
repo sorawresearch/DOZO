@@ -1,9 +1,10 @@
 // Training reader, run registry and foundation recipe catalog. Source: design/prototype/Training.dc.html,
 // Metrics.dc.html, Job.dc.html and Launch.dc.html.
+import { routeHref } from "../routes";
 import { LoadingState } from "../ui/LoadingState";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { usePoll } from "../data";
-import { Banner, EmptyState, Icon, Skeleton } from "../ui";
+import { Banner, EmptyState, Skeleton } from "../ui";
 import { jobsPath, recordHref, versionsPath, type Dataset, type Job, type Recipe } from "./api";
 import { ResearchSettings, useResearchSettings } from "./ResearchSettings";
 import { isVla, vlaPath, type MetricDefinition, type VlaIndex } from "./vlaApi";
@@ -64,7 +65,8 @@ function TrainingReader() {
   const metrics = vla.data?.metrics || noMetrics;
   const first = useMetricRun(reading ? primary : undefined, recipes, metrics, settings.ui.detail_poll_ms);
   const second = useMetricRun(reading ? comparison : undefined, recipes, metrics, settings.ui.detail_poll_ms);
-  const series = first.series ? [first.series, ...(second.series ? [second.series] : [])] : [];
+  const series = useMemo(() => first.series ? [first.series, ...(second.series ? [second.series] : [])] : [],
+    [first.series, second.series]);
   const benchmark = useBenchmarkReports(
     gpuRuns,
     [primary?.id || "", comparison?.id || ""],
@@ -95,8 +97,6 @@ function TrainingReader() {
     });
   const choosePrimary = (job: string) => navigate({ ...route, job, compare: "", chart: "", group: route.group });
   const chooseCompare = (id: string) => navigate({ ...route, job: primary?.id || route.job, compare: id || "none" });
-  const launch = () =>
-    navigate({ ...route, view: "runs", launch: "new", job: "", version: "", compare: "", group: "", chart: "" });
 
   function tabRoute(view: TrainingView): TrainingRoute {
     const job =
@@ -114,13 +114,6 @@ function TrainingReader() {
       {tools}
     </TrainingHeader>
   );
-  const fineTuneButton = (
-    <button type="button" className="btn primary lg" onClick={launch}>
-      <Icon name="plus" size={16} stroke={2} />
-      Fine-tune OpenVLA
-    </button>
-  );
-
   const chooseFoundation = (stage: "pretrain" | "finetune", model: string) =>
     navigate({ ...tabRoute("foundation"), stage, model, job: "", compare: "" });
 
@@ -137,10 +130,10 @@ function TrainingReader() {
     return (
       <div className="page training">
         <TrainingOperations
-          key={route.version}
+          key={route.launch + ":" + route.version}
           job={route.job}
           version={route.version}
-          launching={route.launch === "new"}
+          launch={route.launch}
           header={header}
           onSelect={openRun}
           onFoundation={chooseFoundation}
@@ -196,6 +189,15 @@ function TrainingReader() {
     </div>
   );
   const errors = [vla.error, cpu.error, first.error, second.error, benchmark.error].filter(Boolean);
+  // Overview always ends in the curves of the primary run: their section title is on screen while they load.
+  const curves = (body: ReactNode) => route.view !== "overview" ? body : (
+    <section aria-label="Training curves" className="to-section">
+      <div className="to-section-head">
+        <h2>Training curves</h2>
+      </div>
+      {body}
+    </section>
+  );
   const reportsFor = (id?: string) =>
     benchmark.reports
       .filter((b) => b.run.parent_id === id)
@@ -207,10 +209,15 @@ function TrainingReader() {
         route.view === "overview" ? (
           <>
             {counters}
-            {fineTuneButton}
+            <button type="button" className="btn primary lg" onClick={() => openRun("")}>Manage training runs</button>
           </>
         ) : route.view === "metrics" ? (
-          pickers
+          <>
+            {primary && !isVla(primary) && (
+              <button type="button" className="btn tr-manage" onClick={() => openRun(primary.id)}>Manage runs</button>
+            )}
+            {pickers}
+          </>
         ) : undefined,
       )}
       {route.view === "about" ? (
@@ -220,11 +227,37 @@ function TrainingReader() {
           {benchmark.refreshing && <span className="label" role="status">Showing the last measured reports while newer results load.</span>}
           {errors.length > 0 && <Banner tone="danger">{errors.join(" · ")}</Banner>}
           {!ready ? (
-            <div className="card tr-loading" aria-busy="true">
-              <LoadingState label="Loading training records…" />
-              <Skeleton width={240} height={16} />
-              <Skeleton height={96} />
-            </div>
+            route.view === "metrics" ? (
+              <section className="tm-browser" aria-label="Metrics explorer">
+                <div className="tm-layout">
+                  <nav className="card tm-tree" aria-label="Metric groups">
+                    <LoadingState label="Loading training runs…" />
+                  </nav>
+                  <div className="card tr-loading" aria-busy="true">
+                    <Skeleton height={140} />
+                  </div>
+                </div>
+              </section>
+            ) : (
+              <>
+                <div className="tr-runs" aria-label="Compared training runs" role="group">
+                  <section className="card tr-run" aria-label="Primary run">
+                    <div className="tr-run-head">
+                      <span className="cap tr-role">Primary</span>
+                      <i className="tr-run-dot" style={{ background: "var(--series-1)" }} aria-hidden="true" />
+                    </div>
+                    <LoadingState label="Loading training runs…" />
+                  </section>
+                </div>
+                {curves(
+                  <div className="card tr-loading" aria-busy="true">
+                    <LoadingState label="Loading training records…" />
+                    <Skeleton width={240} height={16} />
+                    <Skeleton height={96} />
+                  </div>,
+                )}
+              </>
+            )
           ) : (
             <>
               {route.view === "overview" && (
@@ -252,17 +285,12 @@ function TrainingReader() {
                   <EmptyState
                     icon="curve"
                     title="No training runs recorded"
-                    action={
-                      vla.data?.operator ? (
-                        fineTuneButton
-                      ) : (
-                        <button type="button" className="btn" onClick={() => openRun("")}>
-                          Open Manage runs
-                        </button>
-                      )
-                    }
+                    action={<div className="empty-actions">
+                      <a className="btn" href={routeHref("data")}>Open Datasets for numerical training</a>
+                      <button type="button" className="btn" onClick={() => openRun("")}>Open Manage runs</button>
+                    </div>}
                   >
-                    Start a fine-tuning run to see its curves and benchmark scores here.
+                    For state prediction, train on a dataset version built from recordings. For a policy, fine-tune a model and benchmark its checkpoint.
                   </EmptyState>
                 </div>
               ) : (
@@ -302,7 +330,17 @@ function TrainingReader() {
                       )}
                     </div>
                   )}
-                  {primary && !first.series && !first.error ? (
+                  {route.view === "metrics" && primary && !isVla(primary) && !comparison && !cpu.error && (
+                    <Banner>
+                      {compatible.length ? (
+                        <>Choose a second run in Compare to overlay its curves.</>
+                      ) : (
+                        <>To compare curves, train another run with the same recipe and dataset version.
+                          The Compare selector appears when a matching run is available.</>
+                      )}
+                    </Banner>
+                  )}
+                  {primary && !first.series && !first.error ? curves(
                     <div className="card tr-loading" aria-busy="true">
                       <span className="label" role="status">
                         Loading recorded measurements

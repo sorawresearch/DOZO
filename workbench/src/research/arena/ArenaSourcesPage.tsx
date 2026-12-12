@@ -1,10 +1,9 @@
 // Where every published number comes from: pull the sources again, confirm or review values, and the change log.
 // Source: design/prototype/ArenaSources.dc.html.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Banner, Icon, useToast } from "../../ui";
-import type { ArenaProps } from "./ArenaPage";
 import ArenaNav from "./ArenaNav";
-import { arenaWrite, type Arena, type SampleCounts, type Pull, type Source, type SourceState } from "./arenaApi";
+import { arenaWrite, type Arena, type ArenaSources, type SampleCounts, type Pull, type Source, type SourceState } from "./arenaApi";
 import { arenaHref, arenaParams, setArenaParams, sourceScore, suiteUnit } from "./arenaModel";
 import { FamilyMark, SourceId, StateChip } from "./parts";
 import { when } from "./ArenaModelPage";
@@ -16,6 +15,7 @@ const STATE_COLOR: Record<SourceState, string> = {
   current: "var(--success)", changed: "var(--warn)", unreachable: "var(--danger)", reading: "var(--accent)", waiting: "var(--disabled)", unconfirmed: "var(--warn)",
 };
 const LEGEND: SourceState[] = ["current", "changed", "unreachable", "reading", "waiting"];
+const PROBLEM: (SourceState | undefined)[] = ["changed", "unreachable"];
 const KIND: Record<Source["kind"], string> = { arxiv: "arXiv paper", github: "GitHub file", huggingface: "Hugging Face model card", page: "Web page", robodojo: "RoboDojo leaderboard" };
 const reporter = (r: Source["reporter"]) => (r === "third" ? "Third-party" : "Self-reported");
 const host = (url: string) => {
@@ -33,17 +33,26 @@ function countsText(counts: SampleCounts | undefined) {
   return (counts.successes == null ? "" : counts.successes + " successes / ") + (counts.episodes ?? "unknown") + " episodes";
 }
 
-export default function ArenaSourcesPage({ arena, refresh }: ArenaProps) {
+export default function ArenaSourcesPage({ arena, refresh }: { arena: ArenaSources; refresh: () => void }) {
   const toast = useToast();
   const initial = arenaParams().get("tab") as Tab;
   const [tab, setTabState] = useState<Tab>(TABS.includes(initial) ? initial : "pull");
+  const target = tab === "all" ? arenaParams().get("source") : null;
+  const targetRow = useRef<HTMLTableRowElement>(null);
+  useEffect(() => {
+    const row = targetRow.current;
+    if (!row) return;
+    row.querySelector("a")?.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [target]);
+  const savedSources = new Set(arena.published.map(p => p.source));
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [kept, setKept] = useState<Set<string>>(new Set());
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const setTab = (t: Tab) => {
     setTabState(t);
-    setArenaParams({ tab: t === "pull" ? null : t });
+    setArenaParams({ tab: t === "pull" ? null : t, source: null });
   };
 
   const pull = arena.pull;
@@ -65,8 +74,8 @@ export default function ArenaSourcesPage({ arena, refresh }: ArenaProps) {
       setBusy(null);
     }
   }
-  const startPull = () => act("pull", async () => {
-    await arenaWrite("/api/arena/pull");
+  const startPull = (sources?: string[]) => act("pull", async () => {
+    await arenaWrite("/api/arena/pull", sources ? { sources } : {});
     refresh();
   });
   const stopPull = () => act("stop", async () => {
@@ -81,8 +90,11 @@ export default function ArenaSourcesPage({ arena, refresh }: ArenaProps) {
     toast({ tone: "success", title: done });
   });
 
-  const done = pull ? Object.values(pull.sources).filter((s) => s.state !== "waiting" && s.state !== "reading").length : 0;
-  const total = arena.sources.length;
+  const reading = pull?.only ?? arena.sources.map((s) => s.id);
+  const done = pull ? reading.filter((id) => pull.sources[id] && pull.sources[id].state !== "waiting" && pull.sources[id].state !== "reading").length : 0;
+  const total = reading.length;
+  // Sources whose last reading needs attention can be pulled again without reading every source.
+  const problems = pull && !running ? arena.sources.filter((s) => PROBLEM.includes(pull.sources[s.id]?.state)).map((s) => s.id) : [];
   const pullButton = running ? (
     <span className="arsrc-pulling" role="status">
       <Icon name="running" size={16} />
@@ -92,10 +104,18 @@ export default function ArenaSourcesPage({ arena, refresh }: ArenaProps) {
       <i style={{ width: (done / Math.max(1, total)) * 100 + "%" }} />
     </span>
   ) : (
-    <button type="button" className="btn primary" onClick={startPull} disabled={!arena.operator || busy === "pull"}
-      title={arena.operator ? "Read every source again and list what changed" : "Pulling sources requires edit access to this workspace"}>
-      <Icon name="retry" size={16} />Pull all now
-    </button>
+    <>
+      {problems.length > 0 && (
+        <button type="button" className="btn" onClick={() => startPull(problems)} disabled={!arena.operator || busy === "pull"}
+          title={arena.operator ? "Read only the changed and unreachable sources again" : "Pulling sources requires edit access to this workspace"}>
+          <Icon name="retry" size={16} />Pull {problems.length} with problems
+        </button>
+      )}
+      <button type="button" className="btn primary" onClick={() => startPull()} disabled={!arena.operator || busy === "pull"}
+        title={arena.operator ? "Read every source again and list what changed" : "Pulling sources requires edit access to this workspace"}>
+        <Icon name="retry" size={16} />Pull all now
+      </button>
+    </>
   );
 
   return (
@@ -118,13 +138,13 @@ export default function ArenaSourcesPage({ arena, refresh }: ArenaProps) {
             {t === "pull" && running && <span className="ar-chip st-reading arsrc-count">{done} of {total}</span>}
             {t === "review" && changeCount > 0 && <span className="ar-chip st-changed arsrc-count">{changeCount} change{changeCount === 1 ? "" : "s"}</span>}
             {t === "review" && missingEvidence > 0 && <span className="ar-chip st-unconfirmed arsrc-count">{missingEvidence} missing evidence</span>}
-            {t === "all" && <span className="mono label">{total}</span>}
+            {t === "all" && <span className="mono label">{arena.sources.length}</span>}
           </button>
         ))}
       </div>
 
       <div id={"arsrc-" + tab} role="tabpanel" className="arsrc-panel">
-        {tab === "pull" && <PullTab arena={arena} pull={pull} />}
+        {tab === "pull" && <PullTab arena={arena} pull={pull} pullOne={running || !arena.operator || busy === "pull" ? null : (id) => startPull([id])} />}
         {tab === "review" && (
           <>
             {!arena.can_review && <Banner tone="info">Confirming published values and accepting changes requires administrator access. You can read what is waiting.</Banner>}
@@ -252,17 +272,21 @@ export default function ArenaSourcesPage({ arena, refresh }: ArenaProps) {
         {tab === "all" && (
           <div className="card arp-table-card">
             <div className="table-scroll">
-              <table className="data-table arsrc-table">
-                <thead><tr><th>Source</th><th>Kind</th><th>Reports</th><th>Version</th><th>Last checked</th><th>State</th><th className="num">Scores without lab attestation</th></tr></thead>
+              <table className="data-table arsrc-table arsrc-list">
+                <thead><tr><th>Source</th><th>State</th><th>Kind</th><th>Reports</th><th>Version</th><th>Last successful check</th><th className="num">Scores without lab attestation</th></tr></thead>
                 <tbody>
                   {arena.sources.map((s) => (
-                    <tr key={s.id}>
+                    <tr key={s.id} ref={s.id === target ? targetRow : null} aria-current={s.id === target || undefined}>
                       <td><SourceCell s={s} /></td>
+                      <td>
+                        <StateChip state={s.state === "unconfirmed" && !s.checked_at ? "waiting" : s.state} />
+                        {PROBLEM.includes(s.state) && s.note && <span className="label arsrc-note">{s.note}</span>}
+                        {savedSources.has(s.id) && <span className="label arsrc-note">Saved scores available</span>}
+                      </td>
                       <td>{KIND[s.kind]}<small className="label"> · {s.extracts_scores ? "Score extraction" : "Metadata"}</small></td>
                       <td><span className={"ar-chip" + (s.reporter === "third" ? " st-reading" : "")}>{reporter(s.reporter)}</span></td>
-                      <td className="mono label">{s.version ?? "Not read yet"}</td>
+                      <td className="mono label">{s.version ?? "No live version"}</td>
                       <td className="label">{when(s.checked_at)}</td>
-                      <td><StateChip state={s.state === "unconfirmed" && !s.checked_at ? "waiting" : s.state} /></td>
                       <td className="num mono">{s.unconfirmed || "—"}</td>
                     </tr>
                   ))}
@@ -288,7 +312,7 @@ function SourceCell({ s }: { s: Source }) {
   );
 }
 
-function PullTab({ arena, pull }: { arena: Arena; pull: Pull | null }) {
+function PullTab({ arena, pull, pullOne }: { arena: ArenaSources; pull: Pull | null; pullOne: ((id: string) => void) | null }) {
   const stateOf = (s: Source): SourceState => pull?.sources[s.id]?.state ?? "waiting";
   const counts = new Map<SourceState, number>();
   arena.sources.forEach((s) => counts.set(stateOf(s), (counts.get(stateOf(s)) ?? 0) + 1));
@@ -298,7 +322,7 @@ function PullTab({ arena, pull }: { arena: Arena; pull: Pull | null }) {
       <section className="card arp-table-card arsrc-pull">
         <div className="arp-head pad wrap">
           <h2 className="h2">
-            {!pull ? "No pull has run yet" : pull.state === "running" ? `Pulling ${arena.sources.length} sources` : pull.state === "stopping" ? "Stopping the pull" : pull.state === "stopped" ? "Last pull was stopped" : "Last pull"}
+            {!pull ? "No pull has run yet" : pull.state === "running" ? `Pulling ${(pull.only ?? arena.sources).length} source${(pull.only ?? arena.sources).length === 1 ? "" : "s"}` : pull.state === "stopping" ? "Stopping the pull" : pull.state === "stopped" ? "Last pull was stopped" : "Last pull"}
           </h2>
           {pull && <span className="mono label">{pull.finished_at ? "finished " + when(pull.finished_at) : "started " + when(pull.started_at)} by {pull.by}</span>}
           <span className="spacer" />
@@ -316,18 +340,22 @@ function PullTab({ arena, pull }: { arena: Arena; pull: Pull | null }) {
               {arena.sources.map((s) => <span key={s.id} className={stateOf(s) === "reading" ? "live" : ""} style={{ background: STATE_COLOR[stateOf(s)] }} title={`${s.id} · ${stateOf(s)}`} />)}
             </div>
             <div className="table-scroll">
-              <table className="data-table arsrc-table">
-                <thead><tr><th>Source</th><th>Reports</th><th>Version</th><th>State</th><th className="num">Took</th></tr></thead>
+              <table className="data-table arsrc-table arsrc-list">
+                <thead><tr><th>Source</th><th>State</th><th>Reports</th><th>Version</th><th className="num">Took</th><th aria-label="Pull again" /></tr></thead>
                 <tbody>
                   {arena.sources.map((s) => {
                     const r = pull.sources[s.id];
                     return (
                       <tr key={s.id} className={"st-row-" + stateOf(s)}>
                         <td><SourceCell s={s} /></td>
+                        <td><StateChip state={stateOf(s)} />{r?.note && <span className="label arsrc-note">{r.note}</span>}</td>
                         <td><span className={"ar-chip" + (s.reporter === "third" ? " st-reading" : "")}>{reporter(s.reporter)}</span></td>
                         <td className="mono label">{r?.version ?? s.version ?? "—"}</td>
-                        <td><StateChip state={stateOf(s)} />{r?.note && <span className="label arsrc-note"> {r.note}</span>}</td>
                         <td className="num mono label">{r?.took != null ? r.took + " s" : "—"}</td>
+                        <td className="arsrc-act">
+                          <button type="button" className="icon-btn sm" onClick={() => pullOne?.(s.id)} disabled={!pullOne}
+                            aria-label={`Pull ${s.title} again`} title="Pull this source again"><Icon name="retry" size={14} /></button>
+                        </td>
                       </tr>
                     );
                   })}

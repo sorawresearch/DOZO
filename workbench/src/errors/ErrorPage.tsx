@@ -4,7 +4,14 @@ import { lazy, Suspense, useState, type ReactNode } from "react";
 import type { SceneKind } from "./errorScenes";
 import "./errors.css";
 
-const ErrorScene = lazy(() => import("./ErrorScene").then(m => ({ default: m.ErrorScene })));
+// Keep the recovery controls available even if the optional scene chunk is missing too.
+const ErrorScene = lazy(() => import("./ErrorScene").then(m => ({ default: m.ErrorScene }), () => ({
+  default: ({ kind }: { kind: SceneKind }) => <Still kind={kind} />,
+})));
+
+function Still({ kind }: { kind: SceneKind }) {
+  return <div className="err-scene" data-scene={kind}><img src={`/workbench/errors/${kind}.webp`} alt="" aria-hidden="true" /></div>;
+}
 
 export type ErrorAction = { label: string; href?: string; onClick?: () => void; primary?: boolean };
 
@@ -25,7 +32,6 @@ export function ErrorPage({ kind, status, title, children, actions = [], extra, 
     const text = [status, title, ...details.map(([k, v]) => `${k}: ${v}`), `Address: ${location.href}`, `Time: ${new Date().toISOString()}`].join("\n");
     try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1600); } catch { /* Clipboard blocked; the details stay visible. */ }
   };
-  const still = <div className="err-scene" data-scene={kind}><img src={`/workbench/errors/${kind}.webp`} alt="" aria-hidden="true" /></div>;
   return (
     <section className={"err-page" + (standalone ? " standalone" : "")} data-error={kind} aria-labelledby="err-title">
       <div className="err-text">
@@ -43,7 +49,7 @@ export function ErrorPage({ kind, status, title, children, actions = [], extra, 
           <button type="button" className="text-btn" onClick={() => void copy()}>{copied ? "Copied" : "Copy details"}</button>
         </div>}
       </div>
-      <Suspense fallback={still}><ErrorScene kind={kind} /></Suspense>
+      <Suspense fallback={<Still kind={kind} />}><ErrorScene kind={kind} /></Suspense>
     </section>
   );
 }

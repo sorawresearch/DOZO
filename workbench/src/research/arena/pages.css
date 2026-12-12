@@ -76,7 +76,7 @@
 }
 .arp-title h1 {
   margin: 0;
-  font-size: 28px;
+  font-size: 24px;
   line-height: 34px;
   font-weight: 600;
 }
@@ -127,7 +127,7 @@
   gap: 6px;
 }
 .arp-stat-v > .mono:first-child {
-  font-size: 22px;
+  font-size: 20px;
   line-height: 28px;
 }
 .arp-stat-v .accent {
@@ -168,7 +168,7 @@
   padding: 14px 20px;
 }
 .arp-head .h2 {
-  font-size: 17px;
+  font-size: 16px;
   line-height: 24px;
 }
 .arp-foot {
@@ -291,7 +291,7 @@
 .arp-axis {
   display: flex;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--faint);
 }
 .arp-track {
@@ -316,7 +316,7 @@
   top: 4.5px;
   height: 2px;
   opacity: 0.6;
-  border-radius: 1px;
+  border-radius: 4px;
 }
 .arp-dot {
   position: absolute;
@@ -404,11 +404,12 @@ a.arp-src:hover {
 
 /* Compare */
 .arc-top {
+  flex-wrap: wrap;
   gap: 10px 12px;
 }
 .arc-h {
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
 }
 .arc-back {
@@ -419,7 +420,7 @@ a.arp-src:hover {
   height: 32px;
   padding: 0 2px 0 6px;
   border: 1px solid;
-  border-radius: 10px;
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -457,6 +458,13 @@ a.arp-src:hover {
 .arc-banner b {
   font-weight: 600;
 }
+.arc-source-state {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  overflow-wrap: anywhere;
+}
 .arc-cards {
   display: grid;
   gap: 12px;
@@ -489,6 +497,7 @@ a.arp-src:hover {
 .arc-name a {
   font-size: 16px;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .arc-name a:hover {
   text-decoration: underline;
@@ -507,7 +516,7 @@ a.arp-src:hover {
   line-height: 30px;
 }
 .arc-big.small {
-  font-size: 18px;
+  font-size: 16px;
 }
 .arc-big .label {
   font-size: 11px;
@@ -534,14 +543,14 @@ a.arp-src:hover {
 .arsrc-legend i {
   width: 8px;
   height: 8px;
-  border-radius: 2px;
+  border-radius: 4px;
 }
 .arsrc-legend b {
   color: var(--text);
   font-weight: 500;
 }
-.arc-plot {
-  min-width: 640px;
+.arc-plot-wrap {
+  container-type: inline-size;
 }
 .arc-plot-row {
   display: grid;
@@ -568,6 +577,20 @@ a.arp-src:hover {
 .arc-verdict {
   font-size: 12px;
   color: var(--muted);
+}
+@container (max-width: 662px) {
+  .arc-plot-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+    padding: 10px 0;
+    overflow-wrap: anywhere;
+  }
+  .arc-plot-row :is(.arp-track, .arp-axis) {
+    margin-inline: 12px;
+  }
+  .arc-plot-row.axis > :first-child {
+    display: none;
+  }
 }
 .arc-grid {
   display: grid;
@@ -599,6 +622,15 @@ a.arp-src:hover {
 }
 .arc-rowhead .label {
   font-size: 11px;
+}
+.arc-cell .ar-chip {
+  max-width: 100%;
+  height: auto;
+  min-height: 22px;
+  padding-block: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
 }
 .arc-cell {
   display: flex;
@@ -649,7 +681,7 @@ a.arp-src:hover {
   height: 36px;
   padding: 0 4px 0 12px;
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-  border-radius: 10px;
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -685,7 +717,7 @@ a.arp-src:hover {
 }
 .arsrc-bar span {
   flex: 1 1 0;
-  border-radius: 3px;
+  border-radius: 4px;
 }
 .arsrc-bar .live {
   background: linear-gradient(90deg, var(--accent-deep), var(--accent), var(--accent-deep)) 0 0 / 200% 100% !important;
@@ -707,6 +739,43 @@ a.arp-src:hover {
 .arsrc-table td {
   height: 48px;
 }
+.arsrc-list {
+  table-layout: fixed;
+  min-width: 880px;
+}
+.arsrc-list :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 7px 10px;
+}
+.arsrc-list :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
+  width: min(40vw, 26%);
+}
+.arsrc-list tr[aria-current="true"] td {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+}
+.arsrc-list tr[aria-current="true"] td:first-child {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.arsrc-list th:nth-child(2),
+.arsrc-list th:nth-child(4) {
+  width: 128px;
+}
+.arsrc-list th:nth-last-child(-n+2) {
+  width: 100px;
+}
+.arsrc-pull .arsrc-list {
+  min-width: 780px;
+}
+.arsrc-pull .arsrc-list th:nth-child(2) { width: 26%; }
+.arsrc-pull .arsrc-list th:nth-child(3) { width: 128px; }
+.arsrc-pull .arsrc-list th:nth-child(4) { width: auto; }
+.arsrc-pull .arsrc-list th:nth-child(5) { width: 72px; }
+.arsrc-pull .arsrc-list th:last-child { width: 48px; }
 .arsrc-source {
   display: flex;
   align-items: center;
@@ -722,10 +791,10 @@ a.arp-src:hover {
 .arsrc-title > * {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .arsrc-title .label {
   font-size: 11px;
+  white-space: nowrap;
 }
 .arsrc-title a:hover {
   text-decoration: underline;
@@ -737,7 +806,8 @@ a.arp-src:hover {
   background: color-mix(in srgb, var(--danger) 4%, transparent);
 }
 .arsrc-note {
-  white-space: nowrap;
+  display: block;
+  margin-top: 2px;
 }
 .arsrc-review {
   overflow: hidden;
@@ -799,7 +869,7 @@ a.arp-src:hover {
   text-align: center;
 }
 .arsrc-health.labels .label {
-  font-size: 10px;
+  font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -812,7 +882,7 @@ a.arp-src:hover {
   height: 100%;
 }
 .arsrc-col span {
-  border-radius: 2px;
+  border-radius: 4px;
   min-height: 2px;
 }
 
@@ -869,4 +939,11 @@ a.arp-src:hover {
   height: 11px;
   border: 2px solid currentColor;
   border-radius: 50%;
+}
+
+/* The per-source pull button closes each row of the pull table. */
+.arsrc-table td.arsrc-act {
+  width: 1%;
+  padding-inline: 4px 12px;
+  text-align: right;
 }

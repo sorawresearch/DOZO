@@ -22,6 +22,8 @@ export function Select({ id, className = "", value, onValueChange, disabled, chi
     const label = Children.toArray(node.props.children).join("");
     return [{ value: String(node.props.value ?? label), label, disabled: node.props.disabled }];
   });
+  // The menu renders in a portal, so it cannot inherit the trigger's size: both carry the same data-size.
+  const size = /(^|\s)input(\s|$)/.test(className) ? "form" : "compact";
   const selected = items.find((item) => item.value === String(value ?? "")) ?? items[0];
   // Radix reserves an empty value for its placeholder. Prefix every real key so that
   // “All”/“None” remain selectable without colliding with any user-supplied value.
@@ -31,12 +33,12 @@ export function Select({ id, className = "", value, onValueChange, disabled, chi
         // A dialog or fullscreen top layer can change without rerendering this trigger.
         if (open && trigger) setPortal(trigger.closest("dialog[open]") ?? trigger.ownerDocument.fullscreenElement ?? trigger.ownerDocument.body);
       }} disabled={disabled || !items.length}>
-      <Menu.Trigger ref={setTrigger} id={id} type="button" value={selected?.value ?? ""} {...aria} className={`dozo-select ${className}`.trim()}>
+      <Menu.Trigger ref={setTrigger} id={id} type="button" value={selected?.value ?? ""} {...aria} data-size={size} className={`dozo-select ${className}`.trim()}>
         <span className="dozo-select-text">{selected?.label ?? "No options"}</span>
         <Menu.Icon asChild><Icon className="dozo-select-arrow" name="down" size={13} /></Menu.Icon>
       </Menu.Trigger>
       <Menu.Portal container={portal}>
-        <Menu.Content position="popper" sideOffset={4} collisionPadding={8} className="dozo-select-menu">
+        <Menu.Content position="popper" sideOffset={4} collisionPadding={8} data-size={size} className="dozo-select-menu">
           <Menu.Viewport className="dozo-select-items">
             {items.map((item) => (
               <Menu.Item key={item.value} value={":" + item.value} data-value={item.value}

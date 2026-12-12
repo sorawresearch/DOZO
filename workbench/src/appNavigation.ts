@@ -1,10 +1,11 @@
 
 export function navigateInApp(url: string | URL) {
   const next = new URL(url, location.href);
-  if (next.origin !== location.origin) { location.assign(next); return; }
-  if (!window.dispatchEvent(new CustomEvent("dozo:before-route", {cancelable:true, detail:next.href}))) return;
+  if (next.origin !== location.origin) { location.assign(next); return true; }
+  if (!window.dispatchEvent(new CustomEvent("dozo:before-route", {cancelable:true, detail:next.href}))) return false;
   history.pushState(null, "", next);
   window.dispatchEvent(new PopStateEvent("popstate", {state:history.state}));
+  return true;
 }
 
 // Keep ordinary workbench links inside one document. Downloads, separate windows,

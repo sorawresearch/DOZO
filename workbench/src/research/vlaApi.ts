@@ -154,7 +154,9 @@ export type BenchmarkTask = {
     error?: string;
   }[];
 };
-export type Benchmark = Omit<BenchmarkTask, "id"> & {
+// Offline evaluators publish the suite header and an empty task list before scoring.
+export type Benchmark = Partial<Omit<BenchmarkTask, "id">> & {
+  label: string;
   suite: string;
   headline_metric?: "translation_rmse";
   data_source?: { sha256: string; frames: number[] };

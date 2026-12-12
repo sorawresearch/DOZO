@@ -1,5 +1,6 @@
 """Incrementally index native run metadata. Native files remain the source of truth."""
 from collections import OrderedDict
+from concurrent.futures import Future
 from pathlib import Path
 import re
 import threading
@@ -8,6 +9,10 @@ import time
 from workbench_native import PART, campaign, directory
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
+
+
+def run_log(path, pattern):
+    return path.suffix in (".log", ".json") and pattern.fullmatch(path.stem)
 
 
 class Changes(FileSystemEventHandler):
@@ -27,7 +32,7 @@ class Changes(FileSystemEventHandler):
                 continue
             path = Path(raw)
             if path.parent == self.logs:
-                if path.suffix in (".log", ".json") and self.web_pattern.fullmatch(path.stem):
+                if run_log(path, self.web_pattern):
                     self.pending(path.stem)
             elif path.is_relative_to(self.archives):
                 parts = path.relative_to(self.archives).parts
@@ -52,6 +57,7 @@ class RunIndex:
         self.trash = set()
         self.cards = None
         self.views = OrderedDict()
+        self.building = {}
         self.protected = None
         self.current = None
         self.volatile = set()
@@ -70,7 +76,7 @@ class RunIndex:
 
     def discover(self):
         names = {p.name for p in self.archives.glob("*") if re.fullmatch(PART, p.name)}
-        names.update(p.stem for p in self.logs.glob("web-*") if self.pattern.fullmatch(p.stem))
+        names.update(p.stem for p in self.logs.glob("web-*") if run_log(p, self.pattern))
         return names | self.groups.keys()
 
     def identities(self, group):
@@ -94,8 +100,6 @@ class RunIndex:
             # Repair missed native events after overflow or an external archive copy.
             full = self.last_scan is None or now - self.last_scan >= reconcile_seconds
             dirty = self.discover() if full else set()
-            if full:
-                self.last_scan = now
             with self.events_lock:
                 dirty.update(self.dirty)
                 self.dirty.clear()
@@ -103,36 +107,45 @@ class RunIndex:
                 for job in (self.current[0] if self.current else {}, current[0]):
                     if self.pattern.fullmatch(str(job.get("id", ""))):
                         dirty.add(job["id"])
-                self.current = (dict(current[0]), current[1])
             dirty.update(self.volatile)
             # Global lease protection is applied at read time so it never contaminates stored rows.
             neutral = (current[0], current[1], False)
-            changed = self.cards is None or self.protected != current[2]
-            for group in dirty:
-                self.volatile.discard(group)
-                previous = self.groups.pop(group, ())
-                old_rows = {old: self.rows.pop(old) for old in previous}
-                ids = []
-                for identity in self.identities(group):
-                    row = record(root, identity, neutral)
-                    if row is not None:
-                        ids.append(identity)
-                        self.rows[identity] = row
-                        if row["state"] == "unfinalized" and not row["can_trash"]:
-                            self.volatile.add(group)
-                if ids:
-                    self.groups[group] = ids
-                if old_rows != {key: self.rows[key] for key in ids}:
-                    changed = True
+            # Read every affected group before publishing any change. File events arriving
+            # during these reads stay in the queue for the following snapshot.
             try:
-                stamp = (self.logs / "web-run-trash").lstat()
-                stamp = (stamp.st_ino, stamp.st_ctime_ns)
-            except FileNotFoundError:
-                stamp = None
-            if self.trash_stamp != stamp:
-                trash = trash_ids(root)
-                changed |= self.trash != trash
-                self.trash_stamp, self.trash = stamp, trash
+                updates = {}
+                for group in dirty:
+                    updates[group] = {identity: row for identity in self.identities(group)
+                                      if (row := record(root, identity, neutral)) is not None}
+                try:
+                    info = (self.logs / "web-run-trash").lstat()
+                    stamp = (info.st_ino, info.st_ctime_ns)
+                except FileNotFoundError:
+                    stamp = None
+                trash = self.trash if self.trash_stamp == stamp else trash_ids(root)
+            except Exception:
+                with self.events_lock:
+                    self.dirty.update(dirty)
+                raise
+
+            changed = self.cards is None or self.protected != current[2] or self.trash != trash
+            self.trash_stamp, self.trash = stamp, trash
+            self.current = (dict(current[0]), current[1])
+            if full:
+                self.last_scan = now
+            for group, rows in updates.items():
+                previous = self.groups.get(group, ())
+                if rows == {key: self.rows[key] for key in previous}:
+                    continue
+                changed = True
+                self.volatile.discard(group)
+                for key in self.groups.pop(group, ()):
+                    del self.rows[key]
+                if rows:
+                    self.groups[group] = list(rows)
+                    self.rows.update(rows)
+                    if any(r["state"] == "unfinalized" and not r["can_trash"] for r in rows.values()):
+                        self.volatile.add(group)
             if changed:
                 self.protected = current[2]
                 self.cards = sorted(({**row, "trashed": key in self.trash,
@@ -144,14 +157,32 @@ class RunIndex:
 
     def scoped(self, cards, key, build):
         with self.lock:
-            if cards is not self.cards:
-                return build()
-            if key not in self.views:
-                self.views[key] = build()
+            if cards is self.cards and key in self.views:
+                self.views.move_to_end(key)
+                return self.views[key]
+            pending = (id(cards), key)
+            future = self.building.get(pending)
+            if future is None:
+                self.building[pending] = Future()
+        if future is not None:
+            return future.result()
+
+        # The caller holds cards alive until the build finishes. Other scopes and
+        # newer snapshots can build independently while this view is serialized.
+        try:
+            view = build()
+        except BaseException as error:
+            with self.lock:
+                self.building.pop(pending).set_exception(error)
+            raise
+        with self.lock:
+            if cards is self.cards:
+                self.views[key] = view
+                self.views.move_to_end(key)
                 if len(self.views) > 32:
                     self.views.popitem(last=False)
-            self.views.move_to_end(key)
-            return self.views[key]
+            self.building.pop(pending).set_result(view)
+        return view
 
 
 # A service normally owns one root. Keep temporary fixture roots and their OS watches bounded.

@@ -3,11 +3,11 @@ import { Component, useEffect, useState, type ReactNode } from "react";
 import { ErrorPage } from "./ErrorPage";
 import type { SceneKind } from "./errorScenes";
 
-const back = () => (history.length > 1 ? history.back() : location.assign("/workbench/#spatial"));
+const back = () => (history.length > 1 ? history.back() : location.assign("/workbench/#home"));
 
 export function NotFoundPage({standalone = false}: {standalone?: boolean}) {
   return <ErrorPage kind="notFound" status="Error 404" title="This page isn’t on the table" standalone={standalone}
-    actions={[{ label: "Go back", primary: true, onClick: back }, { label: "Open Spatial", href: "/workbench/#spatial" }]}
+    actions={[{ label: "Go back", primary: true, onClick: back }, { label: "Open Home", href: "/workbench/#home" }]}
     details={[["Requested", standalone ? location.pathname + location.search + location.hash : location.hash || location.pathname]]}>
     <p>The link may be old, or the page was moved or removed. Check the address, or {standalone ? "open the workbench" : "pick a page from the sidebar"}.</p>
   </ErrorPage>;
@@ -23,14 +23,17 @@ export function ForbiddenPage({ user, role, workspace }: { user: string | null; 
   </ErrorPage>;
 }
 
-/** A page that threw while rendering. Nothing was sent or changed by the crash itself. */
+/** React.lazy caches a rejected import. A user-initiated reload requests the current asset manifest. */
 export function CrashPage({ error, standalone = false, onRetry }: { error?: unknown; standalone?: boolean; onRetry?: () => void }) {
   const message = error instanceof Error ? error.message : "";
+  const missingAsset = /dynamically imported module|importing a module script failed|loading chunk|preload css/i.test(message);
+  const retry = missingAsset ? undefined : onRetry;
   return <ErrorPage kind="serverError" status="Error" title="This page could not open" standalone={standalone}
-    actions={[{ label: onRetry ? "Try again" : "Reload workbench", primary: true, onClick: onRetry ?? (() => location.reload()) },
-      ...(standalone ? [] : [{ label: "Open Spatial", href: "/workbench/#spatial" }])]}
+    actions={[{ label: retry ? "Try again" : "Reload workbench", primary: true, onClick: retry ?? (() => location.reload()) },
+      ...(standalone ? [] : [{ label: "Open Home", href: "/workbench/#home" }])]}
     details={[...(message ? [["Error", message.slice(0, 160)] as [string, string]] : []), ["Time", new Date().toLocaleTimeString()]]}>
-    <p>Something broke while drawing this page. Nothing was changed, and your data is safe. Try again, or copy the details for an administrator.</p>
+    <p>{missingAsset ? "Part of the workbench could not load. Reload this page to request the current version."
+      : "The page stopped rendering. Check the last saved record before repeating a change. If this continues, copy the details for an administrator."}</p>
   </ErrorPage>;
 }
 

@@ -47,9 +47,17 @@ try {
   await resumed;
   page.off("request", record);
   const connections = page.getByRole("button", {name: /^Device connections/});
-  const summary = (label, value) => connections.locator(".device-line").filter({hasText: label}).getByText(value, {exact:true});
+  // The desktop sidebar shows one status dot; the button's name carries each line.
+  const summary = (label, value) => ({ waitFor: () => page.waitForFunction(text =>
+    document.querySelector(".app-sidebar .device-card")?.getAttribute("aria-label")?.includes(text), label + " " + value) });
   await connections.click();
   const devices=page.getByRole("region",{name:"Devices"});
+  // The menu opens just above the Devices button as one list: device rows, then the actions as rows.
+  const fit = await devices.evaluate((el, button) => {
+    const r = (n) => n.getBoundingClientRect(), rows = [...el.querySelectorAll(".device-row, .device-actions button")];
+    return { gap: r(button).top - r(el).bottom, lefts: [...new Set(rows.map((n) => Math.round(r(n).left)))], actions: el.querySelectorAll(".device-actions button").length };
+  }, await connections.elementHandle());
+  assert.ok(fit.gap >= 4 && fit.gap <= 16 && fit.lefts.length === 1 && fit.actions > 0, JSON.stringify(fit));
   const arm=devices.locator(".device-row").filter({hasText:"Arm channel B"});
   await arm.getByText("Last seen",{exact:false}).waitFor();
   assert.match(await arm.innerText(), /(Link state since|Last observed)/);
@@ -87,10 +95,10 @@ try {
       arm_B:{voltage_v:workcellMode === "usb" ? 0 : workcellMode === "brownout" ? 5 : 12.02}}}];
     return route.fulfill({json:{now, stale_s:2, interval_s:1, samples, devices}});
   });
-  await summary("Workcell", "Online").waitFor();
+  await summary("Onboard Computer", "Online").waitFor();
   await summary("Camera & arms", "2/3 online").waitFor();
   await connections.click();
-  const workstation=devices.locator(".device-row").filter({hasText:"Research host"});
+  const workstation=devices.locator(".device-row").filter({hasText:"Simulation Computer"});
   await workstation.getByText("Online",{exact:true}).waitFor();
   offline=true;
   await workstation.getByText("Stale",{exact:true}).waitFor();
@@ -100,7 +108,7 @@ try {
   const settings = page.getByRole("dialog", {name: "Settings", exact: true});
   await settings.getByRole("button", {name: "Devices & access"}).click();
   const settingsStatus = (label, value) => settings.locator(".settings-row").filter({hasText: label}).getByText(value, {exact: true});
-  await settingsStatus("Workcell", "Online").waitFor();
+  await settingsStatus("Onboard Computer", "Online").waitFor();
   await settingsStatus("Arm channel B", "No signal").waitFor();
   await settings.getByRole("button", {name: "Close", exact: true}).last().click();
   workcellMode = "restored";
@@ -118,7 +126,7 @@ try {
   await armB.getByText("No signal",{exact:true}).waitFor();
   await devices.getByRole("button",{name:"Close device menu"}).click();
   workcellMode = "stale";
-  await summary("Workcell", "Stale").waitFor();
+  await summary("Onboard Computer", "Stale").waitFor();
   await summary("Camera & arms", "Stale").waitFor();
   workcellMode = "unknown";
   await summary("Camera & arms", "Unknown").waitFor();

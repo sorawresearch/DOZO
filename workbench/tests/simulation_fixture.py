@@ -169,6 +169,9 @@ def main():
                 finally:
                     worker.terminate()
                     worker.wait(timeout=10)
+                # The dataset pages are held on the versions the workflow has just saved.
+                subprocess.run(["node", str(Path(__file__).with_name("panel-loading.mjs")),
+                                fixture["origin"], "sim"], check=True)
                 if "--research-only" in sys.argv:
                     return
                 subprocess.run(["node", str(Path(__file__).with_name("scene-editor.mjs")),

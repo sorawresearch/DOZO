@@ -63,6 +63,67 @@ class RegistryTests(unittest.TestCase):
             self.assertEqual(self.api("/wheels/"+key+"/delete","POST",{"digest":key})[0],409)
             self.assertEqual(self.api("", "POST", {"manifest":manifests[0],"wheel_digest":"0"*64})[0],404)
 
+    def test_scene_holds_wheel_after_adapter_deletion_until_worker_exit(self):
+        from contextlib import nullcontext
+        import os
+        import subprocess
+        import sys
+        from dozo.core.research_config import ConfigChanged
+        from dozo.integrations import wheel_worker, wheels, catalog
+        from dozo.scenes import SceneStore, runtime
+        from dozo.scenes.adapter_binding import JOINT_SPEC, OUTPUTS
+
+        files = [dict(name="demo-1-py3-none-any.whl", data="eA==")]
+        manifests = [
+            {**SAMPLE, "id": role, "adapter": "example_v1", "inputs": {"joints": JOINT_SPEC}, "outputs": outputs}
+            for role, outputs in OUTPUTS.items()
+        ]
+        metadata = dict(distribution="demo", version="1.0", runtimes=["example_v1"], manifests=manifests)
+        with (patch.object(wheel_worker, "image_id", return_value="sha256:" + "a" * 64),
+              patch.object(wheel_worker, "worker", return_value=nullcontext((None, metadata))),
+              patch.object(wheel_worker, "select")):
+            status, upload = self.api("/wheels", "POST", {"files": files, "register_manifests": True})
+        self.assertEqual(status, 201, upload)
+        key = upload["installation"]["digest"]
+        delete = "/wheels/" + key + "/delete"
+        robot = dict(id="arm", asset_id="roarm-m3", position_m=[0, 0, 0], rotation_deg=[0, 0, 0], scale=[1, 1, 1])
+        scene = SceneStore(self.root).save(dict(name="Wheel test", objects=[robot]))
+        pair = {entry["id"]: {k: entry[k] for k in ("id", "version", "digest")} for entry in upload["entries"]}
+        body = dict(scene_id=scene["id"], mode="adapter", engine="mujoco", robot_id="arm",
+                    adapter_pair=dict(steps=2, pass_at=0.5, **pair))
+        plan = runtime.plan_run(self.root, body)
+        popen = subprocess.Popen
+        workers = []
+
+        def launch_guard(*args, **kwargs):
+            # Retain the actual descriptors across exec, without needing a native simulator.
+            child = popen([sys.executable, "-c", "import sys; sys.stdin.read()"],
+                          stdin=subprocess.PIPE, pass_fds=kwargs["pass_fds"])
+            workers.append(child)
+            return child
+
+        with patch.dict(os.environ, MUJOCO_GL="osmesa"), patch.object(runtime.subprocess, "Popen", launch_guard):
+            try:
+                job = runtime.launch(self.root, body, None)
+                self.assertEqual(job["state"], "starting")
+                for entry in upload["entries"]:
+                    path = "/" + entry["id"] + "/" + entry["version"]
+                    self.assertEqual(self.api(path + "/archive", "POST", {})[0], 200)
+                    self.assertEqual(self.api(path + "/delete", "POST", {"digest": entry["digest"]})[0], 200)
+                self.assertEqual(self.api(delete, "POST", {"digest": key})[0], 409)
+                with catalog.store(self.root, True) as db:
+                    self.assertEqual(wheels.get(db, "legacy", key, files=True)[1], files)
+                    wheels.save(db, "other", upload["installation"], files)
+                    wheels.remove(db, "other", key)
+            finally:
+                for child in workers:
+                    child.stdin.close()
+                    child.wait(timeout=3)
+            self.assertEqual(self.api(delete, "POST", {"digest": key})[0], 200)
+            # If deletion wins after planning, admission must fail before creating a job.
+            with patch.object(runtime, "plan_run", return_value=plan), self.assertRaises(ConfigChanged):
+                runtime.launch(self.root, body, None)
+
     def test_scene_choices_require_registered_compatible_active_versions(self):
         from dozo.scenes.adapter_binding import JOINT_SPEC, OUTPUTS
         controller = {**copy.deepcopy(SAMPLE), "inputs": {"joints": JOINT_SPEC}, "outputs": OUTPUTS["controller"]}

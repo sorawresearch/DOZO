@@ -63,7 +63,7 @@ try {
   }
   await select(panelFilter, "research");
   const menu = page.getByRole("region", { name: "Workspace panels" });
-  const hostToggle = menu.getByRole("button", { name: "Research host utilization", exact: true });
+  const hostToggle = menu.getByRole("button", { name: "Simulation Computer utilization", exact: true });
   if (await hostToggle.getAttribute("aria-pressed") !== "true") await hostToggle.click();
   await menu.getByRole("button", { name: "Close panel menu" }).click();
   await expectValue("rtx-utilization", "CPU", 61);

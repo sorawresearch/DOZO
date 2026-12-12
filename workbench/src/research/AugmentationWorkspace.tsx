@@ -1,3 +1,4 @@
+import { routeHref } from "../routes";
 import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
 import { useWorkbenchPrompt } from "../ui/useWorkbenchPrompt";
 import { Select } from "../ui/Select";
@@ -88,7 +89,7 @@ export default function AugmentationWorkspace() {
 
 function Augmentation() {
   const choice = useVersionChoice("augmentation");
-  return <RecipeEditor key={choice.version?.id ?? ""} choice={choice} />;
+  return <RecipeEditor key={choice.id} choice={choice} />;
 }
 
 function RecipeEditor({ choice }: { choice: ReturnType<typeof useVersionChoice> }) {
@@ -96,9 +97,9 @@ function RecipeEditor({ choice }: { choice: ReturnType<typeof useVersionChoice> 
   const toast = useToast();
   const version = choice.version;
   const [refresh, setRefresh] = useState(0);
-  const { data: detail, error: detailError } = usePoll<DatasetDetail>(version ? resource(versionsPath, version.id) + "/manifest" : null, config.ui.detail_poll_ms);
-  const info = usePoll<AugmentInfo>(version ? resource(versionsPath, version.id) + "/augmentation" : null, config.ui.detail_poll_ms, refresh);
-  const { episodes } = useEpisodes(detail);
+  const { data: detail, error: detailError } = usePoll<DatasetDetail>(choice.id ? resource(versionsPath, choice.id) + "/manifest" : null, config.ui.detail_poll_ms);
+  const info = usePoll<AugmentInfo>(choice.id ? resource(versionsPath, choice.id) + "/augmentation" : null, config.ui.detail_poll_ms, refresh);
+  const { episodes } = useEpisodes(detail, 0, choice.id);
   type Draft = { recipe: AugmentRecipe; base: string | null };
   const [draft, setDraft] = useState<Draft | null>(null);
   const [receipt, setReceipt] = useState<AugmentInfo["saved"]>(null);
@@ -118,11 +119,12 @@ function RecipeEditor({ choice }: { choice: ReturnType<typeof useVersionChoice> 
     mirror: "Arm A and Arm B bases are not symmetric in this workcell, so a mirrored trajectory is not executable.",
     ...(hasAction ? {} : { action_noise: "This channel records measured states only; it has no commanded action to perturb." }),
   };
-  function change(next: AugmentRecipe) {
-    if (info.data) setDraft(previous => ({ recipe: next, base: previous ? previous.base : saved?.revision ?? null }));
-  }
+  const change = info.data ? (next: AugmentRecipe) =>
+    setDraft(previous => ({ recipe: next, base: previous ? previous.base : saved?.revision ?? null })) : undefined;
+  const operator = !!info.data?.operator;
+  const canSave = !!version && config.ready && operator && dirty && !busy && !conflict;
   async function save() {
-    if (!version || !info.data || !draft) return;
+    if (!canSave) return;
     setBusy(true);
     setFailed("");
     try {
@@ -140,7 +142,6 @@ function RecipeEditor({ choice }: { choice: ReturnType<typeof useVersionChoice> 
   }
   const { ask, prompt } = useWorkbenchPrompt();
   const discard = () => ask({ title: "Discard unsaved recipe changes?", action: "Discard changes" });
-  const operator = !!info.data?.operator;
   return (
     <div className="page ds-page">
       {prompt}
@@ -157,7 +158,7 @@ function RecipeEditor({ choice }: { choice: ReturnType<typeof useVersionChoice> 
             }
           }}
         />
-        <button className="btn" disabled={!operator || !dirty || busy || conflict} onClick={save}>
+        <button className="btn" disabled={!canSave} onClick={save}>
           {busy ? "Saving…" : "Save recipe"}
         </button>
         {version && (
@@ -187,12 +188,12 @@ function RecipeEditor({ choice }: { choice: ReturnType<typeof useVersionChoice> 
       {failed && <Banner tone="danger">{failed}</Banner>}
       {choice.data && !choice.versions.length && (
         <div className="card">
-          <EmptyState icon="data" title="No dataset versions yet">
+          <EmptyState icon="data" title="No dataset versions yet" action={<a className="btn primary" href={routeHref("data")}>Open Datasets</a>}>
             Create a dataset from recorded runs, then design its augmentation here.
           </EmptyState>
         </div>
       )}
-      {version && (
+      {(version || choice.pending) && (
         <div className="ds-augment">
           <aside className="card ds-transforms" aria-label="Transforms">
             {groups.map(([group, title, icon]) => (
@@ -237,13 +238,13 @@ function Transform({
 }: {
   spec: Spec;
   recipe: AugmentRecipe;
-  change: (r: AugmentRecipe) => void;
+  change?: (r: AugmentRecipe) => void;
   reason?: string;
   maxParaphrases: number;
 }) {
   const settings = (recipe[spec.group] as Record<string, Record<string, unknown>>)[spec.id] as { enabled: boolean } & Record<string, number | string[] | boolean>;
   const set = (patch: Record<string, unknown>) =>
-    change({ ...recipe, [spec.group]: { ...recipe[spec.group], [spec.id]: { ...settings, ...patch } } });
+    change?.({ ...recipe, [spec.group]: { ...recipe[spec.group], [spec.id]: { ...settings, ...patch } } });
   const on = settings.enabled && !reason;
   const value = reason
     ? "unavailable"
@@ -260,7 +261,7 @@ function Transform({
         className="ds-switch"
         aria-checked={on}
         aria-labelledby={id}
-        disabled={!!reason}
+        disabled={!change || !!reason}
         onClick={() => set({ enabled: !settings.enabled })}
       >
         <span />
@@ -279,6 +280,7 @@ function Transform({
               p && (
                 <input
                   key={p.key}
+                  disabled={!change}
                   type="range"
                   min={p.min}
                   max={p.max}
@@ -295,6 +297,7 @@ function Transform({
             <textarea
               className="input"
               rows={3}
+              disabled={!change}
               value={(settings.variants as string[]).join("\n")}
               onChange={(e) => set({ variants: e.target.value.split("\n").slice(0, maxParaphrases) })}
               onBlur={() => set({ variants: (settings.variants as string[]).map((v) => v.trim()).filter(Boolean) })}
@@ -316,7 +319,7 @@ function Preview({
   detail: DatasetDetail;
   episodes: Episode[];
   recipe: AugmentRecipe;
-  change: (r: AugmentRecipe) => void;
+  change?: (r: AugmentRecipe) => void;
   hasAction: boolean;
 }) {
   const usable = episodes.filter((e) => ["steps", "still", "unknown"].includes(frameKind(e)));
@@ -362,7 +365,7 @@ function Preview({
           {episode && (episode.media?.cameras.length ?? 0) > 1 && (
             <Segmented label="Camera" value={cam} onChange={setCamera} options={episode.media!.cameras.map((c) => [c, cameraNames[c] ?? c] as const)} />
           )}
-          <button className="btn" onClick={() => change({ ...recipe, seed: crypto.getRandomValues(new Uint32Array(1))[0] >>> 1 })}>
+          <button className="btn" disabled={!change} onClick={() => change?.({ ...recipe, seed: crypto.getRandomValues(new Uint32Array(1))[0] >>> 1 })}>
             <Icon name="retry" size={14} />
             New seed
           </button>
@@ -473,7 +476,7 @@ function Output({
 }: {
   detail: DatasetDetail;
   recipe: AugmentRecipe;
-  change: (r: AugmentRecipe) => void;
+  change?: (r: AugmentRecipe) => void;
   info?: AugmentInfo | null;
 }) {
   const train = detail.splits.train;
@@ -499,7 +502,8 @@ function Output({
           min={1}
           max={8}
           value={recipe.copies}
-          onChange={(e) => change({ ...recipe, copies: Number(e.target.value) })}
+          disabled={!change}
+          onChange={(e) => change?.({ ...recipe, copies: Number(e.target.value) })}
         />
         <span className="mono">{recipe.copies}</span>
       </label>

@@ -37,7 +37,7 @@
 .kbd {
   font: 400 11px/16px var(--mono);
   border: 1px solid var(--stroke);
-  border-radius: 5px;
+  border-radius: 4px;
   padding: 0 5px;
   color: var(--muted);
 }
@@ -47,7 +47,7 @@
   height: var(--control-md);
   padding: 0 12px;
   border: 1px solid var(--stroke);
-  border-radius: 10px;
+  border-radius: var(--radius-inner);
   background: var(--surface-raised);
   color: var(--text);
   font-size: 13px;
@@ -72,7 +72,7 @@
 .btn.sm {
   height: var(--control-sm);
   padding: 0 10px;
-  border-radius: 9px;
+  border-radius: var(--radius-inner);
   font-size: 12px;
 }
 .btn.primary {
@@ -109,8 +109,13 @@
   height: var(--control-md);
   padding: 0;
   flex: none;
-  border-radius: 10px;
+  border-radius: var(--radius-inner);
   color: var(--muted);
+}
+/* A 32 px target with its icon drawn at 16 px, whatever size the call site passes. */
+.icon-btn > svg {
+  width: 16px;
+  height: 16px;
 }
 .icon-btn:hover:not(:disabled) {
   color: var(--text);
@@ -145,12 +150,13 @@
   border: 1px solid var(--rule);
   border-radius: var(--radius-element);
   max-width: 100%;
-  overflow-x: auto;
+  /* Options wrap rather than hide past the edge, so every choice stays visible. */
+  flex-wrap: wrap;
 }
 .seg > button {
   height: var(--control-sm);
   padding: 0 12px;
-  border-radius: 9px;
+  border-radius: 8px;
   color: var(--muted);
   font-size: 13px;
   font-weight: 500;
@@ -211,7 +217,7 @@
 .card-head h3,
 .h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 16px;
   line-height: 22px;
   font-weight: 600;
 }
@@ -338,7 +344,7 @@ textarea.input {
   resize: vertical;
 }
 .search {
-  height: 36px;
+  height: var(--control-md);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -429,7 +435,7 @@ textarea.input {
 .empty-icon {
   width: 48px;
   height: 48px;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--surface-raised);
   border: 1px solid var(--rule);
   color: var(--muted);
@@ -449,7 +455,7 @@ textarea.input {
 }
 .empty h3 {
   margin: 0;
-  font-size: 17px;
+  font-size: 16px;
   line-height: 24px;
   font-weight: 600;
 }
@@ -458,10 +464,16 @@ textarea.input {
   max-width: 360px;
   color: var(--muted);
 }
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
 .skeleton {
   display: block;
   background: var(--rule);
-  border-radius: 6px;
+  border-radius: 4px;
   height: 12px;
   animation: dozo-pulse 1.4s ease-in-out infinite;
 }
@@ -499,7 +511,7 @@ textarea.input {
 .dialog-head h2 {
   margin: 0;
   flex: 1 1 0;
-  font-size: 17px;
+  font-size: 16px;
   line-height: 24px;
   font-weight: 600;
 }
@@ -512,7 +524,7 @@ textarea.input {
 .dialog-glyph {
   width: 36px;
   height: 36px;
-  border-radius: 10px;
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;

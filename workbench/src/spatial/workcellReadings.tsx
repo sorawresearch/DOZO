@@ -51,7 +51,8 @@ export function MonitorProvider({children}: {children: ReactNode}) {
     update();
     return () => { readers.current.delete(id); update(); };
   }, []);
-  const {data, error, accessDenied} = usePoll<Monitor>("/api/monitor", interval, admission.revision ?? 0, true, {enabled: hasSensors && interval > 0, maxRetryMs: site.ui.tasks_poll_ms});
+  const {data, error, accessDenied: monitorDenied} = usePoll<Monitor>("/api/monitor", interval, admission.revision ?? 0, true, {enabled: hasSensors && interval > 0, maxRetryMs: site.ui.tasks_poll_ms});
+  const accessDenied = admission.accessDenied || monitorDenied;
   const {reload, revision} = admission;
   // Another computer can change the policy between our configuration reads.
   useEffect(() => {

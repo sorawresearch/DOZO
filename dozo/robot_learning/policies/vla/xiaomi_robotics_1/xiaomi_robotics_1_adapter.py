@@ -77,6 +77,17 @@ def statistics(path):
     return {k: stats[k] for k in ("mean", "std", "q01", "q99")}
 
 
+def _annotations(dataset):
+    paths = sorted((dataset / "json").rglob("*.json"))
+    if not paths:
+        raise ValueError("Expected XR1 annotation JSONs under json/ and MP4 views under videos/")
+    for path in paths:
+        try:
+            yield normalized_episode(path, dataset)
+        except (ValueError, RecursionError) as exc:
+            raise ValueError(f"Invalid XR1 annotation {path.relative_to(dataset)}: {exc}") from exc
+
+
 def validate(ctx):
     if ctx.stage != "finetune":
         raise ValueError("The published XR1 recipe supports fine-tuning")
@@ -90,10 +101,9 @@ def validate(ctx):
     steps = cfg.get("max_steps", 10000)
     if cfg.get("save_interval", steps) > steps:
         raise ValueError("XR1 save_interval must be at most max_steps")
-    episode = next((ctx.dataset / "json").rglob("*.json"), None)
-    if not episode:
-        raise ValueError("Expected XR1 annotation JSONs under json/ and MP4 views under videos/")
-    normalized_episode(episode, ctx.dataset)
+    # Registration seals the whole dataset. Validate each record without retaining all episodes.
+    for _ in _annotations(ctx.dataset):
+        pass
     if "statistics" in cfg:
         statistics(local_file(ctx.dataset, cfg["statistics"]))
 
@@ -165,8 +175,7 @@ def run(source, dataset, checkpoint, processor, output_root, settings, gpus):
     shutil.copytree(source / "configs", configs, ignore=shutil.ignore_patterns("__pycache__"))
     episodes = work / "episodes"
     episodes.mkdir()
-    for index, annotation in enumerate(sorted((dataset / "json").rglob("*.json"))):
-        record = normalized_episode(annotation, dataset)
+    for index, record in enumerate(_annotations(dataset)):
         (episodes / f"{index:08d}.json").write_text(json.dumps(record, separators=(",", ":")))
     if "statistics" in settings:
         stats = statistics(local_file(dataset, settings["statistics"]))

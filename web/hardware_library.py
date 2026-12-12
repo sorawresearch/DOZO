@@ -25,7 +25,7 @@ from workbench_http import PRIVATE_REVALIDATE, serve_revalidated_file
 
 BASE = "/api/hardware/library"
 PACKAGE = re.compile(BASE + r"/packages/([a-f0-9]{64})(?:/files/(.+))?\Z")
-SOURCE = re.compile(BASE + r"/sources/([a-z0-9][a-z0-9-]{0,63})\Z")
+SOURCE = re.compile(BASE + r"/sources/([a-z0-9][a-z0-9-]{0,63})(?:/(catalog|image))?\Z")
 ACTION = "hardware-library"
 TAG = re.compile(r"[a-z0-9][a-z0-9 .+_-]{0,39}\Z")
 
@@ -35,6 +35,30 @@ def kinds():
     if set(configured) != set(CATEGORIES):
         raise ValueError("The hardware library kinds must list every hardware category.")
     return configured
+
+
+def catalog_profile():
+    """Profile maps from a public catalog's sections to a category and type, and from folder prefixes to makers."""
+    settings, groups = packages.limits(), kinds()
+    sections, makers = settings.get("catalog_sections", {}), settings.get("makers", {})
+    for name, pair in sections.items():
+        if not (isinstance(pair, list) and len(pair) == 2 and pair[0] in groups and (pair[1] is None or pair[1] in groups[pair[0]])):
+            raise ValueError(f"The catalog section {name!r} must map to a hardware category and one of its types or null.")
+    for prefix, maker in makers.items():
+        if not (isinstance(maker, str) and 0 < len(maker) <= 80 and maker.isprintable()):
+            raise ValueError(f"The maker for {prefix!r} must be single-line text up to 80 characters.")
+    return sections, makers
+
+
+def catalog_entries(root, source):
+    """Catalog rows with the category, type and maker the profile assigns. The longest folder prefix names the maker."""
+    sections, makers = catalog_profile()
+    entries = []
+    for row in sources.catalog(root, source):
+        category, kind = sections.get(row["section"], (None, None))
+        prefix = max((p for p in makers if row["folder"] == p or row["folder"].startswith(p + "_")), key=len, default=None)
+        entries.append({**row, "category": category, "kind": kind, "maker": makers.get(prefix)})
+    return entries
 
 
 def _actor(authority, db, handler, write):
@@ -55,15 +79,47 @@ def _summary(root, package):
         return {"id": package, "missing": True}
 
 
-def snapshot(db, root, admin):
-    details = {row["model_id"]: dict(row) for row in db.execute(
-        """SELECT l.*,EXISTS(SELECT 1 FROM hardware_package_imports i
-                   WHERE i.package=l.package AND i.provenance=l.source) AS verified FROM hardware_library l""")}
+def counts(db):
+    """How many models, devices and linked sources the library holds, for the tab labels of any part."""
+    return {key: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for key, table in (("entries", "hardware_models"), ("devices", "hardware_devices"), ("sources", "hardware_sources"))}
+
+
+def _devices(db, admin):
     devices = [dict(row) for row in db.execute(
         "SELECT id,name,model_id,role,interface,identifier,observation FROM hardware_devices ORDER BY name,id")]
     if not admin:
         for device in devices:
             device["identifier"] = ""
+    return devices
+
+
+def _linked(db):
+    return [{"id": r["id"], "kind": r["kind"], "repository": r["repository"], "group": r["grp"],
+             "revision": r["revision"], "commit": r["commit_sha"], "label": r["label"],
+             "added_by": r["added_by"], "added": r["added"]}
+            for r in db.execute("SELECT * FROM hardware_sources ORDER BY added")]
+
+
+def snapshot_part(db, admin, part):
+    """The Devices and Sources tabs read only their own rows: neither reads a package manifest."""
+    if part == "devices":
+        return {"can_edit": admin, "counts": counts(db), "devices": _devices(db, admin),
+                "models": [dict(row) for row in db.execute("SELECT id,name FROM hardware_models ORDER BY manufacturer,name,id")]}
+    if part == "sources":
+        settings = packages.limits()
+        uploads = db.execute("""SELECT COUNT(*) FROM hardware_models m LEFT JOIN hardware_library l ON l.model_id=m.id
+                                WHERE l.source IS NULL OR l.source=''""").fetchone()[0]
+        return {"can_edit": admin, "counts": counts(db), "sources": _linked(db), "uploads": uploads,
+                "suggested_sources": settings["suggested_sources"]}
+    raise ValueError("Read part=devices, part=sources or the whole library.")
+
+
+def snapshot(db, root, admin):
+    details = {row["model_id"]: dict(row) for row in db.execute(
+        """SELECT l.*,EXISTS(SELECT 1 FROM hardware_package_imports i
+                   WHERE i.package=l.package AND i.provenance=l.source) AS verified FROM hardware_library l""")}
+    devices = _devices(db, admin)
     devices_by_model = {}
     for device in devices:
         devices_by_model.setdefault(device["model_id"], []).append(device["id"])
@@ -82,13 +138,9 @@ def snapshot(db, root, admin):
             "source_verified": bool(extra.get("verified")) if extra.get("source") else None,
             "devices": devices_by_model.get(row["id"], []),
         })
-    linked = [{"id": r["id"], "kind": r["kind"], "repository": r["repository"], "group": r["grp"],
-               "revision": r["revision"], "commit": r["commit_sha"], "label": r["label"],
-               "added_by": r["added_by"], "added": r["added"]}
-              for r in db.execute("SELECT * FROM hardware_sources ORDER BY added")]
     settings = packages.limits()
     return {"can_edit": admin, "categories": CATEGORIES, "kinds": kinds(), "entries": entries, "devices": devices,
-            "sources": linked, "suggested_sources": settings["suggested_sources"],
+            "sources": _linked(db), "counts": counts(db), "suggested_sources": settings["suggested_sources"],
             "upload_bytes": settings["upload_bytes"]}
 
 
@@ -186,7 +238,7 @@ def start_package_maintenance(authority, root):
                 with authority.transaction() as db:
                     collect_drafts(db, root)
             except (OSError, sqlite3.Error) as error:
-                logging.warning("Hardware draft cleanup deferred: %s", error)
+                logging.warning("Hardware draft cleanup deferred (%s)", type(error).__name__)
             stop.wait(packages.limits()["draft_sweep_s"])
 
     threading.Thread(target=maintain, name="hardware-package-retention", daemon=True).start()
@@ -232,7 +284,8 @@ def serve(handler, path):
                     return handler.json_reply(200, {"drafts": drafts, "versions": revisions, "unclassified": unclassified,
                                               "draft_retention_s": packages.limits()["draft_retention_s"]})
                 if path == BASE:
-                    return handler.json_reply(200, snapshot(db, root, actor["admin"]))
+                    part = parse_qs(urlsplit(handler.path).query).get("part", [""])[0]
+                    return handler.json_reply(200, snapshot_part(db, actor["admin"], part) if part else snapshot(db, root, actor["admin"]))
                 if source_match:
                     source = _source_row(db, source_match.group(1))
             if package_match:
@@ -240,6 +293,13 @@ def serve(handler, path):
                 if name is None:
                     return handler.json_reply(200, packages.read_manifest(root, identity))
                 return serve_revalidated_file(handler, packages.package_file(root, identity, unquote(name)), PRIVATE_REVALIDATE)
+            if source_match.group(2) == "catalog":
+                _query(handler)
+                return handler.json_reply(200, {"entries": catalog_entries(root, source)})
+            if source_match.group(2) == "image":
+                # Pinned images revalidate like package files, so every visit still checks access.
+                image = sources.source_image(root, source, _query(handler, "path").get("path", ""))
+                return serve_revalidated_file(handler, image, PRIVATE_REVALIDATE)
             folder = _query(handler, "path").get("path", "")
             return handler.json_reply(200, {"source": source, "path": folder, "entries": sources.list_folder(root, source, folder)})
         # Check the session before any network or disk work, then again in the write transaction.

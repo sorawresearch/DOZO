@@ -28,10 +28,10 @@ Assets/
 *.tar.gz
 /configs/research/workbench.overrides.json
 /configs/research/.workbench.settings.lock
-/configs/project/listener.local.json
+/configs/**/*.local.json
 /configs/project/.listener.local.lock
-/configs/project/compute.local.json
 /configs/project/.compute.local.lock
+/configs/assistant/.plans.local.lock
 !/workbench/public/assets/
 /workbench/public/assets/*
 !/workbench/public/assets/publishers/
@@ -39,8 +39,6 @@ Assets/
 .pytest_cache/
 .ruff_cache/
 MUJOCO_LOG.TXT
-/configs/project/site.local.json
-/configs/robot_learning/policies/agentic_robotics/agentic_policy_base/policy.local.json
 # Deployment receipts and machine inventories belong to the installation.
 /verification/*
 !/verification/README.md

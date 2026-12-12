@@ -39,7 +39,7 @@
 .sim-select.sm .dozo-select {
   height: var(--control-md);
   padding: 0 10px 0 12px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-raised);
   font-size: 13px;
   font-weight: 500;
@@ -101,6 +101,8 @@
   min-width: 0;
 }
 .run-detail .sim-monitor { padding: 16px; gap: 12px; }
+.sim-monitor .empty { padding: 8px 0; }
+.sim-monitor .empty p { max-width: 48ch; }
 .sim-monitor-head {
   display: flex;
   flex-wrap: wrap;
@@ -170,7 +172,7 @@
 /* Replay controls with the stage timeline */
 .replay-stages {
   min-height: 30px;
-  border-radius: 6px;
+  border-radius: 4px;
   overflow: hidden;
   display: flex;
   gap: 2px;

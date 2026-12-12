@@ -131,6 +131,57 @@ def seed_notifications(gateway, password):
         store.add(key, kind, tone, title, detail, workspace, href, resource, at)
 
 
+def seed_home(gateway, password):
+    """Account `member`, an editor of `lab`. The default run already made `lab` for the notification centre."""
+    accounts = gateway.accounts
+    if not any(w["id"] == "lab" for w in accounts.directory("admin")["workspaces"]):
+        accounts.manage("admin", {"action": "create_workspace", "id": "lab", "name": "Manipulation lab"})
+    accounts.manage("admin", {"action": "create_account", "user": "member", "password": password})
+    accounts.manage("admin", {"action": "grant_workspace", "id": "lab", "subject_type": "user", "subject": "member", "role": "editor"})
+
+
+MENAGERIE_PNG = __import__("base64").b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8//8/AwMDEwMDAwMDAwAkBgMB/DXemwAAAABJRU5ErkJggg==")
+MENAGERIE = {
+    "README.md": b"""# MuJoCo Menagerie
+## Menagerie Models
+**Arms.**
+
+| Preview | Name | DoFs | License |
+|:---:|---|---|---|
+| <a href='https://live.mujoco.org/?model=github:google-deepmind/mujoco_menagerie/main/universal_robots_ur5e/scene.xml'><img src='assets/universal_robots_ur5e-ur5e.png' width=120></a> | UR5e | 6 | [BSD-3-Clause](universal_robots_ur5e/LICENSE) |
+
+**Quadrupeds.**
+
+| Preview | Name | DoFs | License |
+|:---:|---|---|---|
+| <a href='https://live.mujoco.org/?model=github:google-deepmind/mujoco_menagerie/main/unitree_go2/scene.xml'><img src='assets/unitree_go2-go2.png' width=120></a> | Unitree Go2 | 12 | [BSD-3-Clause](unitree_go2/LICENSE) |
+""",
+    "assets/universal_robots_ur5e-ur5e.png": MENAGERIE_PNG,
+    "assets/unitree_go2-go2.png": MENAGERIE_PNG,
+    "universal_robots_ur5e/ur5e.xml": b'<mujoco model="ur5e"><worldbody><body name="base"><joint name="shoulder" range="-3 3"/>'
+                                      b'<geom type="box" size=".05 .05 .05"/></body></worldbody></mujoco>',
+    "universal_robots_ur5e/ur5e.png": MENAGERIE_PNG,
+    "universal_robots_ur5e/LICENSE": b"BSD-3-Clause fixture license\n",
+}
+
+
+def menagerie_fixture(kind, url):
+    """A pinned, offline MuJoCo Menagerie with one importable arm and a two-row gallery."""
+    commit = "d" * 40
+    blob = lambda data: hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+    repository = "https://api.github.com/repos/google-deepmind/mujoco_menagerie/"
+    if url.startswith(repository + "commits/"):
+        return io.BytesIO(json.dumps({"sha": commit}).encode())
+    if url.startswith(repository + "git/trees/"):
+        return io.BytesIO(json.dumps({"truncated": False, "tree": [
+            {"path": k, "type": "blob", "size": len(v), "sha": blob(v)} for k, v in MENAGERIE.items()]}).encode())
+    raw = f"https://raw.githubusercontent.com/google-deepmind/mujoco_menagerie/{commit}/"
+    if url.startswith(raw) and url[len(raw):] in MENAGERIE:
+        return io.BytesIO(MENAGERIE[url[len(raw):]])
+    raise ValueError("Repository unavailable in browser fixture.")
+
+
 def hub_fixture(url, timeout):
     """Keep browser tests offline while exercising the real queue, verifier and registry."""
     manifest = json.loads((ROOT / "configs/integrations/cartesian-gain.json").read_bytes())
@@ -151,6 +202,9 @@ if __name__ == "__main__":
     with ExitStack() as stack:
         # Browser fixtures supply an enrolled station with synthetic camera and arm feedback.
         stack.enter_context(patch('hardware_registry.initial_admission', return_value=dict(
+            workcell=True, camera=True, arm_A=True, arm_B=True)))
+        # The browser profile publishes the same station so navigation and device lists include it.
+        stack.enter_context(patch('site_config.configured_devices', return_value=dict(
             workcell=True, camera=True, arm_A=True, arm_B=True)))
         root = Path(stack.enter_context(TemporaryDirectory()))
         research, workcell = root / "research", root / "workcell"
@@ -207,6 +261,7 @@ if __name__ == "__main__":
         stack.callback(gateway.instance_collector.stop)
         account_suites = ("incremental-navigation.mjs", "login.mjs")
         stack.enter_context(patch("dozo.hub.provider.open_url", hub_fixture))
+        stack.enter_context(patch("dozo.hardware.sources.open_url", menagerie_fixture))
         if "--worlds-only" in sys.argv:
             suites = ("world-transfer.mjs",)
         elif "--entry-only" in sys.argv:
@@ -245,8 +300,12 @@ if __name__ == "__main__":
             suites = ("compute.mjs",)
         elif "--notifications-only" in sys.argv:
             suites = ("notifications-centre.mjs",)
+        elif "--home-only" in sys.argv:
+            suites = ("home.mjs",)
         elif "--settings-only" in sys.argv:
             suites = ("settings.mjs",)
+        elif "--panels-only" in sys.argv:
+            suites = ("panel-loading.mjs",)
         elif "--listener-only" in sys.argv:
             suites = ("listener.mjs",)
         elif "--accounts-only" in sys.argv:
@@ -254,7 +313,7 @@ if __name__ == "__main__":
         else:
             # The listener workflow rebinds the fixture endpoint and must run last.
             suites = ("world-transfer.mjs", "handbook.mjs", "direct-entry.mjs", "host-history.mjs", "chart-stream.mjs", "workcell-updates.mjs", "settings.mjs", "notifications.mjs", "arm-layers.mjs", "calibration-controls.mjs",
-                      *account_suites, "retained-operations.mjs", "hardware-inventory.mjs", "hardware-library.mjs", "error-pages.mjs", "integrations.mjs", "device-admission.mjs", "hardware-instances.mjs", "hardware-library-resilience.mjs", "spatial-device-monitoring.mjs", "compute.mjs", "notifications-centre.mjs", "listener.mjs")
+                      *account_suites, "retained-operations.mjs", "hardware-inventory.mjs", "hardware-library.mjs", "error-pages.mjs", "integrations.mjs", "device-admission.mjs", "hardware-instances.mjs", "hardware-library-resilience.mjs", "spatial-device-monitoring.mjs", "compute.mjs", "notifications-centre.mjs", "home.mjs", "panel-loading.mjs", "listener.mjs")
         # The hardware library suite uploads the shipped RoArm-M3 description as a model archive.
         archive = root / "roarm-m3.zip"
         with zipfile.ZipFile(archive, "w") as bundle:
@@ -284,6 +343,8 @@ if __name__ == "__main__":
                 replay_sources["archive"] = servers["workcell"].telemetry
             if suite == "notifications-centre.mjs":
                 seed_notifications(gateway, password)
+            if suite == "home.mjs":
+                seed_home(gateway, password)
             with ExitStack() as scenario:
                 if suite == "settings.mjs":
                     from dozo.core.research_components import RECEIPT
@@ -291,5 +352,5 @@ if __name__ == "__main__":
                     receipt.parent.mkdir(parents=True, exist_ok=True)
                     receipt.write_text(json.dumps({"schema_version": 1, "enabled": ["usd"]}))
                     scenario.callback(receipt.unlink)
-                subprocess.run(["node", str(Path(__file__).with_name(suite)), json.dumps(hosts)], check=True,
+                subprocess.run(["node", str(Path(__file__).with_name(suite)), json.dumps(hosts), "settings"], check=True,
                                env={**os.environ, "DOZO_TEST_ACCOUNT_PASSWORD":password, "DOZO_HARDWARE_ARCHIVE":str(archive), "DOZO_SENSOR_ARCHIVE":str(sensor_archive)})

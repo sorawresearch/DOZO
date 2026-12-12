@@ -1,13 +1,15 @@
 // The research assistant on every page: a launcher, a small window that can read the page, and
 // "Ask RA" on a selection. Design: design/prototype/RAWidget.dc.html.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { usePhone } from "../ui/usePhone";
 import { unavailableRead } from "../access/api";
 import { useAuth } from "../auth";
 import { routeById, type RouteId } from "../routes";
-import { Icon } from "../ui";
+import { Banner, Icon } from "../ui";
 import { LoadingState } from "../ui/LoadingState";
 import { capture, describe, NEVER_READ, safeSelection } from "./pageContext";
-import { ra, useConversation, type PageContext, type PersonalValues, type Scoped } from "./raApi";
+import { ra, useConversation, useSettings, type PageContext, type PersonalValues, type Scoped } from "./raApi";
 import { conversationMark, RAMark } from "./RAMark";
 import "./assistant.css";
 
@@ -28,7 +30,13 @@ const IDEAS: Partial<Record<RouteId, string[]>> = {
 export default function AssistantWindow({ page }: { page: RouteId }) {
   const auth = useAuth();
   const storageKey = "dozo.ra.window." + JSON.stringify([auth.user, auth.workspace]);
-  const [personal, setPersonal] = useState<Scoped<PersonalValues> | null>(null);
+  return <WorkspaceWindow key={storageKey} page={page} storageKey={storageKey} />;
+}
+
+function WorkspaceWindow({ page, storageKey }: { page: RouteId; storageKey: string }) {
+  const [savingModel, setSavingModel] = useState(false);
+  const phone = usePhone();
+  const [preferences, setPersonal] = useState<Scoped<PersonalValues> | null>(null);
   const [preferencesError, setPreferencesError] = useState(false);
   const launcherEnabled = page !== "assistant";
   useEffect(() => {
@@ -50,6 +58,10 @@ export default function AssistantWindow({ page }: { page: RouteId }) {
   const [size, setSize] = useState<"floating" | "maximized" | null>(null);
   const [minimized, setMinimized] = useState(false);
   const open = size !== null && !minimized && page !== "assistant";
+  // Only an open window needs the workspace provider policy and model registry.
+  const settings = useSettings(open);
+  const full = settings.data;
+  const personal = full?.personal ?? preferences;
   const launcher = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLElement>(null);
   const show = useCallback(() => {
@@ -75,7 +87,7 @@ export default function AssistantWindow({ page }: { page: RouteId }) {
   const waiting = mark === "approval";
   const values = personal?.values;
   const blocked = NEVER_READ.includes(page);
-  const allowed = !preferencesError && !!values?.page_context.enabled && !blocked;
+  const allowed = !preferencesError && !settings.error && !!values?.page_context.enabled && !blocked;
 
   const read = useCallback(() => {
     if (!allowed || !reading || !values) return null;
@@ -121,20 +133,23 @@ export default function AssistantWindow({ page }: { page: RouteId }) {
   const ideas = IDEAS[page] ?? ["Explain what this page shows", "What should I look at first here?"];
   const start = (sid: string) => { setId(sid); remember(storageKey, sid); };
 
+  const slot = phone ? document.getElementById("phone-assistant") : null;
+  const button = <button type="button" ref={launcher} className={"ra-fab" + (running ? " working" : "")}
+      aria-label={"Research assistant" + (waiting ? " · an action waits for you" : running ? " · working" : "")} title="Research assistant · ⌘J" onClick={show}>
+      <RAMark size={slot ? 26 : 36} figure={values.launcher.mark} state={mark} />
+      {waiting && <span className="ra-fab-badge">1</span>}
+    </button>;
+
   return <>
     {selection && !open && <button type="button" className="ra-pill" style={{ left: selection.x, top: selection.y }}
       onMouseDown={e => e.preventDefault()}
       onClick={() => { setPinnedSelection(selection.text); setSelection(null); show(); }}>
       <span className="ra-pill-mark"><RAMark size={18} figure={values.launcher.mark} /></span>Ask RA about this<span className="kbd">⌘J</span></button>}
-    {values.launcher.visible && !open && <button type="button" ref={launcher} className={"ra-fab" + (running ? " working" : "")}
-      aria-label={"Research assistant" + (waiting ? " · an action waits for you" : running ? " · working" : "")} title="Research assistant · ⌘J" onClick={show}>
-      <RAMark size={36} figure={values.launcher.mark} state={mark} />
-      {waiting && <span className="ra-fab-badge">1</span>}
-    </button>}
+    {values.launcher.visible && !open && (slot ? createPortal(button, slot) : button)}
     {size && <section ref={dialog} hidden={!open} className={"ra-window " + side + (size === "maximized" ? " maximized" : "")} role="dialog" aria-label="Research assistant">
       <header className="ra-window-head">
         <span className="ra-tile sm" aria-hidden="true"><RAMark size={22} figure={values.launcher.mark} state={mark === "ready" && allowed && reading ? "reading" : mark} /></span>
-        <div><b>{id ? "This page's conversation" : "Ask about this page"}</b><small>{values.models.window.model} · {routeById[page].label}</small></div>
+        <div><b>{id ? "This page's conversation" : "Ask about this page"}</b><small>{routeById[page].label}</small></div>
         <button type="button" className="icon-btn" title="New conversation" aria-label="New conversation" onClick={() => { remember(storageKey, null); setId(null); setPinnedSelection(null); }}><Icon name="plus" size={16} /></button>
         <a className="icon-btn" title="Open full chat" aria-label="Open full chat" href={(id ? "?c=" + encodeURIComponent(id) : "?") + "#assistant"}><Icon name="chat" size={16} /></a>
         <button type="button" className="icon-btn" title="Minimize · Esc" aria-label="Minimize" onClick={minimize}><Icon name="minus" size={16} /></button>
@@ -155,7 +170,10 @@ export default function AssistantWindow({ page }: { page: RouteId }) {
       </div>
       <Suspense fallback={<LoadingState label="Opening conversation…" />}>
       {preferencesError && <p role="status">Launcher preferences are unavailable. Showing the last verified conversation.</p>}
-      <Conversation readOnly={preferencesError} key={id ?? "new"} id={id} place="window" compact autoFocus={open} shared={conversation} settings={personal ? {personal} : null} context={read} onCreated={start}
+      {settings.error && <Banner tone="warn" action={<button className="btn sm" onClick={settings.reload}>Retry</button>}>{settings.error}</Banner>}
+      <Conversation readOnly={preferencesError || !!settings.error || !full?.agent.ready} key={id ?? "new"} id={id} place="window" compact autoFocus={open} shared={conversation} settings={personal ? {personal} : null} context={read} onCreated={start}
+        model={full ? { place: "window", saving: savingModel, setSaving: setSavingModel, personal: full.personal, settings: full,
+          load: settings.reload, saved: settings.set } : undefined}
         empty={<div className="ra-window-empty"><p>Ask anything about this page. RA sees what is listed above, nothing else.</p>
           <Ideas items={ideas} /></div>} />
       </Suspense>

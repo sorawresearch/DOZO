@@ -14,8 +14,18 @@ from unittest.mock import patch
 from dozo.assistant import config, conversations, registry, relay, routes, runner, store, tools
 
 
+def start_with_providers_on(test):
+    """Start from a workspace that turned on the providers these tests use. Providers now ship off."""
+    defaults = store.profile()["workspace_defaults"]["providers"]
+    for name in ("anthropic", "openai", "flock", "claude-code", "codex"):
+        patcher = patch.dict(defaults[name], {"enabled": True})
+        patcher.start()
+        test.addCleanup(patcher.stop)
+
+
 class AssistantPersistenceTest(unittest.TestCase):
     def setUp(self):
+        start_with_providers_on(self)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
@@ -280,6 +290,7 @@ def rejecting_server():
 
 class AssistantAdapterTest(unittest.TestCase):
     def setUp(self):
+        start_with_providers_on(self)
         bundle = Path(__file__).resolve().parents[1] / "dozo/assistant/runtime/dist/ra-worker.mjs"
         if not bundle.is_file() or not shutil.which("node"):
             self.skipTest("Build the release worker with npm --prefix dozo/assistant/runtime run build first.")

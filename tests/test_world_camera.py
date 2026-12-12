@@ -42,7 +42,7 @@ class ProjectionTest(unittest.TestCase):
             })
         self.assertTrue(world["worlds"][0]["accepted"])
         self.assertEqual(world["grounding"]["status"], "simulated_surface_match")
-        self.assertLess(world["grounding"]["surface_error_m"], 0.001)
+        self.assertAlmostEqual(world["grounding"]["surface_error_m"], 0.000262, delta=1e-6)
         self.assertEqual(camera_spec(world, scene)["rgb_size_px"], [640, 480])
 
     def test_pose_scaled_intrinsics_and_remap(self):

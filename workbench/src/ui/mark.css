@@ -1,0 +1,48 @@
+/* The wordmark: the mark stands in as the D of DOZO, then OZO, then the by-line.
+   In the wordmark the arm's stroke is 13.5 of the mark's 96 units, close to the stem of bold OZO, so
+   its ink spans x 17.25-78.75 and y 15.25-88.75. --mark makes that 73.5-unit height equal the cap
+   height of OZO (0.7em in Figtree), and the mark drops by the 7.25 units under the ink so the D
+   stands on the baseline. Flex baseline alignment uses the SVG's bottom edge, so a margin cannot
+   do this. */
+.brand.wordmark {
+  --word: 26px;
+  --mark: calc(var(--word) * 0.914);
+  display: flex;
+  align-items: baseline;
+  gap: 0;
+  color: var(--text);
+  text-decoration: none;
+}
+.brand.wordmark .dozo-mark {
+  flex: none;
+  position: relative;
+  top: calc(var(--mark) * 0.0755);
+  width: var(--mark);
+  height: var(--mark);
+  margin: 0 calc(var(--mark) * -0.12) 0 calc(var(--mark) * -0.18);
+}
+.brand.wordmark .dozo-mark path:first-of-type {
+  stroke-width: 13.5;
+}
+.brand.wordmark span {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+.brand.wordmark b {
+  font-size: var(--word);
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.brand.wordmark small {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--faint);
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -83,8 +83,8 @@ export function seriesColor(id: string, all: { id: string; created_at: number }[
 export function useVlaIndex() {
   return usePoll<VlaIndex>(vlaPath, site.ui.library_poll_ms);
 }
-export function useCheckpointRegistry() {
-  return usePoll<Pick<VlaIndex, "runs" | "suites">>(vlaPath + "?view=registry", site.ui.library_poll_ms);
+export function useCheckpointRegistry(revision = 0) {
+  return usePoll<Pick<VlaIndex, "runs" | "suites">>(vlaPath + "?view=registry", site.ui.library_poll_ms, revision);
 }
 export function useJobs() {
   return usePoll<{ operator: boolean; recipes: Recipe[]; jobs: Job[] }>(jobsPath, site.ui.library_poll_ms);
@@ -168,7 +168,8 @@ export function useRunDetails(runs: VlaRun[], interval = site.ui.tasks_poll_ms) 
   return { details, unresolved, refreshing, pending: unresolved > 0, error: errors.join(" · ") };
 }
 
-/** The newest benchmark run per checkpoint and suite. */
+/** The newest attempt per checkpoint and suite, including unfinished and unranked runs.
+ * Stable sort preserves registry order when creation times tie. */
 export function latestBenchmarks(runs: VlaRun[]) {
   const latest = new Map<string, VlaRun>();
   for (const r of runs.filter((r) => r.kind === "benchmark").sort((a, b) => b.created_at - a.created_at)) {

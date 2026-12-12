@@ -1,7 +1,7 @@
 import { VideoPlayer } from "../ui/VideoPlayer";
 import { useState, type ReactNode } from "react";
 import { Dialog, EmptyState, Icon, type IconName } from "../ui";
-import { numberLabel, fractionLabel } from "./TrainingMetrics";
+import { numberLabel, fractionLabel } from "./format";
 import { TrainingPanel } from "./TrainingPanel";
 import { RolloutCamera } from "./RolloutCamera";
 import type { Benchmark, BenchmarkTask, VlaDetail, VlaRun } from "./vlaApi";
@@ -11,10 +11,10 @@ export function suiteScore(
   row: Benchmark | BenchmarkTask | undefined,
   offline: boolean,
 ) {
-  if (!row) return null;
+  if (!row?.metrics) return null;
   const value = offline
     ? row.metrics.token_accuracy
-    : row.episodes > 0
+    : (row.episodes ?? 0) > 0
       ? row.metrics.success_rate
       : null;
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -413,7 +413,7 @@ export function TaskBenchmarkPanel({
         </>
       }
     >
-      {report ? (
+      {report && (report.metrics || report.tasks.length > 0) ? (
         <div className="tl-bench">
           <div className="tl-bench-head">
             <div>
@@ -430,7 +430,7 @@ export function TaskBenchmarkPanel({
           <div className="tl-evidence label">
             <span>
               <b className="mono">
-                {report.episodes} / {report.planned_episodes}
+                {numberLabel(report.episodes)} / {numberLabel(report.planned_episodes)}
               </b>{" "}
               {offline ? "episodes" : "episodes scored"}
             </span>
@@ -439,7 +439,7 @@ export function TaskBenchmarkPanel({
               {offline ? "samples" : "actions"}
             </span>
             <span>
-              <b className="mono">{report.errors}</b> errors
+              <b className="mono">{numberLabel(report.errors)}</b> errors
             </span>
             {linkedRun && linkedRun.id !== selected.id && (
               <button type="button" className="text-btn" onClick={() => select(linkedRun.id)}>

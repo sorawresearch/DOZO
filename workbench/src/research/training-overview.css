@@ -19,7 +19,7 @@
 }
 .to-section-head h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: 16px;
   line-height: 24px;
   font-weight: 600;
 }
@@ -59,7 +59,7 @@
   right: 0;
   top: 7px;
   height: 2px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: var(--rule);
 }
 .to-lane-mid {
@@ -96,7 +96,7 @@
 .to-axis {
   display: flex;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--faint);
 }
 

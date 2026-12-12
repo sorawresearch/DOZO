@@ -2,7 +2,7 @@
 .nt-layout { display: flex; align-items: flex-start; gap: 16px; }
 .nt-list { flex: 1 1 0; min-width: 0; }
 .nt-head { border-bottom: 1px solid var(--rule); }
-.nt-head h2 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
+.nt-head h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; }
 .nt-body { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px; }
 .nt-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-bottom: 4px; }
 .nt-filters .seg .mono { color: var(--faint); margin-left: 2px; }
@@ -27,7 +27,7 @@
 .nt-side .card-head { border-bottom: 1px solid var(--rule); }
 .nt-prefs { padding: 4px 20px 14px; }
 .nt-prefs table { width: 100%; border-collapse: collapse; }
-.nt-prefs th { font-weight: 400; color: var(--faint); text-align: center; padding: 10px 0 6px; font-size: 12.5px; }
+.nt-prefs th { font-weight: 400; color: var(--faint); text-align: center; padding: 10px 0 6px; font-size: 13px; }
 .nt-prefs td { padding: 8px 0; border-top: 1px solid var(--rule); text-align: center; }
 .nt-prefs :is(th, td):first-child { text-align: left; }
 .nt-prefs :is(th, td):not(:first-child) { width: 64px; }

@@ -43,9 +43,10 @@ def _score(literal):
 
 def _agent_rules(text):
     """The publisher's eligibility set uses keys of its documented adjudications."""
-    rules, labels = _only(re.findall(r'new Set\(Object\.keys\(([\w$]+)\)\);function [\w$]+\(\w+\)\{return ([\w$]+)\[\w+\]\?\?\w+\}', text), 'agent eligibility rules')
+    rules, labels = _only(re.findall(r'new Set\(Object\.keys\(([\w$]+)\)\);function [\w$]+\([\w$]+\)\{return ([\w$]+)\[[\w$]+\]\?\?[\w$]+\}', text), 'agent eligibility rules')
     start = _only(list(re.finditer(r'\b' + re.escape(rules) + r'=\{', text)), 'agent decisions').end()
-    note = r'\{title:' + STRING + ',description:' + STRING + ',evidence:' + STRING + r'\}'
+    # A decision may also carry the publisher's remediation notice.
+    note = r'\{title:' + STRING + ',description:' + STRING + '(?:,remediation:' + STRING + ')?,evidence:' + STRING + r'\}'
     rule = re.compile('(' + KEY + r'):\[' + note + '(?:,' + note + r')*\]')
     excluded = set()
     while text[start:start+1] != '}':
@@ -164,9 +165,10 @@ def read_board(source, fetch, archive=None):
     artifact = ORIGIN + _only(page.paths, 'data module')
     body = fetch(artifact)
     text = body.decode()
-    dates = re.findall(r'"(\d{4}-\d{2}-\d{2}T00:00:00\.000Z)",\w+="\d{4}\.\d{2}\.\d{2}",\w+="RoboDojo Team"', text)
+    # Minified identifiers may contain "$", as in $o="RoboDojo Team".
+    dates = re.findall(r'"(\d{4}-\d{2}-\d{2}T00:00:00\.000Z)",[\w$]+="\d{4}\.\d{2}\.\d{2}",[\w$]+="RoboDojo Team"', text)
     edition = _only(dates, 'edition')
-    if '{dimension:"average",metric:"score"}' not in text or not re.search(r'displayRank:\w+\+1', text):
+    if '{dimension:"average",metric:"score"}' not in text or not re.search(r'displayRank:[\w$]+\+1', text):
         raise ValueError('Official RoboDojo ranking specification changed')
     # Constrain the lookup to a single flat mapping of model names to method types.
     mappings = re.findall(r'\{((?:' + KEY + r':"[a-z-]+",)*' + KEY + r':"[a-z-]+")\}', text)

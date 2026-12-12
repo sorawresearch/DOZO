@@ -1,3 +1,4 @@
+import { routeHref } from "../../routes";
 import { LoadingTableRow } from "../../ui/LoadingState";
 import { Select } from "../../ui/Select";
 import { useEffect, useState } from "react";
@@ -9,7 +10,7 @@ import {
   PageHeader,
 } from "../../ui";
 import { usePoll } from "../../data";
-import { timestamp } from "../api";
+import { recordHref, timestamp } from "../api";
 import {
   pageHref,
   readParam,
@@ -19,8 +20,9 @@ import {
 } from "./evalData";
 import "./eval.css";
 
+import { NumericalInference } from "../NumericalInference";
 import { CheckpointDetails } from "./CheckpointDetails";
-import { checkpointPath as path, checkpointTitle as name, bytes, metricLabel, formatScore, type Checkpoint, type Catalog } from "./checkpointData";
+import { checkpointPath as path, checkpointTitle as name, inferenceJob, bytes, metricLabel, formatScore, type Checkpoint, type Catalog } from "./checkpointData";
 
 type Row = {
   id: string;
@@ -31,7 +33,8 @@ type Row = {
   edge: string;
   vla: boolean;
   created: number;
-  score?: number;
+  score: number | null;
+  metric: string;
   color: string;
 };
 const pageSize = 12;
@@ -55,7 +58,8 @@ export default function CheckpointsPage() {
     () => new Set(readParam("runs").split(",").filter(Boolean)),
   );
   const [page, setPage] = useState(0),
-    [inspecting, inspect] = useState("");
+    [inspecting, inspect] = useState(""),
+    [predicting, predict] = useState("");
   useEffect(
     () =>
       writeParams({
@@ -111,6 +115,7 @@ export default function CheckpointsPage() {
     active.some((r) => r.id === id && r.kind === "adapter"),
   );
   const opened = records.find((r) => r.id === inspecting);
+  const prediction = inferenceJob(records.find((r) => r.id === predicting));
   const recipes = [
     ...new Map(records.map((r) => [r.recipe, r.label])).entries(),
   ];
@@ -124,7 +129,8 @@ export default function CheckpointsPage() {
     parentId: r.parent_id,
     vla: r.kind !== "dynamics",
     edge: r.stage === "pretrain" || r.recipe?.endsWith(".pretrain") ? "pre-train" : "fine-tune",
-    score: r.metrics.token_accuracy ?? undefined,
+    score: r.kind === "dynamics" ? r.metrics.validation_loss : r.metrics.token_accuracy,
+    metric: r.kind === "dynamics" ? "validation_loss" : "token_accuracy",
     color: seriesColor(r.id, records),
   }));
   return (
@@ -215,14 +221,20 @@ export default function CheckpointsPage() {
             <option value="name">Name A–Z</option>
           </Select>
         </div>
+        {shown.some((r) => r.kind === "dynamics" && !r.card.trashed) && (
+          <p className="label ck-comparison">
+            Metrics compares dynamics runs with the same recipe and dataset version. Select two or three OpenVLA adapters to use Compare.
+          </p>
+        )}
         {!data && error ? null : data && !shown.length ? (
           <EmptyState
             icon="checkpoint"
             title={
               scope === "trash"
                 ? "Trash is empty or filtered"
-                : "No matching checkpoints"
+                : records.some((c) => !c.card.trashed) ? "No matching checkpoints" : "No saved checkpoints yet"
             }
+            action={scope !== "trash" && !records.some((c) => !c.card.trashed) && <a className="btn primary" href={routeHref("jobs")}>Open Manage runs</a>}
           >
             Saved models appear here after an optimizer checkpoint is written.
           </EmptyState>
@@ -254,22 +266,28 @@ export default function CheckpointsPage() {
                         ? Object.keys(r.metrics).find(key => typeof r.metrics[key] === "number")
                         : r.kind === "adapter" ? "action_mae" : "validation_loss";
                     return (
-                      <tr key={r.id} aria-selected={picked.has(r.id)}>
-                        <td>
-                          <input
-                            type="checkbox"
-                            aria-label={"Select " + name(r)}
-                            disabled={r.kind !== "adapter" || r.card.trashed}
-                            checked={picked.has(r.id)}
-                            onChange={(e) => {
-                              const next = new Set(picked);
-                              if (e.target.checked) next.add(r.id);
-                              else next.delete(r.id);
-                              pick(next);
-                            }}
-                          />
+                      <tr key={r.id} aria-selected={selected.includes(r.id)}>
+                        <td className="ck-select">
+                          {r.kind === "dynamics" ? (
+                            <Icon name="curve" size={16} />
+                          ) : (
+                            <input
+                              type="checkbox"
+                              aria-label={"Select " + name(r)}
+                              disabled={r.kind !== "adapter" || r.card.trashed}
+                              title={r.card.trashed ? "Restore this checkpoint to compare it."
+                                : r.kind === "foundation" ? "Foundation checkpoints are compared on Benchmarks." : undefined}
+                              checked={selected.includes(r.id)}
+                              onChange={(e) => {
+                                const next = new Set(picked);
+                                if (e.target.checked) next.add(r.id);
+                                else next.delete(r.id);
+                                pick(next);
+                              }}
+                            />
+                          )}
                         </td>
-                        <td>
+                        <td className="ck-name">
                           <button
                             className="text-btn"
                             onClick={() => inspect(r.id)}
@@ -283,9 +301,21 @@ export default function CheckpointsPage() {
                                 ? "OpenVLA adapter"
                                 : r.kind === "foundation" ? "Foundation checkpoint" : "Dynamics model")}
                           </div>
+                          {r.kind === "dynamics" && !r.card.trashed && (
+                            <div className="ck-actions">
+                              <a className="text-btn" href={recordHref("training", { view: "metrics", job: r.id })}>
+                                View in Metrics
+                              </a>
+                              {inferenceJob(r) && (
+                                <button className="text-btn" aria-label={"Test predictions with " + name(r)} onClick={() => predict(r.id)}>
+                                  Test predictions
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </td>
-                        <td>{dataset(r)}</td>
-                        <td>
+                        <td data-label="Dataset">{dataset(r)}</td>
+                        <td className="ck-performance">
                           <span className="mono">
                             {scoreKey ? formatScore(scoreKey, r.metrics[scoreKey]) : "—"}
                           </span>
@@ -296,6 +326,7 @@ export default function CheckpointsPage() {
                         </td>
                         <td
                           className="mono"
+                          data-label="Stored size"
                           title={
                             r.bytes === null
                               ? "Some files are unavailable"
@@ -304,8 +335,8 @@ export default function CheckpointsPage() {
                         >
                           {bytes(r.bytes)}
                         </td>
-                        <td>{timestamp(r.saved_at)}</td>
-                        <td>
+                        <td data-label="Saved">{timestamp(r.saved_at)}</td>
+                        <td className="ck-manage">
                           <button
                             className="btn sm"
                             onClick={() => inspect(r.id)}
@@ -348,9 +379,10 @@ export default function CheckpointsPage() {
       {!!tree.length && (
         <details className="ck-tree">
           <summary>Checkpoint lineage</summary>
-          <Lineage rows={tree} picked={picked} scoreLabel="token accuracy" />
+          <Lineage rows={tree} picked={picked} />
         </details>
       )}
+      {prediction && <NumericalInference job={prediction} onClose={() => predict("")} />}
       {opened && data && (
         <CheckpointDetails
           key={opened.id}
@@ -370,7 +402,9 @@ type Tree = {
     key: string;
     name: string;
     sub: string;
-    score?: number;
+    score?: number | null;
+    metric?: string;
+    origin?: string;
     color: string;
     id?: string;
   };
@@ -381,11 +415,9 @@ type Tree = {
 function Lineage({
   rows,
   picked,
-  scoreLabel,
 }: {
   rows: Row[];
   picked: Set<string>;
-  scoreLabel: string;
 }) {
   const byCreated = [...rows].sort((a, b) => a.created - b.created);
   const make = (r: Row): Tree => ({
@@ -395,6 +427,8 @@ function Lineage({
       name: r.name,
       sub: r.dataset,
       score: r.score,
+      metric: r.metric,
+      origin: r.vla ? undefined : r.parentId ? "Parent · " + r.parentId.slice(-6) : "From scratch",
       color: r.color,
     },
     edge: r.edge,
@@ -416,13 +450,7 @@ function Lineage({
   for (const r of byCreated.filter(
     (r) => !r.vla && (!r.parentId || !rows.some((p) => p.id === r.parentId)),
   ))
-    if (byCreated.some((c) => c.parentId === r.id)) families.push(make(r));
-  const alone = byCreated.filter(
-    (r) =>
-      !r.vla &&
-      !rows.some((p) => p.id === r.parentId) &&
-      !byCreated.some((c) => c.parentId === r.id),
-  ).length;
+    families.push(make(r));
   return (
     <section className="card ev-card ev-detail" aria-labelledby="lineage-title">
       <div className="ev-detail-head">
@@ -440,17 +468,11 @@ function Lineage({
         >
           {families.map((f) => (
             <li key={f.node.key}>
-              <Branch tree={f} picked={picked} scoreLabel={scoreLabel} />
+              <Branch tree={f} picked={picked} />
             </li>
           ))}
         </ul>
       </div>
-      {alone > 0 && (
-        <span className="label">
-          {alone} more {alone === 1 ? "checkpoint was" : "checkpoints were"}{" "}
-          trained from scratch with no fine-tunes yet.
-        </span>
-      )}
     </section>
   );
 }
@@ -458,11 +480,9 @@ function Lineage({
 function Branch({
   tree,
   picked,
-  scoreLabel,
 }: {
   tree: Tree;
   picked: Set<string>;
-  scoreLabel: string;
 }) {
   const n = tree.node;
   return (
@@ -477,12 +497,13 @@ function Branch({
             {n.name}
           </span>
         </span>
+        {n.origin && <span className="label">{n.origin}</span>}
         <span className="label">{n.sub}</span>
-        {n.id && (
+        {n.metric && (
           <span className="score">
-            {n.score === undefined ? "—" : (n.score * 100).toFixed(1) + "%"}
+            {formatScore(n.metric, n.score)}
             <span className="label" style={{ paddingLeft: 6 }}>
-              {n.score === undefined ? "not benchmarked" : scoreLabel}
+              {metricLabel(n.metric)}
             </span>
           </span>
         )}
@@ -498,7 +519,7 @@ function Branch({
               <span className="ev-edge label mono" aria-hidden="true">
                 <span>{c.edge}</span>
               </span>
-              <Branch tree={c} picked={picked} scoreLabel={scoreLabel} />
+              <Branch tree={c} picked={picked} />
             </li>
           ))}
         </ul>

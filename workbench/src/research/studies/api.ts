@@ -8,7 +8,7 @@ export const runsPath = studiesPath + "/runs";
 
 export type Parameter = {
   name: string;
-  type: "int" | "float" | "string" | "choice";
+  type: "int" | "float" | "string" | "choice" | "rsi_revision";
   default: number | string;
   doc: string;
   min?: number;
@@ -29,6 +29,8 @@ export type Study = {
   gpu_memory_gb?: number;
   /** "release" studies ship with DOZO; "workspace" studies are registered here and carry their revision. */
   source?: "release" | "workspace";
+  /** Set on a release study that a research component starts; the Studies page does not launch it. */
+  managed_by?: string;
   revision?: number;
   author?: string;
   saved_at?: number;
@@ -80,16 +82,34 @@ export type Run = {
   python: string;
   code_revision: { source: string; revision: string; dirty: boolean } | null;
   /** Set when the run was placed on a registered machine instead of this host. */
-  remote?: { machine: string; silence_s: number; assigned_at: number; reported_at: number | null; connection?: "offline" } | null;
+  remote?: {
+    machine: string;
+    silence_s: number;
+    assigned_at: number;
+    reported_at: number | null;
+    connection?: "offline";
+    log_capture?: { original_bytes: number; stored_bytes: number; tail_bytes: number; truncated: boolean };
+  } | null;
   placement?: string;
   sweep?: string | null;
   position?: number | null;
   study_source?: "release" | "workspace";
   study_revision?: number | null;
   tags?: string[];
+  /** Set on a run a research component started; only that component cancels or annotates it. */
+  owner?: { kind: string; line?: string; [key: string]: unknown } | null;
+  /** The RSI revision each `rsi_revision` parameter pinned, by parameter name. */
+  rsi_inputs?: Record<string, { revision: string; sha256: string; line: string }>;
 };
-export type Notes = { note?: string; tags?: string[]; updated_by?: string; updated_at?: number };
-export type SweepState = "running" | "paused" | "completed" | "stopped" | "cancelled";
+/** Compare nested JSON values without depending on the order of object keys. */
+export function orderedJson(value: unknown) {
+  return JSON.stringify(value, (_, item) => item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+    : item);
+}
+
+export type Notes = { revision?: number; error?: string; note?: string; tags?: string[]; updated_by?: string; updated_at?: number };
+export type SweepState = "preparing" | "running" | "paused" | "completed" | "stopped" | "cancelled";
 export type Sweep = {
   id: string;
   study_id: string;
@@ -143,10 +163,12 @@ export type RunDetail = Run & {
   progress: { stage: string; done: number; total: number } | null;
   report: Report | null;
   report_error: string | null;
+  log_available: boolean;
   log_tail: string;
   files: { name: string; sha256: string; bytes: number | null }[];
   notes: Notes;
   study_entry?: Study;
+  needs_gpu?: boolean;
 };
 
 export const active = (run: Pick<Run, "state">) => run.state === "queued" || run.state === "running";
@@ -181,12 +203,12 @@ export function createSweep(
   body: { study_id: string; phase: string; params: Record<string, number | string>; parents: Record<string, string>; placement: string;
     vary: Record<string, (number | string)[]>; max_parallel: number; stop_after_failures: number },
 ) {
-  return write<Sweep>(sweepsPath, revision, body);
+  return submitRun("sweep", revision, body, key => write<Sweep>(sweepsPath, revision, {...body, request_id: key}));
 }
 export function controlSweep(revision: string, id: string, action: "pause" | "resume" | "cancel" | "stop") {
   return write<Sweep>(sweepsPath + "/" + encodeURIComponent(id) + "/" + action, revision);
 }
-export function saveNotes(revision: string, id: string, notes: { note: string; tags: string[] }) {
+export function saveNotes(revision: string, id: string, notes: { note: string; tags: string[]; base_revision: number }) {
   return write<Notes>(runPath(id) + "/notes", revision, notes);
 }
 export type RegistryReply = { revision: number; registry: { workspace: RegistryRecord[]; release: string[] }; catalog_revision: string };
@@ -211,6 +233,7 @@ export function phaseParameters(study: Study, phase: string) {
 /** Convert one form field to the registered type, or explain why it cannot be sent. */
 export function parseParameter(spec: Parameter, text: string): { value?: number | string; problem?: string } {
   if (spec.type === "string") return { value: text };
+  if (spec.type === "rsi_revision") return text ? { value: text } : { problem: "Choose a revision." };
   if (spec.type === "choice")
     return spec.choices?.includes(text) ? { value: text } : { problem: "Choose one of the listed options." };
   const value = Number(text);
@@ -252,12 +275,11 @@ export const reasons: Record<string, string> = {
 export function readParam(name: string) {
   return new URLSearchParams(location.search).get(name) || "";
 }
-/** Keep the selected study and run in the address so a saved link reopens the record. */
-export function writeParams(params: Record<string, string>) {
+export function studyUrl(params: Record<string, string>) {
   const url = new URL(location.href);
   for (const [key, value] of Object.entries(params)) {
     if (value) url.searchParams.set(key, value);
     else url.searchParams.delete(key);
   }
-  if (url.href !== location.href) history.replaceState(history.state, "", url);
+  return url;
 }

@@ -18,8 +18,9 @@ def check_tree(checkout, tree):
     entries = {}
     links = {}
     private = re.compile(
+        r"^(?:papers|configs/robot_learning/extensions|configs/research/workbench\.overrides\.json)(?:/|$)|"
         r"(^|/)(?:private|captures|var|node_modules|\.git)(/|$)|"
-        r"(^|/)(?:\.env(?:\..*)?|auth\.json|id_rsa|id_ed25519|[^/]*\.local\.json)$|"
+        r"(^|/)(?:\.env(?:\..*)?|auth\.json|id_rsa|id_ed25519|[^/]*\.local\.(?:json|ya?ml))$|"
         r"\.(?:pem|p12|pfx|key|sqlite3?|safetensors|ckpt)$", re.I,
     )
     for entry in raw.split(b"\0")[:-1]:

@@ -1,6 +1,6 @@
 # Robot learning in DOZO
 
-[中文手册](README.zh-CN.md)
+[Chinese manual](README.zh-CN.md)
 
 A policy maps an observation to a decision or action. A world model predicts a future observation or state from a state and, for controlled models, an applied action. A learning algorithm such as ridge regression can support either. The [method registry](../../configs/robot_learning/methods.json) records the research direction, interface and supported operations separately. Run `python -m dozo.robot_learning.registry` to list them without loading any weights.
 

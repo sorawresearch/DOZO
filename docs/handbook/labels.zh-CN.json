@@ -10,9 +10,11 @@
     "physical-station": "现场控制站调试与配置",
     "records": "实验记录与回放",
     "studies": "运行已注册的研究",
+    "rsi": "运行 RSI line",
     "datasets": "数据集、标注与增强",
     "data-versions": "数据版本与采样",
     "training": "训练与监控策略",
+    "openvla-finetune": "配置环境与微调 OpenVLA",
     "foundation": "基础模型与 GPU 选择",
     "checkpoints": "检查点管理与对比",
     "benchmarks": "评测检查点",
@@ -71,7 +73,7 @@
       "管理检查点"
     ],
     "foundation": [
-      "绑定数据与设置训练参数"
+      "在网页上登记数据集", "绑定数据与设置训练参数"
     ],
     "benchmarks": [
       "怎么读指标",

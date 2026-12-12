@@ -61,7 +61,7 @@
 }
 .r-workspace h2,
 .r-dialog h2 {
-  font-size: 15px;
+  font-size: 16px;
   line-height: 22px;
   margin: 0;
   font-weight: 600;
@@ -129,7 +129,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
 }
 .r-sectionhead svg,
@@ -195,7 +195,7 @@
   font: inherit;
 }
 .r-workspace input,
-.r-dialog :is(input, .dozo-select) {
+.r-dialog input {
   font: inherit;
 }
 .r-list {
@@ -279,7 +279,7 @@
 .r-foot > a:not(.r-primary),
 .r-dialog .r-sectionhead > button {
   border: 1px solid var(--stroke);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-raised);
   display: inline-flex;
   align-items: center;
@@ -465,18 +465,6 @@
   opacity: 0.65;
   text-decoration: line-through;
 }
-.r-losslegend > button:nth-child(2) {
-  color: var(--accent);
-}
-.r-losslegend > button:nth-child(3) {
-  color: var(--warn);
-}
-.r-plot {
-  width: 100%;
-  min-width: 0;
-  overflow: hidden; /* uPlot resizes a frame after its container */
-  margin: 4px auto;
-}
 .r-body > h3:not(:first-child) {
   margin-top: 22px;
 }
@@ -533,8 +521,7 @@
   flex-direction: column;
   gap: 5px;
 }
-.r-field :is(input, .dozo-select),
-.r-searchwrap .dozo-select {
+.r-field input {
   background: var(--bg);
   border: 1px solid var(--stroke);
   height: 40px;
@@ -544,8 +531,7 @@
   min-width: 0;
   width: 100%;
 }
-.r-field :is(input, .dozo-select):focus,
-.r-searchwrap .dozo-select:focus {
+.r-field input:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-dim);
@@ -578,7 +564,7 @@
   text-transform: capitalize;
 }
 .r-source :is(small, code) {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
@@ -724,7 +710,7 @@
 .r-detail-dialog .r-recipegrid > div { padding: 14px 0; }
 .r-detail-dialog .r-recipegrid > div:first-child { padding-top: 0; }
 .r-detail-dialog .r-recipegrid > div:last-child { padding-bottom: 0; }
-.r-detail-dialog h3 { margin: 0; font-size: 15px; }
+.r-detail-dialog h3 { margin: 0; font-size: 16px; }
 .r-detail-dialog a { color: var(--accent); }
 .r-actions .r-primary { color: var(--on-primary); background: var(--primary); border: 0; font-size: 14px; font-weight: 600; min-height: var(--control-lg); border-radius: var(--radius-element); }
 @media (max-width: 640px) {

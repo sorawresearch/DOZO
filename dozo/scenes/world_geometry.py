@@ -60,14 +60,25 @@ def surface_match(scene, roles, capture, tolerance):
     from .base_registration import registered_camera
     point = [*capture["target_color_xyz_m"], 1]
     base = _apply(capture["base_from_color"][:3], point)
-    root = _apply(registered_camera(capture)[:3], point)
+    camera = registered_camera(capture)[:3]
+    root = _apply(camera, point)
     world = _world(roles["robot_id"], root)
     target = roles["target_id"]
-    x, y, z = _local(target, world)
-    w, h, d = _size(scene, target)
-    axes = [abs(x)-w/2, abs(y)-h/2, abs(z-d/2)-d/2]
-    outside = math.sqrt(sum(max(v, 0)**2 for v in axes))
-    error = abs(outside + min(max(axes), 0))
+    half = [v/2 for v in _size(scene, target)]
+
+    def centred(position):
+        x, y, z = _local(target, position)
+        return x, y, z - half[2]
+
+    p, eye = centred(world), centred(_world(roles["robot_id"], [row[3] for row in camera]))
+    # Depth observes only the faces turned to the camera. The nearest face of the whole box would
+    # also pass a point that lies inside the object or behind it.
+    faces = [math.hypot(half[i] - p[i]*math.copysign(1, eye[i]),
+                        *(max(abs(p[j]) - half[j], 0) for j in range(3) if j != i))
+             for i in range(3) if abs(eye[i]) > half[i]]
+    if not faces:
+        raise ValueError("The camera pose lies inside the target object.")
+    error = min(faces)
     status = capture["origin"] + "_surface_match" if error <= tolerance else "surface_mismatch"
     result = {"status": status, "source": "operator_annotated_visible_surface",
               "base_xyz_m": base, "world_xyz_m": world, "surface_error_m": error,

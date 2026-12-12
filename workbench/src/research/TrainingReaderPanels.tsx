@@ -6,7 +6,7 @@ import { displayMetric, type Dataset, type Job, type Metrics, type Recipe } from
 import { isVla, stageLabels, type VlaDetail, type VlaIndex } from "./vlaApi";
 import { clockLabel, utcLabel, type MetricRun } from "./trainingMetricSeries";
 import { runLabel, uniqueLabel, type BenchmarkEntry, type ReaderRun } from "./trainingReaderData";
-import { numberLabel, fractionLabel } from "./TrainingMetrics";
+import { numberLabel, fractionLabel } from "./format";
 import { baseScore, benchmarkScoreLabel, benchmarkScoreText, suiteScore } from "./VlaEvaluation";
 
 export const views = [
@@ -17,7 +17,7 @@ export const views = [
   ["about", "About"],
 ] as const;
 
-/** Page title, the in-page view tabs, and the tools of the current view. */
+/** Page title for the view the sidebar selected, a link to About, and the tools of the current view. */
 export function TrainingHeader({
   current,
   href,
@@ -29,27 +29,24 @@ export function TrainingHeader({
   open: (view: (typeof views)[number][0]) => void;
   children?: ReactNode;
 }) {
-  function follow(event: MouseEvent<HTMLAnchorElement>, view: (typeof views)[number][0]) {
+  function follow(event: MouseEvent<HTMLAnchorElement>) {
     if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    open(view);
+    open("about");
   }
+  const title = current === "about" ? "About training" : views.find(([key]) => key === current)?.[1] ?? "Overview";
   return (
     <header className="page-header tr-header">
-      <h1>Training</h1>
-      <nav aria-label="Training views" className="line-tabs tr-tabs">
-        {views.map(([key, label]) => (
-          <a
-            key={key}
-            href={href(key)}
-            target="_top"
-            aria-current={current === key ? "page" : undefined}
-            onClick={(e) => follow(e, key)}
-          >
-            {label}
-          </a>
-        ))}
-      </nav>
+      <div className="page-title">
+        <span className="label">Training</span>
+        <h1>{title}</h1>
+      </div>
+      {current !== "about" && (
+        <a className="btn ghost sm" href={href("about")} target="_top" onClick={follow}>
+          <Icon name="info" size={14} />
+          About training
+        </a>
+      )}
       <span className="spacer" />
       {children}
     </header>
@@ -193,7 +190,7 @@ function vlaTiles(detail: VlaDetail | null, last: MetricRun["history"][number] |
       delta: score != null && base != null ? (score - base) * 100 : null,
       unit:
         run.state === "running" || run.state === "starting"
-          ? `${result.episodes} / ${result.planned_episodes} episodes`
+          ? result.planned_episodes == null ? "Evaluating" : `${numberLabel(result.episodes)} / ${result.planned_episodes} episodes`
           : result.headline_metric === "translation_rmse"
             ? "native units · lower is better"
             : base != null

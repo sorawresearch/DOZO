@@ -5,7 +5,22 @@ import { navigateInApp } from "../../appNavigation";
 import { routeHref } from "../../routes";
 import { Banner, Icon, type IconName } from "../../ui";
 import { arenaWrite, type Arena } from "./arenaApi";
-import { arenaHref, type ArenaView } from "./arenaModel";
+import { arenaHref, arenaParams, setArenaParams, type ArenaView } from "./arenaModel";
+
+/** The URL is the state: re-read it after our own writes and after in-app navigation. */
+export function useUrlState() {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const changed = () => bump((n) => n + 1);
+    window.addEventListener("popstate", changed);
+    return () => window.removeEventListener("popstate", changed);
+  }, []);
+  const set = (update: Record<string, string | null>) => {
+    setArenaParams(update);
+    bump((n) => n + 1);
+  };
+  return [arenaParams(), set] as const;
+}
 
 // The compare selection travels between views for this tab, so the Compare badge and tray agree.
 const PICKS = "dozo.arena.compare";
@@ -13,17 +28,27 @@ const listeners = new Set<() => void>();
 function readPicks(): string {
   try { return sessionStorage.getItem(PICKS) ?? ""; } catch { return ""; }
 }
-export function setComparePicks(ids: string[]) {
-  try { sessionStorage.setItem(PICKS, ids.join(",")); } catch { /* private window: the selection stays in memory */ }
+export function setComparePicks(ids: string[], benchmark?: string | null, exact = false) {
+  const params = new URLSearchParams({ models: ids.join(",") });
+  if (benchmark) params.set("benchmark", benchmark);
+  if (exact) params.set("exact", "1");
+  try { sessionStorage.setItem(PICKS, params.toString()); } catch { /* storage unavailable */ }
   listeners.forEach(l => l());
 }
-export function comparePicks() {
-  const raw = readPicks();
-  return raw ? raw.split(",") : [];
+function selection(raw: string, exact = false) {
+  // Older tabs stored only the comma-separated model IDs.
+  const params = raw.startsWith("models=") ? new URLSearchParams(raw) : new URLSearchParams({ models: raw });
+  const models = params.get("models") ?? "";
+  const benchmark = params.get("benchmark");
+  const href = arenaHref("compare", { models, ...(benchmark ? { benchmark } : {}), ...(exact || params.get("exact") === "1" ? { exact: "1" } : {}) });
+  return { picks: models ? models.split(",") : [], href };
 }
-export function useComparePicks(): string[] {
+export function comparePicks() {
+  return selection(readPicks()).picks;
+}
+export function useCompareSelection(exact = false) {
   const raw = useSyncExternalStore(l => { listeners.add(l); return () => listeners.delete(l); }, readPicks);
-  return raw ? raw.split(",") : [];
+  return selection(raw, exact);
 }
 
 type Tab = "overview" | "leaderboards" | "compare" | "sources";
@@ -34,41 +59,47 @@ const TABS: [Tab, string, IconName, ArenaView][] = [
   ["sources", "Sources", "link", "sources"],
 ];
 
-export default function ArenaNav({ arena, refresh, active, description, crumbs }: {
-  arena: Arena; refresh: () => void; active: Tab | null; description: string; crumbs?: ReactNode;
+export default function ArenaNav({ arena, refresh, active, description, crumbs, compareHref }: {
+  arena: Pick<Arena, "operator" | "protocols" | "full_list" | "pull" | "pending"> | null; refresh: () => void; active: Tab | null; description: string; crumbs?: ReactNode; compareHref?: string;
 }) {
-  const picks = useComparePicks();
+  const { picks, href: savedComparison } = useCompareSelection();
   const [busy, setBusy] = useState(false);
   const [nextScope, setNextScope] = useState<boolean | null>(null);
-  useEffect(() => setNextScope(null), [arena.full_list]);
+  useEffect(() => setNextScope(null), [arena?.full_list]);
   const [error, setError] = useState("");
-  const running = arena.pull?.state === "running" || arena.pull?.state === "stopping";
-  const review = arena.pending.length;
+  const running = arena?.pull?.state === "running" || arena?.pull?.state === "stopping";
+  const review = arena?.pending.length ?? 0;
   async function pull() {
     setBusy(true); setError("");
     try { await arenaWrite("/api/arena/pull"); refresh(); navigateInApp(arenaHref("sources", { tab: "pull" })); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Refresh failed."); }
     finally { setBusy(false); }
   }
+  const same = arenaParams().get("reference") === "1";
   const href = (tab: Tab, view: ArenaView) =>
-    tab === "leaderboards" ? arenaHref("board", { tab: "robodojo-sim" in arena.protocols ? "robodojo-sim" : Object.keys(arena.protocols)[0] ?? "" })
-      : arenaHref(view);
+    tab === "leaderboards" && !arena ? arenaHref("board") : tab === "leaderboards" && arena ? arenaHref("board", { ...(same ? { reference: "1" } : {}), tab: "robodojo-sim" in arena.protocols ? "robodojo-sim" : Object.keys(arena.protocols)[0] ?? "" })
+      : tab === "overview" && same ? arenaHref("matrix", { view: "matrix", reference: "1" })
+      : tab === "compare" ? compareHref ?? savedComparison : arenaHref(view);
   return <header className="an-head">
     <div className="an-top">
       <span className="an-tile" aria-hidden="true"><Icon name="podium" size={22} /></span>
       <div className="an-title"><h1>Model arena</h1><span>{description}</span></div>
       <div className="an-tools">
-        <label className="an-model-scope"><input type="checkbox" aria-label="Full model list" checked={nextScope ?? arena.full_list} disabled={busy}
+        <label className="an-model-scope"><input type="checkbox" aria-label="Full model list" checked={nextScope ?? arena?.full_list ?? false} disabled={busy || !arena}
           onChange={async e => {
             const value = e.target.checked;
             setNextScope(value); setBusy(true); setError("");
-            try { await arenaWrite("/api/arena/preferences", {full_list: value}); refresh(); }
+            try {
+              await arenaWrite("/api/arena/preferences", {full_list: value});
+              if (arenaParams().has("list")) setArenaParams({ list: value ? "full" : "tracked" });
+              refresh();
+            }
             catch (cause) { setNextScope(null); setError(cause instanceof Error ? cause.message : "Could not save model list."); }
             finally { setBusy(false); }
           }} />Full model list</label>
         {running ? <a className="btn" href={arenaHref("sources", { tab: "pull" })}><Icon name="retry" size={16} />Refresh progress</a>
-          : <button type="button" className="btn" disabled={!arena.operator || busy} onClick={() => void pull()}
-            title={arena.operator ? "Read current evidence from every registered source" : "Requires workspace edit access"}>
+          : <button type="button" className="btn" disabled={!arena?.operator || busy} onClick={() => void pull()}
+            title={!arena || arena.operator ? "Read current evidence from every registered source" : "Requires workspace edit access"}>
             <Icon name="retry" size={16} />Refresh results</button>}
         <a className="btn primary" href={routeHref("benchmarks")}><Icon name="play" size={16} />Run in the lab</a>
       </div>

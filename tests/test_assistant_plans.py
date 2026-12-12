@@ -226,13 +226,16 @@ class PlansTest(unittest.TestCase):
         self.assertEqual(plans.status("claude-code")["sign_in"], "claude")
 
     def test_allowed_needs_an_exact_listed_account(self):
-        self.assertFalse(plans.allowed("claude-code", "researcher"))
+        root = self.work
+        self.assertFalse(plans.allowed(root, "claude-code", "researcher"))
         self.profile["worker"]["plans"]["codex"]["accounts"] = ["researcher"]
-        self.assertTrue(plans.allowed("codex", "researcher"))
+        self.assertTrue(plans.allowed(root, "codex", "researcher"))
         for user in ("Researcher", "researcher ", "", None):
-            self.assertFalse(plans.allowed("codex", user))
-        self.assertFalse(plans.allowed("claude-code", "researcher"))
-        self.assertFalse(plans.allowed("gemini", "researcher"))
+            self.assertFalse(plans.allowed(root, "codex", user))
+        self.assertFalse(plans.allowed(root, "claude-code", "researcher"))
+        self.assertFalse(plans.allowed(root, "gemini", "researcher"))
+        store.save_plan_access(root, store.plan_access(root)["revision"], "claude-code", ["researcher"])
+        self.assertTrue(plans.allowed(root, "claude-code", "researcher"))
 
     # ----- Claude Code -----
 

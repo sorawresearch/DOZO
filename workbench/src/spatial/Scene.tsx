@@ -9,14 +9,13 @@ import { WorkcellControls } from "./WorkcellControls";
 import { SpatialInstances, type InstanceFeed, type LegacyPlacement } from "./spatialInstances";
 import { navigation } from "../navigation";
 import { deviceMarker } from "./spatialMarkers";
-import type { SpatialCloudMemory } from "./sceneObservation";
+import { baseCount, calibratedBases, calibrationLabel, type SpatialCloudMemory } from "./sceneObservation";
 import { cloudDecoder, updateCloudBuffers } from "./spatialCloud";
 import { readStockGeometry } from "./stockGeometry";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
 import { site, siteLabels } from "../site";
 import URDFLoader, { URDFRobot } from "urdf-loader";
 import { Icon, type IconName } from "../ui";
-import { useThemeKey } from "../ui/useThemeKey";
 import { arms, joints, type Monitor, type ArmId } from "../data";
 
 const noReadings:InstanceReading[] = [];
@@ -196,7 +195,7 @@ export function Scene({monitor, lastObservation = monitor, cloudMemory, monitorP
   const admission = useDeviceParticipation();
   const frame = lastObservation?.scene;
   return <SceneSurface {...layout} feed={feed} evidence={evidence} cloudMemory={cloudMemory ?? localCloud} observed={observed} monitorPending={monitorPending}
-    available={!!monitor} hasWorld={!!frame?.T_world_color_optical} registered={frame?.registered_arms?.length}
+    available={!!monitor} hasWorld={!!frame?.T_world_color_optical} registered={calibratedBases(frame)}
     canFit={admission.current && admission.included("camera") && !!monitor?.camera.online && monitor?.scene?.cloud_status === "Live"} fittedAt={frame?.fitted_at}
     fitError={frame?.table_plane?.rmse_m} cameraHeight={frame?.table_plane?.camera_height_m} />;
 }
@@ -237,9 +236,6 @@ const SceneSurface = memo(function SceneSurface({
     selection.current = {camera:cameraIncluded, arm_A:aIncluded, arm_B:bIncluded, ready, revision};
     observed.current();
   }, [cameraIncluded, aIncluded, bIncluded, ready, revision, observed]);
-  const theme = useThemeKey(),
-    repaint = useRef(() => {});
-  useEffect(() => repaint.current(), [theme]);
   const frameView = useRef<() => void>(() => {}),
     rail = useRef(sideRail),
     footer = useRef(bottomRail);
@@ -507,7 +503,7 @@ const SceneSurface = memo(function SceneSurface({
       arm_B: deviceMarker(overlay, "arm_B", siteLabels.arm_B),
     };
     // Scene overlays use the same tokens as the page; measured points keep their sensor colors.
-    repaint.current = () => {
+    const repaint = () => {
       const css = getComputedStyle(host),
         tone = (name: string) => css.getPropertyValue(name).trim();
       (grid.material as T.ShaderMaterial).uniforms.ink.value.set(tone("--faint"));
@@ -534,7 +530,7 @@ const SceneSurface = memo(function SceneSurface({
       }),
     );
     rig.add(housing);
-    repaint.current();
+    repaint();
     let hasIntrinsics = false, nextCalibrationRead = 0;
     async function readCalibration() {
       if (!selection.current.camera || hasIntrinsics || performance.now() < nextCalibrationRead) return;
@@ -999,14 +995,14 @@ const SceneSurface = memo(function SceneSurface({
       overlay.remove();
       dispose(scene);
       frustum.dispose();
-      repaint.current = () => {};
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();
     };
   }, [viewScope, cloudMemory]);
   const solo = new URLSearchParams(location.search).has("panel");
-  const missingBases = (registered ?? 0) < arms.length;
+  const missingBases = (registered ?? 0) < baseCount;
+  const canEstimate = baseCount > 0 && (missingBases || !hasWorld);
   const tools = (
     <div className={"scene-tools" + (toolbar ? "" : " floating")}>
       <div role="group" aria-label="Viewpoint" className="seg view-switch">
@@ -1060,7 +1056,7 @@ const SceneSurface = memo(function SceneSurface({
                 {label}
               </label>
             ))}
-            {(missingBases || !hasWorld) && (
+            {canEstimate && (
               <label className="layer-row">
                 <input type="checkbox" checked={estimateBases} disabled={!showArms}
                   onChange={(event) => setEstimateBases(event.target.checked)} />
@@ -1073,9 +1069,9 @@ const SceneSurface = memo(function SceneSurface({
             <dl className="scene-facts">
               <div>
                 <dt>Base calibration</dt>
-                <dd className="mono">{registered !== undefined ? registered + " / 2 calibrated" : "—"}</dd>
+                <dd className="mono">{calibrationLabel(registered)}</dd>
               </div>
-              {estimateBases && (missingBases || !hasWorld) && (
+              {estimateBases && canEstimate && (
                 <div>
                   <dt>Estimated spacing</dt>
                   <dd className="mono">{Math.round(site.spatial_reference.base_spacing_m * 1000)} mm</dd>

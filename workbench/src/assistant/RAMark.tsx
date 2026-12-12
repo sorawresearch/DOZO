@@ -47,7 +47,7 @@ export function RAMark({ size = 24, state = "ready", figure = "arm" }: {
   const f = FIGURES[figure] ?? FIGURES.arm;
   const eyes = f.eyes[state], stroked = f.stroked[state];
   return (
-    <svg className={"ra-mark st-" + state} data-figure={figure} width={size} height={size} viewBox="0 0 96 96" fill="none"
+    <svg className={"ra-mark st-" + state} data-figure={figure} width={size / 16 + "rem"} height={size / 16 + "rem"} viewBox="0 0 96 96" fill="none"
       aria-hidden="true">
       <defs>
         <mask id={mask} maskUnits="userSpaceOnUse" x="-8" y="-8" width="112" height="112">

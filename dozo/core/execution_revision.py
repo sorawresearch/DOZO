@@ -5,28 +5,35 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 
-from dozo.data.integrity import file_hash
+from dozo.core.records import file_hash
 
 
 def execution_revision(package, module=None):
+    return execution_manifest(package, module)[0]
+
+
+def execution_manifest(package, module=None):
+    """Return the runtime revision and the source paths and digests used to compute it."""
     package = Path(package)
     checkout = (package / ".git").exists()
     release = package if (package / "configs").is_dir() else package.parent
     roots = {"dozo": package / "dozo", "configs": release / "configs"}
     if module and (top := module.split(".")[0]) != "dozo":
-        spec = PathFinder.find_spec(top)
+        search = [str(package), *filter(None, os.environ.get("PYTHONPATH", "").split(os.pathsep)), *sys.path]
+        spec = PathFinder.find_spec(top, search)
         if spec and spec.origin and Path(spec.origin).is_file():
             origin = Path(spec.origin)
             roots[top] = origin.parent if spec.submodule_search_locations else origin
-    content = {}
+    files = {}
     for name, root in roots.items():
         if root.is_file():
-            content[name] = file_hash(root)
+            files[name] = (root, file_hash(root))
             continue
-        for folder, dirs, files in os.walk(root):
+        for folder, dirs, filenames in os.walk(root):
             dirs[:] = sorted(d for d in dirs if d not in {"__pycache__", "node_modules", "dist", ".git"})
-            for filename in sorted(files):
+            for filename in sorted(filenames):
                 path = Path(folder) / filename
                 if path.suffix not in {".py", ".json", ".toml"} or ".local." in filename:
                     continue
@@ -35,9 +42,10 @@ def execution_revision(package, module=None):
                     if ".local." in target.name or not any(target.is_relative_to(base.resolve()) for base in
                                                             (root, release / "examples")):
                         continue
-                content[name + "/" + path.relative_to(root).as_posix()] = file_hash(path)
-    if not content:
-        return None
+                files[name + "/" + path.relative_to(root).as_posix()] = (path, file_hash(path))
+    if not files:
+        return None, files
+    content = {name: digest for name, (_, digest) in files.items()}
     runtime_digest = hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     result = {"source": "checkout-runtime" if checkout else "installed-runtime", "revision": runtime_digest, "dirty": False}
     if checkout:
@@ -48,4 +56,4 @@ def execution_revision(package, module=None):
     else:
         receipt = release / "var/dozo/releases/simulation.json"
         result["release_receipt_sha256"] = file_hash(receipt) if receipt.is_file() else None
-    return result
+    return result, files

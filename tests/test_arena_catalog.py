@@ -1,7 +1,9 @@
 """Check publisher attribution, variant identity and shared training hardware metadata."""
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from dozo.model_arena import leaderboards as arena
 from dozo.model_arena.models import resource_profile
@@ -9,6 +11,27 @@ from dozo.core.paths import CONFIG_DIR
 
 
 class ArenaCatalogTest(unittest.TestCase):
+    def test_reference_budgets_change_fit_capacity_only(self):
+        with TemporaryDirectory() as root:
+            baseline = arena.published_overview(root)
+            budgets = baseline["computers"]
+            self.assertEqual({k: v["capacity_gib"] for k, v in budgets.items()}, {"simulation": 24, "onboard": 64})
+            for budget in budgets.values():
+                self.assertIn("Reference", budget["label"])
+            catalog = json.loads(arena.REGISTRY.read_bytes())
+            catalog["computers"]["simulation"]["capacity_gib"] = 48
+            profile = Path(root) / "registry.json"
+            profile.write_text(json.dumps(catalog))
+            with patch.object(arena, "registry", return_value=arena.registry(profile)):
+                updated = arena.published_overview(root)
+        self.assertNotEqual(updated["revision"], baseline["revision"])
+        capacities = {k: v["gb"] for k, v in updated["computers"].items()}
+        self.assertAlmostEqual(capacities["simulation"], 48 * 2**30 / 10**9)
+        self.assertAlmostEqual(capacities["onboard"], 64 * 2**30 / 10**9)
+        self.assertEqual(updated["published"], baseline["published"])
+        for before, after in zip(baseline["models"], updated["models"], strict=True):
+            self.assertEqual(after, {**before, "hardware_capacity_gb": capacities})
+
     def test_logo_and_variant_references_resolve(self):
         catalog = arena.registry()
         families = {item["id"]: item for item in catalog["families"]}

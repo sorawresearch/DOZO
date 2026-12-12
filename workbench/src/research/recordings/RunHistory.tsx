@@ -4,8 +4,9 @@ import { Select } from "../../ui/Select";
 import { site } from "../../site";
 import { usePoll } from "../../data";
 import { useState } from "react";
+import { humanize, outcomeTone } from "../format";
 import { recordHref } from "../api";
-import { Dialog, EmptyState, Icon, Segmented, StatusBadge, useToast, type Tone } from "../../ui";
+import { Dialog, EmptyState, Icon, Segmented, StatusBadge, useToast } from "../../ui";
 
 export type SimTask = {
   id: string;
@@ -52,19 +53,6 @@ export function describeRun(index: ReturnType<typeof indexCatalog>, run: RunIden
     source: run.source === "cli" ? "CLI" : run.source === "web" ? "Web" : undefined,
     title: task?.label || run.task || "Unknown task",
   };
-}
-
-/** The in-app page that replays one run. */
-export const runHref = (id: string) => recordHref("simulation", {run: id});
-
-/** Outcome codes such as grasp_passed, shown as words. */
-export const humanize = (code: string) => (code[0].toUpperCase() + code.slice(1)).replaceAll("_", " ");
-// ponytail: keyword match on the archive's free-form outcome codes; replace with a scored flag if the API adds one.
-export function outcomeTone(code: string | null | undefined): Tone {
-  if (!code) return "neutral";
-  if (/fail|error/i.test(code)) return "danger";
-  if (/pass|success|verified/i.test(code)) return "success";
-  return "neutral";
 }
 
 const pageSize = site.ui.history_page_size;
@@ -271,7 +259,7 @@ export function RunHistory({
                               <span className="mono label">{row.name || row.id}</span>
                             </span>
                           ) : (
-                            <a className="history-run" href={runHref(row.id)} target="_top" aria-label={"Open " + row.id}>
+                            <a className="history-run" href={recordHref("simulation", { run: row.id })} target="_top" aria-label={"Open " + row.id}>
                               <strong>
                                 {info.title}
                                 <Icon name="external" size={13} />

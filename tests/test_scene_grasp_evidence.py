@@ -21,6 +21,19 @@ class GraspEvidenceTests(unittest.TestCase):
         self.body = {"scene_id":scene["id"],"engine":"isaac","mode":"demonstrate","task_id":GraspYellowCube.id}
         self.plan = runtime.plan_run(self.root, {**self.body,"target_id":"a"})
 
+    def test_visual_selector_identity_includes_provider_and_transport(self):
+        from unittest.mock import patch
+        from dozo.scenes.method_target import identity
+        from dozo.robot_learning.policies.agentic_robotics.agentic_policy_base import (
+            agentic_policy_providers, agentic_policy_transport,
+        )
+        original = identity("visual-target")["digest"]
+        edited = self.root / "changed.py"
+        edited.write_text("# New implementation")
+        for module in (agentic_policy_providers, agentic_policy_transport):
+            with patch.object(module, "__file__", str(edited)):
+                self.assertNotEqual(identity("visual-target")["digest"], original)
+
     def test_target_decision_and_task_binding(self):
         for options in ({}, {"target_id":"missing"}, {"task_id":SweepLeftReturn.id,"target_id":"a"},
                         {"mode":"preview"},{"mode":"control","task_id":SweepLeftReturn.id}):

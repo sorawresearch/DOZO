@@ -14,7 +14,8 @@ import {
 import { resource } from "./api";
 import { studioHref } from "../studio/sceneApi";
 import { useResearchSettings } from "./ResearchSettings";
-import { TrainingMetrics, numberLabel, fractionLabel } from "./TrainingMetrics";
+import { TrainingMetrics } from "./TrainingMetrics";
+import { numberLabel, fractionLabel } from "./format";
 import { ActionEvaluationPanel, TaskBenchmarkPanel, benchmarkScoreLabel, benchmarkScoreText, trialOutcome } from "./VlaEvaluation";
 import { clockLabel, utcLabel } from "./trainingMetricSeries";
 import { stageLabels, suitesForRun, vlaRunsPath, type VlaDetail, type VlaIndex } from "./vlaApi";
@@ -113,7 +114,7 @@ export function LogCard({
 }: {
   source: string;
   lines: { text: string; tone?: "success" | "warn" | "danger" }[];
-  download?: string;
+  download?: string | (() => void);
 }) {
   return (
     <section className="card tl-log" aria-label="Log">
@@ -124,7 +125,12 @@ export function LogCard({
         <h2 className="h2">Log</h2>
         <span className="mono label">{source}</span>
         <span className="spacer" />
-        {download && (
+        {typeof download === "function" ? (
+          <button type="button" className="btn" onClick={download}>
+            <Icon name="download" size={14} />
+            Download log (JSON)
+          </button>
+        ) : download && (
           <a className="btn" href={download} download>
             <Icon name="download" size={14} />
             Download
@@ -336,6 +342,7 @@ export function VlaInspector({
 
   // Progress: optimizer steps for training, scored episodes for a benchmark.
   let progress: { done: number; total: number; left: string; right: string } | null = null;
+  const { episodes, planned_episodes } = run.benchmark ?? {};
   if (training && last && total) {
     const rate = last.elapsed_s && last.step ? last.elapsed_s / last.step : null;
     const remaining = active && rate ? (total - last.step) * rate : null;
@@ -351,13 +358,12 @@ export function VlaInspector({
           ? ` at ${numberLabel(last.samples_per_second, 1)} samples/s`
           : ""),
     };
-  } else if (!training && run.benchmark?.planned_episodes) {
-    const b = run.benchmark;
+  } else if (!training && planned_episodes && episodes != null) {
     progress = {
-      done: b.episodes,
-      total: b.planned_episodes,
-      left: `${b.episodes} / ${b.planned_episodes} episodes`,
-      right: Math.round((100 * b.episodes) / b.planned_episodes) + "%",
+      done: episodes,
+      total: planned_episodes,
+      left: `${episodes} / ${planned_episodes} episodes`,
+      right: Math.round((100 * episodes) / planned_episodes) + "%",
     };
   }
 

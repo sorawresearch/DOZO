@@ -1,23 +1,13 @@
 import { Select } from "../ui/Select";
+import { usePhone } from "../ui/usePhone";
 import { useMemo, useState, type ReactNode } from "react";
-import type uPlot from "uplot";
 import { loadSetting, saveSetting } from "../data";
 import { Dialog, Icon } from "../ui";
+import { fractionLabel } from "./format";
 import { displayMetric } from "./api";
 import { TrainingChart } from "./LossPlot";
 import { TrainingPanel } from "./TrainingPanel";
 import type { MetricDefinition, Step } from "./vlaApi";
-
-export function numberLabel(value: number | null | undefined, digits = 3) {
-  if (value == null || !Number.isFinite(value)) return "—";
-  if (value !== 0 && Math.abs(value) < 0.001) return value.toExponential(2);
-  return value.toLocaleString("en-US", { maximumFractionDigits: digits });
-}
-export function fractionLabel(value: number | null | undefined) {
-  return value == null || !Number.isFinite(value)
-    ? "—"
-    : numberLabel(value * 100, 1) + "%";
-}
 
 function MetricCurve({
   metric,
@@ -37,27 +27,23 @@ function MetricCurve({
   actions?: ReactNode;
 }) {
   const unit = metric.unit === "fraction" ? "%" : metric.unit;
-  const data = useMemo<uPlot.AlignedData>(() => {
-    const points = rows.filter((r) =>
-      Number.isFinite(time ? r.elapsed_s : r.step),
-    );
-    return [
-      points.map((r) => Number(time ? r.elapsed_s : r.step)),
-      points.map((r) => {
-        const v = r[metric.key];
-        if (v == null || !Number.isFinite(v)) return null;
-        return metric.unit === "fraction" ? 100 * v : v;
-      }),
-    ];
-  }, [rows, metric.key, metric.unit, time]);
-  const empty = !data[1].some((v) => v != null);
+  const series = useMemo(() => [{
+    label: metric.label,
+    points: rows.flatMap(row => {
+      const x = time ? row.elapsed_s : row.step;
+      if (x == null || !Number.isFinite(x)) return [];
+      const v = row[metric.key];
+      const shown = v == null || !Number.isFinite(v) ? null : metric.unit === "fraction" ? 100 * v : v;
+      return [{ x, shown }];
+    }),
+  }], [rows, metric, time]);
+  const empty = !series[0].points.some(p => p.shown != null);
   return (
     <TrainingChart
       title={title}
       caption={[metric.label, unit].filter(Boolean).join(" · ")}
       actions={actions}
-      series={[{ label: metric.label }]}
-      data={data}
+      series={series}
       xLabel={time ? "Elapsed (s)" : "Step"}
       wholeTicks={!time}
       unit={unit}
@@ -369,31 +355,34 @@ export function BaselineComparison({
   trainBase?: number | null;
   validationBase?: number | null;
 }) {
-  const splits = [
-    ["Training", train, trainBase],
-    ["Validation", validation, validationBase],
-  ] as const;
+  const phone = usePhone();
+  const metrics = ["Model loss", "Persistence loss", "Loss reduction"];
+  const splits = ["Training", "Validation"];
+  function values(fitted?: number | null, baseline?: number | null) {
+    return [
+      displayMetric(fitted),
+      displayMetric(baseline),
+      baseline != null && fitted != null && baseline > 0 ? fractionLabel(1 - fitted / baseline) : "—",
+    ];
+  }
+  const losses = [values(train, trainBase), values(validation, validationBase)];
+  const columns = phone ? splits : metrics;
+  const rows = phone ? metrics : splits;
   return (
-    <table className="data-table">
+    <table className="data-table tl-baseline">
       <thead>
         <tr>
-          <th scope="col">Split</th>
-          <th scope="col" className="num">Model loss</th>
-          <th scope="col" className="num">Persistence loss</th>
-          <th scope="col" className="num">Loss reduction</th>
+          <th scope="col">{phone ? "Metric" : "Split"}</th>
+          {columns.map(column => <th key={column} scope="col" className="num">{column}</th>)}
         </tr>
       </thead>
       <tbody>
-        {splits.map(([name, fitted, baseline]) => (
+        {rows.map((name, row) => (
           <tr key={name}>
             <th scope="row">{name}</th>
-            <td className="num">{displayMetric(fitted)}</td>
-            <td className="num">{displayMetric(baseline)}</td>
-            <td className="num">
-              {baseline != null && fitted != null && baseline > 0
-                ? fractionLabel(1 - fitted / baseline)
-                : "—"}
-            </td>
+            {columns.map((column, col) => (
+              <td key={column} className="num">{phone ? losses[col][row] : losses[row][col]}</td>
+            ))}
           </tr>
         ))}
       </tbody>

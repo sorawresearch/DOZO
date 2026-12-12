@@ -65,6 +65,8 @@ runtime/.venv/bin/python deploy/hardware_site_inventory.py --root "$PWD" --profi
 | `--update` | 只修改此次指定的字段，校验通过后才替换原文件。 |
 | `--output PATH` | 选择私有配置的保存位置。部署时用 `--site-profile` 指定该路径。 |
 
+自定义站点配置时，给 `--output` 和 `--site-profile` 传入同一路径。可使用仓库外的私有目录，或使用 `configs/project/lab.local.json` 这样的文件名。为避免站点信息进入发行包或远程计算包，两个命令都要求 `configs/` 下的私有配置以 `.local.json` 结尾，并拒绝 `dozo/` 下的配置。已有自定义配置如不符合要求，请在打包或部署前手动移动文件。命令不会自动迁移旧文件。
+
 如需自定义智能体模型，可在公开的 `policy.json` 旁边放置私有配置 `configs/robot_learning/policies/agentic_robotics/agentic_policy_base/policy.local.json`。模型服务凭据由本地凭据存储或环境变量提供。SSH 私钥、账号密码、硬件编号、标定数据和设备清单应保存在本地部署环境。公开发行包排除 `site.local.json`。网关和工作站使用同一份私有配置。升级已有安装时，已有私有文件优先。变更时请在各个受影响节点更新实际生效的私有文件，校验后重启相应服务。部署参数 `--root` 选择安装路径，`--user` 选择服务账号。
 
 例如，在私有文件中选择模型提供方，并列出此账号可使用的模型。将下面的两个示例 ID 换成真实模型 ID，在实际执行推理的主机通过环境变量设置服务凭据。

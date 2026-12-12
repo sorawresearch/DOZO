@@ -1634,13 +1634,13 @@
   ],
   "computers": {
     "simulation": {
-      "label": "Simulation Computer",
-      "card": "RTX 3090 · 24 GiB",
+      "label": "Reference GPU",
+      "card": "Dedicated memory",
       "capacity_gib": 24
     },
     "onboard": {
-      "label": "Onboard Computer",
-      "card": "Jetson AGX Orin · 64 GiB shared",
+      "label": "Reference edge device",
+      "card": "Shared memory",
       "capacity_gib": 64
     }
   }

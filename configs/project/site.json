@@ -76,8 +76,8 @@
     "notice_stack_limit": 3
   },
   "labels": {
-    "research": "Research host",
-    "workcell": "Workcell",
+    "research": "Simulation Computer",
+    "workcell": "Onboard Computer",
     "camera": "Depth camera",
     "arm_A": "Arm channel A",
     "arm_B": "Arm channel B"

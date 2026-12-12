@@ -256,6 +256,31 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(first, repeated)
         self.assertEqual(observed, [("alice", False)])
 
+    def test_unlisted_scene_snapshot_is_private_until_a_successful_retry(self):
+        from dozo.scenes.store import publish
+        store = SceneStore(self.root)
+        store.library.read()
+        body = {"name": "Interrupted", "objects": []}
+
+        def interrupt(path, value, **options):
+            if path == store.library.path:
+                self.assertTrue(self.catalog.has_resources("alpha"))
+                raise OSError("Cannot replace scene index")
+            publish(path, value, **options)
+
+        with patch("dozo.scenes.library.publish", interrupt):
+            self.assertEqual(self.scene(actor(), "/api/scenes", "POST", body).status, 503)
+        identity = next(store.definitions.glob("scene-*.json")).stem
+        self.assertFalse(self.catalog.has_resources("alpha"))
+        self.assertEqual(self.catalog.entry("scene", identity)["publication"], "failed")
+        for user in (actor(), actor("bob", "beta"), actor("admin", "legacy", admin=True)):
+            self.assertEqual(self.scene(user, "/api/scenes/" + identity + "/definition.json").status, 404)
+        saved = self.scene(actor(), "/api/scenes", "POST", body)
+        self.assertEqual((saved.status, saved.body["id"]), (201, identity))
+        self.assertTrue(self.catalog.has_resources("alpha"))
+        self.assertEqual(self.scene(actor(role="viewer"), "/api/scenes/" + identity).status, 200)
+        self.assertEqual(self.scene(actor("bob", "beta"), "/api/scenes/" + identity).status, 404)
+
     def test_arena_requires_both_the_benchmark_and_its_parent_in_the_workspace(self):
         from preview_server import Handler
         from research_api import serve_research
@@ -437,3 +462,14 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(sorted(pool.map(claim, ("alpha", "beta"))), [False, True])
         row = self.catalog.entry("run", "native-run")
         self.assertEqual(row["workspace"], row["owner"])
+
+
+class FoundationRegistrationScopeTests(unittest.TestCase):
+    def test_workspace_editors_register_foundation_datasets_and_viewers_cannot(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = "/api/training/foundation/datasets"
+            editor = Request(Path(root), path, "POST", {})
+            self.assertTrue(scope.authorize(editor, path, actor(), "alpha"))
+            viewer = Request(Path(root), path, "POST", {})
+            self.assertFalse(scope.authorize(viewer, path, actor(role="viewer"), "alpha"))
+            self.assertEqual(viewer.status, 403)

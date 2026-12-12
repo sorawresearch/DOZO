@@ -226,7 +226,7 @@ a.icon-btn {
 }
 .panel-choice {
   width: 100%;
-  height: 34px;
+  height: var(--control-md);
   justify-content: flex-start;
   gap: 10px;
   padding: 0 10px;
@@ -247,7 +247,7 @@ a.icon-btn {
   height: 16px;
   flex: none;
   border: 1px solid var(--stroke);
-  border-radius: 5px;
+  border-radius: 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
