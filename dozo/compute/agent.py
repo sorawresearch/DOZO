@@ -353,32 +353,35 @@ def _log_block(stream, state, offset, final):
     return stream.read(max(0, min(256 << 10, end - offset)))
 
 
-def _pin_log(base, state):
-    """Freeze the gateway bytes if a helper still has the recipe's stdout open."""
+def _log_status(base):
+    """Read the length and check for helpers still holding the recipe's stdout."""
     try:
         fd = os.open(base / "log.txt", os.O_RDONLY | os.O_NOFOLLOW)
     except FileNotFoundError:
-        return 0
-    with os.fdopen(fd, "rb") as stream:
+        return 0, False
+    with os.fdopen(fd, "rb"):
         try:
             fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError:
-            # Keep the live original for retention. Publish the bounded copy only
-            # through the journal after it is durable, even on interrupted setup.
-            size = os.fstat(fd).st_size
-            snapshot = base / "delivery.log"
-            snapshot.unlink(missing_ok=True)
-            with os.fdopen(os.open(snapshot, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
-                while out.tell() < min(size, state["log_limit"]):
-                    block = _log_block(stream, state, out.tell(), size)
-                    if not block:
-                        raise ValueError("The study log ended while preparing delivery.")
-                    out.write(block)
-                out.flush()
-                os.fsync(out.fileno())
-                state["log_snapshot_bytes"] = out.tell()
-            return size
-        return os.fstat(fd).st_size
+            return os.fstat(fd).st_size, True
+        return os.fstat(fd).st_size, False
+
+
+def _snapshot_log(base, state):
+    """Copy only the gateway bytes at the length recorded when the recipe finished."""
+    size = state["log_bytes"]
+    snapshot = base / "delivery.log"
+    snapshot.unlink(missing_ok=True)  # Discard a partial copy after an interrupted write.
+    with os.fdopen(os.open(base / "log.txt", os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream, \
+            os.fdopen(os.open(snapshot, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+        while out.tell() < min(size, state["log_limit"]):
+            block = _log_block(stream, state, out.tell(), size)
+            if not block:
+                raise ValueError("The study log ended while preparing delivery.")
+            out.write(block)
+        out.flush()
+        os.fsync(out.fileno())
+        return out.tell()
 
 
 def _retain_log(work, identity, log):
@@ -603,12 +606,16 @@ class Runner(threading.Thread):
             with path.open("rb") as stream:
                 sha = _digest_file(stream)
             files[name] = {"size": path.stat().st_size, "sha256": sha}
-        # Pin the source length before sending the first tail block, even if its reply is lost.
-        state.update(phase="deliver", files=files, exit_code=rc, stopped=stopped, problem=problem,
-                     log_bytes=_pin_log(self.base, state))
+        # A failed copy must preserve the recipe's exit status and the original tail boundary.
+        size, live = _log_status(self.base)
+        state.update(phase="snapshot" if live else "deliver", files=files, exit_code=rc,
+                     stopped=stopped, problem=problem, log_bytes=size)
         _save_state(self.journal, state)
 
     def _deliver(self, state):
+        if state["phase"] == "snapshot":
+            state.update(phase="deliver", log_snapshot_bytes=_snapshot_log(self.base, state))
+            _save_state(self.journal, state)
         log = self._log_path(state)
         size = _log_size(log)
         original = state.setdefault("log_bytes", size)

@@ -65,14 +65,20 @@ for _ in range(500):
                         with (runner.base / "worker.lock").open("a") as lock, patch.object(agent, "_code", return_value=code), \
                                 patch.object(runner, "_report", return_value={}):
                             rc, stopped = runner._execute(spec, state, lock)
-                        runner._queue_delivery(state, rc, stopped, None)
-                        with patch.object(runner, "_call", side_effect=gateway), self.assertRaises(ConnectionError):
+                        # A failed snapshot must not turn a successful recipe into a supervisor error.
+                        with patch.object(agent, "_log_block", side_effect=OSError("Snapshot unavailable")), \
+                                self.assertRaisesRegex(OSError, "Snapshot unavailable"):
+                            runner._queue_delivery(state, rc, stopped, None)
                             runner._deliver(state)
+                        state = json.loads(runner.journal.read_bytes())
+                        self.assertEqual((state.get("exit_code"), state.get("log_bytes")), (0, 10))
                         (code / "append").touch()
                         deadline = time.monotonic() + 5
                         while not (code / "done").exists() and time.monotonic() < deadline:
                             time.sleep(.01)
                         self.assertEqual((runner.base / "log.txt").read_bytes(), b"0123456789XY")
+                        with patch.object(runner, "_call", side_effect=gateway), self.assertRaises(ConnectionError):
+                            runner._deliver(state)
                         snapshot = runner.base / "delivery.log"
                         self.assertEqual(snapshot.read_bytes(), expected)
                         snapshot.write_bytes(expected + b"X")
