@@ -110,7 +110,7 @@ Exit with status 0 only when the report is complete. A nonzero status marks the 
 
 ## HTTP interface
 
-All routes need a signed-in session and the active workspace. Writes also need editor access, a same-origin request, the header `X-Workcell-Action: study` and the current catalog revision in `X-Dozo-Study-Config`. The catalog revision covers the release registry and the workspace's studies, so it changes when a workspace study is saved or archived. A missing revision returns HTTP 428 and a stale one returns HTTP 409.
+All routes need a signed-in session and the active workspace. The gateway checks your account, workspace and read access again before sending a file or archive. If access changes during preparation, refresh the page before retrying. Writes also need editor access, a same-origin request, the header `X-Workcell-Action: study` and the current catalog revision in `X-Dozo-Study-Config`. The catalog revision covers the release registry and the workspace's studies, so it changes when a workspace study is saved or archived. A missing revision returns HTTP 428 and a stale one returns HTTP 409.
 
 | Route | Method | Result |
 | --- | --- | --- |

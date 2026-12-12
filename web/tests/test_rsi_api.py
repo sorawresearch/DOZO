@@ -407,7 +407,7 @@ class RsiApiTests(Fixture):
         initial, _, _ = self.seed(line_id)
         url = f"{BASE}/lines/{line_id}/revisions/{initial['id']}.json"
         for principal in (None, self.alice, actor("v", "beta"), {**self.viewer, "workspaces": []}):
-            with self.subTest(current=principal), patch.object(rsi_api.access_gateway, "principal", return_value=principal):
+            with self.subTest(current=principal), patch("access_gateway.principal", return_value=principal):
                 response = self.request(self.viewer, url)
                 self.assertEqual((response.status, response.wfile.getvalue()), (403, b""))
                 self.assertNotIn("Content-Disposition", response.response_headers)

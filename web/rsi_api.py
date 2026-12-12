@@ -79,8 +79,6 @@ import re
 import threading
 from urllib.parse import parse_qs, urlsplit
 
-import access_gateway
-from access_capabilities import effective_access
 import study_api
 from research_api import read_body, send_snapshot
 from workspace_scope import ownership_write
@@ -349,11 +347,8 @@ def serve_rsi(handler, path, writing=False):
         record, content = store.revision(root, workspace, line[1], line[3])
         if hashlib.sha256(content).hexdigest() != record["sha256"]:
             raise IntegrityError(f"Revision {line[3]} does not match its recorded SHA-256.")
-        if getattr(handler, "resource_scope", None) is not None:
-            current = access_gateway.principal(handler)
-            if (not current or current["user"] != user or current.get("workspace") != workspace
-                    or not effective_access(current)["workspace_view"]):
-                return handler.json_reply(403, {"error": "Workspace access changed. Refresh before downloading."})
+        if not study_api.authorize_download(handler):
+            return
         return send_snapshot(handler, BytesIO(content), "application/json", 1 << 16, filename=f"{line[3]}.json")
     except (KeyError, FileNotFoundError):
         return handler.json_reply(404, {"error": "Unknown RSI line or revision in this workspace."})

@@ -28,6 +28,7 @@ from urllib.parse import parse_qs, urlsplit
 import zipfile
 
 import access_gateway
+from access_capabilities import effective_access
 from research_api import read_body
 from workbench_http import send_file
 from workspace_scope import ownership_write
@@ -51,6 +52,19 @@ def _session(handler):
     if getattr(handler.server, "allow_unauthenticated_fixture", False) and getattr(handler.server, "accounts", None) is None:
         return "local", "operator", access_gateway.research_can_edit(handler)
     return None
+
+
+def authorize_download(handler):
+    """Recheck the original workspace and viewer after preparing a study or RSI download."""
+    scope = getattr(handler, "resource_scope", None)
+    if scope is None:
+        return _session(handler) is not None  # Only the local browser fixture has no accounts.
+    current = access_gateway.principal(handler)
+    if (current and current["user"] == scope.user and current.get("workspace") == scope.workspace
+            and effective_access(current)["workspace_view"]):
+        return True
+    handler.json_reply(403, {"error": "Workspace access changed. Refresh before downloading."})
+    return False
 
 
 def _placer(server):
@@ -168,6 +182,8 @@ def _archive(handler, folder, job):
                         entry.write(block)
         out.flush()
         out.seek(0)
+        if not authorize_download(handler):
+            return
         return send_file(handler, Path(f"{job['id']}.zip"), mime="application/zip", verified_stream=os.fdopen(os.dup(out.fileno()), "rb"))
 
 
@@ -248,11 +264,15 @@ def serve_studies(handler, path, writing=False):
             # The log is not pinned: it can receive output until the process group has gone.
             if (folder / name).is_symlink():
                 raise KeyError(name)
+            if not authorize_download(handler):
+                return
             return send_file(handler, folder / name, mime="text/plain; charset=utf-8")
         expected = (job.get("artifact_sha256") or {}).get(name)
         if not expected:
             raise KeyError(name)
         with verified_copy(folder / name, expected, research_config().api) as stream:
+            if not authorize_download(handler):
+                return
             return send_file(handler, folder / name, verified_stream=stream, allow_ranges=True)
     except (KeyError, FileNotFoundError):
         return handler.json_reply(404, {"error": "Unknown study, run, sweep or file in this workspace."})

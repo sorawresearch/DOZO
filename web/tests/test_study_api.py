@@ -1,5 +1,6 @@
 """Exercise the HTTP ownership boundary of registered study runs as a viewer, an editor and another workspace."""
 import copy
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
@@ -19,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 import fixture_study_coin_flip as coin
 from test_workspace_scope import Request, actor
 from dozo.core import research_components
+from dozo.data.integrity import verified_copy
 from dozo.robot_learning.evaluation import study_registry, study_runs
 from study_api import BASE, REVISION_HEADER, serve_studies
 from workspace_scope import authorize
@@ -47,6 +49,8 @@ class StudyApiTests(unittest.TestCase):
         request = Request(self.root, url, "GET" if body is None else "POST", b"" if body == {} and url.endswith("/cancel") else (b"" if body is None else body))
         if revision:
             request.headers[REVISION_HEADER] = (study_registry.catalog(self.root, principal["workspace"])[2] if principal["workspace"] else study_registry.registry()[2]) if revision is True else revision
+        request.headers["Cookie"] = "dozo_session=fixture"
+        request.server.accounts.principal = lambda token: principal if token == "fixture" else None
         request.operator_request = lambda action: trusted and action == "study"
         path = urlsplit(url).path
         if authorize(request, path, principal, principal["workspace"]):
@@ -87,6 +91,25 @@ class StudyApiTests(unittest.TestCase):
         self.assertEqual(self.request(self.alice, BASE + "/runs", {"study_id": "missing", "phase": "pilot"}).status, 404)
         self.assertEqual(self.request(self.alice, BASE + "/elsewhere", {}).status, 404)
         self.assertEqual(study_runs.runs(self.root, "alpha"), [])
+
+    def test_download_rechecks_the_viewer_after_verification(self):
+        key = self.launch().body["id"]
+        self.assertEqual(self.finished(key)["state"], "completed")
+        base = f"{BASE}/runs/{key}/"
+
+        @contextmanager
+        def verify_then_switch(*args):
+            with verified_copy(*args) as stream:
+                session.return_value = current
+                yield stream
+
+        for name in ("files/flips.json", "archive.zip"):
+            for current in (None, self.alice, actor("v", "beta"), {**self.viewer, "workspaces": []}):
+                with self.subTest(name=name, current=current), patch("access_gateway.principal", return_value=self.viewer) as session, \
+                        patch("study_api.verified_copy", verify_then_switch):
+                    response = self.request(self.viewer, base + name)
+                    self.assertEqual((response.status, response.wfile.getvalue()), (403, b""))
+                    self.assertNotIn("Content-Length", response.response_headers)
 
     def test_runs_reports_and_files_stay_inside_their_workspace(self):
         accepted = self.launch(seed=5, flips=12)
