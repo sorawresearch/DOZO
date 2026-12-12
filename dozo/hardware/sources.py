@@ -6,8 +6,10 @@ that commit and imports download a folder into a package, verifying every Git bl
 
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
+import tempfile
 from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -236,3 +238,106 @@ def describe(source, folder=""):
     if folder:
         record["path"] = str(PurePosixPath(relative(folder)))
     return record
+
+
+# Public catalogs ------------------------------------------------------------------------------
+
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg")
+IMAGE_BYTES = 2 * 1024 * 1024
+FOLDER = re.compile(r"[A-Za-z0-9_][\w.-]{0,127}\Z", re.ASCII)
+
+
+def parse_catalog(text):
+    """Rows of the model gallery in a MuJoCo Menagerie style README.
+
+    Rows sit under ``## Menagerie Models``, grouped by ``### Section`` or ``**Section.**`` headings.
+
+    Returns:
+        list[dict]: ``{"folder", "name", "section", "dofs": int | None, "license": str | None,
+        "preview": str | None}`` in README order. ``folder`` is the model's top-level folder, from its
+        license link or else its live-preview link. Empty when the README has no such section.
+    """
+    rows, section, inside = [], None, False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            inside = line[3:].strip() == "Menagerie Models"
+            continue
+        if not inside:
+            continue
+        heading = re.fullmatch(r"###\s+(.+?)\.?\s*|\*\*(.+?)\.?\*\*\s*", line)
+        if heading:
+            section = (heading[1] or heading[2]).strip()
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if section is None or not line.startswith("|") or len(cells) < 4 or not cells[0].startswith("<"):
+            continue  # Header, divider and prose.
+        preview, name, dofs, license_cell = cells[:4]
+        licensed = re.search(r"\[([^\]]+)\]\(([^)]+?)/LICENSE\)", license_cell)
+        live = re.search(r"model=github:[^/]+/[^/]+/[^/]+/([^/'\"]+)/", preview)
+        folder = licensed[2] if licensed else live[1] if live else ""
+        if not FOLDER.match(folder):
+            continue
+        image = re.search(r"<img[^>]*\ssrc=['\"]([^'\"]+)['\"]", preview)
+        rows.append({"folder": folder, "name": name, "section": section, "dofs": int(dofs) if dofs.isdigit() else None,
+                     "license": licensed[1] if licensed else None, "preview": image[1] if image else None})
+    return rows
+
+
+def _spec(root, source, path):
+    """Pinned ``(size, digest)`` of one file at the source's commit, or ``None``."""
+    if source["kind"] == "github":
+        return _git_tree(root, source).get(path)
+    parent = str(PurePosixPath(path).parent)
+    for row in _hub_rows(root, source, "" if parent == "." else parent, False):
+        if row["path"] == path and row["type"] == "file":
+            return row["size"], row["oid"]
+    return None
+
+
+def _fetch_once(source, path, spec, target):
+    """Download a pinned file to ``target`` through a temporary name, so readers never see part of it."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as staging:
+        partial = Path(staging) / "partial"
+        _download(source, path, spec, partial)
+        os.replace(partial, target)
+
+
+def catalog(root, source):
+    """The source's model gallery, read from its README at the pinned commit and cached per commit."""
+    key = hashlib.sha1(source["repository"].encode()).hexdigest()[:12]
+    cache = Path(root) / "var/dozo/hardware/catalogs" / f"{source['commit']}-{key}.json"
+    if cache.is_file():
+        return json.loads(cache.read_text())
+    spec = _spec(root, source, "README.md")
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    rows = []
+    if spec and spec[0] <= limits()["max_metadata_bytes"]:
+        with tempfile.TemporaryDirectory(dir=cache.parent) as staging:
+            readme = Path(staging) / "README.md"
+            _download(source, "README.md", spec, readme)
+            rows = parse_catalog(readme.read_text(errors="replace"))
+    write_json(cache, rows)
+    return rows
+
+
+def source_image(root, source, path):
+    """A PNG or JPEG from the source at its commit, cached by its pinned digest.
+
+    Raises:
+        ValueError: The path is not a package-local PNG or JPEG, or the image exceeds 2 MiB.
+        KeyError: The source has no such file.
+    """
+    name = relative(path)
+    suffix = PurePosixPath(name).suffix.lower()
+    if suffix not in IMAGE_SUFFIXES:
+        raise ValueError("Choose a PNG or JPEG image from this source.")
+    spec = _spec(root, source, name)
+    if spec is None:
+        raise KeyError(name)
+    if spec[0] > IMAGE_BYTES:
+        raise ValueError("This image is larger than 2 MiB.")
+    target = Path(root) / "var/dozo/hardware/images" / (spec[1] + suffix)
+    if not target.is_file():
+        _fetch_once(source, name, spec, target)
+    return target

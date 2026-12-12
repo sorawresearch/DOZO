@@ -89,6 +89,7 @@ export function usePoll<T>(url: string | null, interval: number, revision = 0, l
   const [failure, setFailure] = useState<{ url: string; message: string; repeated: boolean; background: boolean; accessDenied: boolean; unavailable: boolean } | null>(null);
   const lastRead = useRef<{url: string; at: number} | null>(null);
   const applied = useRef({url, revision});
+  const [readRevision, setReadRevision] = useState(revision);
   const [previousUrl, selectUrl] = useState(url);
   if (url !== previousUrl) {
     selectUrl(url);
@@ -121,6 +122,7 @@ export function usePoll<T>(url: string | null, interval: number, revision = 0, l
           cadence = readInterval(url!, value, interval);
           misses = 0;
           lastRead.current = {url: url!, at: Date.now()};
+          setReadRevision(revision);
           // Monitor packets also carry a verified source clock outside the JSON body.
           set(previous => previous?.url === url && (previous.data === value ||
             (url !== "/api/monitor" && sameReading(previous.data, value))) ? previous : {url:url!, data:value});
@@ -191,7 +193,7 @@ export function usePoll<T>(url: string | null, interval: number, revision = 0, l
   const failed = failure?.url === url ? failure : null;
   const data = failed?.unavailable ? null : packet?.url === url ? packet.data : preview?.data ?? null;
   return {
-    data, error: !failed?.background ? failed?.message ?? "" : "",
+    data, readRevision, error: !failed?.background ? failed?.message ?? "" : "",
     accessDenied: !!failed?.accessDenied, unavailable: !!failed?.unavailable, delayed: !!failed && !failed.unavailable && (data != null || failed.background), repeatedFailure: !!failed?.repeated,
     lastRead: lastRead.current?.url === url ? lastRead.current.at : null,
   };

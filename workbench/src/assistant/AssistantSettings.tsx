@@ -3,11 +3,13 @@
 // revision, so a change made elsewhere is never overwritten. Design: design/prototype/RASettings.dc.html.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { RAMark } from "./RAMark";
-import { unavailableRead } from "../access/api";
+import { ProviderMark } from "./ProviderMark";
+import { readJson, unavailableRead, type Account, type Directory } from "../access/api";
 import { Select } from "../ui/Select";
 import { Banner, Icon, Segmented, type IconName } from "../ui";
 import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
-import { modelOptions, ra, type ModelChoice, type ModelOptions, type PersonalValues, type Permission, type Settings, type Sources,
+import { availableModels, planModels as planModelsOf } from "./models";
+import { modelOptions, ra, useSources, type ModelChoice, type ModelOptions, type PersonalValues, type Permission, type Settings, type Sources,
   type WorkspaceValues } from "./raApi";
 
 type State = { data: Settings | null; error: string; reload: () => Promise<Settings | undefined>; set: (s: Settings) => void };
@@ -55,9 +57,10 @@ const SIGN_IN: Record<string, string> = { claude: "Signed in with a Claude plan"
   "api-key": "Signed in with an API key" };
 
 // What the Simulation Computer reports about a plan, in one sentence for its provider card.
-function PlanStatus({ engine, allowed, sources }: { engine: string; allowed: boolean; sources: Sources | null | undefined }) {
+function PlanStatus({ engine, allowed, admin, sources }: { engine: string; allowed: boolean; admin: boolean; sources: Sources | null | undefined }) {
   const app = APPS[engine]?.app ?? engine;
-  if (!allowed) return <small className="ras-provider-note">The deployment operator has not opened {app} to your account.</small>;
+  if (!allowed) return <small className="ras-provider-note">{app} isn't open to your account. {admin
+    ? "Choose the accounts that may use it." : "A site administrator can open it to you."}</small>;
   const plan = sources?.plans[engine];
   if (sources === undefined) return <small className="ras-provider-note" role="status">Checking the Simulation Computer…</small>;
   if (!plan) return <small className="ras-provider-note">Plan status is unavailable. Check again shortly.</small>;
@@ -65,6 +68,28 @@ function PlanStatus({ engine, allowed, sources }: { engine: string; allowed: boo
   if (plan.sign_in === "signed-out" || plan.sign_in === null)
     return <small className="ras-provider-note">{plan.version ?? app} · Not signed in. Sign in on the Simulation Computer with <code>{APPS[engine]?.login}</code>.</small>;
   return <small className="ras-provider-note">{plan.version ?? app} · {SIGN_IN[plan.sign_in]}{plan.error ? " · " + plan.error : ""}</small>;
+}
+
+// A site administrator's choice of the accounts that may use one plan. Accounts the deployment profile lists stay on.
+function PlanAccounts({ app, shipped, chosen, accounts, busy, onChange }: { app: string; shipped: string[]; chosen: string[];
+  accounts: Account[] | null | undefined; busy: boolean; onChange: (accounts: string[]) => void }) {
+  // A deleted account can still be in the saved grants. Disabled accounts remain in the directory.
+  const members = new Set(accounts?.map(a => a.user));
+  const current = chosen.filter(user => members.has(user));
+  return <div className="ras-catalog">
+    <div className="ras-catalog-head"><b>Who may use it</b></div>
+    <small className="ras-provider-note">Site administrators choose. Open a plan only to the person whose plan is signed in, unless your organization has the provider's approval to share it.</small>
+    {accounts === undefined ? <small className="ras-provider-note" role="status">Loading accounts…</small>
+      : accounts === null ? <small className="ras-provider-note">The account list is unavailable. Reload the page to try again.</small>
+      : <div className="ras-catalog-list" role="group" aria-label={"Accounts that may use " + app}>
+        {accounts.map(({ user, enabled }) => {
+          const listed = shipped.includes(user);
+          return <label key={user}><input type="checkbox" aria-label={user} checked={listed || current.includes(user)} disabled={busy || listed}
+            onChange={e => onChange(e.target.checked ? [...current, user] : current.filter(x => x !== user))} />
+            <span>{user}{listed ? " · deployment profile" : enabled ? "" : " · disabled"}</span></label>;
+        })}
+      </div>}
+  </div>;
 }
 
 export default function AssistantSettings({ state }: { state: State }) {
@@ -77,24 +102,39 @@ export default function AssistantSettings({ state }: { state: State }) {
   const [message, setMessage] = useState<{ tone: "danger" | "success"; text: string } | null>(null);
   const [editingLocal, setEditingLocal] = useState<Partial<Record<"chat" | "window", boolean>>>({});
   const [keyDraft, setKeyDraft] = useState<Record<string, string>>({});
-  // Plan status and local servers for this account and workspace: undefined until the first answer, null when no
-  // read has succeeded. A later check keeps the last answer on screen; a late answer from an earlier session is dropped.
-  const [sources, setSources] = useState<Sources | null | undefined>(undefined);
-  const [checking, setChecking] = useState(false);
-  const sourcesRequest = useRef(0);
-  const loadSources = useCallback(() => {
-    const request = ++sourcesRequest.current;
-    setChecking(true);
-    ra.sources().then(next => { if (request === sourcesRequest.current) setSources(next); },
-      () => { if (request === sourcesRequest.current) setSources(last => last ?? null); })
-      .finally(() => { if (request === sourcesRequest.current) setChecking(false); });
-  }, []);
+  const { sources, checking, error: sourceError, load: loadSources } = useSources(true);
+  // The site's accounts, read only for a site administrator, who chooses who may use each plan.
+  const admin = !!data?.plan_access;
+  const [directory, setDirectory] = useState<Account[] | null | undefined>(undefined);
+  const [directoryStatus, setDirectoryStatus] = useState<"pending" | "ready" | "failed">("pending");
+  const [planDraft, setPlanDraft] = useState<Record<string, string[]>>({});
   useEffect(() => {
-    loadSources();
-    const changed = () => { sourcesRequest.current++; setSources(undefined); loadSources(); };
-    window.addEventListener("dozo:session-changed", changed);
-    return () => { sourcesRequest.current++; window.removeEventListener("dozo:session-changed", changed); };
-  }, [loadSources]);
+    if (!admin) { setDirectory(undefined); setDirectoryStatus("pending"); return; }
+    let pending: AbortController | undefined;
+    const refresh = async () => {
+      pending?.abort();
+      const controller = new AbortController();
+      pending = controller;
+      setDirectoryStatus("pending");
+      try {
+        const next = await readJson<Directory>("/api/admin/directory", { signal: controller.signal });
+        if (!controller.signal.aborted) { setDirectory(next.accounts); setDirectoryStatus("ready"); }
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        setDirectory(last => unavailableRead(cause) ? null : last ?? null);
+        setDirectoryStatus("failed");
+      }
+    };
+    void refresh();
+    window.addEventListener("dozo:directory-changed", refresh);
+    return () => { pending?.abort(); window.removeEventListener("dozo:directory-changed", refresh); };
+  }, [admin]);
+  // A "Set up" link names the provider whose card to show.
+  const drafted = !!base;
+  useEffect(() => {
+    const provider = new URLSearchParams(location.search).get("provider");
+    if (drafted && provider) document.getElementById("ras-provider-" + provider)?.scrollIntoView({ block: "center" });
+  }, [drafted]);
   const teamDirty = !!base && !!team && JSON.stringify(team) !== JSON.stringify(base.workspace.values);
   const mineDirty = !!base && !!mine && JSON.stringify(mine) !== JSON.stringify(base.personal.values);
   useEffect(() => {
@@ -154,17 +194,23 @@ export default function AssistantSettings({ state }: { state: State }) {
     catch (cause) { if (unavailableRead(cause)) void reload(); setMessage({ tone: "danger", text: cause instanceof Error ? cause.message : "Could not refresh models." }); }
     finally { setSaving(false); setDiscovering(null); }
   }
+  async function openPlan(engine: string, accounts: string[]) {
+    const access = data!.plan_access;
+    if (error || !access) return;
+    setPlanDraft(d => ({ ...d, [engine]: accounts })); setMessage(null);
+    try {
+      set(await ra.planAccess(engine, accounts, access.revision));
+      loadSources();
+      setMessage({ tone: "success", text: "Plan access saved." });
+    } catch (cause) {
+      if (unavailableRead(cause)) void reload();
+      setMessage({ tone: "danger", text: cause instanceof Error ? cause.message : "Plan access could not be saved." });
+    } finally { setPlanDraft(({ [engine]: _saved, ...rest }) => rest); }
+  }
   function discard() { setEditingLocal({}); setBase(data); setTeam(data!.workspace.values); setMine(data!.personal.values); setMessage(null); }
   const kind = (provider: string) => data.providers[provider]?.kind ?? "hosted";
-  const planModels = (provider: string) => sources?.plans[provider]?.models.length ? sources.plans[provider].models
-    : (data.registry.providers[provider]?.known ?? []).map(m => ({ ...m, default: false }));
-  const available = (provider: string) => {
-    const info = data.providers[provider];
-    if (info.kind === "local") return info.models;
-    if (info.kind === "plan") return data.plans[provider]?.allowed ? planModels(provider).map(m => m.id) : [];
-    const selected = team.enabled_models[provider] ?? info.preselected;
-    return info.models.filter(id => selected.includes(id));
-  };
+  const planModels = (provider: string) => planModelsOf(data, sources, provider);
+  const available = (provider: string) => availableModels(data, team.enabled_models, sources, provider);
   const enabled = Object.entries(data.providers).filter(([p]) => team.providers[p]?.enabled && (kind(p) === "local" || available(p).length));
   // The official options of a model, as the server resolves them: the provider's live list, else the registry.
   const options = (choice: ModelChoice): ModelOptions => {
@@ -237,29 +283,27 @@ export default function AssistantSettings({ state }: { state: State }) {
     </Row>;
   };
 
-  return <div className="ras">
-    <nav className="ras-nav" aria-label="Assistant settings">
-      {([["providers", "key", "Providers"], ["models", "chip", "Models"], ["tools", "agent", "Tools and limits"], ["context", "eye", "Page context"],
-        ["instructions", "language", "Instructions"], ["conversations", "history", "Conversations"], ["launcher", "bot", "Launcher"]] as const).map(([id, icon, label]) =>
-        <a key={id} href={"#ras-" + id} onClick={e => { e.preventDefault(); document.getElementById("ras-" + id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}><Icon name={icon} size={16} />{label}</a>)}
-      <p className="label">{editor ? "You can change workspace settings." : "Workspace settings are read-only for viewers."}</p>
-      {error && <Banner tone="warn" action={<button className="btn sm" onClick={reload}>Retry</button>}>Showing the last verified assistant settings. {error}</Banner>}
-      {!data.agent.ready && <Banner tone="warn">{data.agent.message}</Banner>}
-    </nav>
-    <fieldset className="ras-body" disabled={!!error} style={{border:0, margin:0, padding:0, minWidth:0}}>
-      {message && <Banner tone={message.tone}>{message.text}{message.tone === "danger" && <button type="button" className="btn sm" onClick={reloadDraft}>Reload settings</button>}</Banner>}
-
-      <Section id="providers" icon="key" title="Providers" scope="workspace" note="API keys, a Claude or ChatGPT plan, or a model server on the Simulation Computer. Keys stay on the Simulation Computer and are never sent back to a browser.">
-        <div className="ras-providers">{Object.entries(data.providers).map(([p, info]) => {
+  // A provider turns on only once it works: a key that listed models, a model server that answers, or a plan opened
+  // to this account and signed in on the Simulation Computer. Turning one off is always allowed.
+  const verified = (p: string, info: Settings["providers"][string]) => info.kind === "hosted" ? !!data.keys[p]?.set && info.fetched_at !== null
+    : info.kind === "local" ? !!sources?.local.find(e => e.endpoint === team.providers.local.base_url)?.running
+    : !!data.plans[p]?.allowed && !!sources?.plans[p]?.installed && ![null, "signed-out"].includes(sources.plans[p].sign_in);
+  const providerCard = (p: string, info: Settings["providers"][string]) => {
           const k = data.keys[p], local = info.kind === "local", plan = info.kind === "plan", on = team.providers[p].enabled;
+          const ready = (info.kind === "hosted" || (!checking && !sourceError)) && verified(p, info);
           const keyEndpoint = local && k?.set ? k.endpoint ?? data.workspace.values.providers[p].base_url : null;
-          return <div key={p} className={"ras-provider" + (on ? " on" : "")}>
-            <header><span className={"ras-logo " + p}>{info.label[0]}</span><div><b>{info.label}</b><small>{info.api}</small></div>
-              <Switch on={on} label={"Use " + info.label} disabled={!editor} onChange={v => setTeam({ ...team, providers: { ...team.providers, [p]: { ...team.providers[p], enabled: v } } })} /></header>
+          return <div key={p} id={"ras-provider-" + p} className={"ras-provider" + (on ? " on" : "")}>
+            <header><span className={"ras-logo " + p}><ProviderMark provider={p} /></span><div><b>{info.label}</b><small>{info.api}</small></div>
+              <Switch on={on} label={"Use " + info.label} disabled={!editor || (!on && !ready)} onChange={v => setTeam({ ...team, providers: { ...team.providers, [p]: { ...team.providers[p], enabled: v } } })} /></header>
+            {!on && !ready && !plan && <small className="ras-provider-note">{local
+              ? `Start a model server at ${team.providers.local.base_url} to turn this on.` : "Save a key that lists models to turn this on."}</small>}
             {info.base_url && <small className="ras-provider-note">API endpoint · <code>{info.base_url}</code></small>}
             {plan && <>
-              <PlanStatus engine={p} allowed={!!data.plans[p]?.allowed} sources={sources} />
+              <PlanStatus engine={p} allowed={!!data.plans[p]?.allowed} admin={!!data.plan_access} sources={sources} />
               <small className="ras-provider-note">Runs the {APPS[p]?.app ?? info.label} signed in on the Simulation Computer, under that account's plan and terms. RA does not price plan usage.</small>
+              {data.plan_access && <PlanAccounts app={APPS[p]?.app ?? info.label} shipped={data.plan_access.profile[p] ?? []}
+                chosen={planDraft[p] ?? data.plan_access.accounts[p] ?? []} accounts={directory} busy={directoryStatus !== "ready" || p in planDraft}
+                onChange={accounts => void openPlan(p, accounts)} />}
             </>}
             {local ? <label className="ras-field">Server URL<Select className="input mono" aria-label="Local provider endpoint" disabled={!editor} value={team.providers.local.base_url ?? ""}
               onValueChange={base_url => setTeam({ ...team, providers: { ...team.providers, local: { ...team.providers.local, base_url } } })}>
@@ -278,8 +322,8 @@ export default function AssistantSettings({ state }: { state: State }) {
               {editor && <>
                 <input className="input mono" type="password" autoComplete="off" aria-label={info.label + " key"} placeholder={k?.set ? "Replace key" : "Paste key"}
                   value={keyDraft[p] ?? ""} onChange={e => setKeyDraft({ ...keyDraft, [p]: e.target.value })} />
-                <button type="button" className="btn sm" disabled={saving || !(keyDraft[p] ?? "").trim()} onClick={() => void key(p, keyDraft[p].trim())}>{k?.set ? "Replace" : "Save key"}</button>
-                {k?.set && <button type="button" className="btn sm" disabled={saving} onClick={() => void key(p, null)}>Remove</button>}
+                <button type="button" className="btn lg" disabled={saving || !(keyDraft[p] ?? "").trim()} onClick={() => void key(p, keyDraft[p].trim())}>{k?.set ? "Replace" : "Save key"}</button>
+                {k?.set && <button type="button" className="btn lg" disabled={saving} onClick={() => void key(p, null)}>Remove</button>}
               </>}
             </div>}
             {keyEndpoint && <small className="ras-provider-note">The key is sent only to <code>{keyEndpoint}</code>.</small>}
@@ -288,7 +332,30 @@ export default function AssistantSettings({ state }: { state: State }) {
             {info.kind === "hosted" && k?.set && <HostedModels info={info} editor={editor} busy={saving} selected={available(p)} onRefresh={() => void refresh(p)}
               onChange={ids => setTeam({ ...team, enabled_models: { ...team.enabled_models, [p]: ids.slice().sort() } })} />}
           </div>;
-        })}</div>
+  };
+
+  return <div className="ras">
+    <nav className="ras-nav" aria-label="Assistant settings">
+      {([["providers", "key", "API providers"], ["plans", "star", "Subscription plans"], ["models", "chip", "Models"], ["tools", "agent", "Tools and limits"], ["context", "eye", "Page context"],
+        ["instructions", "language", "Instructions"], ["conversations", "history", "Conversations"], ["launcher", "bot", "Launcher"]] as const).map(([id, icon, label]) =>
+        <a key={id} href={"#ras-" + id} onClick={e => { e.preventDefault(); document.getElementById("ras-" + id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}><Icon name={icon} size={16} />{label}</a>)}
+      <p className="label">{editor ? "You can change workspace settings." : "Workspace settings are read-only for viewers."}</p>
+      {error && <Banner tone="warn" action={<button className="btn sm" onClick={reload}>Retry</button>}>Showing the last verified assistant settings. {error}</Banner>}
+      {sources && sourceError && <Banner tone="warn" action={<button type="button" className="btn sm" disabled={checking} onClick={loadSources}>Retry</button>}>
+        Provider status could not be refreshed. {sourceError}
+      </Banner>}
+      {!data.agent.ready && <Banner tone="warn">{data.agent.message}</Banner>}
+    </nav>
+    <fieldset className="ras-body" disabled={!!error} style={{border:0, margin:0, padding:0, minWidth:0}}>
+      {message && <Banner tone={message.tone}>{message.text}{message.tone === "danger" && <button type="button" className="btn sm" onClick={reloadDraft}>Reload settings</button>}</Banner>}
+
+      <Section id="providers" icon="key" title="API providers" scope="workspace" note="API keys or a model server on the Simulation Computer. Keys stay on the Simulation Computer and are never sent back to a browser. A provider turns on once it is verified.">
+        <div className="ras-providers">{Object.entries(data.providers).filter(([, info]) => info.kind !== "plan").map(([p, info]) => providerCard(p, info))}</div>
+      </Section>
+
+      <Section id="plans" icon="star" title="Subscription plans" scope="workspace" note="Claude Code or Codex signed in on the Simulation Computer, under that account's plan and terms.">
+        {admin && directory && directoryStatus === "failed" && <Banner tone="warn">Accounts could not be refreshed. Reload the page before editing plan access.</Banner>}
+        <div className="ras-providers">{Object.entries(data.providers).filter(([, info]) => info.kind === "plan").map(([p, info]) => providerCard(p, info))}</div>
       </Section>
 
       <Section id="models" icon="chip" title="Models" scope="personal" note="Choose from the models enabled for this workspace. Effort levels and windows are the provider's own.">
@@ -341,7 +408,7 @@ export default function AssistantSettings({ state }: { state: State }) {
             options={[["30", "30 days"], ["180", "180 days"], ["0", "Always"]] as const} /></Row>
       </Section>
 
-      <Section id="launcher" icon="bot" title="Launcher" scope="personal" note="The launcher is in the lower right. ⌘J or Ctrl+J also opens the assistant.">
+      <Section id="launcher" icon="bot" title="Launcher" scope="personal" note="The launcher is at the lower right on desktop and in the top bar on phones. ⌘J or Ctrl+J also opens the assistant.">
         <Row label="Show the button on every page">
           <Switch on={mine.launcher.visible} label="Show the launcher" onChange={v => setMine({ ...mine, launcher: { ...mine.launcher, visible: v } })} /></Row>
         <Row label="Floating window position"><Segmented label="Floating window position" value={mine.launcher.side} onChange={v => setMine({ ...mine, launcher: { ...mine.launcher, side: v } })} options={[["left", "Bottom left"], ["right", "Bottom right"]] as const} /></Row>

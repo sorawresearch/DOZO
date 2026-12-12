@@ -1,24 +1,24 @@
 # 科研助手
 
-在侧栏或手机菜单选择 **Experiments → Research assistant** 即可打开独立会话页，此页会隐藏浮动按钮。其他页面只读取个人入口偏好，打开会话时才加载对话内容。历史会话列表使用已保存的摘要。
+在侧栏或手机菜单选择 **Platform → Research assistant** 即可打开独立会话页。页面打开时是一个新对话，下方有几条示例问题。左侧列出你的历史会话，列表底部是 **Assistant settings**，在设置页点 **Back to conversations** 返回。点 **Hide conversations** 可把列表收成一条窄栏，点 **Show conversations** 重新展开，浏览器会记住这个选择。在手机上，点顶栏的 **Conversations** 以抽屉方式打开列表。此页会隐藏浮动按钮。其他页面只读取个人入口偏好，打开会话时才加载对话内容。历史会话列表使用已保存的摘要。
 
-点击右下角的浮动按钮即可打开科研助手，macOS 也可按 **⌘J**，Windows 和 Linux 可按 **Ctrl+J**。用 **Minimize** 收起窗口后，草稿会保留。用 **Maximize** 放大当前会话，用 **Restore window** 恢复浮窗大小。点击 **Open full chat** 可进入独立聊天页、查看会话历史或打开助手的 **Settings**。在 **Launcher** 中可用 **Floating window position** 选择桌面浮窗的展开位置，用 **Assistant figure** 选择启动按钮、窗口和回复中显示的机器人：**Arm bot**（默认）或 **Antenna bot**。机器人的眼睛和鸢尾色方块表示 RA 的状态：工作时眼睛上看、方块转动；有操作等待批准时方块变为琥珀色。
+在桌面端点击右下角的浮动按钮，在手机端点击顶栏的机器人图标即可打开科研助手。macOS 也可按 **⌘J**，Windows 和 Linux 可按 **Ctrl+J**。用 **Minimize** 收起窗口后，草稿会保留。用 **Maximize** 放大当前会话，用 **Restore window** 恢复浮窗大小。点击 **Open full chat** 可进入独立聊天页、查看会话历史或打开助手的 **Assistant settings**。在 **Launcher** 中可用 **Floating window position** 选择桌面浮窗的展开位置，用 **Assistant figure** 选择启动按钮、窗口和回复中显示的机器人：**Arm bot**（默认）或 **Antenna bot**。机器人的眼睛和鸢尾色方块表示 RA 的状态：工作时眼睛上看、方块转动；有操作等待批准时方块变为琥珀色。
 
 [查看机器人图标的造型、状态与尺寸](../design/prototype/RAIcon.dc.html)。
 
 ## 第一次提问
 
 1. 选择工作区。编辑者进入 **Settings → Providers** 启用提供商。RA 有三种接入模型的方式。托管提供商（Anthropic、OpenAI、Google Gemini、OpenRouter 或 FLock）需要工作区的 API 密钥：输入密钥并点击 **Save key**。网关用该密钥获取模型列表，编辑者可勾选多个模型供工作区成员使用。订阅套餐和本地模型服务都不需要在浏览器中填写密钥，见下文“使用 Claude 或 ChatGPT 套餐”和“使用本地模型”。
-2. 在 **Models** 中分别为独立页和浮窗选择提供商及模型。使用 **Local** 时，可选择服务报告的模型，也可输入服务实际提供的模型 ID，之后可用铅笔按钮编辑。每个位置还有各自的 effort 菜单，并显示该模型的上下文窗口。点击 **Save**。
+2. 用输入框里的模型按钮为下一条消息选择模型。独立页和浮窗各自记住自己的选择。打开浮窗时会根据工作区设置核对模型。若提供商已被关闭，请先选择其他模型再发送，草稿会保留在输入框里。菜单把模型分为 **Subscription plans**、**API providers** 和 **Local** 三组，可用搜索框筛选。尚未就绪的提供商会在名称旁显示原因，编辑者可点 **Set up** 直接打开设置中对应的提供商。同一个菜单还可选择 effort，并显示该模型的上下文窗口。如果要使用服务没有报告的本地模型 ID，在 **Settings → Models** 中输入，之后可用铅笔按钮编辑。
 3. 打开 Model arena，尝试提问“比较选中两个模型公开的 LIBERO 结果，列出协议、回合数和来源”。浮窗提供页面上下文预览，可先看将发送的标题、表格和选中文字，也可关闭本次页面读取。
-4. 在对话中跟踪工具执行情况。展开工具可检查参数。结果支持带 CSV 导出的可排序表格、图表、指标、计划、代码、差异、资源链接和 JSON。其他结构化结果可下载 JSON。
+4. 在对话中跟踪 RA 的工作。工具活动折叠成一行，显示当前或最后一个工具的名称、步骤数和耗时。展开这一行可查看每个工具及其参数。有工具失败或被拒绝时，这一行默认展开。结果支持带 CSV 导出的可排序表格、图表、指标、计划、代码、差异、资源链接和 JSON。较长的表格先显示十行，点 **Show all n rows** 显示全部。点 **Expand** 可在右侧面板中放大查看表格、图表、JSON、差异或代码结果，按 **Esc** 关闭。其他结构化结果可下载 JSON。每条完成的回复下方有一行，写明该回合使用的模型、token 数和费用。顶栏的 **Details** 列出本次对话的步骤和结果，以及 token 总数和费用。 在折线上悬停可查看坐标，点击 **CSV** 可导出原始数据点。横向条形图以零为基线，负数向左，正数向右。悬停可查看完整名称和单位。
 5. 使用相同账户和工作区重新打开对话，可看到历史结果和审批记录。置顶可跨过保留期清理。也可从某条用户消息建立分支，或停止当前任务。
 
 按 **Enter** 发送，按 **Shift+Enter** 换行。在浮窗中点 **What is sent** 可预览本次上下文，其中最多包含三张可见表格。选中单元格或文字后，点 **Ask RA about this** 可针对选中内容提问。关闭浮窗后，运行中的任务仍会继续。个人对话保留期可设为 30 天、180 天或永久。
 
 ### 连接 FLock
 
-**Settings → Providers** 默认启用 **FLock**。如果已关闭，工作区编辑者可以重新启用。由编辑者在 FLock 卡片中填入工作区使用的 FLock API 密钥，再点击 **Save key**。保存后，卡片会显示掩码提示。网关通过固定地址 `https://api.flock.io/v1` 访问 FLock。
+新工作区默认关闭 FLock。工作区编辑者在 **Settings → Providers** 的 FLock 卡片中输入 API 密钥，点击 **Save key**。网关验证密钥并列出可用模型后，打开 **Use FLock**。网关通过固定地址 `https://api.flock.io/v1` 访问 FLock。
 
 勾选工作区需要的 FLock 模型，再为独立聊天页（**Full-page conversations**）、页面浮窗（**The window on a page**）或两者选择 **FLock**。两个位置可以选择不同的已启用模型。点击 **Save** 保存。
 
@@ -26,7 +26,7 @@
 
 ### 选择 effort
 
-effort 菜单只列出提供商为所选模型公布的级别。Anthropic 和 OpenRouter 在模型列表中直接报告这些级别，其余来自部署配置中记录的各提供商官方选项。例如 **Default · High** 表示使用提供商公布的默认级别，RA 会写出该级别名称。**Provider default** 表示提供商公布了级别但没有公布默认值。没有公布级别的模型不显示菜单，RA 也不发送 effort 设置。已保存的级别若不在所选模型的列表中，按默认值处理。输入框下方会显示已保存的模型和 effort。
+effort 菜单只列出提供商为所选模型公布的级别。Anthropic 和 OpenRouter 在模型列表中直接报告这些级别，其余来自部署配置中记录的各提供商官方选项。例如 **Default · High** 表示使用提供商公布的默认级别，RA 会写出该级别名称。**Provider default** 表示提供商公布了级别但没有公布默认值。没有公布级别的模型不显示菜单，RA 也不发送 effort 设置。已保存的级别若不在所选模型的列表中，按默认值处理。输入框里的模型按钮显示当前模型，effort 在它的菜单中显示和选择。
 
 **Extra high** 和 **Max** 只出现在列出这些级别的模型上。**Ultracode** 只出现在带 **Extra high** 的 Claude Code 模型上，**Ultra** 只出现在列出该级别的 Codex 模型上。显示的上下文窗口是提供商为该模型公布的值。**Context window unknown** 表示没有来源公布该值，此时 RA 不另设窗口上限，也不会用估计值代替。
 
@@ -34,19 +34,21 @@ effort 菜单只列出提供商为所选模型公布的级别。Anthropic 和 Op
 
 ### 使用 Claude 或 ChatGPT 套餐
 
-**Claude Code** 和 **Codex** 通过 Simulation Computer 上已登录的命令行工具运行 RA 对话，使用该账户的套餐并受其条款约束。由平台部署人员完成设置：
+**Claude Code** 和 **Codex** 通过 Simulation Computer 上已登录的命令行工具运行 RA 对话，使用该账户的套餐并受其条款约束。由平台部署人员和站点管理员完成设置：
 
 1. 在 Simulation Computer 上安装 `claude` 或 `codex`，以网关服务用户身份运行 `claude auth login` 或 `codex login` 登录。
-2. 在助手部署配置的 `worker.plans.claude-code.accounts` 或 `worker.plans.codex.accounts` 中列出可使用该套餐的 DOZO 账户，然后重启网关。两个列表默认为空，部署人员添加账户之前，任何账户都不能使用套餐。
-3. 成员在 **Models** 中选择 **Claude Code** 或 **Codex**，再选择模型和 effort。
+2. 站点管理员打开 **Research assistant → Settings → Subscription plans**，在 **Claude Code** 或 **Codex** 卡片的 **Who may use it** 中勾选可使用该套餐的 DOZO 账户。每次勾选立即保存，无需重启。管理员勾选之前，任何账户都不能使用套餐。授权属于账户本身，在该账户所在的每个工作区都有效。
+3. 工作区编辑者在套餐验证通过后将其开启。成员在 **Models** 中选择 **Claude Code** 或 **Codex**，再选择模型和 effort。
 
-提供商卡片会显示工具是否已安装、版本和登录方式。账户未列入名单的成员会看到部署人员尚未开放该套餐。模型列表由 Codex 自身提供，Claude Code 则使用其公布的模型。每次模型请求，RA 都会启动该工具，并关闭它自带的工具、设置文件、MCP 服务和会话记录。RA 的工具仍按工作区权限执行。工具在 `var/dozo/ra/plans` 下的私有目录中运行，环境变量经过精简，不含 API 密钥和 DOZO 设置。RA 不为套餐用量计价，因此不计入费用额度。
+提供商卡片会显示工具是否已安装、版本和登录方式。未被勾选的成员会看到该套餐尚未向其账户开放，并提示站点管理员可以开放。只有站点管理员能看到账户列表。勾选结果保存在 Simulation Computer 的 `configs/assistant/plans.local.json` 中，发布新版本和备份时都会保留。若打开页面后另一位管理员已修改名单，你的修改会被拒绝，请重新加载设置后再试。助手部署配置中 `worker.plans.claude-code.accounts` 或 `worker.plans.codex.accounts` 列出的账户同样可以使用套餐，卡片上显示为已勾选并标注 **deployment profile**，只能通过修改部署配置更改。模型列表由 Codex 自身提供，Claude Code 则使用其公布的模型。每次模型请求，RA 都会启动该工具，并关闭它自带的工具、设置文件、MCP 服务和会话记录。RA 的工具仍按工作区权限执行。工具在 `var/dozo/ra/plans` 下的私有目录中运行，环境变量经过精简，不含 API 密钥和 DOZO 设置。RA 不为套餐用量计价，因此不计入费用额度。
 
 未经 Anthropic 事先批准，第三方产品不得向其用户提供 claude.ai 登录或 Claude 套餐的用量额度。除非所在组织已获批准，否则只向已登录套餐的本人开放 Claude Code。Codex 同样请先核对 OpenAI 的条款。
 
 ### 使用本地模型
 
-平台部署人员在 `worker.local_endpoints` 中批准 Simulation Computer 上的模型服务。默认地址为：vLLM 或 SGLang 用 `http://127.0.0.1:8000/v1`，Ollama 用 `http://127.0.0.1:11434/v1`，LM Studio 用 `http://127.0.0.1:1234/v1`。**Local** 卡片列出每个已批准的服务、检测到的服务类型和提供的模型数量。启动服务后点击 **Check again**。编辑者选择工作区的默认服务地址，成员可以为每个位置另选一个已批准的服务。
+平台部署人员在 `worker.local_endpoints` 中批准 Simulation Computer 上的模型服务。默认地址为：vLLM 或 SGLang 用 `http://127.0.0.1:8000/v1`，Ollama 用 `http://127.0.0.1:11434/v1`，LM Studio 用 `http://127.0.0.1:1234/v1`。**Local** 卡片列出每个已批准的服务、检测到的服务类型和提供的模型数量。启动服务后点击 **Check again**。编辑者选择工作区的默认服务地址，成员可以为每个位置另选一个已批准的服务。非回环地址的服务若需要 API 密钥，请使用 HTTPS。无密钥探测以及 localhost、127.0.0.1 或 ::1 上的回环服务仍可使用 HTTP。已保存的密钥会保留，但探测和模型请求都不会通过远程 HTTP 发送这些密钥。
+
+如果已批准的服务无法列出模型，输入框会显示提示，你仍可使用已保存的模型发送消息。如果网关无法确认获批的服务列表，则暂停发送。
 
 本地密钥可不填。密钥保存时绑定当时选中的服务，只会发送给该服务。Ollama 报告模型加载时的窗口及其公布的思考级别。LM Studio 报告已加载或最大的上下文长度。其他 OpenAI 兼容服务两者都不报告，因此窗口显示为未知，也没有 effort 菜单。
 

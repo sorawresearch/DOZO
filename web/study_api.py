@@ -10,7 +10,8 @@ GET  /api/studies/sweeps[?study=]               sweeps with their runs
 GET  /api/studies/sweeps/<sweep>
 POST /api/studies/runs                          start or queue a phase
 POST /api/studies/runs/<run>/cancel             (no body)
-POST /api/studies/runs/<run>/notes              {"note", "tags"}
+POST /api/studies/runs/<run>/notes              {"note", "tags", optional "base_revision"}
+     A run RSI owns is read here but cancelled through its line: 400 for cancel and notes.
 POST /api/studies/sweeps                        admit a sweep
 POST /api/studies/sweeps/<sweep>/<action>       pause · resume · cancel · stop (no body)
 POST /api/studies/registry                      {"action": "save" | "archive" | "check", ...}
@@ -29,6 +30,7 @@ import zipfile
 import access_gateway
 from research_api import read_body
 from workbench_http import send_file
+from workspace_scope import ownership_write
 from dozo.core.research_config import ConfigChanged, research_config
 from dozo.data.integrity import IntegrityError, verified_copy
 from dozo.robot_learning.evaluation import study_registry, study_runs
@@ -142,7 +144,14 @@ def _registry(root, workspace):
                            "revision": r["revisions"][-1]["n"],
                            "revisions": [{"n": v["n"], "author": v["author"], "at": v["at"]} for v in r["revisions"]]}
                           for sid, r in sorted(records.items())],
-            "release": sorted(study_registry.registry()[0])}
+            "release": sorted(sid for sid, entry in study_registry.registry()[0].items() if study_registry.listed(root, entry))}
+
+
+def _unowned(root, workspace, identity, refusal):
+    """Refuse a write on a run RSI owns; reads stay open to the workspace."""
+    _, job = study_runs.get(root, workspace, identity)  # KeyError for another workspace's run
+    if (job.get("owner") or {}).get("kind") == "rsi":
+        raise ValueError(refusal)
 
 
 def _archive(handler, folder, job):
@@ -179,17 +188,19 @@ def serve_studies(handler, path, writing=False):
             if sent != revision:
                 return handler.json_reply(409 if sent else 428, {"error": "Reload the study catalog and review the current settings."})
             place = _placer(handler.server)(workspace)
-            if path == BASE + "/runs":
-                return _queue_reply(handler, 202, study_runs.launch(root, workspace, user, read_body(handler, limits["max_request_bytes"]), place, request_revision=revision))
-            if path == BASE + "/sweeps":
-                return _queue_reply(handler, 202, study_runs.create_sweep(root, workspace, user, read_body(handler, limits["max_request_bytes"]), place))
+            if path in (BASE + "/runs", BASE + "/sweeps"):
+                body = read_body(handler, limits["max_request_bytes"])
+                admit = study_runs.launch if path == BASE + "/runs" else study_runs.create_sweep
+                return _queue_reply(handler, 202, admit(root, workspace, user, body, place,
+                                    request_revision=revision, ownership=ownership_write(handler)))
             if path == BASE + "/registry":
                 body = read_body(handler, limits["max_request_bytes"])
                 action = body.get("action") if isinstance(body, dict) else None
                 if action == "check" and set(body) == {"action", "module"}:
                     return handler.json_reply(200, study_runs.check_module(root, body["module"]))
                 if action == "save" and set(body) == {"action", "study", "base_revision"}:
-                    n = study_registry.save_study(root, workspace, user, body["study"], body["base_revision"])
+                    with ownership_write(handler):
+                        n = study_registry.save_study(root, workspace, user, body["study"], body["base_revision"])
                 elif action == "archive" and set(body) == {"action", "id", "archived", "base_revision"}:
                     study_registry.archive_study(root, workspace, body["id"], body["archived"], body["base_revision"])
                     n = body["base_revision"]
@@ -202,10 +213,12 @@ def serve_studies(handler, path, writing=False):
                     raise ValueError("This action takes no request body.")
                 return _queue_reply(handler, 200, study_runs.control_sweep(root, workspace, sweep[1], sweep[2]))
             if run and run[2] == "notes":
-                return handler.json_reply(200, study_runs.save_notes(root, workspace, run[1], user, read_body(handler, 8192)))
+                _unowned(root, workspace, run[1], "This run is managed by RSI.")
+                return handler.json_reply(200, study_runs.save_notes(root, workspace, run[1], user, read_body(handler, 32768)))
             if run and run[2] == "cancel":
                 if handler.headers.get("Content-Length", "0") != "0":
                     raise ValueError("This action takes no request body.")
+                _unowned(root, workspace, run[1], "Cancel the RSI line instead.")
                 return _queue_reply(handler, 200, study_runs.cancel(root, workspace, run[1]))
             return handler.json_reply(404, {"error": "Unknown study operation."})
         if path == BASE + "/catalog":
@@ -247,5 +260,7 @@ def serve_studies(handler, path, writing=False):
         return handler.json_reply(409, {"error": str(exc)})
     except (ValueError, TypeError) as exc:
         return handler.json_reply(400, {"error": str(exc)})
+    except PermissionError:
+        return handler.json_reply(403, {"error": "Active workspace editor access is required."})
     except OSError as exc:
         return handler.json_reply(503, {"error": "Study runs are unavailable: " + str(exc)})

@@ -1,12 +1,17 @@
+import { routeHref } from "../routes";
+import { handbookHref } from "../handbookLinks";
+import type { TrainingRoute } from "./trainingRoute";
+import { usePhone } from "../ui/usePhone";
 import { Select } from "../ui/Select";
 // Manage runs. Source: design/prototype/Job.dc.html.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePoll } from "../data";
-import { Banner, Dialog, EmptyState, Icon, Skeleton, StatusBadge, useToast, type IconName } from "../ui";
-import { jobsPath, versionsPath, type Dataset, type Job, type Recipe } from "./api";
+import { Banner, Dialog, EmptyState, Icon, PageHeader, PanelPending, Skeleton, StatusBadge, useToast, type IconName } from "../ui";
+import { channelName, initialParam, jobsPath, recordHref, resource, versionsPath, type Dataset, type Job, type Recipe } from "./api";
 import { useResearchSettings } from "./ResearchSettings";
 import { JobInspector } from "./JobInspector";
-import { TrainingForm } from "./TrainingForm";
+import { recipeBlocker, Section, TrainingForm, TrainingSetup } from "./TrainingForm";
+import { LoadingState } from "../ui/LoadingState";
 import { PanelChooser, useTrainingPanels } from "./TrainingPanel";
 import { VlaInspector, shortId } from "./VlaInspector";
 import { VlaLaunch } from "./VlaLaunch";
@@ -19,7 +24,7 @@ const states = ["all", "starting", "queued", "running", "completed", "failed", "
 export function TrainingOperations({
   job,
   version,
-  launching,
+  launch,
   header,
   onSelect,
   onFoundation,
@@ -28,7 +33,7 @@ export function TrainingOperations({
 }: {
   job: string;
   version: string;
-  launching: boolean;
+  launch: TrainingRoute["launch"];
   header: (tools?: ReactNode) => ReactNode;
   onSelect: (id: string) => void;
   onFoundation: (stage: "pretrain" | "finetune", model: string) => void;
@@ -38,11 +43,20 @@ export function TrainingOperations({
   const config = useResearchSettings();
   const toast = useToast();
   const panels = useTrainingPanels();
+  const detailFirst = usePhone() && !!job;
   const [query, search] = useState(""),
     [filter, filterBy] = useState("all"),
     [track, setTrack] = useState("all");
   const [benchmarkForm, setBenchmarkForm] = useState<{ parent?: string; suite?: string } | null>(null);
-  const [catalog, showCatalog] = useState(false);
+  const [catalog, showCatalog] = useState(() => initialParam("catalog") === "recipes");
+  function closeCatalog() {
+    if (initialParam("catalog") === "recipes") {
+      const url = new URL(location.href);
+      url.searchParams.delete("catalog");
+      history.replaceState(history.state, "", url);
+    }
+    showCatalog(false);
+  }
   const [revision, refresh] = useState(0);
   const { data, error } = usePoll<{
     operator: boolean;
@@ -64,6 +78,10 @@ export function TrainingOperations({
   const jobs = data?.jobs || [],
     recipes = data?.recipes || [],
     versions = library?.versions || [];
+  // A linked checkpoint can be older than the recent jobs page. Resolve it before initializing the form.
+  const parentId = launch === "new" ? job : "";
+  const parent = usePoll<Job>(parentId ? resource(jobsPath, parentId) : null, config.ui.jobs_poll_ms, revision, false);
+  const parentJob = parent.data;
   const all = useMemo(
     () => [...(data?.jobs || []), ...(experiments?.runs || [])].sort((a, b) => b.created_at - a.created_at),
     [data, experiments],
@@ -84,7 +102,9 @@ export function TrainingOperations({
   const linkError =
     version && library && !library.versions.some((v) => v.id === version)
       ? "The linked dataset version is unavailable. Choose a saved version in Datasets."
-      : "";
+      : parent.unavailable || (parentJob && (parentJob.id !== parentId || parentJob.state !== "completed" || !parentJob.has_checkpoint))
+        ? "The linked checkpoint is unavailable. Choose a completed run with a saved checkpoint."
+        : "";
   function changed(next: string) {
     onSelect(next);
     refresh((v) => v + 1);
@@ -105,21 +125,28 @@ export function TrainingOperations({
   const unsupported = experiments?.runs.some(run => run.id === id && run.kind === "foundation" && !suiteParent);
   const suiteLabel = (run: VlaRun) => experiments?.suites.find((s) => s.id === run.suite)?.label ?? run.label;
 
-  if (launching || (version && !linkError)) {
-    if (!data || !experiments || !library)
+  if (!linkError && (launch || version)) {
+    if (!data || !experiments || !library || !config.ready || (parentId && !parentJob))
+      // The form's frame is on screen while its recipes, datasets and runs load.
       return (
-        <div className="card tr-loading" aria-busy="true">
-          <span className="label" role="status">
-            Loading recipes and datasets
-          </span>
-          <Skeleton width={260} height={20} />
-          <Skeleton height={160} />
-          {(error || experimentError || libraryError) && (
-            <Banner tone="danger">{error || experimentError || libraryError}</Banner>
-          )}
+        <div className="tl-launch-page">
+          <PageHeader eyebrow="Training · Manage runs" title="New training job" back={{ onClick: () => onCloseLaunch(""), label: "Back to Manage runs" }} />
+          <div className="tl-launch">
+            <div className="tl-launch-form">
+              {["Dataset version", "Recipe"].map((title, i) => (
+                <Section key={title} n={i + 1} title={title} done={false}>
+                  <PanelPending label={parentId && !parentJob ? "Loading the parent checkpoint…" : "Loading recipes and datasets…"}
+                    error={parent.error || error || experimentError || libraryError} retry={() => refresh((v) => v + 1)} />
+                </Section>
+              ))}
+            </div>
+            <aside className="card tl-summary" aria-label="Summary">
+              <h2 className="h2">Summary</h2>
+              <LoadingState label="Loading the summary…" />
+            </aside>
+          </div>
         </div>
       );
-    const parentJob = jobs.find((j) => j.id === job && j.state === "completed" && j.has_checkpoint);
     return (
       <TrainingForm
         index={experiments}
@@ -131,7 +158,8 @@ export function TrainingOperations({
         queued={data.health?.counts.queued ?? 0}
         workers={data.health?.online_workers}
         initialVersion={version || undefined}
-        parentJob={parentJob}
+        fromScene={launch === "scene"}
+        parentJob={parentJob ?? undefined}
         onClose={() => onCloseLaunch(job)}
         onSaved={(next) => {
           refresh((v) => v + 1);
@@ -141,11 +169,62 @@ export function TrainingOperations({
     );
   }
 
+  const numerical = versions.find(v => recipes.some(r => r.available && r.channel === v.channel));
+  const gpuReady = !!experiments?.operator && experiments.readiness.ready &&
+    experiments.recipes.some(r => r.readiness?.ready ?? true);
+  const preferNumerical = !!data?.operator && !!numerical && !gpuReady;
+  const hasSceneRecipe = experiments?.recipes.some(r => r.input === "scene_demonstrations");
   const track_ = (j: (typeof all)[number]): [string, IconName] =>
     !isVla(j) ? ["Numerical model", "bars"] : j.kind === "foundation"
       ? [j.stage ? stageLabels[j.stage] : "Foundation training", "layers"]
       : j.kind === "benchmark" ? ["Task benchmark", "gauge"] : ["VLA fine-tuning", "curve"];
 
+  const inspector = (
+    <div className="tl-main" key="inspector">
+      {id ? (
+        id.startsWith("vla-") ? (
+          <VlaInspector
+            key={id}
+            id={id}
+            index={experiments}
+            panels={panels}
+            select={onSelect}
+            launch={(parent, suite) => setBenchmarkForm({ parent, suite })}
+          />
+        ) : (
+          <JobInspector
+            key={id}
+            id={id}
+            versions={versions}
+            recipes={recipes}
+            canRun={!!data?.operator}
+            panels={panels}
+            fineTune={(j) => onLaunch({ job: j.id })}
+            changed={changed}
+            select={onSelect}
+          />
+        )
+      ) : data && experiments && !all.length ? (
+        <div className="card">
+          <EmptyState icon="data" title="Where to start training">
+            Numerical models use saved versions in <a href={routeHref("data")}>Datasets</a>.{" "}
+            {data.operator && <>Open a version and choose <b>Train on this version</b>. </>}
+            {hasSceneRecipe && <>Scene Studio demonstrations go directly to{" "}
+              {experiments.operator
+                ? <a href={recordHref("training", { view: "runs", launch: "scene" })}>scene training</a>
+                : "scene training"}. </>}
+            Check registered datasets and model requirements in <a href={routeHref("foundation")}>Foundation models</a>.
+          </EmptyState>
+        </div>
+      ) : (
+        <div className="card">
+          <EmptyState icon="queue" title={all.length || !ready ? "Loading run" : "No selected run"}>
+            Choose a run in the library to inspect its measurements.
+          </EmptyState>
+        </div>
+      )}
+    </div>
+  );
   return (
     <>
       {header(
@@ -154,25 +233,33 @@ export function TrainingOperations({
             <Icon name="flow" size={14} />
             Recipes
           </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={!experiments?.suites.length || !experiments.operator || unsupported}
-            title={unsupported ? "No compatible benchmark is registered for this checkpoint and dataset." : undefined}
-            onClick={() => setBenchmarkForm({ parent: suiteParent })}
-          >
-            <Icon name="gauge" size={14} />
-            Run benchmark
-          </button>
-          <button
-            type="button"
-            className="btn primary lg"
-            disabled={!experiments?.recipes.length}
-            onClick={() => onLaunch()}
-          >
-            <Icon name="plus" size={16} stroke={2} />
-            Fine-tune OpenVLA
-          </button>
+          {jobs.some((run) => run.id === id) ? (
+            <a className="btn" href={recordHref("training", { view: "metrics", job: id })}>
+              <Icon name="curve" size={14} />
+              Compare in Metrics
+            </a>
+          ) : (
+            <button
+              type="button"
+              className="btn"
+              disabled={!trained.length || !experiments?.operator || unsupported}
+              title={unsupported || !trained.length ? "A completed policy checkpoint with a compatible benchmark is required." : undefined}
+              onClick={() => setBenchmarkForm({ parent: suiteParent })}
+            >
+              <Icon name="gauge" size={14} />
+              Run benchmark
+            </button>
+          )}
+          {preferNumerical ? (
+            <button type="button" className="btn primary lg" onClick={() => onLaunch({ version: numerical.id })}>
+              <Icon name="plus" size={16} stroke={2} /> New numerical job
+            </button>
+          ) : (
+            <button type="button" className="btn primary lg" disabled={!gpuReady}
+              title={!experiments?.operator ? "Workspace editor access is required." : !gpuReady ? experiments.readiness.message : undefined} onClick={() => onLaunch()}>
+              <Icon name="plus" size={16} stroke={2} /> New training job
+            </button>
+          )}
         </>,
       )}
       {(error || libraryError || linkError) && <Banner tone="danger">{error || libraryError || linkError}</Banner>}
@@ -188,7 +275,7 @@ export function TrainingOperations({
         </span>
         <span>
           <Icon name="chip" size={14} />
-          {data?.health?.online_workers ?? "—"} CPU workers online
+          {data?.health?.online_workers ?? "—"} CPU {data?.health?.online_workers === 1 ? "worker" : "workers"} online
         </span>
         {experiments &&
           (experiments.readiness.ready ? (
@@ -197,8 +284,9 @@ export function TrainingOperations({
               GPU runner ready
             </span>
           ) : (
-            <span className="t-warn">
-              <Icon name="warn" size={14} stroke={2} />
+            <span className={id && !id.startsWith("vla-") ? "label" : "t-warn"}>
+              <Icon name="chip" size={14} />
+              {experiments.execution?.devices.some(d => d.ready) && "CUDA GPU available. "}
               {experiments.readiness.message}
             </span>
           ))}
@@ -208,20 +296,23 @@ export function TrainingOperations({
             Read-only access
           </span>
         )}
+        <a className="btn ghost sm" href={handbookHref("openvla-finetune", "en", "reproduce-the-runtime")}>
+          <Icon name="book" size={14} /> OpenVLA setup guide
+        </a>
         <span className="spacer" />
-        <button
-          type="button"
-          className="btn ghost sm"
-          title="Train a numerical recipe on a frozen dataset"
-          disabled={!data?.operator || !versions.length}
-          onClick={() => onLaunch({ version: versions[0]?.id })}
-        >
-          <Icon name="plus" size={14} />
-          New numerical job
-        </button>
+        {preferNumerical ? null : library && !versions.length ? (
+          <a className="btn ghost sm" href={routeHref("data")}>Open Datasets for numerical training</a>
+        ) : (
+          <button type="button" className="btn ghost sm" title="Train a numerical recipe on a frozen dataset"
+            disabled={!data?.operator || !versions.length} onClick={() => onLaunch({ version: numerical?.id ?? versions[0]?.id })}>
+            <Icon name="plus" size={14} />
+            New numerical job
+          </button>
+        )}
         <PanelChooser panels={panels} />
       </div>
       <div className={"tl-columns" + (panels.visible("library") ? "" : " no-library")}>
+        {detailFirst && inspector}
         {panels.visible("library") && (
           <aside className="card tl-library" aria-label="Run library">
             <div className="tl-library-head">
@@ -259,6 +350,7 @@ export function TrainingOperations({
                         {trackName}
                       </span>
                       <StatusBadge status={j.state} />
+                      {!isVla(j) && j.archive_error && <span className="chip tone-warn" title={j.archive_error}>Archive unavailable</span>}
                     </span>
                     <span className="mono tl-item-name">
                       {isVla(j)
@@ -293,61 +385,47 @@ export function TrainingOperations({
                       >
                         Clear filters
                       </button>
-                    ) : undefined
+                    ) : (
+                      !gpuReady && !preferNumerical
+                        ? <a className="btn primary" href={routeHref("data")}>Open Datasets</a>
+                        : <button type="button" className="btn primary"
+                            onClick={() => onLaunch(gpuReady ? undefined : { version: numerical?.id })}>
+                            New training run
+                          </button>
+                    )
                   }
                 >
-                  {all.length ? `Searched ${all.length} runs.` : "Select a training recipe to create your first run."}
+                  {all.length ? `Searched ${all.length} runs.`
+                    : !data?.operator && !experiments?.operator ? "A workspace editor can start the first run."
+                    : gpuReady || preferNumerical ? "Review the training data and recipe before submitting."
+                    : "Open or create a dataset version to train a numerical model."}
                 </EmptyState>
               )}
             </div>
           </aside>
         )}
-        <div className="tl-main">
-          {id ? (
-            id.startsWith("vla-") ? (
-              <VlaInspector
-                key={id}
-                id={id}
-                index={experiments}
-                panels={panels}
-                select={onSelect}
-                launch={(parent, suite) => setBenchmarkForm({ parent, suite })}
-              />
-            ) : (
-              <JobInspector
-                key={id}
-                id={id}
-                versions={versions}
-                recipes={recipes}
-                canRun={!!data?.operator}
-                panels={panels}
-                fineTune={(j) => onLaunch({ job: j.id })}
-                changed={changed}
-                select={onSelect}
-              />
-            )
-          ) : (
-            <div className="card">
-              <EmptyState icon="queue" title={all.length || !ready ? "Loading run" : "No selected run"}>
-                Choose a run in the library to inspect its measurements.
-              </EmptyState>
-            </div>
-          )}
-        </div>
+        {!detailFirst && inspector}
       </div>
-      <Dialog open={catalog} onClose={() => showCatalog(false)} title="Recipe catalog" icon="flow" wide>
+      <Dialog open={catalog} onClose={closeCatalog} title="Recipe catalog" icon="flow" wide>
         <span className="cap">Training recipes</span>
+        {(!ready || error || experimentError) && <PanelPending label="Checking recipes…" error={error || experimentError}
+          retry={() => refresh(v => v + 1)} />}
+        {experiments && <TrainingSetup index={experiments} />}
         <div className="tl-catalog">
-          {experiments?.recipes.map((r) => (
-            <div key={r.id} className="tl-catalog-item">
-              <span className="tl-recipe-top">
-                <b>{r.label}</b>
-                <span className="chip mono">GPU</span>
-              </span>
-              <span className="mono label">{r.id}</span>
-              <span className="label">{r.description}</span>
-            </div>
-          ))}
+          {experiments?.recipes.map((r) => {
+            const reason = recipeBlocker(experiments, r);
+            return (
+              <div key={r.id} className={"tl-catalog-item" + (reason ? " off" : "")}>
+                <span className="tl-recipe-top">
+                  <b>{r.label}</b>
+                  <span className="chip mono">{reason ? "Unavailable" : "GPU"}</span>
+                </span>
+                <span className="mono label">{r.id}</span>
+                <span className="label">{r.description}</span>
+                {reason && <span className="label t-warn">{reason}</span>}
+              </div>
+            );
+          })}
           {recipes.map((r) => (
             <div key={r.id} className={"tl-catalog-item" + (r.available ? "" : " off")}>
               <span className="tl-recipe-top">
@@ -356,6 +434,12 @@ export function TrainingOperations({
               </span>
               <span className="mono label">{r.id}</span>
               <span className="label">{r.description}</span>
+              {r.channel && <span className="label">Dataset channel · {channelName(r.channel)}</span>}
+              {r.available && (
+                <a className="btn sm" href={r.channel ? recordHref("data", { channel: r.channel }) : routeHref("data")}>
+                  Open Datasets <Icon name="arrow-right" size={12} />
+                </a>
+              )}
             </div>
           ))}
         </div>

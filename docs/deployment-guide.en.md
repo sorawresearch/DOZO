@@ -117,6 +117,8 @@ runtime/.venv/bin/python deploy/hardware_site_inventory.py --root "$PWD" --profi
 | `--update` | Modify only the settings supplied in this invocation. Validation runs before the old file is replaced. |
 | `--output PATH` | Write a private profile elsewhere. Pass this path to the release tool with `--site-profile`. |
 
+For a custom site, pass the same path to `--output` and `--site-profile`. Use a private directory outside the checkout or a name such as `configs/project/lab.local.json`. Both commands require private profiles under `configs/` to end in `.local.json` and reject profiles under `dozo/`. This keeps site settings out of releases and remote compute bundles. Move any existing custom profile that violates these rules before packaging or deploying. The commands leave existing files in place.
+
 For a private agent model selection, place your site override in `configs/robot_learning/policies/agentic_robotics/agentic_policy_base/policy.local.json` alongside the shipped `policy.json`. Keep provider credentials in the provider’s local credential store or environment. Keep SSH keys, account passwords, hardware identifiers, calibration captures and site inventories in your private deployment storage. The public release excludes `site.local.json`. Use the matching profile on the gateway and station. When upgrading an existing installation, its saved profile takes precedence over the one sent with the release. To change that profile, update the private file on each affected node, validate it and restart the affected services. Choose the actual release location with `--root` and service account with `--user`.
 
 For example, select a provider and list the model IDs your account can use. Replace both example IDs with real ones. Supply the API credential through the provider environment on the machine that runs inference.
@@ -220,6 +222,14 @@ See the [metrics reference](#chapter-monitoring-metrics) and [workbench guide](#
 
 Sign in at the HTTPS entry for your research host. **Simulation** launches experiments, **Runs** keeps their records, **Data** manages datasets and annotations, **Training** tracks models, and **Spatial** displays enrolled devices. Configure host identity, hardware and access for your own installation. [Install the platform](#chapter-deployment) · [Configure the site](#chapter-configuration)
 
+## First simulation
+
+Workspace editors can select **Home → Start from → Build a simulation scene → Set up a demonstration**. When **Running work** is empty, **Set up a demonstration** opens the same flow. In the [scene editor](#chapter-scene-studio), place a robot and select **Save scene**. Use **Set up a demonstration** to jump to the recording controls. Check the engine, task and robot, then click **Run simulation**. Opening the controls leaves the scene idle.
+
+From **Compute**, choose **Check recipe readiness** to see which training recipes the host can run and what each needs. **Training → Manage runs** links to dataset preparation, scene recordings and foundation model setup. Use **OpenVLA setup guide** for the installation commands. Each numerical recipe opens **Datasets** with its input channel selected. Choose **All channels** to clear the filter.
+
+The **Simulation** monitor shows output from built-in examples. These require a configured vision model, even when the GPU is free. Scene previews and scripted demonstrations use the installed simulator without a vision model. Find their results under **Run history → Scene recordings**. A completed demonstration can supply episodes for scene policy training. Numerical datasets use eligible simulation runs listed under **Datasets**.
+
 ## Model arena
 
 Open **Evaluation → Model arena**. Every arena page shares one header with four views: **Overview**, **Leaderboards**, **Compare** and **Sources**. A model page keeps the header and adds a breadcrumb back to the overview. **Refresh results** reads the registered sources again. **Run in the lab** opens Benchmarks. [Open the arena](/workbench/#arena)
@@ -238,7 +248,11 @@ Open **Columns**. The default view shows **RoboDojo Sim**, **RoboDojo Real**, **
 
 ### Read a ranking
 
-A gold rank such as **#28/60** is the publisher's own rank in its comparison pool, for official and imported boards. Other columns show an **arena** rank among the rows. By default every result is ranked and a result from another protocol is marked **≠**. Choose **Same protocol only** to rank only results on the reference protocol. Hatched cells were run by a third party. A dashed outline marks our lab. An ochre corner marks a value not yet confirmed. Read the unit below each column. RoboDojo's official policy rank uses its composite score in points. Binary task success is a separate percentage. The simulation and hardware tracks have separate entrants and denominators. In the 18 November 2026 edition, the publisher lists Pi-05 at **28/60** in simulation (11.44 points, 6.93% success) and **5/14** on hardware (22.90 points, 12.80% success). [RoboDojo Sim](https://robodojo-benchmark.com/leaderboard?bench=sim) · [RoboDojo Real](https://robodojo-benchmark.com/leaderboard?bench=real)
+**Publisher #28/60** means the publisher ranked the entry 28th among 60 entries on the official board. **Workspace** ranks use the imported table. **Lab** ranks use the latest comparable run per checkpoint under the same protocol and metric.
+
+**Arena** ranks count scores before search and filters. **Overview** groups variants by default. **Leaderboards** counts individual checkpoints. Both include other protocols marked **≠** unless you select **Same protocol only**. **Compare** ranks verified reference results across the current model list and identifies the leader among the selected checkpoints for each suite. When a grouped score comes from a variant, its card links to that checkpoint. [How Compare selects results](../docs/arena-ingestion.en.md#compare-published-results)
+
+Hatched cells were run by a third party. A dashed outline marks our lab. An ochre corner marks a value not yet confirmed. Read the unit below each column. RoboDojo's official policy rank uses its composite score in points. Binary task success is a separate percentage. The simulation and hardware tracks have separate entrants and denominators. In the 18 November 2026 edition, the publisher lists Pi-05 at **28/60** in simulation (11.44 points, 6.93% success) and **5/14** on hardware (22.90 points, 12.80% success). [RoboDojo Sim](https://robodojo-benchmark.com/leaderboard?bench=sim) · [RoboDojo Real](https://robodojo-benchmark.com/leaderboard?bench=real)
 
 Model profiles preserve checkpoint and training differences. For example, the Hugging Face LeRobot LIBERO result of **97.50%** used another 6,000 training steps starting from the π0.5 LIBERO checkpoint. OpenPI reports **96.85%** for its checkpoint. The community Space is another source with its own list of models. [LeRobot evaluation](https://huggingface.co/docs/lerobot/en/libero#reproducing-published-results) · [OpenPI results](https://github.com/Physical-Intelligence/openpi/blob/2d70d966582e711128ad8358d8dbf23d2cc3d658/examples/libero/README.md#results) · [Hugging Face LIBERO leaderboard](https://huggingface.co/spaces/HuggingFaceVLA/libero-vla-leaderboard)
 
@@ -269,7 +283,7 @@ Open the model profile for parameter count, inputs, supported arms, license and 
 
 ### Refresh and review sources
 
-A signed-in viewer can read public measurements and permitted lab results. An editor can select **Refresh results → Pull all now**, follow per-source progress or stop a pull. Sources with table readers re-extract the scores. Other sources update metadata such as model revision or parameter count. A source error preserves its last usable measurements. Packaged publisher snapshots with reproducible evidence can appear in the reference ranking immediately. **Review** records a separate administrator decision to confirm a snapshot, accept a detected change or keep the previous value. **Change log** records the reviewer and decision time.
+A signed-in viewer can read public measurements and permitted lab results. An editor can select **Refresh results → Pull all now**, follow per-source progress or stop a pull. After a pull, **Pull N with problems** reads only the changed and unreachable sources again, and the retry button on a row reads that one source. The other sources keep their last readings. Sources with table readers re-extract the scores. Other sources update metadata such as model revision or parameter count. A source error preserves its last usable measurements. Packaged publisher snapshots with reproducible evidence can appear in the reference ranking immediately. **Review** records a separate administrator decision to confirm a snapshot, accept a detected change or keep the previous value. **Change log** records the reviewer and decision time.
 
 A changed document revision, document digest or trial count can change which experiments are comparable. Accepting the new score saves its evidence and places it in the contextual results until the reference protocol is registered for that document. A failed or incomplete table leaves the previous scores available and the pull continues with other sources. Newly accepted parameter counts link to their pinned model metadata. A successful pull that finds the field has been withdrawn clears its pending proposal.
 
@@ -277,7 +291,7 @@ Families, logos, source identity, reported values and benchmark protocols live i
 
 ## Research assistant
 
-Under **Experiments → Research assistant**, compare arena results, inspect runs or draft a workspace file. Press **⌘J** or **Ctrl+J** to open the floating window on another page. [Using the research assistant](#chapter-research-assistant) · [Open assistant](/workbench/#assistant)
+Under **Platform → Research assistant**, compare arena results, inspect runs or draft a workspace file. Choose the model and effort for the next message from the model button in the composer. **Expand** opens a result in a side panel at a larger size. Press **⌘J** or **Ctrl+J** to open the floating window on another page. [Using the research assistant](#chapter-research-assistant) · [Open assistant](/workbench/#assistant)
 
 ## Manage experiments
 
@@ -305,25 +319,25 @@ The page frame and table headers appear first. Individual sections fill as their
 
 # Research assistant
 
-Select **Experiments → Research assistant** in the sidebar (or the phone menu) for the full conversation workspace. The launcher is hidden on the assistant page. Other pages read only personal launcher preferences until you open a conversation. Conversation lists use saved summaries.
+Select **Platform → Research assistant** in the sidebar (or the phone menu) for the full conversation workspace. The page opens on a new conversation with starter ideas. Your conversations are listed on the left, and **Assistant settings** is at the foot of that list. **Back to conversations** returns from settings. **Hide conversations** folds the list to a narrow strip, and **Show conversations** brings it back. The browser remembers the choice. On a phone, **Conversations** in the top bar opens the list as a drawer. The launcher is hidden on the assistant page. Other pages read only personal launcher preferences until you open a conversation. Conversation lists use saved summaries.
 
-Open the floating assistant with the launcher at the lower right, **⌘J** on macOS or **Ctrl+J** on Windows and Linux. **Minimize** returns to the page and keeps your draft. **Maximize** expands the same conversation, and **Restore window** returns it to its floating size. Select **Open full chat** in the window for conversation history and assistant **Settings**. Under **Launcher**, **Floating window position** controls where the open window sits on desktop, and **Assistant figure** chooses the robot shown on the launcher, the window and replies: **Arm bot** (the default) or **Antenna bot**. Its eyes and iris cube show what RA is doing: they look up and the cube turns while it works, and the cube turns amber when an action waits for your approval.
+Open the assistant from the lower right on desktop or the top bar on a phone. The keyboard shortcut is **⌘J** on macOS and **Ctrl+J** on Windows and Linux. **Minimize** returns to the page and keeps your draft. **Maximize** expands the same conversation, and **Restore window** returns it to its floating size. Select **Open full chat** in the window for conversation history and assistant **Assistant settings**. Under **Launcher**, **Floating window position** controls where the open window sits on desktop, and **Assistant figure** chooses the robot shown on the launcher, the window and replies: **Arm bot** (the default) or **Antenna bot**. Its eyes and iris cube show what RA is doing: they look up and the cube turns while it works, and the cube turns amber when an action waits for your approval.
 
 [View the robot figures, states and sizes](../design/prototype/RAIcon.dc.html).
 
 ## Start a conversation
 
 1. Select your workspace. Under **Settings → Providers**, an editor enables a provider. RA reaches a model in one of three ways. A hosted provider (Anthropic, OpenAI, Google Gemini, OpenRouter or FLock) needs the workspace's API key: paste it and click **Save key**. The gateway uses that credential to fetch the provider’s model list. Check the models workspace members can use. A subscription plan and a local model server need no key from the browser. See [Use a Claude or ChatGPT plan](#use-a-claude-or-chatgpt-plan) and [Use a local model](#use-a-local-model).
-2. Under **Models**, select a provider and a model separately for the full page and the floating window. For **Local**, choose a model the server reports or enter its exact model ID. Use the pencil to edit a saved ID. Each place also has an effort menu and shows the model's context window. Click **Save**.
+2. Choose the model for your next message with the model button in the composer. The page and the floating window each keep their own choice. Opening the window checks that choice against workspace settings. If the provider was turned off, choose another model before sending. Your draft stays in the composer. The menu groups models under **Subscription plans**, **API providers** and **Local**, and its search field filters them. A provider that is not ready shows the reason beside its name, and an editor can select **Set up** to open that provider in settings. The same menu sets the effort and shows the model's context window. To use a local model ID the server does not report, enter it under **Settings → Models** and use the pencil to edit it later.
 3. Open the Model arena and ask “Compare the published LIBERO results for the two selected models. Include protocol, episodes and source.” Open the page context preview in the window to inspect which visible headings, table cells and selection will accompany the message. You can disable page reading for that turn.
-4. Follow the transcript as each tool is requested or completed. Expand a tool to inspect its arguments. A comparison can appear as a sortable table with CSV export, chart, metrics, plan, code, diff, resource link or JSON. A structured format without a dedicated view can be downloaded as JSON.
+4. Follow the transcript as RA works. Tool activity folds into one line that names the current or last tool, the number of steps and the time taken. Open the line to see each tool and its arguments. A line with a failed or denied tool starts open. A comparison can appear as a sortable table with CSV export, chart, metrics, plan, code, diff, resource link or JSON. A long table shows ten rows until you select **Show all n rows**. **Expand** opens a table, chart, JSON, diff or code result in a side panel at a larger size, and **Esc** closes it. A structured format without a dedicated view can be downloaded as JSON. Under each finished reply, one line gives that turn's model, tokens and cost. **Details** in the top bar lists the conversation's steps and results with its total tokens and cost. Hover over a line for its coordinates or use **CSV** to save the recorded points. Horizontal bars extend left or right from zero. Hover for the full label and unit.
 5. Reopen the conversation in the same account and workspace to see its results and approval history. Pin to keep it across retention cleanups, branch at a user turn to explore another prompt, or stop the running turn.
 
 Press **Enter** to send or **Shift+Enter** for a new line. In the window, **What is sent** previews the selected context, including up to three visible tables. Select a cell or text and choose **Ask RA about this** to send a question about the selection. A running task continues when the window closes. Personal retention can be 30 days, 180 days or unlimited.
 
 ### Connect FLock
 
-FLock is enabled by default under **Settings → Providers**. A workspace editor can enable it again if needed. Enter the workspace's FLock API key in the FLock card and click **Save key**. The card shows a masked key hint. The gateway sends FLock requests to the fixed endpoint `https://api.flock.io/v1`.
+FLock is off in a new workspace. Under **Settings → Providers**, a workspace editor enters the FLock API key and clicks **Save key**. Once the gateway verifies the key and lists the available models, turn on **Use FLock**. The gateway sends requests to the fixed endpoint `https://api.flock.io/v1`.
 
 Check the FLock model IDs your workspace needs. Select **FLock** under **Full-page conversations**, **The window on a page**, or both. Choose each surface’s model and click **Save**.
 
@@ -331,7 +345,7 @@ The provider card shows the last successful update. At startup the Simulation Co
 
 ### Choose the effort
 
-The effort menu lists only the levels the provider documents for the selected model. Anthropic and OpenRouter report them in their model lists. The other levels come from the deployment profile, which records the providers' published options. **Default · High**, for example, leaves the level to the provider's documented default, which RA names. **Provider default** means the provider documents levels but no default. A model with no documented levels has no menu, and RA sends no effort setting. A saved level that the selected model does not list falls back to the default. The composer shows the saved model and effort.
+The effort menu lists only the levels the provider documents for the selected model. Anthropic and OpenRouter report them in their model lists. The other levels come from the deployment profile, which records the providers' published options. **Default · High**, for example, leaves the level to the provider's documented default, which RA names. **Provider default** means the provider documents levels but no default. A model with no documented levels has no menu, and RA sends no effort setting. A saved level that the selected model does not list falls back to the default. The composer's model button shows the chosen model, and its menu shows and sets the effort.
 
 **Extra high** and **Max** appear only on models that list them. **Ultracode** appears only on Claude Code models that have **Extra high**, and **Ultra** only on Codex models that list it. The context window shown is the one the provider documents for that model. **Context window unknown** means no source documents it. RA then sets no window limit of its own and never substitutes an estimate.
 
@@ -339,19 +353,21 @@ Settings saved by an earlier release keep their **Thinking** choice as the effor
 
 ### Use a Claude or ChatGPT plan
 
-**Claude Code** and **Codex** run RA turns through the command-line tool signed in on the Simulation Computer, under that account's plan and terms. The deployment operator sets them up:
+**Claude Code** and **Codex** run RA turns through the command-line tool signed in on the Simulation Computer, under that account's plan and terms. The deployment operator and a site administrator set them up:
 
 1. Install `claude` or `codex` on the Simulation Computer. Sign in as the gateway's service user with `claude auth login` or `codex login`.
-2. In the assistant deployment profile, list the DOZO accounts that may use each plan in `worker.plans.claude-code.accounts` or `worker.plans.codex.accounts`. Restart the gateway. The lists are empty by default, so no account can use a plan until the operator adds it.
-3. A member selects **Claude Code** or **Codex** under **Models** and chooses a model and effort.
+2. A site administrator opens **Research assistant → Settings → Subscription plans**. Under **Who may use it** on the **Claude Code** or **Codex** card, tick each DOZO account that may use the plan. Each tick saves at once and needs no restart. No account can use a plan until an administrator ticks it. The grant belongs to the account, so it applies in every workspace the account works in.
+3. A workspace editor turns the plan on once it is verified. A member selects **Claude Code** or **Codex** under **Models** and chooses a model and effort.
 
-The provider card states whether the tool is installed, its version and how it is signed in. A member whose account is not listed sees that the operator has not opened the plan. The model list comes from Codex itself, or from Claude Code's documented models. RA starts the tool for each model request with its own tools, settings files, MCP servers and session history turned off. RA's tools still run through RA's workspace permissions. The tool runs in a private directory under `var/dozo/ra/plans`. It receives a reduced environment without API keys or DOZO settings. RA does not price plan usage, so it does not count toward the spend limit.
+The provider card states whether the tool is installed, its version and how it is signed in. A member whose account is not ticked reads that the plan isn't open to the account and that a site administrator can open it. Only site administrators see the account list. The choice is stored on the Simulation Computer in `configs/assistant/plans.local.json`, which releases and backups keep. When another administrator changed the list after you opened the page, your change is refused; reload the settings and try again. Accounts listed in `worker.plans.claude-code.accounts` or `worker.plans.codex.accounts` of the assistant deployment profile can also use the plan. The card shows them ticked with **deployment profile**, and only the profile changes them. The model list comes from Codex itself, or from Claude Code's documented models. RA starts the tool for each model request with its own tools, settings files, MCP servers and session history turned off. RA's tools still run through RA's workspace permissions. The tool runs in a private directory under `var/dozo/ra/plans`. It receives a reduced environment without API keys or DOZO settings. RA does not price plan usage, so it does not count toward the spend limit.
 
 Anthropic does not allow third-party products to offer claude.ai login or Claude plan rate limits to their users without prior approval. Open Claude Code only to the person whose plan is signed in, unless your organization has that approval. Check OpenAI's terms for Codex in the same way.
 
 ### Use a local model
 
-The deployment operator approves model servers on the Simulation Computer in `worker.local_endpoints`. The defaults are `http://127.0.0.1:8000/v1` for vLLM or SGLang, `http://127.0.0.1:11434/v1` for Ollama and `http://127.0.0.1:1234/v1` for LM Studio. The **Local** card lists each approved server, the kind of server found and how many models it serves. Click **Check again** after starting a server. An editor chooses the workspace's default server URL. A member can choose another approved server for each place.
+The deployment operator approves model servers on the Simulation Computer in `worker.local_endpoints`. The defaults are `http://127.0.0.1:8000/v1` for vLLM or SGLang, `http://127.0.0.1:11434/v1` for Ollama and `http://127.0.0.1:1234/v1` for LM Studio. The **Local** card lists each approved server, the kind of server found and how many models it serves. Click **Check again** after starting a server. An editor chooses the workspace's default server URL. A member can choose another approved server for each place. Use HTTPS for a server outside the loopback interface if it needs an API key. Plain HTTP still works for keyless discovery and for servers on localhost, 127.0.0.1 or ::1. Existing keys stay saved, but probes and model requests refuse to send them over remote HTTP.
+
+If an approved server cannot list its models, you can still send a message with the saved model. The composer shows a warning. If the gateway cannot verify the list of approved servers, sending stays disabled.
 
 A local key is optional. It is stored for the server selected when it was saved and is sent only to that server. Ollama reports the window a model is loaded with and the thinking levels it documents. LM Studio reports the loaded or maximum context length. Other OpenAI-compatible servers report neither, so their window is unknown and they have no effort menu.
 
@@ -408,6 +424,18 @@ Open **Training → Foundation models**. Choose **Pre-training** or **Fine-tunin
 | Xiaomi-Robotics-1 | Fine-tuning | XR1's released post-training code loads the 5B model and a separate pinned visual/text processor. Use native XR1 annotations, synchronized video and action statistics. [Xiaomi implementation](https://github.com/XiaomiRobotics/Xiaomi-Robotics-1/tree/0dd7aef8dc87296246aae812a1f59ccb708e5546/xr1) · [5B checkpoint](https://huggingface.co/XiaomiRobotics/Xiaomi-Robotics-1-5B) |
 | π0.5 | Fine-tuning | The adapter starts from Physical Intelligence's JAX/Orbax checkpoint. Google Cloud Storage object generations pin the distributed model files. Data must match the selected openpi robot and normalization mapping. [Official openpi code and checkpoint table](https://github.com/Physical-Intelligence/openpi/tree/215abfb217dbac7d5f1273282331b9b1866c0479) · [Official base checkpoint](https://console.cloud.google.com/storage/browser/openpi-assets/checkpoints/pi05_base) |
 | WALL-OSS-1.0 | Catalog entry awaiting release | As of 25 November 2026 the publisher announced the full model and separately published RoboDojo Lite checkpoints. The exact flagship weights and a matching public training entry point could not be verified. The page links the distinct Lite releases. [Flagship announcement](https://x2robot.com/blogs/wall-oss-1-en/) · [Publisher model catalog](https://huggingface.co/x-square-robot) |
+
+### Register a dataset in the browser
+
+An editor of the workspace can register a downloaded dataset without a shell.
+
+1. Under **Integrations → Hub imports**, import the dataset repository with **Dataset** selected and wait for **Ready**.
+2. Open **Training → Foundation models**, choose the stage and model, then click **Register a dataset**.
+3. Choose the import. If the data sits in a subfolder of the repository, enter that path under **Folder inside the import**, for example `lerobot/libero`.
+4. Keep or change the suggested **Dataset ID** and **Label**. Edit **Training settings (JSON)**; **What each setting means** explains every key.
+5. Click **Register dataset**. The server compares every relative path, byte count and SHA-256 in the selected folder and its subfolders with the Hub import manifest. Missing, extra or changed files block registration. Re-import the pinned commit to repair the snapshot. If the files match, the training adapter checks the model's data format and settings. The server saves the dataset digest and settings and selects the new dataset in the form.
+
+A dataset ID keeps its meaning. Registering the same ID again with identical data and settings changes nothing; changed data or settings need a new ID. An import cannot be deleted while a registered dataset points into it. Datasets built from runs on the **Datasets** page train the in-app policies, not these foundation models.
 
 ### Prepare the research host
 
@@ -478,9 +506,9 @@ Use `--settings settings.json` when binding this dataset. In the web form, **Ste
 
 For Ai2’s separate release-reproduction post-training stage, the publisher uses the intermediate MolmoAct2-Pretrain checkpoint. The DOZO fine-tuning entry starts from the final MolmoAct2 release. [Intermediate checkpoint](https://huggingface.co/allenai/MolmoAct2-Pretrain)
 
-For MolmoAct 2, `microbatch` is the number of examples per device per pass. The global batch must be divisible by microbatch size times GPU count. Its custom LeRobot v3 binding declares `repo_id` (for example `lab/arm-a`), ordered `camera_keys`, `state_key`, `action_key`, `horizon`, `setup_type` and `control_mode`. Those fields describe the data and robot. Register a new version when they change. The publisher pretraining mixture can be selected by setting `mixture` to `pre_post_train` and staging all constituent datasets.
+For MolmoAct 2, `microbatch` is the number of examples per device per pass. The global batch must be divisible by microbatch size times GPU count. Its custom LeRobot v3 binding declares `repo_id` (for example `lab/arm-a`), ordered `camera_keys`, `state_key`, `action_key`, `horizon`, `setup_type` and `control_mode`. Those fields describe the data and robot. Register a new version when they change. The publisher pretraining mixture can be selected by setting `mixture` to `pre_post_train` and staging all constituent datasets. For a single Hub import, select the directory containing `meta/info.json`. Existing collections with `<repo_id>/meta/info.json` remain supported. The trainer maps a single snapshot to its repository ID within the job directory.
 
-For XR1, `batch_size` counts examples **per GPU** and `max_steps` counts optimizer updates. `save_interval` may range from one through `max_steps`. The optional `statistics` field is a dataset-local file such as `normalize.json`. Its mean and standard deviation arrays have shape [30,60] and its two quantile arrays have shape [1,60]. The native training recipe requires more aggregate memory for just two Adam moments than a single 24 GiB RTX 3090 provides.
+For XR1, `batch_size` counts examples **per GPU** and `max_steps` counts optimizer updates. `save_interval` may range from one through `max_steps`. The optional `statistics` field is a dataset-local file such as `normalize.json`. Its mean and standard deviation arrays have shape [30,60] and its two quantile arrays have shape [1,60]. The native training recipe requires more aggregate memory for just two Adam moments than a single 24 GiB RTX 3090 provides. Registration validates every annotation under `json/` before reserving the dataset ID. Correct any reported annotation and import the repaired snapshot before retrying.
 
 ## Choose the GPU runtime and verify recovery
 
@@ -546,7 +574,7 @@ For a domain you control, a reverse proxy can also serve a publicly trusted cert
 
 # Connect a model, algorithm, dataset or device to DOZO
 
-Open **Experiments → Integrations** on the research computer. Select the workspace first. **Registered adapters** contains executable inference versions, **Hub imports** contains downloaded files, and **Evaluation → Checkpoints** contains weights and metrics produced by training jobs.
+Open **Platform → Integrations** on the research computer. Select the workspace first. **Registered adapters** contains executable inference versions, **Hub imports** contains downloaded files, and **Evaluation → Checkpoints** contains weights and metrics produced by training jobs.
 
 ## Try a model or algorithm
 
@@ -565,8 +593,8 @@ Open **Experiments → Integrations** on the research computer. Select the works
 1. Open **Hub imports → Import from Hub**. Choose **Model** or **Dataset** and enter the public repository ID or repository URL. Select a branch, tag or full commit. DOZO resolves a branch or tag to its immutable commit and verifies the bytes from that commit. [Hugging Face revision semantics](https://huggingface.co/docs/huggingface_hub/guides/download)
 2. For a small first model, enter `hf-internal-testing/tiny-random-bert` and put `model.safetensors` on its own line in **File paths**. For a dataset, select `cornell-movie-review-data/rotten_tomatoes` and `test.parquet`. Leave the paths empty for all supported files. Explicit selections take exact repository paths.
 3. Click **Start import**. The research host owns the transfer. Reopen the page to find the request, its status, bytes, pinned commit and errors. In **Import details**, search the manifest by file path, inspect the SHA-256 or download a verified file. Completed snapshots with the same repository, commit and selection share storage inside that workspace.
-4. If a model repository contains a DOZO adapter manifest, import that JSON file, open the ready import, type its path under **DOZO adapter manifest in this import**, then click **Register from import**. The registered version retains the source commit, file and digest. A Hugging Face Transformers configuration by itself describes a different interface. To use downloaded weights, install the corresponding model runtime and preprocessors; to train on data, map the dataset to the training recipe's episode format.
-5. Cancel an active transfer from its details or delete a terminal import. Current defaults allow 32 GiB and 20,000 files per import, 128 GiB of snapshot data per workspace and a minimum 4 GiB of free space. Choose specific shards for larger repositories. Storage is under `/opt/dozo/current/var/dozo/hub`; each ready import shows its exact directory. The publisher's license and terms apply. This provider currently reads publicly downloadable files and leaves archives packed. [Import limits and file types](../configs/project/hub.json)
+4. If a model repository contains a DOZO adapter manifest, import that JSON file, open the ready import, type its path under **DOZO adapter manifest in this import**, then click **Register from import**. The registered version retains the source commit, file and digest. A Hugging Face Transformers configuration by itself describes a different interface. To use downloaded weights, install the corresponding model runtime and preprocessors; to train on data, map the dataset to the training recipe's episode format. A dataset import in a foundation model's format can be registered for training under **Training → Foundation models → Register a dataset**. [Foundation training](#chapter-foundation-training)
+5. Cancel an active transfer from its details or delete a terminal import. An import stays while a foundation training dataset is registered from it. Current defaults allow 32 GiB and 20,000 files per import, 128 GiB of snapshot data per workspace and a minimum 4 GiB of free space. Choose specific shards for larger repositories. Storage is under `/opt/dozo/current/var/dozo/hub`; each ready import shows its exact directory. The publisher's license and terms apply. This provider currently reads publicly downloadable files and leaves archives packed. [Import limits and file types](../configs/project/hub.json)
 
 ## Admission and reproducibility
 
@@ -799,6 +827,12 @@ The research host release stages the reviewed Python source in `deploy/plugins/r
 From **Run history → Scene recordings**, filter **All experiments** to **Policy test** or search the checkpoint ID, scene name or task outcome. The row links to the training run and the replay. A completed evaluation can show **Task failed** when the simulated robot misses the goal.
 
 Open **Simulation → Scene editor**. Start with an empty floor, drag a robot and props into place, save a revision and run it on the research host. The scene editor and live robot monitor have separate coordinate frames. A saved simulation has its own robot bases, camera and physics history. [Direct RTX workspace](/workbench/?studio=scene#simulation) · [Chinese manual](../docs/scene-studio.zh-CN.md)
+
+## Record a first demonstration
+
+Open [Set up a demonstration](/workbench/?studio=scene&sceneMode=demonstrate#simulation) as a workspace editor. In **Asset library**, use the plus button beside **RoArm-M3**, then click **Save scene**. You can also open a saved scene containing a robot. **Set up a demonstration** moves focus to **Scene simulation** and selects **Demonstrations**. Choose a compatible physics engine and **Sweep left and return**, check **Demonstration robot**, then click **Run simulation**. This task needs no vision model. Isaac Sim and GPU-rendered MuJoCo require a free CUDA GPU.
+
+You can find the run in **Run history → Scene recordings**. If the list is empty, use the recording link there. If existing recordings are hidden by a search or filter, choose **Clear filters**. A preview checks the layout. Choose **Demonstrations** to record episodes for scene policy training.
 
 ## Build and run a workcell
 
@@ -1083,7 +1117,7 @@ To import an observation, compare multiple worlds and prepare a frozen checkpoin
 
 ## Run your first simulation experiment
 
-Open **Simulation → Scene editor → World transfer**. Use a workspace editor account to record demonstrations, train OpenVLA and test whether it can grasp and hold a yellow cube in a new layout. Both physical arms can remain disconnected.
+Open **World transfer** in the sidebar's Loops group, or **Simulation → Scene editor → World transfer**. Use a workspace editor account to record demonstrations, train OpenVLA and test whether it can grasp and hold a yellow cube in a new layout. Both physical arms can remain disconnected.
 
 1. In an empty **Scene editor**, open **World transfer → Load example layout**. You will see a RoArm-M3 and a yellow cube on the ground. Give the scene a name and click **Save scene**. To keep an existing scene, start from **New scene**.
 2. Reopen **World transfer**. Under **New experiment**, select **Use simulated capture** and **Create transfer experiment**. Keep the default variants for the first run. This loads an archived MuJoCo RGB image and aligned depth from this exact layout. Its camera pose and target pixel are known in simulation. [Capture provenance](/docs/examples/world-transfer/provenance.txt) · [Original RGB](/docs/examples/world-transfer/rgb.png) · [Capture JSON](/docs/examples/world-transfer/capture.json)
@@ -1137,6 +1171,8 @@ Collect corresponding points in both frames with a surveyed fixture. Do not gene
 
 The simulator expert uses object state. OpenVLA receives the pre-action RGB image and the instruction. An episode pairs RGB `[T,H,W,3]` with TCP actions `[T,7]`. The first three values specify world-frame translation in metres, the next three rotation increments in radians and the last value the binary jaw command. Physical feedback contains six measured joints. [Scene Studio manual](#chapter-scene-studio)
 
+For a simulation-only visual target trial, workspace editors can POST to `/api/scenes/runs` with `mode` set to `method`, `method` set to `visual-target`, and the engine, scene ID, family ID and world ID. The yellow cube task requires a calibrated capture camera. The configured vision provider receives a rendered RGB observation and selects a pixel. The simulator projects it onto the cube's top face. Set `sealed_evaluation` to `true` before the first attempt to reserve this world and method digest. A development run precludes later sealing of the same pair. Record completed trials through `/api/scenes/worlds/{family_id}/evaluation` with the family revision, world ID and run ID. These trials are ineligible for physical handover.
+
 ## Prepare the physical trial
 
 A workcell editor or platform administrator can prepare a handover for a registered arm. Choose the exact instance, evaluation and accepted calibration. The package records the capture, camera, checkpoint, world transform, limits and evidence digests. Read its execution blockers. Actual execution requires a passing simulation, measured depth-supported surface agreement, an accepted matching calibration, admitted devices and a commissioned station. The present calibration integration supports the Arm A and D455 pairing. A shifted simulated variant is useful for robustness testing. Before physical handover, evaluate the same frozen checkpoint on the measured reference that matches the actual workcell.
@@ -1161,7 +1197,7 @@ Under **Data → Reviewed physical development episodes → Fine-tune on human d
 | `max_worlds`, `max_offset_m` | 32, 0.15 m | Maximum requested variant count and per-axis sampling bound. |
 | `max_capture_bytes`, `max_image_pixels` | 4 MiB, 4,194,304 | Limit combined original RGB and depth file bytes, and pixels per image. |
 | `support_tolerance_m`, `clearance_m` | 0.001 m each | Support-height tolerance and margin at support edges and obstacles. |
-| `surface_match_tolerance_m` | 0.008 m | Maximum annotated surface-to-box distance for a geometric match. |
+| `surface_match_tolerance_m` | 0.008 m | Maximum distance from the annotated depth point to the box faces turned to the camera. A point inside or behind the box is measured from those faces. |
 | `reach_min_m`, `reach_max_m` | 0.075–0.45 m | Coarse base-to-target reach bounds. Native simulation checks the motion and contact. |
 | `max_steps`, `max_frame_bytes`, `max_observation_age_s` | 32, 4 MiB, 3 s | Physical steps per trial, largest exposure, and maximum age at dispatch. A one-step trial uses a horizon of one. |
 | `max_translation_m`, `max_rotation_rad`, `max_joint_step_rad` | 0.005 m, 0.04 rad, 0.08 rad | Per-action translation and rotation norm limits, plus the independent physical joint limit. |
@@ -1177,7 +1213,7 @@ In **Scene editor → Real-to-World → Capture**, choose the tabletop cousin pr
 
 | Measurement | What to provide | What the result means |
 | --- | --- | --- |
-| Level slide | Separate straight, unforced releases on the same level surface. Each sample has time in seconds and signed position in metres. Put entire releases in either `fit` or `holdout`. | The first three positions initialize each release speed. The fitter estimates one kinetic friction coefficient from the fit set and reports each withheld trajectory's position error in metres. |
+| Level slide | Separate straight, unforced releases on the same level surface. Each sample has time in seconds and signed position in metres. Put entire releases in either `fit` or `holdout`. | Full fit tracks determine the kinetic friction coefficient. If the object has stopped by the first sample after release, record more frequently. The stopping distance alone cannot determine deceleration, so the fit is refused. With this coefficient fixed, only the first `initialization_samples` positions of each holdout track (default 3) determine its start position and speed. The remaining positions determine its prediction error in metres. |
 | Passive bounce | Add a `bounce` dataset with independently filmed or simulated drops. Track bottom-to-surface clearance in metres from rest through the first rebound apex. | The fit estimates effective normal restitution. A separate CPU MuJoCo solver searches contact damping using only fitting drops and reports held-out rebound error in metres against the default contact. |
 | Pendulum | An independent passive rig measured in seconds and angle in radians. Supply at least four complete cycles per release and reserve an entire release for validation. | The fit estimates effective dynamic length from oscillation periods, with amplitude correction. Compare with an independently measured geometric length using optional `reference_length_m`. This result describes the pendulum fixture. |
 
@@ -1418,7 +1454,15 @@ This guide covers the two-host DOZO installation, the route from a saved scene t
 | Web handlers and Jetson processes | The research host hosts the workbench, sign-in and research APIs under `web/`. It owns simulator and training state and retrieves physical observations from the Jetson. The scene policy interface sends commands to a simulated articulation on the research host. |
 | Deployment and long-lived files | The common logical install root is `/opt/dozo/current`. Role overlays manage authored code, web assets, defaults and manuals. Installed receipts live in `var/dozo/releases/`. Model caches, downloaded assets, recordings, job state and operator research overrides have independent lifetimes. |
 
+## Trace a failed request
+
+In the browser Network tab, copy the response header `X-Request-ID`. The gateway generates a fresh ID for each HTTP request. Find the same `request_id` with `journalctl -u dozo-sim-viewer -o cat --since "15 minutes ago" | grep -F 'REQUEST_ID'`. A completed request records its route family, method, HTTP status, outcome and elapsed milliseconds. Use `wait_ms` for the wait until headers are parsed, `handler_ms` for processing until the response status is chosen and `duration_ms` for processing including transmission. Connection admission and TLS setup happen before request IDs exist. For numerical job failures use the job ID with `journalctl -u dozo-training`.
+
+Gateway and training services write one JSON event per line to stderr. The host journal controls retention and rate limits. The formatter preserves exception type and up to eight module, function and line references. Keep messages free of credentials, prompts, query strings, private paths and raw exception text. The account audit trail and experiment evidence have separate retention rules. See [remote study logs](../docs/compute.en.md) for the size limit and where to find a retained original.
+
 ## Build, test and release
+
+When reporting an issue, include the request ID, time, workspace and relevant run ID. A response status alone cannot confirm that the entire body reached the client. Check the outcome for a disconnect or timeout.
 
 
 Publish the complete research platform from the intended checkout with one command. For a terminal sudo prompt append `--sudo-interactive`. The deployer builds and seals the UI and handbook, bundles the assistant worker, installs the runtime dependencies, creates and restores a backup, compares protected state, activates the release and checks the live HTTPS entry. Read the [agent deployment guide](../docs/agent-deployment.en.md) for requirements, receipt fields and retries.
@@ -1429,20 +1473,22 @@ python3 scripts/deploy_project.py simulation --deploy
 
 To inspect the target before deployment, use `--preflight`. The manual staging and recovery procedure follows below. In a development checkout, run `make test` and `make check` to exercise the offline suites and repository checks.
 
-A new research host defaults to all four optional components. For a gateway that schedules remote jobs, select `core` during preflight and deployment. A new core installation runs the HTTPS gateway and CPU training service. Both the builder and a new host still need the standard workbench build and core research dependencies.
+A new research host defaults to the four standard optional components. The opt-in `rsi` component is never part of the default or of `full`. For a gateway that schedules remote jobs, select `core` during preflight and deployment. A new core installation runs the HTTPS gateway and CPU training service. Both the builder and a new host still need the standard workbench build and core research dependencies.
 
 ```bash
 python3 scripts/deploy_project.py simulation --preflight --research-components core
 python3 scripts/deploy_project.py simulation --deploy --research-components core
 ```
 
-Use `full` or a comma-separated selection of `studio` (MuJoCo and the Studio listener), `usd` (OpenUSD and OpenCV), `assistant` (Node worker) and `astra` (pinned world tools). Each explicit selection replaces the previous set. Omitting the option retains the deployed selection. Older installations default to full. For example, `--research-components studio,usd` enables those two components. An upgrade retains existing environments, data and account settings. The candidate installs and probes the selected runtimes before exchanging the release. A failed check restores the previous service set. **Settings → Devices & access** shows the published selection.
+Use `full` or a comma-separated selection of `studio` (MuJoCo and the Studio listener), `usd` (OpenUSD and OpenCV), `assistant` (Node worker), `astra` (pinned world tools) and `rsi` (recursive self-improvement, opt-in). RSI is not part of `full`, and a missing receipt does not enable it. It is installed only when named. `--research-components full,rsi` is not valid. Use `studio,usd,assistant,astra,rsi` to enable everything. Each explicit selection replaces the previous set. Omitting the option retains the deployed selection. Older installations default to the four standard components. For example, `--research-components studio,usd` enables those two components. An upgrade retains existing environments, data and account settings. The candidate installs and probes the selected runtimes before exchanging the release. A failed check restores the previous service set. **Settings → Devices & access** shows the published selection.
 
 A research deployment normally requires an idle GPU. If another project is running independent Python GPU jobs, identify its physical directory explicitly. Run the same command with `--deploy` after reviewing `gpu_processes.exempt`, `gpu_processes.blocking` and `pending_work`. Each exempt PID must have its working directory and Python entry script inside that project. An ambiguous process, DOZO service, job or held DOZO lease still blocks publication. The deployment leaves external jobs running.
 
 ```bash
 python3 scripts/deploy_project.py simulation --preflight --external-gpu-root /srv/experiments/other-training
 ```
+
+With `rsi` installed, preflight lists active lines under `pending_work` and blocks deployment until admissions have stopped. On the research host, run the command printed after `run`. It sets `PYTHONPATH` to the installed runtime and invokes its virtual environment. The drain waits for any admission already in progress. Repeat preflight until all generation runs finish. **Every gateway restart clears the drain marker.** If the gateway restarts before deployment, drain again and repeat preflight. To cancel maintenance, use the same command with `undrain`. [RSI releases](../docs/rsi.en.md#code-changes-and-releases)
 
 The separate `jetson` role is for device-service changes. A research host platform release uses the existing account database and requires no Jetson installation.
 
@@ -1492,7 +1538,7 @@ The [recovery regression](../tests/test_research_recovery.py) exercises these ap
 
 Preflight, publication and backup check for installations that stored experiment runs beneath a source checkout. A partial migration can leave those runs on disk even after the old Python package and release receipt have been removed. If this check stops the operation, keep the original installation intact. Stop its writers and use the backup tool from that installed release. Restore to a separate directory and verify its manifest. Copy each native run into the new installation’s `var/runs/`, preserving run IDs, nested directories and bytes. Retain the sealed backup and original receipts. Verify replay hashes, account access, dataset paths and checkpoint bindings on the migrated copy before switching services. Historical configuration or records containing absolute paths may need an explicit site-specific mapping.
 
-To audit older installations, run `python3 scripts/check_publications.py --root /path/to/install` from your checkout. It lists active dataset and job grants whose native object is missing, together with pending or failed publications; it changes no records. Current failed publications are recorded in the administrator audit log.
+To audit older installations, run `python3 scripts/check_publications.py --root /path/to/install` from your checkout. It checks active dataset, training, VLA, scene, scene-run and web simulation grants. It reports missing native records and pending or failed publications without changing them. Check the scene file index or the per-run report before repairing a legacy grant. A launch plan or empty log alone cannot establish that a run was published. Current failed publications are recorded in the administrator audit log.
 
 
 ---
@@ -1505,12 +1551,12 @@ Create a private `configs/project/site.local.json` with the setup tool. See `pyt
 
 | Owner | What to configure |
 | --- | --- |
-| Site | Edit [site YAML](../configs/project/site.example.yaml) or use setup flags. Both publish the same private profile for host identity, HTTPS origins and hardware bindings. [Apply changes](#chapter-site-setup) |
+| Site | Edit [site YAML](../configs/project/site.example.yaml) or use setup flags. Both publish the same private profile for host identity, HTTPS origins and hardware bindings. [Apply changes](#chapter-site-setup) The hosts are named **Simulation Computer** and **Onboard Computer** unless the profile's own `labels.research` or `labels.workcell` names them. A device counts as configured only when `network.workcell.enabled` is true and, for the camera, `camera.serial` is set or, for an arm, `arms.ports` lists it, for example `"arm_A": "/dev/serial/by-id/usb-…"`. The workbench hides unconfigured devices and the gateway refuses to include them. Saved participation choices for them are kept and return once the device is configured. |
 | Agentic robotics | The [policy profile](../configs/robot_learning/policies/agentic_robotics/agentic_policy_base/policy.json) selects the decision provider, model and budget. |
 | Vision-language-action | [VLA profiles](../configs/robot_learning/policies/vla) define checkpoints and fine-tuning settings. |
 | World action models and shared workers | [Training settings](../configs/research/workbench.json) control recipe admission, queue parameters and budgets. |
-| Simulation | The [simulation catalog](../configs/simulation/workbench.json) declares supported engine/task/method combinations and allowed model choices. |
-| Research assistant | The [assistant profile](../configs/assistant/assistant.json) accepts integer `schema_version` 1. Set the supported stable Node floor with `worker.minimum_node_version` (major.minor.patch, default `22.19.0`, for example `22.23.1`). A site can raise the minimum above the bundled Pi SDK’s floor. An incompatible interpreter makes the worker unavailable. `worker.local_endpoints` lists the http(s) model server URLs a workspace may use (default three loopback servers, for example `http://127.0.0.1:11434/v1`). `worker.plans.claude-code` and `worker.plans.codex` each take a `command` (an executable name searched in `DOZO_RA_TOOL_PATH` when set, else `PATH`, or an absolute path; default `claude` and `codex`) and `accounts` (DOZO account names allowed to use that plan, default empty, for example `["ana"]`). An empty list turns the plan off. Each provider's `known` list records only published model facts: `id`, optional `aliases`, `name`, `window` in tokens or `null`, `efforts` from `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` and `ultracode`, and `effort_default` or `null`. The gateway refuses a profile with an unknown level, an alias that names another model, or Ultracode or Ultra outside Claude Code and Codex. New workspaces use the profile defaults. Account settings saved with the earlier `thinking` preference read as that effort for each place whose model lists it. `off` reads as `none`, or as the model's lowest level where it lists no `none`. A place whose model lists no such level, or that the registry does not describe, keeps the provider's default. A local key saved before keys named their server stays with the Local server of that time when an editor later moves the workspace's Local server. Each settings save submits the complete values and revision for each changed scope. |
+| Simulation | The [simulation catalog](../configs/simulation/workbench.json) declares supported engine/task/method combinations and allowed model choices. `execution.gpu_index` is the physical card index, as `nvidia-smi` numbers it, for simulation work: scene runs, study runs that need a GPU and world learning campaigns (integer, at least 0, default `0`, for example `1` on a host whose card 0 serves other work). A run is refused while another process computes on that card. Changing it affects only runs started afterwards. |
+| Research assistant | The [assistant profile](../configs/assistant/assistant.json) accepts integer `schema_version` 1. Every provider in `workspace_defaults.providers` ships with `enabled: false`. An editor turns one on after it is verified: a hosted provider's key listed models, the Local server answers, or a plan is open to the editor's account and signed in on the Simulation Computer. Workspaces that saved a provider as on keep it on. Set the supported stable Node floor with `worker.minimum_node_version` (major.minor.patch, default `22.19.0`, for example `22.23.1`). A site can raise the minimum above the bundled Pi SDK’s floor. An incompatible interpreter makes the worker unavailable. `worker.local_endpoints` lists the http(s) model server URLs a workspace may use (default three loopback servers, for example `http://127.0.0.1:11434/v1`). `worker.plans.claude-code` and `worker.plans.codex` each take a `command` (an executable name searched in `DOZO_RA_TOOL_PATH` when set, else `PATH`, or an absolute path; default `claude` and `codex`) and `accounts` (DOZO account names allowed to use that plan, default empty, for example `["ana"]`). A site administrator opens a plan to further accounts in **Research assistant → Settings → Subscription plans**. The gateway stores that choice in the operator override `configs/assistant/plans.local.json` (an object from `claude-code` or `codex` to a list of account names, for example `{"codex": ["ana"]}`), which releases and backups keep. Each change names the revision the administrator opened, and a stale revision is refused. An account may use a plan when either list names it, and with both lists empty the plan is off. Existing profile lists keep working. Each provider's `known` list records only published model facts: `id`, optional `aliases`, `name`, `window` in tokens or `null`, `efforts` from `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` and `ultracode`, and `effort_default` or `null`. The gateway refuses a profile with an unknown level, an alias that names another model, or Ultracode or Ultra outside Claude Code and Codex. New workspaces use the profile defaults. Account settings saved with the earlier `thinking` preference read as that effort for each place whose model lists it. `off` reads as `none`, or as the model's lowest level where it lists no `none`. A place whose model lists no such level, or that the registry does not describe, keeps the provider's default. A local key saved before keys named their server stays with the Local server of that time when an editor later moves the workspace's Local server. Each settings save submits the complete values and revision for each changed scope. |
 
 The numerical training service advertises ready execution slots. Idle slots share the supervisor PID. A local queue submission wakes the supervisor after the SQLite commit. The configured idle interval also bounds how long it waits before checking for changes when a notification is unavailable. It starts executors for eligible work. After completing a CPU job, an executor waits up to one heartbeat interval for nearby submissions and then exits if the queue stays empty.
 
@@ -1543,17 +1589,17 @@ Under `ui` in `configs/project/site.json`, `notice_duration_ms: 6000` gives each
 
 The top-level `container_cleanup` settings govern Isaac teardown after a worker failure. `command_timeout_s: 20` allows 20 seconds per removal attempt and `retry_delay_s: 2` waits two seconds before retrying if Docker is unavailable. The guardian retains the GPU lease until that run’s container is gone.
 
-Under `spatial_reference` in `configs/project/site.json`, `base_spacing_m: 0.285` spaces the optional estimated arm bases 28.5 cm apart. `base_center_y_m: -0.4` places their midpoint 40 cm along negative tabletop Y, at X and Z zero. Both values are display assumptions for the estimated-base layer. Calibrated overlays use the measured rigid transforms.
+Under `spatial_reference` in `configs/project/site.json`, `base_spacing_m: 0.3` spaces the optional estimated arm bases 30 cm apart. `base_center_y_m: 0.0` places their midpoint at the tabletop origin. Both values use metres. Spacing must be positive and the centre offset may be any finite number. For example, `base_center_y_m: -0.1` shifts the midpoint 10 cm along negative Y. Both values are display assumptions for the estimated-base layer. Calibrated overlays use the measured rigid transforms.
 
 ## Inspect recorded host telemetry
 
-Spatial charts read the Jetson archive. The Simulation Computer card reads the RTX archive and lets you switch between utilization, networking, disk throughput and free storage. Select **History**, choose a local date and time, then **Show** to inspect the window ending at that time. The arrow buttons move by one configured chart window. Each chart restores recent observations when you reload. Gaps indicate missing readings or time when the recorder was stopped.
+Telemetry responses use the current site display name in `host`. Set `labels.research` or `labels.workcell` to a single line of 1–80 printable characters, for example `Training server`. Renaming a host leaves recorded samples and device IDs unchanged. The research host card shows utilization, networking, disk throughput and free storage. When a workcell is configured, its charts read its own archive. Select **History**, choose a local date and time, then **Show** to inspect the window ending at that time. The arrow buttons move by one configured chart window. Each chart restores recent observations when you reload. Gaps indicate missing readings or time when the recorder was stopped.
 
 The **Device connections** sidebar and the workcell **Status** panel show the last successful feedback time. **State since** is the first continuous observation of the current state. A recorder outage displays **Stale** and the last known observation time. Gaps break continuity when recording resumes. A dash means the recorder has no timestamp for that device. Open a device’s clock icon to review its timestamped state changes. **Collection resumed** records the first observation after a collection gap and identifies the preceding observation. Both the journal and host samples follow the same retention period.
 
-Each machine stores its archive at `/opt/dozo/current/var/telemetry/observations.sqlite3` under its local runtime root. The Jetson task feed and the RTX research preview service each own their writer. On a Jetson upgrade, install the shipped `environment/dozo-task-feed.service` to `/etc/systemd/system/`, run `sudo systemctl daemon-reload` and restart `dozo-task-feed`. Its write permission is limited to the new archive directory within the protected filesystem. Sampling begins with service startup and continues with all browsers closed. The first installation starts a new archive. SQLite commits each measurement with its device states in one transaction. The last known device timestamps survive expiration of raw samples.
+Each machine stores its archive at `var/telemetry/observations.sqlite3` under its local runtime root. The Jetson task feed and the research preview service each own their writer. On a Jetson upgrade, install the shipped `environment/dozo-task-feed.service` to `/etc/systemd/system/`, run `sudo systemctl daemon-reload` and restart `dozo-task-feed`. Its write permission is limited to the new archive directory within the protected filesystem. Sampling begins with service startup and continues with all browsers closed. The first installation starts a new archive. SQLite commits each measurement with its device states in one transaction. The last known device timestamps survive expiration of raw samples.
 
-On the signed-in research host origin, read `GET /api/telemetry` for Jetson measurements or `GET /api/sim/telemetry` for research host measurements. Query `?seconds=3600&before=1795600000` for an hour ending at that Unix timestamp. With `has_more: true`, repeat with the same `before` and `seconds` plus `after=<last sample time>`. Use `?status_only=1` to retrieve current recorded device states. For journal entries request `?device=arm_B&limit=8` on Jetson or `?device=research&limit=8` on RTX. To read the next older page, append `before=<oldest event time>`. Sampling gaps remain absent and unavailable numeric measurements are JSON `null`.
+On the signed-in research host origin, read `GET /api/telemetry` for Jetson measurements or `GET /api/sim/telemetry` for research host measurements. Query `?seconds=3600&before=1795600000` for an hour ending at that Unix timestamp. With `has_more: true`, repeat with the same `before` and `seconds` plus `after=<last sample time>`. Use `?status_only=1` to retrieve current recorded device states. For journal entries request `?device=arm_B&limit=8` on Jetson or `?device=research&limit=8` on the research host. To read the next older page, append `before=<oldest event time>`. Sampling gaps remain absent and unavailable numeric measurements are JSON `null`.
 
 ## Workspace resource storage
 
@@ -1572,6 +1618,8 @@ The following settings are in [resource-access.json](../configs/project/resource
 The online asset catalog uses the lab's shared publisher models. Administrators install or register packages there. Each workspace owns its saved scenes, simulations, training jobs, dataset versions and uploaded files. Archiving a resource changes its visibility. Existing authorized versions retain the bytes they pinned when created.
 
 Administrators can transfer uploaded files between workspaces if the destination has enough free quota. The file keeps its ID and its download permission changes immediately. Native experiments stay in their assigned workspace to preserve their input and checkpoint references. A workspace can retire once it owns no active or archived resources. Retiring it reserves its ID.
+
+Retirement also checks the workspace study registry, runs, sweeps and RSI lines. A queued run, an archived study or a line from a disabled RSI installation still belongs to the workspace. Saved simulation templates, world studies, world families, calibration fits, Arena leaderboards, papers, submissions and evidence also keep it active. Wait for any Arena source reads to finish. If retirement finishes before the gateway saves a new record, the gateway declines the submission. A failed retirement leaves membership and running jobs intact.
 
 ### Sign-in and listener policy
 
@@ -1613,9 +1661,11 @@ The research gateway reads `configs/project/hardware-library.json` when it first
 | `network_timeout_s`, `max_metadata_bytes` | Each GitHub or Hugging Face request has 30 seconds. A repository file listing may be up to 16,777,216 bytes. |
 | `kinds` | The types offered for each hardware category. The keys must equal the categories in `web/hardware_registry.py`, for example `"Camera": ["Depth camera", "RGB camera", "Event camera"]`. Removing a type leaves saved entries unchanged; edit them to choose a listed type. |
 | `file_suffixes` | File types accepted in a package, such as `.urdf`, `.stl`, `.dae`, `.glb` and `.usd`. LICENSE, NOTICE and README files are always accepted. Executable code is never accepted. |
-| `suggested_sources` | One-click links on the Sources tab, each with `kind` (`github` or `huggingface`), `repository`, `label` and `formats`. Prefix a Hugging Face dataset with `datasets/` in a manual link. |
+| `suggested_sources` | One-click links on the Sources tab, each with `kind` (`github` or `huggingface`), `repository`, `label` and `formats`. Prefix a Hugging Face dataset with `datasets/` in a manual link. The first GitHub entry is offered as **Link …** when **Add to library** finds no public library. |
+| `catalog_sections` | Maps each gallery group in a linked library's README to a category and type, as `[category, type or null]`. The category must be one of the library categories and the type one of its `kinds` or `null`. Default covers every MuJoCo Menagerie group, for example `"Arms": ["Robot arm", "Arm"]` and `"End-effectors": ["Gripper", null]`. A model under an unmapped group keeps an empty category and type, and the editor chooses them. |
+| `makers` | Maps a model folder prefix to the maker's name, single-line text up to 80 characters. The prefix matches the whole folder or the part before an underscore, and the longest match wins, for example `"universal_robots": "Universal Robots"` names `universal_robots_ur5e`. An unmatched folder leaves the maker empty. |
 
-Packages are stored in `var/dozo/hardware/packages/<sha256>` and source file listings, cached per commit, in `var/dozo/hardware/sources`. Library entries live in the accounts database next to the hardware registry. [Using the library](../docs/handbook/workcell.en.md#keep-a-hardware-library)
+Packages are stored in `var/dozo/hardware/packages/<sha256>` and source file listings, cached per commit, in `var/dozo/hardware/sources`. Parsed galleries are cached per commit in `var/dozo/hardware/catalogs`, and gallery pictures, at most 2 MiB each, by their pinned digest in `var/dozo/hardware/images`. Adding or changing `catalog_sections` or `makers` affects the next gallery read; saved library entries keep their values. Library entries live in the accounts database next to the hardware registry. [Using the library](../docs/handbook/workcell.en.md#keep-a-hardware-library)
 
 <a id="compute-settings"></a>
 
@@ -1625,7 +1675,7 @@ The research gateway reads `configs/project/compute.json` and the operator overr
 
 | Parameters | Defaults and example |
 | --- | --- |
-| `heartbeat_s` | Seconds between agent reports and Simulation Computer readings. Default 2. Agents read the value from each reply, so a change reaches them without reinstalling. |
+| `heartbeat_s` | Seconds between agent reports and Simulation Computer readings. Default 2. Agents read the value from each reply, so a change reaches them without reinstalling. A machine's **Live** charts read again at this interval, at least every 2 s, and draw each report of the last five minutes. |
 | `offline_after_s` | Seconds without a report before a machine shows **Not answering**. Default 60. |
 | `join_code_ttl_s` | Lifetime of a join code in seconds. Default 900 (15 minutes). A code works once. |
 | `history_minutes` | Per-minute history kept in memory for each machine. Default 1440 (one day). |
@@ -1636,7 +1686,7 @@ The research gateway reads `configs/project/compute.json` and the operator overr
 | `scheduled` | Kinds of work DOZO places on registered machines. Default `["studies"]`. Only `studies` can be scheduled; `[]` keeps studies on the Simulation Computer. Other kinds in `accepts` are recorded for planning. Editable on **Placement rules**. |
 | `night_window` | When **Nights and weekends** machines take new runs, in the gateway's local time. Default `{"start_hour": 20, "end_hour": 8, "weekends": true}`, which spans midnight. Hours are 0 to 23 and differ. Runs already placed continue outside the window. Editable on **Placement rules**; for example `{"start_hour": 19, "end_hour": 7, "weekends": false}` opens 19:00–07:00 every day and not all weekend. |
 | `usage_retention_days` | Days of GPU-hour records kept for **Usage**. Default 400. Each accounting pass removes runs that ended before the retention; lowering it removes older records on the next minute. **Usage** shows at most 30 days. |
-| `local_disks` | Paths whose disk use the Simulation Computer reports, for example `["/", "/lab"]`. |
+| `local_disks` | Paths whose disk use the Simulation Computer reports, for example `["/", "/lab"]`. The filesystem that holds the DOZO data root is always reported first, and paths on the same filesystem are reported once. |
 | `kinds`, `accepts` | The machine kinds and kinds of work offered in **Add a machine**. |
 
 <a id="notification-settings"></a>
@@ -1695,7 +1745,9 @@ In Settings → Devices & access, administrators set the research node idle poli
 
 Open **Settings** in the sidebar or mobile menu. The modal keeps the active scene or training workspace open. In **Research defaults**, edit training, dataset, loader or refresh defaults and choose **Save changes**. The research host returns the saved revision. A concurrent save returns a conflict and preserves your draft for review. **Reload shared defaults** replaces that draft with the current values. Existing records keep their pinned settings. A workspace with an older revision offers **Reload workspace defaults** before you start another job.
 
-**Preferences** controls the current browser's appearance, clock and notifications. These edits also require **Save changes**. Closing with the header, backdrop, Escape or Back offers **Keep editing** and **Discard changes**. **Devices & access** displays live status, configured endpoints and calibration.
+Workspace defaults and shared defaults can be edited in the same window. **Save changes** applies workspace overrides first against the site revision you opened. If a later section fails, check the saved sections in the message and retry only the outstanding edits. A change in the account directory refreshes access without clearing unrelated drafts. A session or permission change can still close a protected editor.
+
+The workbench uses a single dark palette and compact tables. Old theme and row density choices are ignored. **Preferences** controls the clock and notifications for this browser. These edits also require **Save changes**. Closing with the header, backdrop, Escape or Back offers **Keep editing** and **Discard changes**. **Devices & access** displays live status, configured endpoints and calibration.
 
 The research service validates editable parameters against the installed limits and writes `configs/research/workbench.overrides.json` by atomic replacement. This file contains just the operator's differences from `workbench.json` and survives code deployments. The corresponding HTTP operation is `PUT /api/research/config` with action `settings` and the current `X-Dozo-Config` revision. An authorized browser can use either workstation entry point.
 
@@ -1716,7 +1768,7 @@ Examples below are values in the shipped file. The server rejects duplicate keys
 | `dataset.preview_page_size`, `max_preview_page_size` | `8`, `64` | Default sample rows in the inspector and maximum rows per preview response. |
 | `dataset.capture_threads` | `4` | Concurrent capture threads shared by requests in one web process. |
 | `dataset.validation_fraction` | `0.2` | Hold out the first fraction of unique episode hashes in sorted order, rounded down. With at least two unique episodes, reserve at least one for validation. One unique episode remains in training. |
-| `training.default_recipe` | `state-transition-linear` | Preferred registry ID for a fresh job. An incompatible default falls back to the first compatible registered recipe. A fine-tune inherits the parent recipe. |
+| `training.default_recipe` | `state-transition-linear` | A new job in the workbench uses this recipe only when available for the selected dataset. Otherwise choose a recipe. A direct API call that omits the recipe falls back to the first compatible numerical recipe. Fine-tuning inherits the parent recipe. |
 | `training.default_epochs`, `max_epochs` | `12`, `500` | Number of updates in a new job and the largest accepted count. |
 | `training.default_learning_rate`, `finetune_learning_rate`, `max_learning_rate` | `0.03`, `0.01`, `1` | Initial values for training and fine-tuning and the highest accepted positive rate. |
 | `training.workers` | `2` | Service process count and concurrent job limit. A standalone worker may request fewer processes. |
@@ -1732,6 +1784,8 @@ Examples below are values in the shipped file. The server rejects duplicate keys
 | `ui.versions_poll_ms`, `sources_poll_ms` | `30000`, `60000` | Refresh intervals for version lists and eligible archive sources, in milliseconds. |
 | `ui.jobs_poll_ms`, `detail_poll_ms` | `2500`, `60000` | Refresh intervals for live jobs and immutable dataset details, in milliseconds. |
 
+The research host publishes the effective `ui` intervals, including a saved operator override, in `/workbench/site.js` as `research_ui`. The data and training pages poll at those intervals from their first read, so they do not wait for `/api/research/workspace-defaults`. A change applies to a browser tab when it loads the workbench again.
+
 ## API clients and provenance
 
 Read `GET /api/research/config`, review the desired inputs and copy `revision` into the `X-Dozo-Config` header on every dataset or training write, including cancel and retry. The usual operator, Origin and action-header checks also apply. A missing revision returns HTTP 428. A stale revision returns HTTP 409 before the operation can commit. Fetch and review the current configuration before submitting again. A stable request ID retains its original settings.
@@ -1742,7 +1796,7 @@ Each newly published dataset or submitted job records the configuration revision
 
 ## Registered studies
 
-`configs/robot_learning/studies.json` lists the studies the **Studies** page can run and the limits that apply to every run. It is a release-owned file. Edit it in the source tree and deploy it with the code that contains the study module. The service reads the file again when it changes and gives it a new revision, the SHA-256 of its canonical JSON. Browsers and API clients send that revision in `X-Dozo-Study-Config` with every start or cancel. A malformed file makes the study routes return an error until it is corrected. The [study guide](../docs/studies.en.md) describes the page, the recipe process and the report.
+`configs/robot_learning/studies.json` contains run limits and the internal RSI generation handler. A new workspace starts with no user studies. Install the recipe module and use [Register a study](../docs/studies.en.md#register-a-study-from-the-page) in each workspace that needs it. The gateway stores revisions in `var/dozo/studies/registry/<workspace>.json`. Use the catalog revision returned by that workspace in `X-Dozo-Study-Config` when starting or cancelling runs. It covers both the release and the workspace registrations. A malformed registry must be corrected before use.
 
 A run keeps the registry revision, the digest of its study entry and the limits it was admitted under. Changing or removing an entry leaves existing runs readable and their pinned files downloadable. A parent run from an earlier revision can still be chosen while its study ID and phase ID exist.
 
@@ -1755,7 +1809,7 @@ A run keeps the registry revision, the digest of its study entry and the limits 
 | `limits.max_report_bytes` | Bytes, at least 1 | `4194304` | Largest `report.json` that is validated and shown. A larger report fails the run with `invalid_report`. |
 | `limits.max_artifact_files` | Files, at least 1 | `512` | Most files one run may leave in its folder. More files fail the run. |
 | `limits.max_string_chars` | Characters, at least 1 | `256` | Longest accepted value of a `string` parameter. |
-| `limits.log_tail_bytes` | Bytes, at least 1 | `16384` | Size of the log excerpt returned with a run. The full log stays downloadable. |
+| `limits.log_tail_bytes` | Bytes, at least 1 | `16384` | Log excerpt returned with a run. Agent 0.3.1 can reserve this much of the 64 MiB remote download for the final output, up to 32 MiB. For example, `32768` keeps the final 32 KiB. Existing runs keep their recorded limit. |
 | `limits.max_sweep_runs` | Runs, at least 1 | `64` | Most runs one sweep may start, the product of its listed values. For example 5 seeds × 2 flip counts is 10. Existing sweeps are unaffected. |
 | `limits.max_workspace_studies` | Studies, at least 1 | `64` | Most active studies a workspace may register from the page. Archived studies do not count. Lowering it keeps existing studies. |
 | `studies[].id` | Lowercase slug, 1 to 48 characters | — | Stable identifier stored in every run. Keep it when editing an entry. |
@@ -1764,9 +1818,61 @@ A run keeps the registry revision, the digest of its study entry and the limits 
 | `studies[].needs_gpu` | `true` or `false` | — | `true` reserves the research GPU for the run and exposes one card. `false` hides every card from the recipe. |
 | `studies[].gpu_memory_gb` | Number, above 0 and at most 1024 | Absent | Optional, GPU studies only. Free memory the recipe needs on one GPU, in GB, for example `18`. Placement on a registered machine requires that much after the machine's reserve. Existing runs are unaffected. |
 | `studies[].phases[]` | `id`, `title`, `description`, `requires` | — | Run order. `requires` lists earlier phase IDs whose completed run must be chosen as a parent. |
-| `studies[].parameters[]` | `name`, `type`, `default`, `doc`, optional `unit` and `phases` | — | One form field. `type` is `int`, `float`, `string` or `choice`. Numbers need `min` and `max`. A choice needs `choices`. `phases` restricts the field to the listed phases. Omit it to offer the field in every phase. |
+| `studies[].parameters[]` | `name`, `type`, `default`, `doc`, optional `unit` and `phases` | — | One form field. `type` is `int`, `float`, `string`, `choice` or, with RSI installed, `rsi_revision`. An RSI revision has an empty default and no bounds, choices or unit. Numbers need `min` and `max`. A choice needs `choices`. `phases` restricts the field to the listed phases. Omit it to offer the field in every phase. |
 
-For example, `{"name": "histories", "type": "int", "default": 32, "min": 1, "max": 512, "unit": "histories", "doc": "Independent supervisor histories.", "phases": ["sealed"]}` offers a whole number from 1 to 512 on the sealed phase only and prefills 32. The shipped registry has an empty `studies` list.
+For example, `{"name": "histories", "type": "int", "default": 32, "min": 1, "max": 512, "unit": "histories", "doc": "Independent supervisor histories.", "phases": ["sealed"]}` offers a whole number from 1 to 512 on the sealed phase only and prefills 32. The shipped registry lists one study, `rsi-generation`, which only the RSI driver launches (see below). It is omitted from the catalog while the RSI component is not installed.
+
+## RSI
+
+RSI (recursive self-improvement) is an opt-in research component. It is not part of `full` and is installed only when `rsi` is named in `--research-components`. With the component off, the RSI routes and navigation entry are absent and the `rsi-generation` study is omitted from the Studies catalog. [Run RSI lines](../docs/rsi.en.md) describes the lines, their states and the plug-in contract.
+
+`configs/robot_learning/rsi.json` supplies limits, defaults and an optional example. To choose the plug-ins offered on one host, create `configs/robot_learning/rsi.local.json` in the installed configuration directory. It accepts exactly `schema_version` (integer `1`) and `plugins` (a complete replacement list using the fields below). For example, `{"schema_version":1,"plugins":[]}` prevents new lines until the site registers a plug-in. Without the file only the example is offered. No plug-in is preselected.
+
+Replace the file atomically. Invalid entries block the catalog until corrected. The gateway rereads changes and hashes the effective profile for the catalog revision. Line creation may override each `line_defaults` value within the limits. Existing lines keep their settings. If their plug-in changes or disappears, they pause before another generation. Restore a compatible entry and review the line before resuming. Keep this file on the host and in its private backups.
+
+`rsi-generation` is a managed study in `studies.json` with `"managed_by": "rsi"`. Only the RSI driver starts it. The Studies page lists its runs read-only, and an HTTP launch is refused. A workspace cannot register a study with `managed_by`, and it cannot reuse the ID `rsi-generation`. Its `generation` parameter has a maximum of `limits.max_generations - 1`, so change the two together.
+
+| Field | Unit and range | Shipped value | Effect |
+| --- | --- | --- | --- |
+| `schema_version` | `1` | `1` | Profile format understood by the installed service. |
+| `limits.max_lines_per_workspace` | Lines, at least 1 | `32` | Lines of one workspace that have not ended. Ended lines stay readable and do not count. A further line is refused. |
+| `limits.max_active_lines_per_workspace` | Lines, from 1 to `max_lines_per_workspace` | `4` | Lines of one workspace that may run a generation at once. Others wait. For example `2` runs two lines at a time. |
+| `limits.max_generations` | Generations, at least 1 | `64` | Generations one line may run. Existing lines keep the value they were created with. |
+| `limits.max_ledger_cases` | Cases, at least 1 | `64` | Failure keys one generation collects to charge the credit ledger. A larger value gives credit more evidence and costs more target executions. |
+| `limits.max_promotion_cases` | Cases, at least 1 | `64` | Most paired development checks one generation spends to decide on a candidate. |
+| `limits.max_library_cases` | Cases, at least 1 | `64` | Most cases a line's case library keeps for replay. |
+| `line_defaults.stream_key` | Integer, at least 0 | `0` | Replay stream a new line draws from, together with its seed. Change it to rerun a line with fresh random draws. |
+| `line_defaults.ledger_cases` | Cases, from 1 to `limits.max_ledger_cases` | `12` | Failure keys one generation collects for the credit ledger. A create request may override it within the limit. |
+| `line_defaults.promotion_cases` | Cases, from 1 to `limits.max_promotion_cases` | `24` | Paired development checks one generation spends on a candidate. |
+| `line_defaults.library_cases` | Cases, from 1 to `limits.max_library_cases` | `48` | Cases a line's library keeps for replay. |
+| `line_defaults.shortlist_cases` | Cases, from 1 to `limits.max_library_cases` | `12` | Stored cases the `search` proposer scores each candidate on. |
+| `line_defaults.shortlist` | Candidates, at least 1 | `8` | Candidates the `search` proposer keeps after scoring. |
+| `line_defaults.min_predicted_gain` | Rate difference, at least 0 | `0.02` | Least predicted gain for the `search` proposer to put a candidate forward. For example `0.05` is stricter. |
+| `plugins[].id` | Lowercase slug, 1 to 48 characters | `example` | Stable identifier stored in every line. Keep it when editing an entry. |
+| `plugins[].title`, `description` | Text, up to 120 and 1200 characters | — | Shown when a line is created. |
+| `plugins[].module` | Dotted module path under `dozo.robot_learning.` | `dozo.robot_learning.rsi.example.improver` | The improver module. The profile check never imports it. The study process imports it and checks it against the entry. |
+| `plugins[].artifact_kind` | Lowercase name | `rule_table_v1` | The kind of artifact a line improves. It must equal the module's `ARTIFACT_KIND`. |
+| `plugins[].credit` | Names | `outcome`, `forecast_miss`, `random` | Credit rules a line may choose. Each is built in (`outcome`, `forecast_miss`, `random`) or listed in `plugin_credit`. |
+| `plugins[].plugin_credit` | Names, optional | Absent | Credit rules the plug-in module itself defines. The study process confirms them when it loads the module. |
+| `plugins[].proposers` | Names | `single_rule`, `search` | Proposers a line may choose. The module must support each. |
+| `plugins[].gates` | `paired_fixed`, `paired_sequential` | both | Gates a line may choose. |
+| `plugins[].predictor` | `true` or `false` | `true` | Whether the plug-in scores artifacts on stored cases. `paired_sequential` requires `true`. |
+| `plugins[].needs_gpu`, `gpu_memory_gb` | `false`; `0`, optional | `false`, `0` | RSI plug-ins run without a GPU lease in this release, so `needs_gpu` must be `false` and `gpu_memory_gb` absent or `0`. The profile check refuses `needs_gpu: true` with "RSI plug-ins run without a GPU lease in this release; set needs_gpu to false." |
+| `plugins[].parameters[]` | As `studies[].parameters[]` without `phases` | — | One line setting. `type` is `int`, `float`, `string` or `choice`, with `min` and `max` or `choices`. The shipped `difficulty` is a choice of `none`, `default` and `hard`, default `default`. |
+| `gate_defaults.paired_fixed.gain_margin` | Rate difference, number or `null` | `null` | Minimum difference between candidate and incumbent verified rates over assigned cases. For example, 0.05 means five percentage points. `null` means the line form must supply it. |
+| `gate_defaults.paired_fixed.healthy_loss_tolerance` | Fraction, at least 0, or `null` | `null` | Maximum pass-to-fail count divided by all paired healthy starts. `null` means the line form must supply it. |
+| `gate_defaults.paired_sequential.accept` | Probability, above `reject` and below 1 | `0.95` | Posterior probability of a positive gain at which the test stops early and promotes. |
+| `gate_defaults.paired_sequential.reject` | Probability, above 0 and below `accept` | `0.05` | Posterior probability below which the test stops early and rejects. |
+| `gate_defaults.paired_sequential.final_accept` | Probability, above 0 and below 1 | `0.8` | Posterior probability needed to promote when the cases run out without an early stop. |
+| `gate_defaults.paired_sequential.rollback` | Probability, above 0 and below 1 | `0.2` | A provisional artifact is rolled back when the probability that it beats the one it replaced falls to `rollback` or below. For example `0.1` rolls back less often. |
+| `gate_defaults.paired_sequential.min_signal` | Prior standard deviations, at least 0 | `1.0` | A candidate is tested only when its predicted gain reaches this many prior standard deviations. `0` tests every candidate. |
+| `gate_defaults.paired_sequential.outcome_variance_floor` | Variance, above 0 | `0.05` | Lower bound on the variance of paired differences, so a few identical outcomes do not look certain. |
+| `gate_defaults.paired_sequential.untrusted_bias` | Rate difference, at least 0 | `0.5` | Forecast bias assumed before enough deployment residuals exist. Larger values make the prior more cautious. |
+| `gate_defaults.paired_sequential.healthy_loss_tolerance` | Fraction, at least 0 | `0.0` | Maximum pass-to-fail count divided by previously passing healthy starts. For example, `0.05` allows one failure among twenty previous passes. |
+
+In **New line**, invalid generations, seeds or gate settings disable **Start line**. A healthy loss tolerance above 1 allows every loss. The form warns about this because 3% is entered as 0.03. The browser accepts whole-number seeds from −9007199254740991 to 9007199254740991. Review the pinned gate values in the summary, especially a negative gain or one beyond a full rate difference. Existing profiles keep their saved values.
+
+For example, raising `gate_defaults.paired_sequential.accept` to `0.97` makes the gate stop early less often. It changes new lines only, because a running line keeps the gate settings it was created with.
 
 
 ---
@@ -1818,6 +1924,10 @@ The numerical limits and examples below describe the shipped profile. Your live 
 
 ## Build and inspect a version
 
+Choose a **Data channel** in **Datasets** to see the newest compatible version of each dataset and its earlier versions in that channel. The summary still counts the whole workspace. **Create dataset** starts with the selected channel and lets you change it. Starting from a particular source or an existing version keeps its channel fixed. For **Grasp telemetry**, use a finished Yellow cube grasp trajectory from MuJoCo or Isaac Sim. For **Joint control**, use a completed RoboDojo run with recorded joint commands and measured arm states.
+
+A new dataset stays in the browser until you save. Leaving with an edited name, source selection or split plan asks for confirmation. Cancel the navigation to continue editing. On a phone each source shows its outcome beside its task and selection control.
+
 1. In **Simulation**, select a finalized eligible run and click **Create dataset from run** to start with its channel and source selected. You can also open **Data → Create dataset**. Enter a name such as `Yellow cube contacts`. Select one data channel and 1–256 distinct, finalized source runs. Include failed grasps when studying contact loss. An operator can save versions. Viewers can inspect and download them.
 2. Click **Save version**. Record its ID and digest alongside your experiment. **Version details → New version** takes the complete desired selection. Repeating the same name and source content returns the existing version. Changing the selection produces a separately addressable version.
 3. Check **Samples** for the transition values, **Sources** for run IDs, split assignments and native files, **Version details → Channel schema** for vector order and units, and **Version changes** for differences against the previous version. In **Version details**, use **Manifest** for provenance and **Download JSONL** for all training and validation examples. Each row includes its run ID and split.
@@ -1846,6 +1956,12 @@ API clients can extend a particular same-workspace dataset version with `split_f
 
 ## Train, fine-tune and interpret results
 
+In **Manage runs**, open **New numerical job**. The form selects the workspace’s default numerical recipe when it is available and matches the selected dataset channel. Otherwise choose a recipe before submitting. For example, with **Measured-state dynamics** as the default, a joint-control version needs an explicit choice of **Action-conditioned joint dynamics**. Opening **Fine-tune** from a checkpoint keeps its recipe.
+
+Review the selected dataset version and recipe before queuing. Leaving an edited training form prompts for confirmation. An **Archive unavailable** warning means the original settings could not be verified. Other jobs can proceed. Restore the exact recorded settings before retrying or using those weights.
+
+If you open training from a dataset version, **Cancel** or **Back to dataset version** returns to that version and tab, including **Sources**. On a new source row, **On save** means the transition count is computed when the version is saved. **Unversioned** means this run is not yet part of a version. After a numerical run, **Log → Download log (JSON)** saves its events and metric history. Use **Run details → Download checkpoint** for the weights.
+
 Click **Train on this version**, or **Fine-tune** on a completed job, to open the launch page under **Training → Manage runs**. Choose the version, recipe and initialization, then the epochs and learning rate under **Training parameters**, and click **Queue job**. Once queued, the job shows its learning curve and log. **Run details** includes the dataset version, settings revision, parent checkpoint and the checkpoint download. **Recipes** lists available algorithms. The Job ID identifies one training history.
 
 | Control | Meaning and example |
@@ -1859,7 +1975,9 @@ Click **Train on this version**, or **Fine-tune** on a completed job, to open th
 
 The worker reads the version once. It groups up to 256 rows per split and uses NumPy to accumulate the training and validation statistics separately in float64. The model predicts the normalized change from the current state. The grasp model uses scales of 100 mm, 2 pads and 1 contact flag, with a 0.1 s time scale. The joint model uses native angular/aperture units and a 0.04 s time scale. The weights have shape `[3,5]` and `[14,30]` respectively, including bias and elapsed time. Training and validation loss are mean squared errors over normalized target components. Compare validation loss with **validation persistence loss** from repeating the current state. An empty validation split gives a null loss. A lower loss measures one-step numerical prediction accuracy. Judge physical grasp success using the native result and contact replay. [Model equations](../dozo/robot_learning/world_models/residual_linear/residual_linear_dynamics.py) · [Worker](../dozo/training/worker.py)
 
-Use **Cancel** for a queued or running job. **Retry** requeues a failed or cancelled job and continues from its last committed epoch. A worker can reclaim an abandoned job after its 30-second lease expires. A child job rejects validation episode hashes seen during training anywhere in its parent lineage. If that check fails, inspect both manifests and choose independent validation episodes or train from scratch.
+Use **Cancel** for a queued or running job. **Retry** requeues a failed or cancelled job and continues from its last committed epoch. A worker can reclaim an abandoned job after its 30-second lease expires.
+
+Before fine-tuning and when reading a checkpoint, DOZO compares validation episodes with the training sets of every ancestor. A matching channel SHA-256 or recorded capture session blocks reuse, even when a new split plan puts a different episode from that session in validation. Matching user-entered session labels also block reuse within the same workspace dataset. Use distinct labels for independent sessions. Older manifests without session information can only be checked by channel hash. If a check fails, inspect the pinned manifests and choose independent validation episodes or train from scratch.
 
 New fine-tunes require CUDA. When the GPU is unavailable, the launch form shows the reason. If another workload acquires it after admission, the queue waits for the reservation. The job and checkpoint identify the compute device. Historical numerical jobs retain their recorded CPU lineage. Numerical epochs are committed with their checkpoint and a UTC Unix timestamp in `var/dozo/training/queue.sqlite3`. OpenVLA appends each optimizer step with a UTC timestamp to `var/dozo/vla/runs/<id>/metrics.jsonl` and seals the completed file. Reopen **Training → Manage runs** or the job permalink to read the recorded history. Earlier records without a wall-clock timestamp retain their original epoch/step values.
 
@@ -1963,11 +2081,15 @@ In **Training → Manage runs**, open a completed numerical job and click **Run 
 
 Select a publisher model under **Training → Foundation models** to see supported pre-training and fine-tuning recipes. [Foundation training guide](#chapter-foundation-training)
 
-Open **Experiments → Training** on the research host workbench. The research host stores the model, training data, jobs and evaluations. Software training and benchmarks can run with the Jetson offline.
+Open **Training → Overview** on the research host workbench. The research host stores the model, training data, jobs and evaluations. Software training and benchmarks can run with the Jetson offline.
 
 ## Select training hardware and a time limit
 
-1. Sign in to the research workbench with edit access to the destination workspace. Open **Training → Manage runs → Fine-tune OpenVLA** and choose a training recipe. For a Scene Studio recipe, select a completed demonstration run from that scene.
+Open **Training → Manage runs → Recipes** to check the research host before launching. A free CUDA GPU and the files for the selected recipe are separate requirements. If all GPUs are busy or reserved, wait for a free card. If the host reports no CUDA GPU, ask its administrator to check GPU visibility with `nvidia-smi` under the service account.
+
+For missing runtime files, give the research host administrator the recipe ID and the messages on its card. The administrator can follow the [OpenVLA setup instructions](#chapter-openvla-finetune) to check the executable Python environment selected by `vla-monitor.json`, restore the bundled trainer if missing, and run `openvla_prepare` with the matching `finetune.json` to prepare the base weights and their manifest. Only the LIBERO recipe also checks for the configured demonstration files. Scene Studio and world transfer use their own demonstrations. The catalog checks file presence. The worker verifies the pinned artifacts when loading them. A workspace editor can submit once the requirements are met.
+
+1. Sign in to the research workbench with edit access to the destination workspace. Open **Training → Manage runs → New training job** and choose a GPU recipe under **Recipe**. A compatible numerical default may already be selected. Choosing a GPU recipe displays its own training data and compute controls. For a Scene Studio recipe, select a completed demonstration run from that scene.
 2. Under **Training parameters → Compute allocation**, choose **Execution mode**, a **GPU device** or the participating GPUs, and the **Wall time limit (seconds)**. The card index and name come from the research host. The same controls appear in Scene Studio and in the benchmark dialog according to the workload.
 3. Click **Start fine-tuning**. The run opens after the server accepts it. Keep the URL or run ID. In **Run details**, check **Requested GPUs** and **Wall time limit**. The run record pins the physical GPU UUIDs, the configuration revision and the absolute deadline in UTC once the worker starts.
 4. Follow **Training curves** as optimizer steps arrive. Close the tab, then reopen the same run in **Manage runs** to see its curves and outcome. A completed job publishes its checkpoint under **Checkpoints**. To stop an active run, choose **Cancel run → Confirm cancellation** and wait for its terminal state.
@@ -1999,16 +2121,18 @@ Open **Training → Overview** for the latest OpenVLA run. The notices show UTC 
 
 Under **Robot benchmarks**, select a suite to see its aggregate and per-task scores. The overview reads the latest evaluation attempt for each selected checkpoint and suite. Click the corresponding **Report** to see which trials were scored. The native simulation suite measures task completion. The held-out suite measures agreement with demonstration actions. Each displayed score keeps its own denominator.
 
-**Compare** shows up to three checkpoint reports. A held-out score receives a directional change only when the dataset and normalization digests match. Normalized action error and gripper agreement also require valid predictions on every frame. Simulation scores require the same recorded protocol and complete episode coverage. Use **Benchmarks** to inspect each checkpoint’s raw task matrix and the latest complete report’s paired comparison with its own base.
+**Compare** shows up to three checkpoint reports. Hover over a task to read the grouped bars. Success rates use a 0–100% axis. Translation error uses native controller units. Check the labels below the bars for partial results, unscored attempts and tasks that have no run. A held-out score receives a directional change only when the dataset and normalization digests match. Normalized action error and gripper agreement also require valid predictions on every frame. Simulation scores require the same recorded protocol and complete episode coverage. Use **Benchmarks** to inspect each checkpoint’s raw task matrix and the latest complete report’s paired comparison with its own base.
 
 Under **Training curves**, hover for the recorded value and click a legend to hide or restore that trace. **Metrics** adds group navigation, search and an expanded chart with its definition and per-run statistics. **Step** uses optimizer updates for OpenVLA. CPU jobs use **Epoch**. **Time** uses elapsed trainer seconds when recorded. **Log** plots positive values. Smoothing displays an exponential moving average independently for each run. Set it to zero for raw curves. **Copy chart link** opens the same metric and checkpoints from another browser with lab access. [Live overview](/workbench/#training)
+
+The arrows beside the latest readings show the change since the first plotted value. Each run keeps its own recorded times. Missing measurements break the line and restart smoothing. A dot marks an isolated measurement. If several readings share a timestamp, hover to see them in recording order. In an expanded chart, select **SVG** to save the visible curves with the current scale and legend. Research charts load Apache ECharts on demand. Live device charts use uPlot.
 
 **Manage runs** contains the launch forms, full library, cancellations, checkpoint downloads and benchmark replays. Existing links containing only a job ID still open its full record. [Manage runs](/workbench/?view=runs#training)
 
 
 ## Run the quick experiment
 
-1. Open **Manage runs → Fine-tune OpenVLA**, review the registered recipe and start. The lab recipe uses the published OpenVLA 7B weights and trains LoRA adapters on aligned LIBERO RGB frames, instructions and seven-dimensional end-effector commands. Four training demonstrations contribute 24 selected frames. Two separate demonstrations contribute six held-out frames.
+1. Open **Manage runs → New training job**, select **OpenVLA 7B · LoRA** (`openvla-lora`) and click **Start fine-tuning**. This example uses the published OpenVLA 7B weights and trains LoRA adapters on aligned LIBERO RGB frames, instructions and seven-dimensional end-effector commands. Four training demonstrations contribute 24 selected frames. Two separate demonstrations contribute six held-out frames.
 2. Open the run in the library. Follow optimizer updates, then compare the original and adapted policies on the six reserved frames. The checkpoint consists of adapter weights, their configuration and action normalization. Keep it with its pinned base model and task data.
 3. Select **Run benchmark**, choose the completed checkpoint and the **two-task smoke** suite. Each simulated camera observation feeds the saved policy. LIBERO executes its action and evaluates the native task predicate. Inspect each task, action count, termination, replay and trace.
 4. Run the **held-out action** suite to repeat the offline comparison on exactly the same frames. The **ten-task coverage** profile runs one initial state for each spatial instruction. The two-task smoke is the quick installation and data-flow check.
@@ -2133,6 +2257,8 @@ Offline input consists of one instruction and one RGB image. Original LIBERO dem
 | Inference latency | Time in milliseconds spent predicting a command for the current observation. In simulation the average covers commands that the simulator applied. |
 | Native task success | The LIBERO BDDL goal predicate after each applied policy action. A horizon timeout or an invalid policy action counts as a scored failure. Simulator or model-runtime errors are listed separately. |
 | Coverage and mean length | Completed scored episodes out of planned episodes, plus average applied actions per scored rollout. Compare success together with errors and coverage. |
+
+**Benchmarks** and **Compare** show the latest attempt for each checkpoint and suite. Offline evaluation can show **Running** before the first score arrives. In **Benchmarks → All suites → Export CSV**, each score column names its metric and unit. Success and token accuracy use fractions from 0 to 1. The π0.5 translation RMSE uses native LIBERO controller units. Missing scores leave empty cells, measured zeros remain `0`, and the adjacent run ID and state identify the attempt.
 
 ## How the camera and simulator interact
 

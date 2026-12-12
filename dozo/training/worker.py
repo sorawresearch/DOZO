@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 from contextlib import ExitStack, contextmanager
 import subprocess
 import os
@@ -15,7 +16,8 @@ import uuid
 from .recipes import REGISTERED
 from . import numerical_cuda
 from dozo.core.paths import PACKAGE_ROOT
-from dozo.core.research_config import ConfigChanged, ConfigError, research_config
+from dozo.core.service_logging import configure
+from dozo.core.research_config import ArchivedConfigError, ConfigChanged, ConfigError, research_config
 from .queue import LeaseLost, TrainingQueue
 
 
@@ -56,7 +58,7 @@ def train_claim(queue, owner, job, should_stop=None):
 
     # On recovery prefer this job's last committed epoch over its parent.
     source = job["id"] if job["has_checkpoint"] else job["parent_job_id"]
-    checkpoint = queue.checkpoint(source, for_admitted_job=True) if source else {}
+    checkpoint = queue.checkpoint(source, for_admitted_job=True, child_version=manifest) if source else {}
     if checkpoint and (checkpoint.get("schema"), checkpoint.get("channel")) != (recipe.schema, recipe.channel):
         raise ValueError("Checkpoint schema or data channel is incompatible with this recipe")
     shards = sorted(set(checkpoint.get("training_shards", [])) | {
@@ -145,10 +147,13 @@ def _run_one(queue, owner, should_stop=None):
         return "empty"
     with ExitStack() as stack:
         reservation = cuda_reservation(queue, stack)
-        job = queue.claim(owner, device="CUDA", identity=reservation[1]) if reservation else None
-        if not job:
-            stack.close()
-            job = queue.claim(owner)
+        try:
+            job = queue.claim(owner, device="CUDA", identity=reservation[1]) if reservation else None
+            if not job:
+                stack.close()
+                job = queue.claim(owner)
+        except ArchivedConfigError:
+            return "handled"  # The claim transaction already recorded the failed attempt.
         if not job:
             return "busy"
         try:
@@ -156,11 +161,15 @@ def _run_one(queue, owner, should_stop=None):
                 run_cuda_claim(queue, owner, job, reservation[0], should_stop)
             elif train_claim(queue, owner, job, should_stop):
                 return "completed_cpu"
+        except ArchivedConfigError as exc:
+            # A pinned dataset or parent can depend on a different settings revision.
+            queue.fail(owner, job["id"], exc)
         except (ConfigChanged, ConfigError):
             raise
         except LeaseLost:
             pass
         except Exception as exc:
+            logging.getLogger(__name__).exception("Training failed", extra={"job_id": job["id"]})
             queue.fail(owner, job["id"], exc)
         return "handled"
 
@@ -339,22 +348,30 @@ def main():
         if not (args.cuda_job and args.owner):
             parser.error("--cuda-job and --owner must be provided together")
         queue = TrainingQueue(args.root)
-        job = queue.get(args.cuda_job)
+        try:
+            job = queue.get(args.cuda_job)
+        except ArchivedConfigError as exc:
+            queue.fail(args.owner, args.cuda_job, exc)
+            return
         if job["compute_device"] != "CUDA" or job["worker_id"] != args.owner or job["state"] != "running":
             raise ValueError("Expected a running CUDA job held by the specified owner")
         try:
             train_claim(queue, args.owner, job)
+        except ArchivedConfigError as exc:
+            queue.fail(args.owner, args.cuda_job, exc)
         except (ConfigChanged, ConfigError):
             # The supervisor releases the lease; the next claim resumes a committed epoch.
             raise SystemExit(os.EX_TEMPFAIL)
         except LeaseLost:
             return
         except Exception as exc:
+            logging.getLogger(__name__).exception("CUDA training failed", extra={"job_id": args.cuda_job})
             queue.fail(args.owner, args.cuda_job, exc)
-            raise
+            raise SystemExit(1) from None
         return
     supervise(TrainingQueue(args.root), args.workers)
 
 
 if __name__ == "__main__":
+    configure("training")
     main()

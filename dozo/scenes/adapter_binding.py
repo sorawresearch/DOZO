@@ -98,6 +98,19 @@ def pin(root, workspace, selection, scene):
     return result
 
 
+def reserve_wheels(root, workspace, pair, stack):
+    releases = {pair[role]["runtime_release"] for role in OUTPUTS}
+    digests = [release.removeprefix(wheels.PREFIX) for release in releases if release.startswith(wheels.PREFIX)]
+    if not digests:
+        return ()
+    # Serialize admission with removal, then retain the leases through lazy controller and scorer loads.
+    with catalog.store(root, True) as db:
+        try:
+            return tuple(stack.enter_context(wheels.lease(db, workspace, key)) for key in sorted(digests))
+        except KeyError:
+            raise ConfigChanged("A selected workspace wheel was removed during scene admission.") from None
+
+
 def prepare_pin(pin, resources=None, root=None):
     manifest = pin["manifest"]
     if digest_json(manifest) != pin["digest"]:

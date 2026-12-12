@@ -18,14 +18,44 @@ try {
   await page.getByRole("heading", {name:"Hardware", exact:true}).waitFor();
   await page.locator(".hw-page").waitFor();
 
+  // A new model starts from a public library: link the pinned Menagerie, search it and take a model, prefilled.
   await page.getByRole("button", {name:"Add to library"}).first().click();
-  const dialog = page.getByRole("dialog", {name:"Add to the library"});
+  let dialog = page.getByRole("dialog", {name:"Add to the library"});
+  await dialog.getByRole("tab", {name:"From a public library", selected:true}).waitFor();
+  await page.route("**/api/hardware/library/sources/*/catalog",
+    route => route.fulfill({status:503, json:{error:"Catalog unavailable."}}), {times:1});
+  await dialog.getByRole("button", {name:"Link MuJoCo Menagerie"}).click();
+  await dialog.getByRole("button", {name:"Retry"}).click();
+  await dialog.getByRole("searchbox", {name:"Search models"}).fill("ur5e");
+  assert.equal(await dialog.getByRole("button", {name:/Unitree Go2/}).count(), 0, "the search narrows the catalog");
+  await dialog.getByRole("button", {name:/UR5e/}).click();
+  assert.equal(await dialog.getByLabel("Name").inputValue(), "UR5e");
+  assert.equal(await dialog.getByLabel("Maker").inputValue(), "Universal Robots");
+  assert.equal(await dialog.getByLabel("License").inputValue(), "BSD-3-Clause");
+  await dialog.getByText("Required").first().waitFor();
+  await dialog.getByRole("button", {name:"Add to library", exact:true}).click();
+  await dialog.waitFor({state:"detached"});
+  await page.locator(".hw-card", {hasText:"UR5e"}).locator("img").waitFor();
+
+  // A lab model comes from an uploaded archive. Optional details stay folded until needed.
+  await page.getByRole("button", {name:"Add to library"}).first().click();
+  dialog = page.getByRole("dialog", {name:"Add to the library"});
+  await dialog.getByRole("tab", {name:"Upload files"}).click();
+  const upload = Promise.withResolvers();
+  await page.route("**/api/hardware/library/packages", async route => { await upload.promise; await route.continue(); }, {times:1});
   await dialog.locator('input[type="file"]').setInputFiles(archive);
+  try {
+    await dialog.getByRole("button", {name:"Checking…"}).waitFor();
+    assert.ok(await dialog.getByRole("tab", {name:"From a public library"}).isDisabled());
+  } finally { upload.resolve(); }
   await dialog.getByText("Meshes resolve").waitFor();
+  await dialog.getByRole("tab", {name:"Upload files"}).click();
   assert.match(await dialog.getByText(/URDF · roarm\.urdf · 8 files/).textContent(), /8 files/);
   assert.equal(await dialog.getByLabel("Name").inputValue(), "roarm_m3");
   await dialog.getByLabel("Name").fill("RoArm-M3");
   assert.equal(await dialog.getByLabel("Model ID").inputValue(), "roarm-m3");
+  assert.equal(await dialog.getByLabel("Maker").isVisible(), false);
+  await dialog.getByText("Optional details").click();
   await dialog.getByLabel("Maker").fill("Waveshare");
   await dialog.getByRole("combobox", {name:"Type", exact:true}).click();
   await page.getByRole("option", {name:"Arm", exact:true}).click();
@@ -58,7 +88,8 @@ try {
   assert.ok(await page.getByRole("switch", {name:/Include Depth camera/}).isVisible());
   await page.getByRole("tab", {name:/Sources/}).click();
   await page.getByText("Lab uploads").waitFor();
-  assert.ok(await page.getByRole("button", {name:/MuJoCo Menagerie/}).isVisible());
+  // Linked from the dialog above, so the Menagerie is listed as a pinned source once the tab's own read answers.
+  await page.getByRole("button", {name:/MuJoCo Menagerie GitHub/}).waitFor();
   await verifyHardwarePackageAppearance(page, context, hosts.research);
   assert.deepEqual(errors, []);
   console.log("hardware library: upload, checks, save, 3D view and tabs pass");

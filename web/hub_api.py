@@ -67,7 +67,8 @@ def serve_hub(h, path, actor):
         body = None if read else request_body(h, store.limits["max_request_bytes"])
         if not read and identity and body:
             raise ValueError("Send an empty JSON object.")
-        with authority.transaction(write=not read) as db:
+
+        def authorize(db):
             current = authority._principal(db, session_token(h), touch=False)
             if not current or current["user"] != actor["user"]:
                 raise PermissionError("Sign in again to access Hub imports.")
@@ -78,12 +79,30 @@ def serve_hub(h, path, actor):
                 raise PermissionError(
                     "The active workspace requires viewer access to read and editor access to manage imports."
                 )
+            return access
+
+        # Both a pinned resubmission and a file read can hash an entire snapshot.
+        # Even a read transaction on the accounts database can stall other writers at commit.
+        if action == "file" or (not read and not identity):
+            with authority.transaction(write=False) as db:
+                authorize(db)
             if action == "file":
                 query = parse_qs(urlsplit(h.path).query, strict_parsing=True, max_num_fields=1)
                 if list(query) != ["path"]:
                     raise ValueError("Select an exact manifest path.")
-                stream, entry, _ = store.open_file(workspace, identity, query["path"][0])
-            elif read:
+                stream, entry, row = store.open_file(workspace, identity, query["path"][0])
+                with stream:
+                    with authority.transaction(write=False) as db:
+                        authorize(db)
+                        store.require_current_file(workspace, row, entry, stream)
+                    return send_file(
+                        h, Path(entry["path"]), mime="application/octet-stream",
+                        allow_ranges=True, verified_stream=stream,
+                    )
+            submission = store.prepare_submission(workspace, body)
+        with authority.transaction(write=not read) as db:
+            access = authorize(db)
+            if read:
                 if identity:
                     options = page_options(h.path, store.limits["max_import_files"])
                     tag, result = store.detail_page(
@@ -98,19 +117,11 @@ def serve_hub(h, path, actor):
             elif action == "cancel":
                 result = {"import": store.cancel(workspace, identity)}
             else:
-                result = {"import": store.submit(workspace, actor["user"], body)}
+                result = {"import": store.commit_submission(actor["user"], submission)}
             if not read:
                 authority._audit(
                     db, actor["user"], "hub_" + (action or "import"), identity or result["import"]["id"]
                 )
-        if action == "file":
-            return send_file(
-                h,
-                Path(entry["path"]),
-                mime="application/octet-stream",
-                allow_ranges=True,
-                verified_stream=stream,
-            )
         if read:
             return h.json_reply(200, result, etag=tag)
         if not identity:

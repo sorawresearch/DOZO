@@ -244,7 +244,8 @@ class Directory:
                     )
                 if ResourceCatalog(self.root).has_resources(id_):
                     raise ValueError(
-                        "This workspace still owns resources. Move or remove its files before retiring it. Workspaces with native experiments must remain active."
+                        "This workspace still owns resources. Move or remove its files before retiring it. "
+                        "Workspaces with saved experiments, studies, RSI lines or other research evidence must remain active."
                     )
             db.execute(f"UPDATE {table} SET deleted=1 WHERE id=?", (id_,))
             if table == "teams":

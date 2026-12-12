@@ -1,14 +1,19 @@
+import { routeHref } from "../routes";
+import { navigateInApp } from "../appNavigation";
 import { PhysicalTraining, type PhysicalRelease } from "./PhysicalTraining";
 import { LoadingState } from "../ui/LoadingState";
 import { Select } from "../ui/Select";
 // Dataset library. Source: design/prototype/Data.dc.html.
 import { ResearchSettings, useResearchSettings } from "./ResearchSettings";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePoll } from "../data";
 import { Banner, EmptyState, Icon, Skeleton } from "../ui";
 import {
   channelName,
+  sourceHint,
+  datasetChannels,
   initialParam,
+  recordHref,
   rememberSelection,
   timestamp,
   versionsPath,
@@ -29,14 +34,34 @@ export default function DataWorkspace() {
   );
 }
 
+function builderFromLocation(): BuilderStart | null {
+  const source = initialParam("source");
+  return source ? { name: "", sourceIds: [source], channel: initialParam("channel") } : null;
+}
+
+function channelFromLocation() {
+  return initialParam("source") ? "" : initialParam("channel");
+}
+
 function Workspace() {
   const config = useResearchSettings();
   const [revision, refresh] = useState(0),
     [selected, select] = useState(() => initialParam("version"));
-  const [create, setCreate] = useState<BuilderStart | null>(() => {
-    const source = initialParam("source");
-    return source ? { name: "", sourceIds: [source], channel: initialParam("channel") } : null;
-  });
+  const [create, setCreate] = useState(builderFromLocation);
+  const [requestedChannel, setRequestedChannel] = useState(channelFromLocation);
+  // The shell keeps Datasets mounted when only its query changes. A cancelled
+  // traversal is stopped by the editor guard before this listener runs.
+  useEffect(() => {
+    const current = location.href;
+    function restore() {
+      if (location.hash !== "#data" || location.href === current) return;
+      select(initialParam("version"));
+      setCreate(builderFromLocation());
+      setRequestedChannel(channelFromLocation());
+    }
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [create, selected, requestedChannel]);
   const { data, error } = usePoll<{ operator: boolean; versions: Dataset[] }>(
     versionsPath,
     config.ui.versions_poll_ms,
@@ -48,9 +73,10 @@ function Workspace() {
     rememberSelection("data", id);
     window.scrollTo(0, 0);
   }
-  if (create !== null && data?.operator)
+  if (create !== null && data?.operator && config.ready)
     return (
       <DatasetBuilder
+        key={create.from ?? create.sourceIds?.[0]}
         start={create}
         versions={versions}
         onClose={() => {
@@ -81,6 +107,7 @@ function Workspace() {
   return (
     <Library
       data={data}
+      requestedChannel={requestedChannel}
       error={error}
       open={open}
       create={(start) => setCreate(start)}
@@ -90,18 +117,19 @@ function Workspace() {
 
 function Library({
   data,
+  requestedChannel,
   error,
   open,
   create,
 }: {
   data?: { operator: boolean; versions: Dataset[] } | null;
+  requestedChannel: string;
   error?: string | null;
   open: (id: string) => void;
   create: (start: BuilderStart) => void;
 }) {
   const config = useResearchSettings();
-  const [query, search] = useState(""),
-    [channel, setChannel] = useState("");
+  const [query, search] = useState("");
   const [showPhysical, setShowPhysical] = useState(false);
   const physical = usePoll<{ episodes: PhysicalRelease[] }>(
     showPhysical ? "/api/scenes/worlds/development-episodes" : null, config.ui.sources_poll_ms, 0, false);
@@ -110,15 +138,25 @@ function Library({
     sourceCheck ? "/api/data/sources" : null, config.ui.sources_poll_ms, sourceCheck, false,
   );
   const versions = data?.versions || [];
-  const families = new Map<string, Dataset[]>();
-  for (const v of [...versions].sort((a, b) => b.version - a.version))
-    families.set(v.name, [...(families.get(v.name) || []), v]);
-  const channels = Array.from(new Set(versions.map((v) => v.channel)));
-  const shown = Array.from(families.values()).filter(
-    ([latest]) =>
-      (!channel || latest.channel === channel) &&
-      (latest.name + " " + latest.id).toLowerCase().includes(query.trim().toLowerCase()),
-  );
+  const families = useMemo(() => {
+    const byName = new Map<string, Dataset[]>();
+    for (const version of [...(data?.versions ?? [])].sort((a, b) => b.version - a.version)) {
+      const family = byName.get(version.name);
+      if (family) family.push(version);
+      else byName.set(version.name, [version]);
+    }
+    return Array.from(byName.values());
+  }, [data?.versions]);
+  // A recipe can link to its channel before the first version is saved.
+  const channels = Array.from(new Set([...datasetChannels.keys(), ...versions.map((v) => v.channel)]));
+  const channel = channels.includes(requestedChannel) ? requestedChannel : "";
+  function setChannel(next: string) {
+    if (next !== requestedChannel) navigateInApp(next ? recordHref("data", { channel: next }) : routeHref("data"));
+  }
+  // A dataset name can span channels. Pick the latest compatible version, even when it is older.
+  const matches = channel ? families.map(family => family.filter(v => v.channel === channel)) : families;
+  const term = query.trim().toLowerCase();
+  const shown = matches.filter(([latest]) => latest && (latest.name + " " + latest.id).toLowerCase().includes(term));
   const unversioned = sources.data?.sources.every((s) => typeof s.versioned === "boolean")
     ? sources.data.sources.filter((s) => !s.versioned).length
     : null;
@@ -149,7 +187,8 @@ function Library({
             </option>
           ))}
         </Select>
-        <button className="btn primary lg" disabled={!operator} onClick={() => create({ name: "" })}>
+        {operator && <a className="btn" href={location.pathname + "?tab=hub&import=dataset#integrations"}>Import from Hub</a>}
+        <button className="btn primary lg" disabled={!operator} onClick={() => create({ name: "", channel })}>
           <Icon name="plus" stroke={2} />
           Create dataset
         </button>
@@ -171,11 +210,11 @@ function Library({
       )}
       <section className="ds-stats" aria-label="Dataset summary">
         {[
-          ["Datasets", data ? families.size : null],
+          ["Datasets", data ? families.length : null],
           ["Saved versions", data ? versions.length : null],
           [
             "Transitions in latest versions",
-            data ? Array.from(families.values()).reduce((n, [v]) => n + v.sample_count, 0) : null,
+            data ? families.reduce((n, [v]) => n + v.sample_count, 0) : null,
           ],
         ].map(([k, v]) => (
           <div className="card" key={k}>
@@ -215,15 +254,20 @@ function Library({
             icon="data"
             title="Build a dataset from runs"
             action={
-              operator && (
-                <button className="btn primary lg" onClick={() => create({ name: "" })}>
-                  <Icon name="plus" stroke={2} />
-                  Create dataset
-                </button>
-              )
+              <div className="empty-actions">
+                {operator && (
+                  <button className="btn primary lg" onClick={() => create({ name: "", channel })}>
+                    <Icon name="plus" stroke={2} />
+                    Create dataset
+                  </button>
+                )}
+                <a className={"btn lg" + (operator ? "" : " primary")} href={routeHref("simulation")}>Open Simulation</a>
+              </div>
             }
           >
-            Select completed trajectories to save their transitions, source fingerprints and train/validation split.
+            {sourceHint(channel)} Scene Studio demonstrations go directly to{" "}
+            <a href={recordHref("training", {view: "runs", launch: "scene"})}>scene training</a>. Register compatible Hub imports under{" "}
+            <a href={routeHref("foundation")}>Foundation models</a>.
           </EmptyState>
         </div>
       )}
@@ -244,7 +288,7 @@ function Library({
           tone="info"
           action={
             operator && (
-              <button className="text-btn tone-info" onClick={() => create({ name: "" })}>
+              <button className="text-btn tone-info" onClick={() => create({ name: "", channel })}>
                 Review runs
               </button>
             )
@@ -262,7 +306,9 @@ function DatasetCard({ family, open }: { family: Dataset[]; open: (id: string) =
   const [latest, previous] = family;
   const labeled = latest.labels ? latest.labels.labeled + latest.labels.review : null;
   let delta = "First version";
-  if (previous) {
+  if (previous && previous.channel !== latest.channel) {
+    delta = "Channel changed since v" + previous.version;
+  } else if (previous) {
     const runs = latest.run_count - previous.run_count,
       samples = latest.sample_count - previous.sample_count;
     delta = runs

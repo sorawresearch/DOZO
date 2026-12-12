@@ -1,6 +1,6 @@
 """Authorization for the research host's native records, their derivatives, and attached files."""
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from functools import lru_cache
 import json
 import logging
@@ -65,6 +65,8 @@ CREATE = {
     "/api/data/versions",
     "/api/training/jobs",
     "/api/training/vla/runs",
+    # Bindings are stored per workspace and resolve only that workspace's Hub imports.
+    "/api/training/foundation/datasets",
     "/api/launch",
 }
 
@@ -182,6 +184,9 @@ def authorize(handler, path, principal, workspace_id):
     if path.startswith("/api/studies/"):
         # The study store partitions runs by workspace. The handler rechecks every parent run.
         return handler.command in ("GET", "HEAD", "POST")
+    if path.startswith("/api/rsi/"):
+        # The RSI store partitions lines by workspace. The handler resolves every line and revision in it.
+        return handler.command in ("GET", "HEAD", "POST")
     if write and path in CREATE:
         return True
     if path == "/api/sim/telemetry":
@@ -252,6 +257,16 @@ def visible_rows(handler, kind, rows):
     return [r for r in rows if ctx.allowed(kind, r if isinstance(r, str) else r["id"], entries)]
 
 
+def ownership_write(handler):
+    """Serialize a workspace store's first publication with retirement, after reading the request."""
+    ctx = getattr(handler, "resource_scope", None)
+    if ctx is None and getattr(handler.server, "allow_unauthenticated_fixture", False):
+        return nullcontext()
+    if ctx is None:
+        raise PermissionError("Select an authorized workspace.")
+    return handler.server.accounts.ownership_write(ctx.workspace, ctx.user, ctx.user)
+
+
 @contextmanager
 def native_publication(handler, kind):
     ctx = getattr(handler, "resource_scope", None)
@@ -260,12 +275,6 @@ def native_publication(handler, kind):
             if ctx:
                 stack.enter_context(ctx.catalog.publishing(kind, identity, ctx.workspace, ctx.user))
         yield reserve
-
-
-def record_created(handler, kind, identity):
-    ctx = getattr(handler, "resource_scope", None)
-    if ctx:
-        ctx.catalog.record(kind, identity, ctx.workspace, ctx.user)
 
 
 def response(handler, status, data):
@@ -290,10 +299,8 @@ def response(handler, status, data):
             ]
             data["health"] = health
         if path == "/api/training/vla" and "readiness" in data and not data["readiness"].get("ready"):
-            data["readiness"] = {
-                **data["readiness"],
-                "message": "Research GPU or model runtime unavailable.",
-            }
+            from dozo.training.vla_runs import unavailable
+            data["readiness"] = unavailable(data["readiness"].get("issues", ()))
     elif path == "/api/runs":
         return visible_rows(handler, "run", data)
     elif path == "/api/launch" and data.get("run") and not ctx.allowed("run", data["run"].get("id")):

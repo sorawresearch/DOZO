@@ -1,5 +1,6 @@
 """HTTP adapters for DOZO's dataset registry and training queue on the research host."""
 
+from contextlib import contextmanager
 import hashlib
 import io
 import itertools
@@ -18,14 +19,14 @@ from dozo.data.native import open_native
 from dozo.data.store import StaleWrite
 from dozo.core.research_config import ArchivedConfigError, ConfigChanged, ConfigError, archived_config, research_config, save_research_defaults
 from dozo.core.workspace_settings import WorkspaceSettings
-from dozo.core.research_config import WORKSPACE_TRAINING, workspace_training
+from dozo.core.research_config import WORKSPACE_TRAINING, checked_defaults, workspace_training
 from dozo.training import gpu_devices, numerical_cuda
 from dozo.training import RECIPES, TrainingQueue
 from dozo.training import checkpoints, vla_runs
 from site_config import site
 from workbench_http import send_file
 from dozo.data.integrity import IntegrityError, verified_copy
-from workspace_scope import ScopeDenied, dependencies, native_publication, visible_rows
+from workspace_scope import ScopeDenied, dependencies, native_publication, ownership_write, visible_rows
 from workbench_native import cli_folder, directory, regular
 from workbench_runs import RECORD_ID, current_job, library, record, trash_ids
 
@@ -33,6 +34,7 @@ DATA = "/api/data/versions"
 NODE_POLICY = "/api/research/node-reclamation"
 DEFAULTS = "/api/research/workspace-defaults"
 JOBS = "/api/training/jobs"
+FOUNDATION_DATASETS = "/api/training/foundation/datasets"
 ID = r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,150}"
 CAMERAS = ("cam_high", "cam_left_wrist", "cam_right_wrist")
 TRAINING_NOTE = ("CPU dynamics training reads the version's original numeric transitions and records the saved "
@@ -56,6 +58,8 @@ def write_action(path, method="POST"):
     if path == DATA:
         return "dataset"
     if path == "/api/training/vla/runs" or re.fullmatch(r"/api/training/vla/runs/vla-[a-f0-9]{32}/cancel", path):
+        return "train"
+    if path == FOUNDATION_DATASETS:
         return "train"
     if path == JOBS or re.fullmatch(rf"{JOBS}/{ID}/(cancel|retry)", path):
         return "train"
@@ -153,6 +157,10 @@ def workspace_view(handler, config):
     versions = workspace_versions(handler)
     revision = versions.heads("training").get("defaults")
     values = versions.get("training", revision) if revision else {}
+    return workspace_receipt(handler, config, values, revision)
+
+
+def workspace_receipt(handler, config, values, revision):
     view = config.public()
     site_defaults = {k: view["training"][k] for k in WORKSPACE_TRAINING}
     view["training"].update(values)
@@ -400,6 +408,44 @@ def get_research(handler, path, config):
     handler.json_reply(404, {"error": "Unknown research resource."})
 
 
+def register_foundation_dataset(handler, root, body):
+    """Register a ready Hugging Face dataset import of this workspace for one foundation model stage."""
+    from dozo.hub.imports import ImportConflict, Imports
+    from dozo.robot_learning.training.publisher import registry
+    required = {"model", "stage", "id", "label", "import_id", "settings"}
+    if not required <= set(body) <= required | {"folder"} or not all(isinstance(body[k], str) for k in required - {"settings"}):
+        raise ValueError("Supply the model, stage, dataset ID, label, Hub import and settings.")
+    scope = getattr(handler, "resource_scope", None)
+    workspace = scope.workspace if scope else "legacy"
+    model = registry.models().get(body["model"])
+    if not model:
+        raise ValueError("Choose a model from the foundation catalog.")
+    try:
+        folder, verify_files, publication = Imports(root).dataset_folder(workspace, body["import_id"], body.get("folder", ""))
+    except KeyError:
+        raise ValueError("Choose a Hugging Face dataset import from this workspace.") from None
+    except FileNotFoundError:
+        raise ValueError("The imported snapshot is missing. Import the dataset again.") from None
+    @contextmanager
+    def publish():
+        # Acquire authority before the import lock, only after hashing and validation.
+        with ownership_write(handler), publication:
+            yield
+
+    try:
+        document = registry.register(root, workspace, model, body["stage"], body["id"], body["label"].strip(),
+                                     folder, body["settings"], verify_files=verify_files, publication=publish())
+    except (ImportConflict, registry.BindingConflict) as exc:
+        raise IntegrityError(str(exc)) from None
+    except FileNotFoundError:
+        if folder.is_dir():
+            raise
+        raise IntegrityError("The imported snapshot is missing. Import the dataset again.") from None
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"The dataset does not match the {model['label']} recipe: {exc}") from None
+    return {"id": document["id"], "label": document["label"], "digest": document["digest"]}
+
+
 def post_research(handler, path, config):
     expected = handler.headers.get("X-Dozo-Config")
     if expected is None:
@@ -417,14 +463,29 @@ def post_research(handler, path, config):
     if path == DEFAULTS:
         if set(body) != {"expected", "overrides"}:
             raise ValueError("Supply workspace overrides and the previously loaded revision.")
-        workspace_training(config, body["overrides"])
-        workspace_versions(handler).save("training", "defaults", body["overrides"], body["expected"])
-        return handler.json_reply(200, workspace_view(handler, config))
+        values = body["overrides"]
+        workspace_training(config, values)
+        try:
+            with checked_defaults(expected), ownership_write(handler):
+                revision = workspace_versions(handler).save("training", "defaults", values, body["expected"])
+        except PermissionError as exc:
+            if exc.errno is not None:
+                raise
+            return handler.json_reply(403, {"error": "Workspace access changed. Refresh before saving."})
+        return handler.json_reply(200, workspace_receipt(handler, config, values, revision))
     if path == "/api/research/config":
         return handler.json_reply(200, save_research_defaults(expected, body).public())
     checkpoint = re.fullmatch(rf"/api/training/checkpoints/({ID})", path)
     if checkpoint:
         return handler.json_reply(200, checkpoints.update(root, config, checkpoint[1], body))
+    if path == FOUNDATION_DATASETS:
+        try:
+            binding = register_foundation_dataset(handler, root, body)
+        except PermissionError as exc:
+            if exc.errno is not None:
+                raise
+            return handler.json_reply(403, {"error": "Workspace access changed. Refresh before registering."})
+        return handler.json_reply(201, binding)
     if path.startswith("/api/training/vla/runs"):
         revision = handler.headers.get("X-Dozo-VLA-Config")
         if not revision:
@@ -515,8 +576,8 @@ def serve_research(handler, path, *, writing=False):
         handler.json_reply(409, {"error": str(exc)})
     except ScopeDenied:
         handler.json_reply(404, {"error": "Resource unavailable in the selected workspace."})
-    except ConfigError as exc:
-        logging.error("Research configuration unavailable: %s", exc)
+    except ConfigError:
+        logging.exception("Research configuration unavailable")
         handler.json_reply(503, {"error": "Research configuration is invalid or unavailable. See the service log."})
     except IntegrityError as exc:
         handler.json_reply(409, {"error": str(exc)})
@@ -525,7 +586,7 @@ def serve_research(handler, path, *, writing=False):
     except (ValueError, TypeError) as exc:
         handler.json_reply(400, {"error": str(exc)})
     except (BrokenPipeError, ConnectionResetError):
-        return
+        handler.response_outcome = "disconnected"
     except (OSError, sqlite3.Error):
         logging.exception("Research storage access failed")
         handler.json_reply(503, {"error": "Research storage is unavailable. See the service log."})

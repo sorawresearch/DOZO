@@ -2,7 +2,7 @@
 .loading-caption { display: flex; align-items: center; gap: 8px; }
 .loading-spinner { flex: none; width: 13px; height: 13px; box-sizing: border-box; border: 2px solid var(--rule); border-top-color: var(--accent); border-radius: 50%; animation: loading-spin .9s linear infinite; }
 .loading-count { margin-left: auto; font-variant-numeric: tabular-nums; }
-.loading-track { height: 3px; border-radius: 2px; background: var(--rule); overflow: hidden; }
+.loading-track { height: 3px; border-radius: 4px; background: var(--rule); overflow: hidden; }
 .loading-track i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width .18s ease-out; }
 .loading-track:not([aria-valuenow]) i { width: 32%; animation: loading-slide 1.7s ease-in-out infinite; }
 .loading-table-cell { height: 116px; }

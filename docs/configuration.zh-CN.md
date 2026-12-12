@@ -4,12 +4,12 @@
 
 | 配置归属 | 内容 |
 | --- | --- |
-| 站点 | 编辑[站点 YAML](../configs/project/site.example.yaml) 或使用安装参数，两种方式都生成同一份主机、HTTPS 来源和硬件绑定配置。[应用修改](site-setup.zh-CN.md) |
+| 站点 | 编辑[站点 YAML](../configs/project/site.example.yaml) 或使用安装参数，两种方式都生成同一份主机、HTTPS 来源和硬件绑定配置。[应用修改](site-setup.zh-CN.md) 配置中未通过 `labels.research` 或 `labels.workcell` 命名时，两台主机分别显示为 **Simulation Computer** 和 **Onboard Computer**。只有 `network.workcell.enabled` 为 true，且相机设置了 `camera.serial`、机械臂列在 `arms.ports` 中（例如 `"arm_A": "/dev/serial/by-id/usb-…"`）时，设备才算已配置。工作台隐藏未配置的设备，网关拒绝接入它们。这些设备已保存的接入选择会保留，配置完成后恢复。 |
 | Agentic Robotics | [基础策略](../configs/robot_learning/policies/agentic_robotics/agentic_policy_base/policy.json) 管理决策模型与参数。 |
 | VLA | [算法配置](../configs/robot_learning/policies/vla) 定义检查点与微调参数。 |
 | 世界动作模型与作业 | [训练设置](../configs/research/workbench.json) 定义训练配方、队列和预算。 |
-| 仿真 | [仿真目录](../configs/simulation/workbench.json) 定义实际可运行的引擎、任务、方法和可选模型。 |
-| 科研助手 | [助手配置](../configs/assistant/assistant.json)接受整数 `schema_version` 1。`worker.minimum_node_version` 指定最低稳定版 Node（主版本.次版本.补丁，默认 `22.19.0`，例如 `22.23.1`）。站点可以提高随包 Pi SDK 要求的最低版本。解释器版本不足时助手无法运行。`worker.local_endpoints` 列出工作区可使用的 http(s) 模型服务地址（默认三个本机回环服务，例如 `http://127.0.0.1:11434/v1`）。`worker.plans.claude-code` 和 `worker.plans.codex` 各有 `command`（可执行文件名，设置了 `DOZO_RA_TOOL_PATH` 时在其中查找，否则在 `PATH` 中查找，也可写绝对路径；默认 `claude` 和 `codex`）和 `accounts`（允许使用该套餐的 DOZO 账户名，默认为空，例如 `["ana"]`）。列表为空即关闭该套餐。每个提供商的 `known` 列表只记录官方公布的模型信息：`id`、可选的 `aliases`、`name`、以词元计的 `window` 或 `null`、取自 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`ultra` 和 `ultracode` 的 `efforts`，以及 `effort_default` 或 `null`。配置中含未知级别、别名与其他模型重名，或在 Claude Code 和 Codex 之外出现 Ultracode 或 Ultra 时，网关拒绝加载。新工作区使用配置中的默认值。以早期 `thinking` 偏好保存的账户设置，在模型列出该级别的位置读作对应 effort。`off` 读作 `none`；模型未列出 `none` 时读作其最低级别。模型未列出相应级别或注册表未描述该模型的位置，沿用提供商的默认值。在密钥记录服务器之前保存的本地密钥，在编辑者之后更换工作区本地服务器时，仍归属当时的本地服务器。每次保存须提交所改作用域的完整设置和修订号。 |
+| 仿真 | [仿真目录](../configs/simulation/workbench.json) 定义实际可运行的引擎、任务、方法和可选模型。`execution.gpu_index` 是仿真工作使用的物理显卡编号（与 `nvidia-smi` 的编号一致），用于场景运行、需要 GPU 的研究运行和世界学习活动（整数，最小 0，默认 `0`；例如在 0 号卡承担其他工作的主机上设为 `1`）。若该卡上已有其他计算进程，运行会被拒绝。修改只影响之后启动的运行。 |
+| 科研助手 | [助手配置](../configs/assistant/assistant.json)接受整数 `schema_version` 1。`workspace_defaults.providers` 中的所有提供商出厂均为 `enabled: false`。编辑者在验证后开启：托管提供商的密钥能列出模型、Local 服务有应答，或套餐已向编辑者账户开放并在 Simulation Computer 上登录。已将提供商保存为开启的工作区保持开启。`worker.minimum_node_version` 指定最低稳定版 Node（主版本.次版本.补丁，默认 `22.19.0`，例如 `22.23.1`）。站点可以提高随包 Pi SDK 要求的最低版本。解释器版本不足时助手无法运行。`worker.local_endpoints` 列出工作区可使用的 http(s) 模型服务地址（默认三个本机回环服务，例如 `http://127.0.0.1:11434/v1`）。`worker.plans.claude-code` 和 `worker.plans.codex` 各有 `command`（可执行文件名，设置了 `DOZO_RA_TOOL_PATH` 时在其中查找，否则在 `PATH` 中查找，也可写绝对路径；默认 `claude` 和 `codex`）和 `accounts`（允许使用该套餐的 DOZO 账户名，默认为空，例如 `["ana"]`）。站点管理员可在 **Research assistant → Settings → Subscription plans** 中向更多账户开放套餐。网关将该选择写入运维覆盖文件 `configs/assistant/plans.local.json`（从 `claude-code` 或 `codex` 映射到账户名列表，例如 `{"codex": ["ana"]}`），发布新版本和备份时都会保留。每次修改须提交管理员打开页面时的修订号，修订号过期则拒绝保存。任一列表列出的账户都可使用该套餐，两个列表都为空即关闭该套餐。已有的配置列表继续有效。每个提供商的 `known` 列表只记录官方公布的模型信息：`id`、可选的 `aliases`、`name`、以词元计的 `window` 或 `null`、取自 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`ultra` 和 `ultracode` 的 `efforts`，以及 `effort_default` 或 `null`。配置中含未知级别、别名与其他模型重名，或在 Claude Code 和 Codex 之外出现 Ultracode 或 Ultra 时，网关拒绝加载。新工作区使用配置中的默认值。以早期 `thinking` 偏好保存的账户设置，在模型列出该级别的位置读作对应 effort。`off` 读作 `none`；模型未列出 `none` 时读作其最低级别。模型未列出相应级别或注册表未描述该模型的位置，沿用提供商的默认值。在密钥记录服务器之前保存的本地密钥，在编辑者之后更换工作区本地服务器时，仍归属当时的本地服务器。每次保存须提交所改作用域的完整设置和修订号。 |
 
 数值训练服务上报可用执行名额。空闲名额共享管理进程的 PID。本机入队事务提交后会唤醒管理进程。即使没有收到通知，管理进程也会按配置的空闲间隔检查 SQLite。出现可认领作业时启动执行进程。完成 CPU 作业后，执行进程最多等待一个心跳周期以复用相邻任务，队列保持空闲就退出。
 
@@ -42,15 +42,15 @@
 
 顶层 `container_cleanup` 管理执行器异常时的 Isaac 容器清理。`command_timeout_s: 20` 表示每次清理命令最长等待 20 秒，`retry_delay_s: 2` 表示 Docker 暂时不可用时，间隔 2 秒重试。管理进程保留 GPU 租约，直到确认该次运行的容器已经停止。
 
-在 `configs/project/site.json` 的 `spatial_reference` 中，`base_spacing_m: 0.285` 表示可选参考布局的两底座间距为 28.5 厘米。`base_center_y_m: -0.4` 将中点摆在桌面坐标系 Y 负方向 40 厘米处，X 与 Z 为零。这些是估计图层的显示参数，已标定的叠加模型使用实测刚体变换。
+在 `configs/project/site.json` 的 `spatial_reference` 中，`base_spacing_m: 0.3` 表示可选参考布局的两底座间距为 30 厘米。`base_center_y_m: 0.0` 将中点放在桌面坐标系原点。两项参数均以米为单位。间距须为正数，中点偏移可取任意有限数值。例如，`base_center_y_m: -0.1` 将中点沿 Y 轴负方向平移 10 厘米。这些是估计图层的显示参数，已标定的叠加模型使用实测刚体变换。
 
 ## 查看历史主机指标
 
-Spatial 页面读取 Jetson 的归档。Simulation Computer 面板读取研究主机的归档，可切换利用率、网络吞吐、磁盘吞吐和剩余空间。点击图上的 **History**，输入本地日期与时间，点击 **Show** 即可查看以该时刻结束的时间段。左右箭头按配置中的图表时间跨度翻页。刷新浏览器会自动加载近期样本，缺失的读数与采集服务停机时段在曲线中显示为空缺。
+遥测响应的 `host` 字段显示站点当前配置的主机名。可将 `labels.research` 或 `labels.workcell` 设为包含 1–80 个可打印字符的单行名称，例如 `Training server`。更改名称会保留历史样本和设备 ID。研究主机面板可切换利用率、网络吞吐、磁盘吞吐和剩余空间。配置工作站后，工作站图表读取该设备自己的归档。点击图上的 **History**，输入本地日期与时间，点击 **Show** 即可查看以该时刻结束的时间段。左右箭头按配置中的图表时间跨度翻页。刷新浏览器会自动加载近期样本，缺失的读数与采集服务停机时段在曲线中显示为空缺。
 
 侧边栏 **Device connections** 与现场 **Status** 面板均展示最后一次有效反馈时间。**State since** 表示连续观测到当前状态的起点。采集停顿后显示 **Stale** 和上一次记录时间；恢复采集时重新计算连续状态。显示短横线代表尚未记录该设备的时间。点击设备旁的时钟图标可翻页查看每次状态变化。**Collection resumed** 表示中断后首次重新取得观测，并列出中断前最后一次观测时间。状态日志和主机样本采用相同的保留期。
 
-两台机器分别将数据库保存在本机运行目录下的 `/opt/dozo/current/var/telemetry/observations.sqlite3`。Jetson 升级时，将随软件提供的 `environment/dozo-task-feed.service` 安装到 `/etc/systemd/system/`，执行 `sudo systemctl daemon-reload` 并重启 `dozo-task-feed`，使服务能在受保护的文件系统中写入归档目录。Jetson 任务服务与研究主机实验网页服务各自启动后台采集，关闭所有浏览器后仍会运行。归档从首次安装此功能开始。SQLite 在同一事务中保存一次测量及其设备状态。即使早期原始样本已按保留期清理，每台设备最后一次已知的反馈时间仍会保留。
+每台机器将数据库保存在本机运行目录下的 `var/telemetry/observations.sqlite3`。Jetson 升级时，将随软件提供的 `environment/dozo-task-feed.service` 安装到 `/etc/systemd/system/`，执行 `sudo systemctl daemon-reload` 并重启 `dozo-task-feed`，使服务能在受保护的文件系统中写入归档目录。Jetson 任务服务与研究主机实验网页服务各自启动后台采集，关闭所有浏览器后仍会运行。归档从首次安装此功能开始。SQLite 在同一事务中保存一次测量及其设备状态。即使早期原始样本已按保留期清理，每台设备最后一次已知的反馈时间仍会保留。
 
 登录研究主机后，通过 `GET /api/telemetry` 读取 Jetson 遥测，通过 `GET /api/sim/telemetry` 读取研究主机遥测。例如，`?seconds=3600&before=1795600000` 查询该 Unix 时间戳之前的一小时。若返回 `has_more: true`，保留 `before` 和 `seconds`，再加上 `after=<last-sample-time-on-previous-page>` 读取下一页。`?status_only=1` 仅读取当前设备状态。使用 `?device=arm_B&limit=8`（Jetson）或 `?device=research&limit=8`（研究主机）可查询近期状态变化；加上 `before=<earliest-event-time-on-page>` 继续往前翻页。未采集时段没有样本，无法读取的数值保留为 JSON `null`。
 
@@ -71,6 +71,8 @@ Spatial 页面读取 Jetson 的归档。Simulation Computer 面板读取研究�
 在线资产库使用实验室共享的发布方模型，由管理员安装或注册。保存的场景、实验、训练任务、数据集版本和上传文件按工作区授权。归档改变资源的可见性。已创建的数据集版本保留其当时固定的数据。
 
 管理员可以在工作区之间转移上传文件，目标工作区需要有足够配额。转移后文件 ID 保持不变，下载权限立即更新。原生实验保留在分配的工作区，以维护输入数据和检查点之间的关联。工作区内的活跃及归档资源均已清空后才可停用，停用后其 ID 仍保留。
+
+停用前，系统还会检查工作区的研究登记表、运行记录、批量实验（sweep）和 RSI 研究线。排队中的运行、已归档的研究及关闭 RSI 组件后保留的研究线仍归该工作区所有。保存的仿真模板、世界研究、世界族、标定拟合记录，以及 Arena 榜单、论文、提交和证据也会阻止停用。若 Arena 正在读取来源，请等待任务结束。若工作区先于新记录保存完成停用，网关会拒绝该次提交。停用失败时，成员权限和运行中的任务保持不变。
 
 ### 登录与网页服务策略
 
@@ -112,9 +114,11 @@ Spatial 页面读取 Jetson 的归档。Simulation Computer 面板读取研究�
 | `network_timeout_s`、`max_metadata_bytes` | 每次访问 GitHub 或 Hugging Face 的超时为 30 秒；仓库文件列表最大 16,777,216 字节。 |
 | `kinds` | 各硬件类别下可选的类型。键必须与 `web/hardware_registry.py` 中的类别一致，例如 `"Camera": ["Depth camera", "RGB camera", "Event camera"]`。删除某个类型不会改动已保存的条目，编辑条目时再选一个列出的类型。 |
 | `file_suffixes` | 模型包接受的文件类型，例如 `.urdf`、`.stl`、`.dae`、`.glb`、`.usd`。LICENSE、NOTICE、README 始终接受，可执行代码一律拒绝。 |
-| `suggested_sources` | Sources 页上的一键链接，每项包含 `kind`（`github` 或 `huggingface`）、`repository`、`label`、`formats`。手动链接 Hugging Face 数据集时在仓库名前加 `datasets/`。 |
+| `suggested_sources` | Sources 页上的一键链接，每项包含 `kind`（`github` 或 `huggingface`）、`repository`、`label`、`formats`。手动链接 Hugging Face 数据集时在仓库名前加 `datasets/`。**Add to library** 找不到公开库时，提供第一个 GitHub 条目的 **Link …** 按钮。 |
+| `catalog_sections` | 把已链接库 README 中的每个目录分组映射为类别和类型，格式为 `[category, type]`，type 可为 `null`。类别须是硬件库类别之一，类型须在该类别的 `kinds` 中或为 `null`。默认覆盖 MuJoCo Menagerie 的全部分组，例如 `"Arms": ["Robot arm", "Arm"]`、`"End-effectors": ["Gripper", null]`。未映射分组下的型号类别和类型为空，由编辑者选择。 |
+| `makers` | 把模型文件夹前缀映射为厂商名称，单行文本，最多 80 个字符。前缀须与整个文件夹名或下划线之前的部分一致，最长匹配优先，例如 `"universal_robots": "Universal Robots"` 对应 `universal_robots_ur5e`。没有匹配时厂商为空。 |
 
-模型包保存在 `var/dozo/hardware/packages/<sha256>`，按提交缓存的来源文件列表保存在 `var/dozo/hardware/sources`，库条目与硬件登记表一起保存在账户数据库中。[硬件库使用说明](handbook/workcell.zh-CN.md#维护硬件库)
+模型包保存在 `var/dozo/hardware/packages/<sha256>`，按提交缓存的来源文件列表保存在 `var/dozo/hardware/sources`，库条目与硬件登记表一起保存在账户数据库中。解析后的目录按提交缓存在 `var/dozo/hardware/catalogs`，目录图片（每张最多 2 MiB）按固定摘要缓存在 `var/dozo/hardware/images`。修改 `catalog_sections` 或 `makers` 后，下一次读取目录即生效，已保存的库条目保持原值。[硬件库使用说明](handbook/workcell.zh-CN.md#维护硬件库)
 
 <a id="compute-settings"></a>
 
@@ -124,7 +128,7 @@ Spatial 页面读取 Jetson 的归档。Simulation Computer 面板读取研究�
 
 | 参数 | 默认值与示例 |
 | --- | --- |
-| `heartbeat_s` | agent 上报和 Simulation Computer 采样的间隔秒数，默认 2。agent 从每次回复中读取该值，修改后无需重装。 |
+| `heartbeat_s` | agent 上报和 Simulation Computer 采样的间隔秒数，默认 2。agent 从每次回复中读取该值，修改后无需重装。机器页面的 **Live** 曲线按此间隔重新读取（最短 2 秒），并画出最近五分钟的每一次上报。 |
 | `offline_after_s` | 多少秒未上报后显示 **Not answering**，默认 60。 |
 | `join_code_ttl_s` | 加入码有效期（秒），默认 900（15 分钟）。每个加入码只能使用一次。 |
 | `history_minutes` | 每台机器在内存中保留的分钟级历史，默认 1440（一天）。 |
@@ -135,7 +139,7 @@ Spatial 页面读取 Jetson 的归档。Simulation Computer 面板读取研究�
 | `scheduled` | DOZO 会分配到已注册机器的工作类型。默认 `["studies"]`。目前只能调度 `studies`；设为 `[]` 时研究只在 Simulation Computer 上运行。`accepts` 中的其他类型只做规划记录。可在 **Placement rules** 中修改。 |
 | `night_window` | **Nights and weekends** 机器接收新运行的时段，按网关本地时间。默认 `{"start_hour": 20, "end_hour": 8, "weekends": true}`，跨越午夜。小时取 0 到 23 且两者不同。已分配的运行在时段外继续。可在 **Placement rules** 中修改，例如 `{"start_hour": 19, "end_hour": 7, "weekends": false}` 表示每天 19:00–07:00 开放、周末不全天开放。 |
 | `usage_retention_days` | **Usage** 保留 GPU 小时记录的天数，默认 400。每次记账会删除在保留期之前结束的运行；调小后，下一分钟删除更早的记录。**Usage** 最多显示 30 天。 |
-| `local_disks` | Simulation Computer 上报磁盘用量的路径，例如 `["/", "/lab"]`。 |
+| `local_disks` | Simulation Computer 上报磁盘用量的路径，例如 `["/", "/lab"]`。DOZO 数据根目录所在的文件系统总是排在第一位，同一文件系统上的多个路径只上报一次。 |
 | `kinds`、`accepts` | **Add a machine** 中可选的机器类型和工作类型。 |
 
 <a id="notification-settings"></a>

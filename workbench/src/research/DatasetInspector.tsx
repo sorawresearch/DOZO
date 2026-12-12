@@ -1,11 +1,13 @@
 import { Select } from "../ui/Select";
 // One dataset version. Source: design/prototype/DatasetInspector.dc.html.
 import { useResearchSettings } from "./ResearchSettings";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { usePoll } from "../data";
-import { Banner, EmptyState, Icon, Skeleton } from "../ui";
+import { Banner, EmptyState, Icon } from "../ui";
+import { LoadingState } from "../ui/LoadingState";
 import {
   channelName,
+  initialParam,
   recordHref,
   resource,
   splitName,
@@ -30,6 +32,15 @@ const tabs = [
 ] as const;
 type Tab = (typeof tabs)[number][0];
 
+function tabKey(tab: Tab) {
+  return tab.toLowerCase().replaceAll(" ", "-");
+}
+
+function tabFromLocation(): Tab {
+  const key = initialParam("tab");
+  return tabs.find(([name]) => tabKey(name) === key)?.[0] ?? "Episodes";
+}
+
 export function DatasetInspector({
   id,
   versions,
@@ -47,17 +58,33 @@ export function DatasetInspector({
 }) {
   const config = useResearchSettings();
   const [showDetails, setDetails] = useState(false);
-  const [tab, change] = useState<Tab>("Episodes");
+  const [tab, setTab] = useState(tabFromLocation);
+  useEffect(() => {
+    const restore = () => {
+      if (location.hash === "#data" && initialParam("version") === id) setTab(tabFromLocation());
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [id]);
+  function change(next: Tab) {
+    const url = new URL(location.href);
+    url.searchParams.set("tab", tabKey(next));
+    history.replaceState(history.state, "", url);
+    setTab(next);
+  }
   const [pairRun, setPairRun] = useState<string | null>(null);
   const { data: detail, error } = usePoll<DatasetDetail>(resource(versionsPath, id) + "/manifest", config.ui.detail_poll_ms, 0, false);
-  const { episodes, indexed } = useEpisodes(detail);
-  const family = versions.filter((v) => detail && v.name === detail.name).sort((a, b) => b.version - a.version);
-  const previous = family.find((v) => detail && v.version < detail.version);
+  const { episodes, indexed } = useEpisodes(detail, 0, id);
+  // The list the page came from already names this version and its counts.
+  const head: Dataset | undefined = detail ?? versions.find((v) => v.id === id);
+  const family = versions.filter((v) => head && v.name === head.name).sort((a, b) => b.version - a.version);
+  const previous = family.find((v) => head && v.version < head.version);
   const prior = usePoll<DatasetDetail>(
     tab === "Version changes" && previous ? resource(versionsPath, previous.id) + "/manifest" : null,
     config.ui.detail_poll_ms, 0, false,
   );
-  if (!detail)
+  // A version that cannot be read has no frame to show: the page says so in place of the dataset.
+  if (!detail && error)
     return (
       <div className="page ds-page">
         <header className="page-header">
@@ -68,30 +95,22 @@ export function DatasetInspector({
             <h1>Dataset version</h1>
           </div>
         </header>
-        {error ? (
-          <Banner tone="danger" role="alert">
-            {error}
-          </Banner>
-        ) : (
-          <div className="card ds-pad" aria-busy="true">
-            <span className="label" role="status">
-              Loading dataset version
-            </span>
-            <Skeleton width="40%" />
-          </div>
-        )}
+        <Banner tone="danger" role="alert">
+          {error}
+        </Banner>
       </div>
     );
   const labeled = episodes?.filter((e) => e.annotation).length;
   const withFrames = indexed ? episodes!.filter((e) => e.media && !e.media.reason).length : null;
   const cameras = new Set(episodes?.flatMap((e) => e.media?.cameras ?? []));
   const oldSources = new Map(prior.data?.sources.map((s) => [s.run_id, s]));
-  const currentSources = new Map(detail.sources.map((s) => [s.run_id, s]));
-  const updated = detail.sources.filter((s) => {
+  const sources = detail?.sources ?? [];
+  const currentSources = new Map(sources.map((s) => [s.run_id, s]));
+  const updated = sources.filter((s) => {
     const p = oldSources.get(s.run_id);
     return p && (s.sha256 !== p.sha256 || s.channel_sha256 !== p.channel_sha256 || s.result_sha256 !== p.result_sha256);
   });
-  const reassigned = detail.sources.filter((s) => oldSources.has(s.run_id) && oldSources.get(s.run_id)?.split !== s.split);
+  const reassigned = sources.filter((s) => oldSources.has(s.run_id) && oldSources.get(s.run_id)?.split !== s.split);
   const version = { version: id };
   return (
     <article className="page ds-page" aria-label="Dataset details">
@@ -101,7 +120,7 @@ export function DatasetInspector({
         </button>
         <div className="page-title">
           <div className="ds-inline ds-wrap">
-            <h1>{detail.name}</h1>
+            <h1>{head?.name ?? "Dataset version"}</h1>
             {family.length > 1 ? (
               <Select
                 className="btn mono ds-vselect"
@@ -115,17 +134,17 @@ export function DatasetInspector({
                   </option>
                 ))}
               </Select>
-            ) : (
-              <span className="chip mono">v{detail.version}</span>
+            ) : head && (
+              <span className="chip mono">v{head.version}</span>
             )}
           </div>
-          <span className="mono label">
-            {channelName(detail.channel)} · saved {timestamp(detail.created_at)} · fp {detail.digest.slice(0, 4)}…
-            {detail.digest.slice(-4)}
-          </span>
+          {head && <span className="mono label">
+            {channelName(head.channel)} · saved {timestamp(head.created_at)} · fp {head.digest.slice(0, 4)}…
+            {head.digest.slice(-4)}
+          </span>}
         </div>
         <div className="page-tools">
-          <button type="button" className="btn" onClick={() => setDetails(true)}>
+          <button type="button" className="btn" disabled={!detail} onClick={() => setDetails(true)}>
             <Icon name="file" size={14} />
             Version details
           </button>
@@ -138,7 +157,7 @@ export function DatasetInspector({
             Augment
           </a>
           {canEdit && (
-            <a className="btn primary lg" href={recordHref("training", version)} target="_top">
+            <a className="btn primary lg" href={recordHref("training", { ...version, datasetTab: tabKey(tab) })}>
               Train on this version
               <Icon name="arrow-right" size={14} stroke={2} />
             </a>
@@ -147,10 +166,10 @@ export function DatasetInspector({
       </header>
       <section className="stat-grid" aria-label="Version summary">
         {[
-          ["Episodes", detail.run_count.toLocaleString()],
-          ["Transitions", detail.sample_count.toLocaleString()],
-          ["Training", detail.splits.train.toLocaleString()],
-          ["Validation", detail.splits.validation.toLocaleString()],
+          ["Episodes", head?.run_count.toLocaleString() ?? "—"],
+          ["Transitions", head?.sample_count.toLocaleString() ?? "—"],
+          ["Training", head?.splits.train.toLocaleString() ?? "—"],
+          ["Validation", head?.splits.validation.toLocaleString() ?? "—"],
           [
             "Episodes with frames",
             withFrames == null ? "—" : withFrames,
@@ -159,7 +178,7 @@ export function DatasetInspector({
           [
             "Annotated",
             indexed ? labeled : "—",
-            indexed ? "/ " + detail.run_count + " · " + (detail.run_count - (labeled ?? 0)) + " to do" : "",
+            indexed && head ? "/ " + head.run_count + " · " + (head.run_count - (labeled ?? 0)) + " to do" : "",
             true,
           ],
         ].map(([k, v, unit, accent]) => (
@@ -177,11 +196,16 @@ export function DatasetInspector({
           <button type="button" role="tab" key={t} aria-selected={tab === t} onClick={() => change(t)}>
             <Icon name={icon} size={14} />
             {t}
-            {t === "Episodes" && <span className="mono label">{detail.run_count}</span>}
+            {t === "Episodes" && <span className="mono label">{head?.run_count ?? "—"}</span>}
           </button>
         ))}
       </nav>
-      {tab === "Episodes" && (
+      {!detail && (
+        <section className="card ds-pad" aria-label={tab}>
+          <LoadingState label="Loading dataset version…" />
+        </section>
+      )}
+      {detail && tab === "Episodes" && (
         <EpisodeGrid
           detail={detail}
           episodes={episodes}
@@ -192,15 +216,15 @@ export function DatasetInspector({
           }}
         />
       )}
-      {tab === "Pairs" && episodes && (
+      {detail && tab === "Pairs" && episodes && (
         <PairPreview detail={detail} episodes={episodes} runId={pairRun} onRun={setPairRun} />
       )}
-      {tab === "Signals" && (
+      {detail && tab === "Signals" && (
         <section className="card ds-pad">
-          <Suspense fallback={<p role="status">Loading sample…</p>}><SamplePreview detail={detail} /></Suspense>
+          <Suspense fallback={<p role="status">Loading sample…</p>}>{config.ready ? <SamplePreview detail={detail} /> : <p role="status">Loading sample…</p>}</Suspense>
         </section>
       )}
-      {tab === "Sources" && (
+      {detail && tab === "Sources" && (
         <section className="card ds-table-card" aria-labelledby="lineage-title">
           <div className="card-head">
             <h2 id="lineage-title">Source lineage</h2>
@@ -266,7 +290,7 @@ export function DatasetInspector({
           </div>
         </section>
       )}
-      {tab === "Version changes" && (
+      {detail && tab === "Version changes" && (
         <section className="card ds-pad ds-changes">
           <h2 className="h2">Version changes</h2>
           {!previous ? (
@@ -329,7 +353,7 @@ export function DatasetInspector({
           )}
         </section>
       )}
-      {showDetails && (
+      {detail && showDetails && (
         <DetailDialog title="Version details" close={() => setDetails(false)}>
           <h3>
             {detail.name} · v{detail.version}

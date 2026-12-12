@@ -8,7 +8,7 @@ from bundle import seal
 font_packages = ("@fontsource-variable/figtree", "@fontsource-variable/jetbrains-mono")
 for folder in ("dist/model", "dist/assets"):
     for path in Path(folder).iterdir():
-        if path.suffix not in (".stl", ".urdf", ".js", ".css"):
+        if path.suffix not in (".stl", ".urdf", ".js", ".css", ".glb"):
             continue
         data = path.read_bytes()
         if path.suffix == ".css" and b"@font-face" in data and b"Embedded font licenses" not in data:

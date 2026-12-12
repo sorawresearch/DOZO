@@ -19,9 +19,8 @@ try {
   const profile = await (
     await page.request.get(origin + "/api/training/vla")
   ).json();
-  const research = (
-    await (await page.request.get(origin + "/api/research/config")).json()
-  ).revision;
+  const settings = await (await page.request.get(origin + "/api/research/config")).json();
+  const research = settings.revision;
   await checkFoundationTraining(browser, { origin, profile, research });
   const revision = "test-vla-revision";
   const parent = "vla-" + "a".repeat(32),
@@ -140,16 +139,20 @@ try {
     id: comparison,
     label: "OpenVLA comparison fixture",
     created_at: runs[parent].created_at - 60,
-    // Non-overlapping timestamps and an explicit missing value distinguish the
-    // two real axes from aligning records by array position or inserting zero.
-    history: [
-      { step: 1, elapsed_s: 0.3, train_loss: 7.5, token_accuracy: null },
-      { step: 4, elapsed_s: 1.8, train_loss: 5.5, token_accuracy: 0.5 },
-    ],
+    // Two isolated measurements on an independent time axis. The second
+    // recorded time also has an empty reading, which must not erase it.
+    history: Array.from({ length: 20 }, (_, i) => ({
+      step: i + 1,
+      elapsed_s: i === 4 ? 1.8 : 0.3 + i * 0.5,
+      train_loss: i === 0 ? 7.5 : i === 3 ? 5.5 : null,
+      token_accuracy: i === 3 ? 0.5 : null,
+    })),
   };
   runs[simulation].created_at = runs[parent].created_at + 2;
   runs[offline].created_at = runs[parent].created_at + 3;
-  let publishCheckpoint = false, failComparisonOnce = false;
+  let publishCheckpoint = false, failComparisonOnce = false, runtimeReady = false;
+  const missing = { ready: false, message: "OpenVLA base weight manifest missing." };
+  const missingLibero = { ready: false, message: missing.message + " Configured LIBERO demonstrations missing." };
   const requests = [];
   await page.route("**/api/training/vla**", async (route) => {
     const req = route.request(),
@@ -183,8 +186,9 @@ try {
             devices:[0,2].map(i => ({index:i,uuid:"GPU-fixture-"+i,name:"Fixture CUDA",ready:true,memory_mib:24576})) },
           // The disposable local node has no weights. This fixture supplies the
           // GPU trainer, so its recipe and its node must both report ready.
-          recipes: profile.recipes.map(recipe => recipe.id === train.id
-            ? {...recipe, readiness: {ready:true, message:"Fixture GPU ready"}} : recipe),
+          recipes: profile.recipes.map(recipe => !runtimeReady
+            ? {...recipe, readiness: recipe.id === train.id ? missingLibero : missing}
+            : recipe.id === train.id ? {...recipe, readiness: {ready:true, message:"Fixture GPU ready"}} : recipe),
           revision,
           operator: true,
           runs: ids.map((i) =>
@@ -192,7 +196,7 @@ try {
               ? { ...runs[i], state: "running", has_checkpoint: false }
               : runs[i],
           ),
-          readiness: { ready: true, message: "Ready" },
+          readiness: runtimeReady ? { ready: true, message: "Ready" } : missing,
         },
       });
     if (parts[5] === comparison && failComparisonOnce) {
@@ -201,6 +205,54 @@ try {
     }
     return route.fulfill({ json: runs[parts[5]] || {} });
   });
+  await page.goto(origin + "/workbench/?view=runs#training");
+  await page.getByRole("group", {name:"Compute status"}).getByText(/CUDA GPU available.*manifest missing/).waitFor();
+  await page.getByRole("button", {name:"Recipes", exact:true}).click();
+  const catalog = page.getByRole("dialog", {name:"Recipe catalog"});
+  await catalog.getByText(missingLibero.message, {exact:true}).waitFor();
+  await catalog.getByText(/research host administrator/).waitFor();
+  assert.match(await catalog.getByRole("link", {name:"Training setup guide"}).getAttribute("href"), /^\/docs\/en\/training\.html#/);
+  await page.goto(origin + "/workbench/?launch=scene#training");
+  const recipeCards = page.getByRole("radiogroup", {name:"Training recipe"});
+  await recipeCards.getByText(missingLibero.message, {exact:true}).waitFor();
+  assert.equal(await recipeCards.getByText(missing.message, {exact:true}).count(), 2);
+  assert.ok(await page.getByRole("button", {name:"Start fine-tuning"}).isDisabled());
+  runtimeReady = true;
+  // A ready GPU must not override the workspace's numerical recipe or supply a fallback.
+  const versionsUrl = origin + "/api/data/versions";
+  const defaultsUrl = origin + "/api/research/workspace-defaults";
+  const version = {name:"Joint recordings", version:1, id:"joint", channel:"robodojo-joint-control-v1", splits:{train:12, validation:4}};
+  const grasp = {...version, id:"grasp", name:"Grasp recordings", channel:"grasp-telemetry-v1"};
+  await page.route(versionsUrl, route => route.fulfill({json:{versions:[version, grasp]}}));
+  await page.route(defaultsUrl, route => route.fulfill({json:{
+    ...settings, training:{...settings.training, default_recipe:"joint-control-linear"},
+  }}));
+  await page.goto(origin + "/workbench/?view=runs&launch=new#training");
+  const selectedRecipe = recipeCards.getByRole("radio", {checked:true});
+  assert.equal(await selectedRecipe.inputValue(), "joint-control-linear");
+  const datasetPicker = page.getByRole("region", {name:"Dataset version"}).getByRole("combobox");
+  await choose(datasetPicker, grasp.id);
+  assert.equal(await selectedRecipe.count(), 0);
+  assert.ok(await page.getByRole("button", {name:"Start training", exact:true}).isDisabled());
+  await choose(datasetPicker, version.id);
+  assert.equal(await selectedRecipe.inputValue(), "joint-control-linear");
+  await page.goto(origin + "/workbench/?version=" + grasp.id + "#training");
+  await recipeCards.waitFor();
+  assert.equal(await selectedValue(datasetPicker), grasp.id);
+  assert.equal(await selectedRecipe.count(), 0);
+  assert.ok(await page.getByRole("button", {name:"Start training", exact:true}).isDisabled());
+  const jobsUrl = origin + "/api/training/jobs";
+  const jobs = await (await page.request.get(jobsUrl)).json();
+  await page.route(jobsUrl, route => route.fulfill({json:{
+    ...jobs, recipes:jobs.recipes.map(r => r.channel === version.channel ? {...r, available:false} : r),
+  }}));
+  await page.goto(origin + "/workbench/?view=runs&launch=new#training");
+  await recipeCards.waitFor();
+  assert.equal(await selectedRecipe.count(), 0);
+  assert.ok(await page.getByRole("button", {name:"Start training", exact:true}).isDisabled());
+  await page.unroute(jobsUrl);
+  await page.unroute(defaultsUrl);
+  await page.unroute(versionsUrl);
   await checkRolloutCamera(page, { origin, runs, simulation });
   await checkTrainingReader(page, { origin, parent, comparison, sim, held });
   assert.deepEqual(requests, []);
@@ -231,11 +283,13 @@ try {
   await page
     .getByRole("dialog", { name: "Training loss" })
     .getByRole("img")
+    .locator("svg")
     .waitFor();
   await page.keyboard.press("Escape");
   await metrics.getByRole("button", { name: "Time", exact: true }).click();
   await metrics
     .getByRole("img", { name: /Training loss.+elapsed time/ })
+    .locator("svg")
     .waitFor();
   await metrics
     .getByRole("button", { name: "Hide Training loss", exact: true })
@@ -318,23 +372,25 @@ try {
     .getByRole("article", { name: "VLA run details" })
     .getByText("Cancelled", { exact: true })
     .waitFor();
-  // Fine-tuning opens as a page inside Manage runs.
+  // A workspace without saved numerical data still supports an explicit GPU choice.
+  await page.route(versionsUrl, route => route.fulfill({json:{versions:[]}}));
+  await page.reload();
   await page
-    .getByRole("button", { name: "Fine-tune OpenVLA", exact: true })
+    .getByRole("button", { name: "New training job", exact: true })
     .click();
   await page.waitForURL(
     (url) => url.hash === "#training" && url.searchParams.get("launch") === "new",
   );
+  await recipeCards.waitFor();
+  assert.equal(await selectedRecipe.count(), 0);
+  assert.ok(await page.getByRole("button", {name:"Start training", exact:true}).isDisabled());
+  await page.getByRole("link", {name:"Create a dataset version"}).waitFor();
+  await recipeCards.getByText(train.id, {exact:true}).click();
   await page
     .getByRole("heading", { name: "Fine-tune OpenVLA", level: 1 })
     .waitFor();
-  assert.equal(
-    await page
-      .getByRole("radiogroup", { name: "Training recipe" })
-      .getByRole("radio", { checked: true })
-      .inputValue(),
-    train.id,
-  );
+  assert.equal(await selectedRecipe.inputValue(), train.id);
+  await page.unroute(versionsUrl);
   await choose(page.getByRole("combobox", {name:"GPU device"}), "2");
   await choose(page.getByRole("combobox", {name:"Execution mode"}), "ddp");
   await page.getByLabel("Wall time limit (seconds)").fill("480");
@@ -398,9 +454,12 @@ try {
   await failedLink.waitFor();
   assert.ok((await failedLink.getAttribute("href")).includes(failed));
   assert.equal(await page.getByText(/Not evaluated on this suite.*comparison fixture/).count(), 0);
-  const download = page.waitForEvent("download");
-  await page.getByRole("button",{name:"Export CSV"}).click();
-  const csv = await readFile(await (await download).path(),"utf8");
+  async function exportCsv() {
+    const download = page.waitForEvent("download");
+    await page.getByRole("button",{name:"Export CSV"}).click();
+    return readFile(await (await download).path(),"utf8");
+  }
+  const csv = await exportCsv();
   assert.ok(csv.includes("," + parent + "," + offline + ",completed,"));
   assert.ok(csv.includes("," + comparison + "," + failed + ",failed,"));
   failComparisonOnce = true;
@@ -460,6 +519,54 @@ try {
     const list = Array.from(document.querySelectorAll(".ev-replays video"));
     return list.length === 2 && list.every(v => !v.paused && v.videoWidth === 16);
   });
+  // Offline evaluators publish a header before any measurements. A new attempt
+  // must not inherit the preceding score, even on the same checkpoint and suite.
+  const pi = profile.suites.find(s => s.headline_metric === "translation_rmse");
+  const native = "vla-" + "4".repeat(32), previous = "vla-" + "5".repeat(32), active = "vla-" + "6".repeat(32);
+  runs[native] = {...runs[parent], id:native, kind:"foundation", label:"Native fixture", model_id:pi.foundation_model,
+    dataset_sha256:pi.eligible_training_dataset_sha256, stage:"finetune", report:null, history:[]};
+  const header = {suite:pi.id, label:pi.label, kind:"offline", headline_metric:pi.headline_metric, status:"running", tasks:[]};
+  const nativeTask = {id:"native", label:"Held-out frame", episodes:1, planned_episodes:1, samples:3,
+    errors:0, metrics:{translation_rmse:0, rotation_rmse:0.1, gripper_accuracy:0}};
+  runs[previous] = {...runs[offline], id:previous, parent_id:native, suite:pi.id, label:pi.label,
+    benchmark:{...header, status:"completed", metrics:{translation_rmse:0.75}}};
+  runs[active] = {...runs[previous], id:active, created_at:runs[previous].created_at + 1, state:"running", benchmark:header};
+  ids.push(native, previous, active);
+  await page.goto(origin + "/workbench/?job=" + active + "#training");
+  await resultsPanel.getByText("Benchmark running", {exact:true}).waitFor();
+  const nativeUrl = origin + "/workbench/?suite=" + pi.id + "#benchmarks";
+  await page.goto(nativeUrl);
+  await suiteSummary.getByText(/No episode counts yet.*evaluating now/).waitFor();
+  await page.getByRole("link", {name:"Benchmark · running"}).waitFor();
+  const pendingCsv = await exportCsv();
+  assert.ok(pendingCsv.startsWith("# " + pi.label + " · translation_rmse (native controller units)"));
+  assert.ok(pendingCsv.includes("," + native + "," + active + ",running,\n"));
+  assert.ok(!pendingCsv.includes(previous));
+  const nativeCompare = origin + "/workbench/?runs=" + native + "," + parent + "&suite=" + pi.id + "#compare";
+  const nativeSummary = page.getByRole("row").filter({has:page.getByRole("rowheader", {name:"Translation RMSE · " + pi.label})});
+  await page.goto(nativeCompare);
+  await nativeSummary.getByText("Running", {exact:true}).waitFor();
+  await nativeSummary.getByText("Not run", {exact:true}).waitFor();
+  const allUrl = origin + "/workbench/?suite=all#benchmarks";
+  await page.goto(allUrl);
+  await page.getByRole("button", {name:/Native fixture.+running, awaiting score/}).waitFor();
+  await page.getByRole("button", {name:/aaaaaa.+success 0\.0%/}).waitFor();
+  const mixed = await exportCsv();
+  assert.ok(mixed.includes(pi.label + " · translation_rmse (native controller units)"));
+  assert.ok(mixed.includes(held.label + " · token_accuracy (fraction)"));
+  assert.ok(mixed.includes(sim.label + " · success_rate (fraction)"));
+  assert.ok(mixed.includes(",," + active + ",running"));
+  Object.assign(runs[active], {state:"completed", updated_at:runs[active].updated_at + 1,
+    benchmark:{...header, ...nativeTask, status:"completed", tasks:[nativeTask]}});
+  await refreshReports();
+  await page.getByRole("button", {name:/Native fixture.+translation rmse 0\.000/}).waitFor();
+  const measured = await exportCsv();
+  assert.ok(measured.includes(",0," + active + ",completed"));
+  assert.ok(measured.includes(",0," + simulation + ",completed"));
+  assert.ok(measured.includes(",," + failed + ",failed"));
+  await page.goto(nativeCompare);
+  await nativeSummary.getByText("0.000", {exact:true}).waitFor();
+  assert.equal(await nativeSummary.locator(".delta, .best").count(), 0);
   assert.deepEqual(errors, []);
   console.log(
     "Passed training overview, metric comparison and permalinks, desktop/mobile navigation, live simulator camera, episode replay, benchmark suites, run submission and cancellation.",

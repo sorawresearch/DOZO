@@ -1,24 +1,51 @@
 import { submitRun } from "../runSubmission";
+import { navigateInApp } from "../appNavigation";
+import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
 import { useComputeAllocation } from "./ComputeAllocation";
 import { Select } from "../ui/Select";
 // Launch a training run as a page. Source: design/prototype/Launch.dc.html.
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Banner, Icon, PageHeader, useToast } from "../ui";
 import {
   channelName,
   displayMetric,
+  initialParam,
   jobsPath,
+  recordHref,
   submit,
   type Dataset,
   type Job,
   type Recipe,
 } from "./api";
+import { routeHref } from "../routes";
+import { site } from "../site";
+import { demonstrationHref, isTrainingRecording, type SceneRun } from "../studio/sceneApi";
 import { usePoll } from "../data";
-import { useResearchSettings } from "./ResearchSettings";
-import { numberLabel } from "./TrainingMetrics";
+import { useLoadedResearchSettings } from "./ResearchSettings";
+import { numberLabel } from "./format";
 import { utcLabel } from "./trainingMetricSeries";
 import { submitVlaRun } from "./VlaLaunch";
 import type { VlaIndex } from "./vlaApi";
+
+export function recipeBlocker(index: VlaIndex, recipe: VlaIndex["recipes"][number]) {
+  if (recipe.readiness?.ready === false) return recipe.readiness.message;
+  if (!index.readiness.ready) return index.readiness.message;
+}
+
+export function TrainingSetup({ index }: { index: VlaIndex }) {
+  const devices = index.execution?.devices;
+  const missingRuntime = index.recipes.some(r => r.readiness?.ready === false);
+  if (!devices || (index.readiness.ready && !missingRuntime)) return null;
+  const available = devices.some(d => d.ready);
+  return (
+    <p className="label">
+      {!devices.length ? "No CUDA GPU detected." : available ? "CUDA GPU available." : "All GPUs are busy or reserved. Wait for a free GPU."}
+      {(!devices.length || missingRuntime) && <> Ask the research host administrator to check the missing requirements.{" "}
+        <a href="/docs/en/training.html#select-training-hardware-and-a-time-limit" target="_blank" rel="noreferrer">Training setup guide</a>
+      </>}
+    </p>
+  );
+}
 
 type Choice = {
   id: string;
@@ -27,10 +54,12 @@ type Choice = {
   device: string;
   gpu: boolean;
   available: boolean;
+  /** Why the recipe cannot run now, shown on its card. */
+  reason?: string;
   channel: string | null;
 };
 
-function Section({
+export function Section({
   n,
   title,
   done,
@@ -76,6 +105,7 @@ export function TrainingForm({
   workers,
   parentJob,
   initialVersion,
+  fromScene,
   onClose,
   onSaved,
 }: {
@@ -89,10 +119,11 @@ export function TrainingForm({
   workers?: number;
   parentJob?: Job;
   initialVersion?: string;
+  fromScene: boolean;
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
-  const config = useResearchSettings();
+  const config = useLoadedResearchSettings();
   const numericalCompute = useComputeAllocation(index?.execution, false, false);
   const toast = useToast();
   // Freeze the GPU catalog revision while the form is open; the service rejects a stale one.
@@ -103,6 +134,7 @@ export function TrainingForm({
       device: "GPU",
       gpu: true,
       available: index!.operator && index!.readiness.ready && (r.readiness?.ready ?? true),
+      reason: recipeBlocker(index!, r) ?? (!index!.operator ? "Workspace editor access is required." : undefined),
       channel: null,
     })),
     ...recipes.map((r) => ({ ...r, gpu: false })),
@@ -110,32 +142,29 @@ export function TrainingForm({
   const [version, setVersion] = useState(
     () => parentJob?.version_id || initialVersion || versions[0]?.id || "",
   );
-  function cpuDefault(versionId: string) {
+  function configuredRecipe(versionId: string) {
     const channel = versions.find((v) => v.id === versionId)?.channel;
-    const compatible = recipes.filter((r) => r.available && r.channel === channel);
-    return (
-      compatible.find((r) => r.id === config.training.default_recipe)?.id ||
-      compatible[0]?.id ||
-      ""
-    );
+    if (!channel) return "";
+    return recipes.find(r => r.id === config.training.default_recipe && r.available && r.channel === channel)?.id ?? "";
   }
-  const [recipe, setRecipe] = useState(
-    () =>
-      parentJob?.recipe ||
-      (initialVersion ? cpuDefault(initialVersion) : "") ||
-      index?.recipes[0]?.id ||
-      cpuDefault(version),
-  );
+  const [recipe, setRecipe] = useState(() => {
+    if (parentJob) return parentJob.recipe;
+    if (fromScene) return index?.recipes.find(r => r.input === "scene_demonstrations")?.id ?? "";
+    return configuredRecipe(version);
+  });
   const chosen = choices.find((c) => c.id === recipe);
   const gpu = !!chosen?.gpu;
   const selectedRecipe = index?.recipes.find(r => r.id === recipe);
   const compute = useComputeAllocation(index?.execution, selectedRecipe?.multi_gpu ?? true);
   const sceneRecipe = selectedRecipe?.input === "scene_demonstrations";
-  const {data: sceneArchive, error: sceneError} = usePoll<{runs: {id:string; scene_id:string; state:string; mode:string; engine:string; demonstrations_sha256?:string}[]}>(
+  const {data: sceneArchive, error: sceneError} = usePoll<{runs: SceneRun[]}>(
     sceneRecipe ? "/api/scenes/runs" : null, config.ui.jobs_poll_ms);
-  const recordings = sceneArchive?.runs.filter(r => r.state === "completed" && r.mode === "demonstrate" && r.demonstrations_sha256) ?? [];
-  const [requestedRecording, setRecording] = useState("");
-  const recording = requestedRecording || recordings[0]?.id || "";
+  const recordings = sceneArchive?.runs.filter(isTrainingRecording) ?? [];
+  const [recording, setRecording] = useState("");
+  const firstRecording = recordings[0]?.id;
+  useEffect(() => {
+    if (firstRecording && !recording) setRecording(firstRecording);
+  }, [firstRecording, recording]);
   const dataset = versions.find((v) => v.id === version);
   const [mode, setMode] = useState(parentJob ? "fine-tune" : "train");
   const [parent, setParent] = useState(parentJob?.id || "");
@@ -143,9 +172,18 @@ export function TrainingForm({
   const [rate, setRate] = useState(
     String(parentJob ? config.training.finetune_learning_rate : config.training.default_learning_rate),
   );
-  const [touched, touch] = useState(false);
   const [busy, setBusy] = useState(false),
     [error, fail] = useState("");
+  const numericalFineTune = !!chosen && !gpu && mode === "fine-tune";
+  const [initial] = useState({ version, recipe, mode, parent, epochs, rate });
+  const dirty = version !== initial.version || (recipe !== initial.recipe && !!(gpu || dataset)) ||
+    mode !== initial.mode || parent !== initial.parent || epochs !== initial.epochs || rate !== initial.rate ||
+    (sceneRecipe && !!recording && recording !== firstRecording) || (gpu ? compute.edited : numericalFineTune && numericalCompute.edited);
+  useDraftNavigationGuard(dirty && !busy, "Discard unsaved training changes?");
+  const datasetTab = initialParam("datasetTab");
+  const returnToDataset = initialVersion && datasetTab && !parentJob && !fromScene
+    ? () => navigateInApp(recordHref("data", { version: initialVersion, tab: datasetTab }))
+    : null;
   const candidates =
     parentJob && !jobs.some((j) => j.id === parentJob.id) ? [parentJob, ...jobs] : jobs;
   const eligible = candidates.filter(
@@ -158,8 +196,10 @@ export function TrainingForm({
   const epochValue = Number(epochs),
     rateValue = Number(rate);
   const errors: Record<string, string> = {};
-  if (!chosen) errors.recipe = "Choose a recipe.";
-  else if (!gpu) {
+  if (!chosen) {
+    if (recipe) errors.recipe = "The selected recipe is no longer registered. Choose another recipe.";
+    else if (fromScene) errors.recipe = "This catalog has no Scene Studio recipe. Choose another recipe.";
+  } else if (!gpu) {
     if (!dataset) errors.dataset = "Choose a saved dataset version.";
     else if (!compatible)
       errors.dataset = `This recipe requires the ${channelName(chosen.channel || "matching")} channel.`;
@@ -174,15 +214,16 @@ export function TrainingForm({
   if (sceneRecipe && !recordings.some(r => r.id === recording))
     errors.dataset = sceneError || "Choose a completed demonstration from Scene Studio.";
   const problems = Object.values(errors);
-  const numericalFineTune = !gpu && mode === "fine-tune";
   const supportsCuda = !!recipes.find(r => r.id === recipe)?.finetune_device;
-  const allowed = gpu ? !!chosen?.available && compute.valid : canRun && (!numericalFineTune || (supportsCuda && !!numericalGpu?.ready && numericalCompute.valid));
+  const allowed = !!chosen?.available && (gpu
+    ? compute.valid
+    : canRun && (!numericalFineTune || (supportsCuda && !!numericalGpu?.ready && numericalCompute.valid)));
   const activeGpu = index?.runs.find((r) => r.state === "running" || r.state === "starting");
 
   async function start(event: FormEvent) {
     event.preventDefault();
-    touch(true);
     if (busy || problems.length || !allowed || !chosen) return;
+    const form = event.currentTarget;
     setBusy(true);
     fail("");
     try {
@@ -205,10 +246,12 @@ export function TrainingForm({
             await submitRun("training", config.revision, numericalBody, key =>
               submit<Job>(jobsPath, "train", {...numericalBody, request_id: key}, config.revision))
           ).id;
+      if (!form.isConnected) return;
       toast({
-        tone: "accent",
+        // A submitted run is a finished action; its progress lives on the run, not in a spinning notice.
+        tone: "success",
         title: "Run submitted",
-        body: `${chosen.label} · ${id.slice(-6)} is ${gpu ? "starting on the GPU runner" : numericalFineTune ? "queued for a CUDA GPU" : "queued for a CPU worker"}.`,
+        body: `${chosen.label} · ${id.slice(-6)} · ${gpu ? "GPU runner" : numericalFineTune ? "CUDA GPU" : "CPU worker"}`,
       });
       onSaved(id);
     } catch (e) {
@@ -217,11 +260,23 @@ export function TrainingForm({
       setBusy(false);
     }
   }
-  const show = (key: string) => (touched || key === "dataset" ? errors[key] : "");
 
-  const summary: [string, string, boolean?][] = gpu
+  const [showOther, setShowOther] = useState(false);
+  const offered = choices.filter(c => c.id === recipe ||
+    (c.available && (c.gpu || !dataset || c.channel === dataset.channel)));
+  const canCollapse = !!dataset && !gpu && (!chosen || chosen.available) && offered.length > 0 && offered.length < choices.length;
+  const recipeHint = !choices.length
+    ? "No training recipes are registered. Ask the research host administrator to check the catalog."
+    : !dataset && !offered.some(c => c.gpu)
+      ? "Save a dataset version to train a numerical model."
+      : !offered.length
+        ? "No available recipe matches this dataset. Choose another version or check the requirements below."
+        : "Choose a recipe to review its training data and parameters.";
+  const summary: [string, string, boolean?][] = !chosen
+    ? [["Recipe", "None selected"], ["Settings revision", config.revision.slice(0, 8)]]
+    : gpu
     ? [
-        ["Recipe", chosen?.id ?? "—"],
+        ["Recipe", chosen.id],
         ["Training data", sceneRecipe ? recording || "Choose a scene recording" : "Registered with the recipe"],
         ["Initialization", "Published base weights"],
         ["Parameters", "Set by the recipe"],
@@ -231,7 +286,7 @@ export function TrainingForm({
       ]
     : [
         ["Dataset", dataset ? dataset.name + " · v" + dataset.version : "—", !!errors.dataset],
-        ["Recipe", chosen?.id ?? "—", !!errors.recipe],
+        ["Recipe", chosen.id, !!errors.recipe],
         [
           "Parent",
           mode === "fine-tune" ? (selectedParent ? selectedParent.id.slice(-6) + " · epoch " + selectedParent.epoch : "—") : "From scratch",
@@ -239,7 +294,7 @@ export function TrainingForm({
         ],
         ["Epochs", epochs || "—", !!errors.epochs],
         ["Learning rate", rate || "—", !!errors.rate],
-        ["Device", numericalFineTune ? numericalCompute.label : chosen ? chosen.device + " worker" : "—"],
+        ["Device", numericalFineTune ? numericalCompute.label : chosen.device + " worker"],
         ["Settings revision", config.revision.slice(0, 8)],
       ];
 
@@ -248,16 +303,16 @@ export function TrainingForm({
       <PageHeader
         eyebrow="Training · Manage runs"
         title={gpu ? "Fine-tune OpenVLA" : numericalFineTune ? "Fine-tune numerical model" : "New training job"}
-        back={{ onClick: onClose, label: "Back to Manage runs" }}
+        back={{ onClick: returnToDataset ?? onClose, label: returnToDataset ? "Back to dataset version" : "Back to Manage runs" }}
       >
-        {index &&
-          (index.readiness.ready ? (
+        {gpu && index &&
+          (chosen?.available ? (
             <span className="tl-ready t-success">
-              <Icon name="ok" size={14} /> GPU runner ready
+              <Icon name="ok" size={14} /> Recipe ready
             </span>
           ) : (
-            <span className="tl-ready t-warn" title={index.readiness.message}>
-              <Icon name="warn" size={14} stroke={2} /> GPU runner unavailable
+            <span className="tl-ready t-warn" title={chosen?.reason}>
+              <Icon name="warn" size={14} stroke={2} /> Recipe unavailable
             </span>
           ))}
       </PageHeader>
@@ -267,11 +322,13 @@ export function TrainingForm({
             {sceneRecipe ? (
               <label className="field">
                 <span>Scene recording</span>
-                <Select className="input" value={recording} onValueChange={value => setRecording(value)}>
+                <Select className="input" disabled={!recordings.length} value={recording} onValueChange={value => setRecording(value)}>
                   {!recordings.length && <option value="">No completed demonstrations</option>}
                   {recordings.map(r => <option key={r.id} value={r.id}>{r.engine} · {r.scene_id.slice(0,14)} · {r.id.slice(-8)}</option>)}
                 </Select>
                 {errors.dataset && <span className="label">{errors.dataset}</span>}
+                {!recordings.length && site.research_components?.studio !== false &&
+                  <a href={demonstrationHref()}>Record a demonstration in Scene Studio</a>}
               </label>
             ) : gpu ? (
               <div className="field">
@@ -288,12 +345,13 @@ export function TrainingForm({
                 <Select
                   className="input"
                   value={version}
-                  aria-invalid={!!show("dataset")}
+                  disabled={!versions.length}
+                  aria-invalid={!!errors.dataset}
                   onValueChange={(next) => {
                     setVersion(next);
                     const channel = versions.find((v) => v.id === next)?.channel;
                     if (!recipes.some((r) => r.id === recipe && r.available && r.channel === channel)) {
-                      setRecipe(cpuDefault(next) || recipe);
+                      setRecipe(configuredRecipe(next));
                       setParent("");
                     }
                   }}
@@ -307,6 +365,7 @@ export function TrainingForm({
                     </option>
                   ))}
                 </Select>
+                {!versions.length && <a href={routeHref("data")}>Create a dataset version</a>}
                 {dataset && (
                   <span className="label">
                     {channelName(dataset.channel)} · {numberLabel(dataset.splits.train)} training ·{" "}
@@ -314,7 +373,7 @@ export function TrainingForm({
                     {dataset.run_count != null && ` · ${dataset.run_count} source runs`}
                   </span>
                 )}
-                {show("dataset") && (
+                {errors.dataset && (
                   <span className="field-error">
                     <Icon name="warn" size={12} stroke={2} /> {errors.dataset}
                   </span>
@@ -323,9 +382,11 @@ export function TrainingForm({
             )}
           </Section>
 
-          <Section n={2} title="Recipe" done={!!chosen && !errors.recipe}>
+          <Section n={2} title="Recipe" done={!!chosen?.available && !errors.recipe} current={!chosen}>
+            {!chosen && !errors.recipe && <p className="label">{recipeHint}</p>}
+            {index && (!canCollapse || showOther) && <TrainingSetup index={index} />}
             <div className="tl-recipes" role="radiogroup" aria-label="Training recipe">
-              {choices.map((c) => {
+              {(canCollapse && !showOther ? offered : choices).map((c) => {
                 const mismatch = !c.gpu && !!dataset && c.channel !== dataset.channel;
                 const off = !c.available || mismatch;
                 return (
@@ -350,14 +411,20 @@ export function TrainingForm({
                         ? `Requires the ${channelName(c.channel || "matching")} channel.`
                         : c.description}
                     </span>
+                    {!c.available && <span className="label t-warn">{c.reason || "No CPU worker offers this recipe now."}</span>}
                   </label>
                 );
               })}
             </div>
-            {show("recipe") && <span className="field-error">{errors.recipe}</span>}
+            {canCollapse && <button type="button" className="text-btn" aria-expanded={showOther} onClick={() => setShowOther(!showOther)}>
+              {showOther ? "Hide other recipes" : "Show unavailable or incompatible recipes (" + (choices.length - offered.length) + ")"}
+            </button>}
+            {errors.recipe && <span className="field-error">{errors.recipe}</span>}
+            {chosen && !chosen.gpu && <p className="label">This recipe trains a state-dynamics model. Compare its runs in Training →
+              Metrics and test its predictions from Checkpoints. Benchmarks and Compare score fine-tuned policies.</p>}
           </Section>
 
-          <Section
+          {chosen && <Section
             n={3}
             title="Initialization"
             done={gpu || mode === "train" || !!selectedParent}
@@ -427,14 +494,14 @@ export function TrainingForm({
                     ) : (
                       <p className="label">No completed checkpoints for this recipe.</p>
                     )}
-                    {show("parent") && <span className="field-error">{errors.parent}</span>}
+                    {errors.parent && <span className="field-error">{errors.parent}</span>}
                   </fieldset>
                 )}
               </>
             )}
-          </Section>
+          </Section>}
 
-          <Section
+          {chosen && <Section
             n={4}
             title="Training parameters"
             done={gpu || (!errors.epochs && !errors.rate)}
@@ -459,11 +526,13 @@ export function TrainingForm({
                     max={config.training.max_epochs}
                     step="1"
                     value={epochs}
-                    aria-invalid={!!show("epochs")}
+                    aria-label="Epochs"
+                    aria-describedby={errors.epochs ? "epochs-error" : undefined}
+                    aria-invalid={!!errors.epochs}
                     onChange={(e) => setEpochs(e.target.value)}
                   />
-                  {show("epochs") && (
-                    <span className="field-error">
+                  {errors.epochs && (
+                    <span id="epochs-error" className="field-error">
                       <Icon name="warn" size={12} stroke={2} /> {errors.epochs}
                     </span>
                   )}
@@ -477,18 +546,20 @@ export function TrainingForm({
                     max={config.training.max_learning_rate}
                     step="any"
                     value={rate}
-                    aria-invalid={!!show("rate")}
+                    aria-label="Learning rate"
+                    aria-describedby={errors.rate ? "rate-error" : undefined}
+                    aria-invalid={!!errors.rate}
                     onChange={(e) => setRate(e.target.value)}
                   />
-                  {show("rate") && (
-                    <span className="field-error">
+                  {errors.rate && (
+                    <span id="rate-error" className="field-error">
                       <Icon name="warn" size={12} stroke={2} /> {errors.rate}
                     </span>
                   )}
                 </label>
               </div>
             )}
-          </Section>
+          </Section>}
 
           {gpu && index && (selectedRecipe?.policy_id ?? "openvla") === "openvla" && (
             <Section n={5} title="Benchmarks after training" done={false}>
@@ -519,11 +590,11 @@ export function TrainingForm({
             {summary.map(([k, v, bad]) => (
               <div key={k}>
                 <dt className="label">{k}</dt>
-                <dd className={"mono" + (bad && touched ? " t-danger" : "")}>{v}</dd>
+                <dd className={"mono" + (bad ? " t-danger" : "")}>{v}</dd>
               </div>
             ))}
           </dl>
-          {touched && problems.length > 0 && (
+          {problems.length > 0 && (
             <Banner tone="danger" icon="warn">
               <b>
                 {problems.length} {problems.length === 1 ? "field needs" : "fields need"} attention.
@@ -534,23 +605,18 @@ export function TrainingForm({
           {numericalFineTune && canRun && (!supportsCuda || !numericalGpu?.ready) && (
             <Banner tone="warn">{supportsCuda ? numericalGpu?.message || "Checking CUDA GPU availability." : "This recipe has no CUDA optimizer."}</Banner>
           )}
-          {!allowed && !(numericalFineTune && canRun) &&
-            (gpu && index?.operator && !index.readiness.ready ? (
-              <Banner tone="warn">{index.readiness.message}</Banner>
-            ) : (
-              <Banner tone="info" icon="lock">
-                Read-only access. A workspace editor can start training.
-              </Banner>
-            ))}
+          {(gpu ? !index?.operator : !canRun) ? (
+            <Banner tone="info" icon="lock">Read-only access. A workspace editor can start training.</Banner>
+          ) : gpu && chosen?.reason && <Banner tone="warn">{chosen.reason}</Banner>}
           {gpu && activeGpu && (
             <Banner tone="info">
               {activeGpu.label} · {activeGpu.id.slice(-6)} is using the GPU. The runner may decline
               this run until it finishes.
             </Banner>
           )}
-          {!gpu && !numericalFineTune && queued != null && (
+          {chosen && !gpu && !numericalFineTune && queued != null && (
             <Banner tone="info">
-              {queued} queued · {workers ?? "—"} CPU workers online. CPU jobs are processed in submission order.
+              {queued} queued · {workers ?? "—"} CPU {workers === 1 ? "worker" : "workers"} online. CPU jobs are processed in submission order.
             </Banner>
           )}
           {error && <Banner tone="danger">{error}</Banner>}
@@ -558,12 +624,12 @@ export function TrainingForm({
             type="submit"
             form="training-launch"
             className="btn primary lg"
-            disabled={busy || !allowed || (touched && problems.length > 0)}
+            disabled={busy || !allowed || problems.length > 0}
           >
             <Icon name={busy ? "running" : "play"} size={14} stroke={2} />
-            {busy ? "Submitting…" : gpu ? "Start fine-tuning" : "Queue job"}
+            {busy ? "Submitting…" : !chosen ? "Start training" : gpu ? "Start fine-tuning" : "Queue job"}
           </button>
-          <button type="button" className="btn lg" onClick={onClose}>
+          <button type="button" className="btn lg" onClick={returnToDataset ?? onClose}>
             Cancel
           </button>
         </aside>

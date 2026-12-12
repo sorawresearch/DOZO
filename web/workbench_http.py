@@ -1,6 +1,7 @@
 """Serve only the workbench build and named sensor files on the private lab network."""
 
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -11,7 +12,7 @@ import time
 from http.client import responses
 from http.server import ThreadingHTTPServer
 from ipaddress import IPv6Address
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Event, Lock, Thread
 
 from security_policy import read_policy
 
@@ -120,7 +121,7 @@ def send_http_error(handler, status, message=None, *, updating=False, response_h
         try:
             handler.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
-            pass
+            handler.response_outcome = "disconnected"
     return False
 
 
@@ -132,6 +133,9 @@ class WorkbenchHTTPServer(ThreadingHTTPServer):
         policy = read_policy()
         self.read_timeout = policy["http_read_timeout_s"]
         self.worker_slots = BoundedSemaphore(policy["http_max_connections"])
+        self._pollers = []
+        self._poll_lock = Lock()
+        self._closing = Event()
         self.research_tls_context = None
         host = server_address[0]
         self.dual_stack = host == "*" and socket.has_dualstack_ipv6()
@@ -141,6 +145,29 @@ class WorkbenchHTTPServer(ThreadingHTTPServer):
         if ":" in host:
             self.address_family = socket.AF_INET6
         super().__init__(server_address, RequestHandlerClass, bind_and_activate)
+
+    def start_poller(self, name, poll, interval):
+        """Keep polling across listener rebinds and stop on final server close."""
+        def loop():
+            while not self._closing.is_set():
+                poll()
+                if self._closing.wait(interval()):
+                    break
+
+        with self._poll_lock:
+            if self._closing.is_set():
+                return None
+            thread = Thread(target=loop, daemon=True, name=name)
+            thread.start()
+            self._pollers.append(thread)
+            return thread
+
+    def server_close(self):
+        with self._poll_lock:
+            self._closing.set()
+        super().server_close()
+        for thread in self._pollers:
+            thread.join()
 
     def server_bind(self):
         if self.address_family == socket.AF_INET6:
@@ -158,6 +185,7 @@ class WorkbenchHTTPServer(ThreadingHTTPServer):
 
     def process_request(self, request, client_address):
         if not self.worker_slots.acquire(blocking=False):
+            logging.getLogger("dozo.http").warning("Connection limit reached")
             try:
                 if self.research_tls_context is None and not isinstance(request, ssl.SSLSocket):
                     request.setblocking(False)
@@ -195,7 +223,8 @@ class WorkbenchHTTPServer(ThreadingHTTPServer):
                 if isinstance(request, ssl.SSLSocket):
                     request.do_handshake()
                     request.settimeout(self.read_timeout)
-            except OSError:
+            except OSError as exc:
+                logging.getLogger("dozo.http").warning("Connection setup failed (%s)", type(exc).__name__)
                 self.shutdown_request(request)
                 return
             super().process_request_thread(request, client_address)
@@ -266,12 +295,12 @@ def send_file(handler, path, mime=None, immutable=False, compressed=False, verif
                 else:
                     shutil.copyfileobj(stream, handler.wfile)
             except (BrokenPipeError, ConnectionResetError):
-                pass
+                handler.response_outcome = "disconnected"
 
 
 PUBLIC_GUIDE = re.compile(
     r"/docs/(?:index\.html|(?:en|zh-CN)/(?:[a-z][a-z0-9-]*\.html|search\.json)"
-    r"|assets/[A-Za-z0-9_.-]+\.(?:css|js|mjs)"
+    r"|assets/[A-Za-z0-9_.-]+\.(?:css|js|mjs)|assets/fonts/[a-z0-9-]+\.woff2"
     r"|examples/world-transfer/(?:(?:scene|capture|metadata|sliding-tracks|contact-tracks|pendulum-tracks|charuco-settings|charuco-demo-settings)\.json|(?:rgb|depth|charuco-board)\.png|(?:provenance|pendulum-license)\.txt|charuco-demo\.avi))\Z"
 )
 
@@ -316,6 +345,13 @@ def serve_build(handler, url, directory):
         if role == "research":
             from dozo.core.research_components import flags, installed
             profile["research_components"] = flags(installed(handler.server.launch_root))
+            from dozo.core.research_config import ConfigError, research_config
+            # The research pages poll at these cadences before the workspace defaults answer, so the
+            # first answer does not restart their reads. They are site settings; workspaces do not override them.
+            try:
+                profile["research_ui"] = research_config().public()["ui"]
+            except ConfigError:
+                pass
         profile["gateway"] = bool(getattr(handler.server, "gateway_role", None))
         body = ("window.dozoSite=" + json.dumps(profile, separators=(",", ":")) + ";").encode()
         handler.send_response(200)
@@ -337,7 +373,7 @@ def serve_build(handler, url, directory):
     elif re.fullmatch(r"/workbench/errors/\w+\.webp", url):
         # Error-page stills: shown before sign-in and when WebGL or motion is unavailable.
         serve_revalidated_file(handler, directory / url.removeprefix("/workbench/"), PRIVATE_REVALIDATE)
-    elif PUBLISHER_MARK.fullmatch(url) or re.fullmatch(r"/workbench/assets/[\w.-]+\.(?:js|css|woff2)", url):
+    elif PUBLISHER_MARK.fullmatch(url) or re.fullmatch(r"/workbench/assets/[\w.-]+\.(?:js|css|woff2|glb)", url):
         send_file(
             handler,
             directory / url[len("/workbench/") :],

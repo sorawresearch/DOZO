@@ -88,6 +88,36 @@ class ResearchMaintenanceTests(unittest.TestCase):
             self.assertGreater(report["files_and_directories"], 3)
             self.assertEqual((backup / "data/var/runs/var/robodojo/example/saved").read_bytes(), retained)
 
+    def test_linked_site_profiles_are_not_recoverable_backups(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "install"
+            for name in ("configs/robot_learning/rsi.local.json", "configs/assistant/plans.local.json",
+                         "configs/research/workbench.overrides.json"):
+                profile = root / name
+                profile.parent.mkdir(parents=True)
+                profile.symlink_to(root.parent / "external.json")
+                with self.assertRaisesRegex(ValueError, "regular private profile"):
+                    research_backup.inventory(root, [name])
+            log = root / "logs/old"
+            log.parent.mkdir()
+            log.symlink_to("historic")
+            self.assertEqual(research_backup.inventory(root, ["logs"])["logs/old"]["link"], "historic")
+
+    def test_studio_policy_in_receipt_allows_upgrade_without_accepting_a_legacy_runtime(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            receipt = root / "var/dozo/releases/simulation.json"
+            receipt.parent.mkdir(parents=True)
+            files = {"runtime/dozo/__init__.py": {}, "mujoco/dozo/core/node_policy.py": {}}
+            for module in ("node_policy", "records"):
+                files[f"mujoco/dozo/core/{module}.py"] = {}
+                receipt.write_text(json.dumps({"files": files}))
+                deploy_project.check_runtime_layout(root)
+            for extra in ("mujoco/dozo/__init__.py", "previous/dozo/core/records.py"):
+                receipt.write_text(json.dumps({"files": {**files, extra: {}}}))
+                with self.assertRaisesRegex(ValueError, "previous source"):
+                    deploy_project.check_runtime_layout(root)
+
     def test_continuity_rejects_password_role_or_file_change(self):
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp).resolve()
@@ -280,7 +310,7 @@ class ResearchMaintenanceTests(unittest.TestCase):
             release = lifecycle.deploy(str(root), stage)
             studio.assert_called_once_with(root)
             self.assertTrue(release["new_install"])
-            self.assertEqual(release["selected_components"], list(lifecycle.research_components.NAMES))
+            self.assertEqual(release["selected_components"], list(lifecycle.research_components.DEFAULT))
             self.assertEqual(set(states), set(lifecycle.UNITS))
             self.assertFalse((root / "var/dozo/releases/.https-acceptance").exists())
 
@@ -439,6 +469,62 @@ class ResearchMaintenanceTests(unittest.TestCase):
                 study.parent.mkdir(parents=True)
                 study.write_text('{"state":"queued"}')
                 self.assertCountEqual(lifecycle.pending(root), ["test", "vla-fixture", "study-run-" + "a" * 32])
+
+    def test_rsi_lines_that_can_still_admit_a_generation_ask_for_a_drain(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "host with spaces"
+            store = root / "var/dozo/rsi/lab"
+
+            def line(identity, state):
+                path = store / identity / "line.json"
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps({"id": identity, "state": state}))
+
+            def owned(identity, line_id, state):
+                path = root / "var/dozo/studies/runs" / identity / "job.json"
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps({"state": state, "owner": {"kind": "rsi", "line": line_id, "cap": 4}}))
+
+            running, waiting, paused = ("rsi-line-" + c * 32 for c in "abc")
+            line(running, "running")
+            line(waiting, "awaiting_approval")
+            line(paused, "paused")
+            line("rsi-line-" + "d" * 32, "completed")
+            line("rsi-line-" + "e" * 32, "failed")
+            unreadable = store / ("rsi-line-" + "9" * 32) / "line.json"  # may still admit: counted, never a crash
+            unreadable.parent.mkdir(parents=True)
+            unreadable.write_bytes(b"{")
+            queued = "study-run-" + "f" * 32
+            owned(queued, paused, "waiting")  # A paused line's generation that waits for room.
+            owned("study-run-" + "0" * 32, running, "running")
+            owned("study-run-" + "1" * 32, "rsi-line-" + "e" * 32, "failed")
+            receipt = root / "var/dozo/releases/research-components.json"
+            receipt.parent.mkdir(parents=True)
+            with patch.object(lifecycle.shutil, "which", return_value=None):
+                # A release without rsi reports only the live runs.
+                self.assertCountEqual(lifecycle.pending(root), [queued, "study-run-" + "0" * 32])
+                receipt.write_text(json.dumps({"schema_version": 1, "enabled": ["rsi"]}))
+                runtime = root / "runtime"
+                python = runtime / ".venv/bin/python"
+                python.parent.mkdir(parents=True)
+                python.symlink_to(sys.executable)
+                (runtime / "dozo").symlink_to(SCRIPTS.parent / "dozo", target_is_directory=True)
+                pending = lifecycle.pending(root)
+                drain, = [item for item in pending if item.startswith("rsi: 4 lines active; run ")]
+                self.assertCountEqual(pending, [queued, "study-run-" + "0" * 32, drain])
+                command = drain.split("; run ", 1)[1]
+                self.assertIn(shlex.quote(str(python)), command)
+                subprocess.run(["/bin/sh", "-c", command], cwd=temp, env={"PATH": "/usr/bin:/bin"},
+                               capture_output=True, check=True)
+                self.assertTrue((root / "var/dozo/rsi/drain.json").is_file())
+                self.assertTrue(lifecycle.rsi_drain(root, set(), drained_before_scan=None))
+                before = lifecycle._drain_marker(root)
+                marker = root / "var/dozo/rsi/drain.json"
+                replacement = marker.with_suffix(".new")
+                replacement.write_text("{}")
+                replacement.replace(marker)
+                self.assertTrue(lifecycle.rsi_drain(root, set(), drained_before_scan=before))
+                self.assertCountEqual(lifecycle.pending(root), [queued, "study-run-" + "0" * 32])
 
 
 class ExternalGPUAdmissionTests(unittest.TestCase):

@@ -46,7 +46,7 @@
 .tl-filters .input,
 .tl-select {
   height: var(--control-md);
-  border-radius: 10px;
+  border-radius: 8px;
   font-size: 13px;
   padding: 0 8px;
   background: var(--surface-raised);
@@ -170,9 +170,14 @@
 }
 .tl-facts {
   border-radius: var(--radius-element);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .tl-facts .stat-value {
   font-size: 20px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 719px) {
+  .tl-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .tl-fact-text {
   display: inline-flex;
@@ -393,7 +398,7 @@ input[type="radio"] {
 .tl-dim-bars i {
   display: block;
   height: 5px;
-  border-radius: 3px;
+  border-radius: 4px;
   min-width: 1px;
 }
 
@@ -412,7 +417,7 @@ input[type="radio"] {
 }
 .tl-bench-head h3 {
   margin: 2px 0 0;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
 }
 .tl-score {
@@ -901,7 +906,7 @@ input[type="radio"] {
     padding: 16px;
   }
   .tl-name > .mono {
-    font-size: 17px;
+    font-size: 16px;
   }
   .tl-head-row > .btn {
     flex: 1 1 0;
@@ -936,3 +941,30 @@ input[type="radio"] {
 .tl-task .data-table :is(td, th) {
   white-space: nowrap;
 }
+
+@media (max-width: 719px) {
+  .tl-panel .tl-baseline :is(th, td) {
+    padding: 8px 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .tl-log pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding: 12px 16px;
+  }
+  .tl-log pre > span {
+    display: block;
+  }
+  .tl-log pre > span + span {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--rule-soft);
+  }
+}
+
+/* GPU choice and wall time, grouped as one block with controls on the shared size scale. */
+.compute-allocation { margin: 0; padding: 12px 14px 14px; border: 1px solid var(--rule); border-radius: var(--radius-element); }
+.compute-allocation > legend { padding: 0 4px; }
+.compute-allocation .input { height: var(--control-md); font-size: var(--fs-13); }
+.compute-allocation > .dozo-select { width: 100%; }

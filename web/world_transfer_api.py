@@ -1,4 +1,5 @@
 """Workspace-owned world families, native evaluation evidence and supervised handovers."""
+from contextlib import ExitStack
 import hashlib
 from tempfile import TemporaryFile
 import json
@@ -10,16 +11,18 @@ from dozo.data.native import open_native
 from dozo.core.research_config import ConfigChanged
 from dozo.scenes import runtime, world_trials
 from dozo.scenes.library import FileConflict
+from dozo.scenes.method_target import METHODS
 from dozo.scenes.policy_registry import pin
+from dozo.scenes.sealed_evaluation import trial_receipt
 from dozo.scenes.tasks import GraspYellowCube
 from dozo.scenes.worlds import WorldStore, selected_scene
 from dozo.training import checkpoints, vla_runs
 from dozo.hardware.deployment.transfer import make_package, validate_trial
 from dozo.hardware.deployment.transfer_registry import calibration, hardware_pair
 from research_api import read_body
-from scene_api import public_scene
+from scene_api import public_scene, save_scene
 from workbench_http import send_file
-from workspace_scope import ScopeDenied, record_created
+from workspace_scope import ScopeDenied, native_publication, ownership_write
 
 BASE = "/api/scenes/worlds"
 
@@ -42,6 +45,10 @@ def require_inputs(scope, family):
                 scope.require("vla", cell["checkpoint_id"])
         for field, kind in (("scene_id", "scene"), ("revised_scene_id", "scene"), ("run_id", "scene-run"), ("checkpoint_id", "vla")):
             value = event["receipt"].get(field)
+            if (kind == "vla" and event["event"] in ("development_started", "evaluation_reserved", "evaluation")
+                    and value in {"method:" + name for name in METHODS}):
+                # Built-in selectors have no VLA artifact. Their scene and run still require access.
+                continue
             if value is not None:
                 scope.require(kind, value)
 
@@ -55,25 +62,44 @@ def _native_evaluation(root, scope, family, world, run_id):
     scope.require("scene-run", run_id)
     folder = runtime.run_folder(root, run_id)
     job = runtime.status(folder)
-    if job["id"] != run_id or job["state"] != "completed" or job["mode"] != "policy":
-        raise ValueError("Choose a completed native checkpoint evaluation.")
-    scope.require("vla", job["checkpoint_id"])
+    if job["id"] != run_id or job["state"] != "completed" or job["mode"] not in ("policy", "method"):
+        raise ValueError("Choose a completed native policy or method evaluation.")
+    method = job["mode"] == "method"
+    if not method:
+        scope.require("vla", job["checkpoint_id"])
     with open_native(folder / "plan.json") as f:
         plan = json.load(f)
     with open_native(folder / "report.json") as f:
         raw = f.read()
     report = json.loads(raw)
-    model = plan["checkpoint"]
     expected = selected_scene(family, world)
     expected_target = family["target_id"] if family["task_id"] == GraspYellowCube.id else None
     if (digest_json(plan) != job["plan_digest"] or hashlib.sha256(raw).hexdigest() != job["report_sha256"]
             or plan.get("world_binding") != {"family_id": family["id"], "world_id": world}
             or job["scene_id"] != expected or plan["scene"]["id"] != expected or report["scene_id"] != expected
-            or model["id"] != job["checkpoint_id"] or model["digest"] != job["checkpoint_digest"]
-            or plan["settings"]["task_id"] != family["task_id"] or model["task_id"] != family["task_id"]
+            or plan["settings"]["task_id"] != family["task_id"]
             or plan["robot_id"] != family["robot_id"] or plan.get("target_id") != expected_target
-            or report.get("checkpoint") != model or report["metrics"] != job["metrics"]):
-        raise IntegrityError("The native result does not match this world, task or frozen checkpoint.")
+            or report["metrics"] != job["metrics"]):
+        raise IntegrityError("The native result does not match this world or task.")
+    if method:
+        model = plan["method"]
+        if (plan.get("mode") != "method" or report.get("mode") != "method" or model["id"] not in METHODS
+                or family["task_id"] != GraspYellowCube.id or report.get("task_id") != family["task_id"]
+                or report.get("target_id") != expected_target or job["task_id"] != family["task_id"]
+                or plan["engine"] != job["engine"] or report.get("engine") != job["engine"]
+                or model["id"] != job["method_id"] or model["digest"] != job["method_digest"]
+                or report.get("method") != {key: model[key] for key in ("id", "digest")}):
+            raise IntegrityError("The native result does not match the frozen method.")
+        trial = trial_receipt(plan, job)
+        event = "evaluation_reserved" if plan.get("sealed_evaluation") else "development_started"
+        if not any(e["event"] == event and trial.items() <= e["receipt"].items() for e in family["events"]):
+            raise IntegrityError("Missing prelaunch method trial record.")
+    else:
+        model = plan["checkpoint"]
+        if (model["id"] != job["checkpoint_id"] or model["digest"] != job["checkpoint_digest"]
+                or model["task_id"] != family["task_id"] or report.get("checkpoint") != model):
+            raise IntegrityError("The native result does not match the frozen checkpoint.")
+        trial = trial_receipt(plan, {**job, "task_id": family["task_id"]})
     protocol = "development"
     if plan.get("sealed_evaluation"):
         matched = any(e["event"] == "evaluation_reserved" and e["receipt"]["run_id"] == run_id
@@ -83,10 +109,7 @@ def _native_evaluation(root, scope, family, world, run_id):
             raise IntegrityError("Missing prelaunch evaluation reservation.")
         protocol = plan["sealed_evaluation"].get("protocol", "prospective-world-v1")
     initial = report.get("object_state_initial", {}).get("joints_rad", {}).get(plan["robot_id"])
-    return {"world_id": world, "scene_id": expected, "run_id": run_id, "engine": job["engine"],
-            "evaluation_protocol": protocol,
-            "plan_digest": job["plan_digest"], "report_sha256": job["report_sha256"],
-            "checkpoint_id": model["id"], "checkpoint_digest": model["digest"], "task_id": family["task_id"],
+    return {**trial, "evaluation_protocol": protocol, "report_sha256": job["report_sha256"],
             "task_success": report["metrics"]["task_success"], "metrics": report["metrics"]}, plan, initial
 
 
@@ -123,16 +146,20 @@ def serve_worlds(handler, path, scenes, writing):
         if parts[:1] == ["studies"] and writing:
             from world_study_api import serve_studies
             return serve_studies(handler, path, scope, body)
-        if parts == ["pendulum-fit"] and writing:
-            from dozo.scenes.pendulum_calibration import fit_pendulum
-            return handler.json_reply(200, store.save_fit(body, fit_pendulum(body, store.profile["pendulum_fit"])))
+        if writing and parts in (["pendulum-fit"], ["physics-fit"]):
+            if parts == ["pendulum-fit"]:
+                from dozo.scenes.pendulum_calibration import fit_pendulum
+                fit = fit_pendulum(body, store.profile["pendulum_fit"])
+            else:
+                from dozo.scenes.physics_calibration import fit_contact
+                fit = fit_contact(body, store.profile, root)
+            with ownership_write(handler):
+                saved = store.save_fit(body, fit)
+            return handler.json_reply(200, saved)
         if parts == ["physics-fits"] and not writing:
             return handler.json_reply(200, {"calibrations": store.list_fits()})
         if len(parts) == 2 and parts[0] == "physics-fits" and not writing:
             return handler.json_reply(200, store.get_fit(parts[1]))
-        if parts == ["physics-fit"] and writing:
-            from dozo.scenes.physics_calibration import fit_contact
-            return handler.json_reply(200, store.save_fit(body, fit_contact(body, store.profile, root)))
         if parts == ["development-episodes"] and not writing:
             rows = []
             for family_id in world_trials.development_catalog(store):
@@ -220,9 +247,16 @@ def serve_worlds(handler, path, scenes, writing):
             accepted = calibration(root, capture["calibration_id"], arm, capture)
             if camera["model_id"] != "realsense-d455" or accepted["camera_serial"] != site()["camera"]["serial"]:
                 raise ValueError("The accepted calibration differs from the registered workcell camera.")
-            child, scene = measured_reference(store, family, body["annotation"], body["expected_revision"], accepted,
-                on_create=lambda identity: record_created(handler, "scene", identity),
-                authorize_scene=lambda identity: scope.require("scene", identity))
+            with ExitStack() as publication:
+                reserve = publication.enter_context(native_publication(handler, "scene"))
+
+                def authorize_scene(identity):
+                    # The scene is durable here. Check access before the dependent family is saved.
+                    publication.close()
+                    scope.require("scene", identity)
+
+                child, scene = measured_reference(store, family, body["annotation"], body["expected_revision"], accepted,
+                    on_create=reserve, authorize_scene=authorize_scene)
             return handler.json_reply(200, {"ok": True, "family": child, "scene": public_scene(scene, scenes.limits)})
         elif action == "materialize":
             fields(body, {"world_id","revision"})
@@ -235,33 +269,37 @@ def serve_worlds(handler, path, scenes, writing):
             else:
                 content = store.candidate_scene(key, variant)
                 content["copy_from"] = content.pop("base_scene")
-                scene, _ = scenes.library.save(content, workspace=None if scope.legacy else scope.workspace,
-                                               on_create=lambda identity: record_created(handler, "scene", identity))
-                scope.require("scene", scene["id"])
+                scene, _ = save_scene(handler, scenes, content)
                 store.bind(key, "materialized", {"world_id": variant, "scene_id": scene["id"]}, body.get("revision"))
             return handler.json_reply(200, public_scene(scene, scenes.limits))
         elif action == "matrix":
             from dozo.scenes.evaluation_matrix import commit, reject_archived_attempts
+            from dozo.scenes.sealed_evaluation import validate
             fields(body, {"revision", "worlds", "checkpoints", "engines", "reset_seeds", "station_budget"}, {"required_success_fraction"})
             matrix = commit(family, body["worlds"], body["checkpoints"], body["engines"], body["reset_seeds"], body["station_budget"],
                             body.get("required_success_fraction", 1.0))
+            identities = sorted({m["checkpoint_id"] for m in body["checkpoints"]})
+            for identity in identities:
+                scope.require("vla", identity)
             known = any(e["event"] == "matrix" and e["receipt"] == matrix for e in family["events"])
             if not known:
                 reject_archived_attempts(root, family, matrix)
-            for m in body["checkpoints"]:
-                scope.require("vla", m["checkpoint_id"])
-                with checkpoints.vla_guard(vla_runs.run_path(root, m["checkpoint_id"])):
+            with ExitStack() as guards:
+                # Acquire each checkpoint once in a stable order through the world event commit.
+                for identity in identities:
+                    guards.enter_context(checkpoints.vla_guard(vla_runs.run_path(root, identity)))
+                for m in body["checkpoints"]:
                     model = pin(root, m["checkpoint_id"], m["checkpoint_digest"])
-                if model["task_id"] != family["task_id"]:
-                    raise ValueError("Checkpoint and matrix task differ.")
-                from dozo.scenes.sealed_evaluation import validate
-                for world in body["worlds"]:
-                    draft = {"mode":"policy","world_binding":{"family_id":key,"world_id":world},"checkpoint":model,
-                             "scene":scenes.get(selected_scene(family,world))}
-                    # A retry of the identical frozen plan is resolved by the store.
-                    if not known:
+                    if model["task_id"] != family["task_id"]:
+                        raise ValueError("Checkpoint and matrix task differ.")
+                    if known:
+                        continue  # An identical frozen plan is resolved by the store.
+                    for world in body["worlds"]:
+                        draft = {"mode":"policy","world_binding":{"family_id":key,"world_id":world},"checkpoint":model,
+                                 "scene":scenes.get(selected_scene(family,world))}
                         validate(root, family, draft)
-            return handler.json_reply(200, store.bind(key, "matrix", matrix, body["revision"]))
+                saved = store.bind(key, "matrix", matrix, body["revision"])
+            return handler.json_reply(200, saved)
         elif action == "station-protocol":
             workcell_rights(scope)
             fields(body, {"revision", "protocol"})
@@ -290,6 +328,8 @@ def serve_worlds(handler, path, scenes, writing):
             fields(body, required, {"calibration_id"} if action == "handover" else ())
             receipt, plan, initial = _native_evaluation(root, scope, family, body["world_id"], body["run_id"])
             if action == "handover":
+                if plan.get("mode") == "method":
+                    raise ValueError("A visual target method is simulation-only. Select a checkpoint for handover.")
                 if not any(e["event"] == "evaluation" and e["receipt"] == receipt for e in family["events"]):
                     raise ValueError("Record this checkpoint evaluation first.")
                 arm, camera = hardware_pair(handler.server.accounts, body["device_id"], family["capture"]["device_id"])

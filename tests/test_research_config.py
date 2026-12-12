@@ -71,16 +71,91 @@ class ResearchSettingsTests(unittest.TestCase):
         self.assertEqual(archived_config(self.root, cfg.revision)["training"]["default_epochs"], 2)
         self.assertEqual(fresh.enqueue(version["id"])["epochs"], 1)
 
-    def test_missing_revision_blocks_reads_claims_and_resubmission(self):
+    def test_missing_revision_blocks_direct_reads_claims_and_resubmission(self):
         store, queue = DatasetStore(self.root), TrainingQueue(self.root)
         version = store.create("Source", [self.source(1)])
         job = queue.enqueue(version["id"])
         self.assertEqual(job["config_revision"], version["config_revision"])
         (self.root / "var/dozo/config/research" / (job["config_revision"] + ".json")).unlink()
         for read in (lambda: store.get(version["id"]), store.list, lambda: queue.get(job["id"]),
-                     queue.jobs, lambda: queue.claim("worker"), lambda: queue.enqueue(version["id"])):
+                     lambda: queue.claim("worker"), lambda: queue.enqueue(version["id"]), lambda: queue.retry(job["id"])):
             with self.assertRaises(ArchivedConfigError):
                 read()
+        self.assertEqual(TrainingQueue(self.root).health()["counts"], {"failed": 1})
+
+    def test_bad_archive_isolated_across_claim_training_and_retry(self):
+        from dozo.training import worker
+        from dozo.core.node_policy import read_policy, save_policy
+        version = DatasetStore(self.root).create("Old", [self.source(1)])
+        original = TrainingQueue(self.root).enqueue(version["id"])
+        self.doc["training"]["default_epochs"] = 1
+        self.write()
+        queue = TrainingQueue(self.root)
+        old_data = queue.enqueue(version["id"])
+        fresh = DatasetStore(self.root).create("Fresh", [self.source(2)])
+        healthy = queue.enqueue(fresh["id"])
+        archive = self.root / "var/dozo/config/research" / (original["config_revision"] + ".json")
+        saved = archive.rename(self.root / "original.json")
+        save_policy(self.root, read_policy(self.root)["revision"], {"cpu_keep_warm_s": 0, "studio_idle_s": 2})
+        with patch.object(worker, "shutdown_requested", return_value=lambda: False):
+            worker.consume(self.root, queue.config.revision, "worker")
+        reopened = TrainingQueue(self.root)
+        self.assertEqual(reopened.health()["counts"], {"failed": 2, "completed": 1})
+        ended = reopened.terminal_events(0)
+        self.assertEqual([(event["id"], event["state"]) for event in ended],
+                         [(original["id"], "failed"), (old_data["id"], "failed"), (healthy["id"], "completed")])
+        self.assertEqual(reopened.terminal_events(ended[-1]["at"]), ended[-1:])
+        for rows in (reopened.jobs(), reopened.overview()["jobs"], reopened.compute_jobs(0)):
+            by_id = {job["id"]: job for job in rows}
+            for job in (original, old_data):
+                failed = by_id[job["id"]]
+                self.assertEqual((failed["state"], failed["attempts"], failed["worker_id"]), ("failed", 1, None))
+                self.assertIn("recorded research settings", failed["error"])
+            self.assertIn("missing", by_id[original["id"]]["archive_error"])
+            self.assertEqual(by_id[healthy["id"]], reopened.get(healthy["id"]))
+        self.assertEqual(reopened.overview((True, [healthy["id"]]))["jobs"], [reopened.get(healthy["id"])])
+        with self.assertRaises(ArchivedConfigError):
+            reopened.detail(original["id"])
+        saved.rename(archive)
+        for job in (original, old_data):
+            reopened.retry(job["id"])
+            self.assertTrue(run_once(reopened, "replacement"))
+            detail = reopened.detail(job["id"])
+            self.assertEqual([event["event"] for event in detail["events"]],
+                             ["submitted", "claimed", "failed", "retried", "claimed", "completed"])
+            self.assertEqual(detail["events"][2]["worker"], "worker")
+            self.assertEqual(detail["config_revision"], job["config_revision"])
+            self.assertIsNone(detail["error"])
+        events = reopened.terminal_events(0)
+        self.assertEqual(events[:3], ended)
+        self.assertEqual([event["attempt"] for event in events[3:]], [2, 2])
+
+    @gpu_double()
+    def test_archive_lost_after_cuda_claim_fails_only_the_current_owner(self):
+        from dozo.training import worker
+        queue = TrainingQueue(self.root)
+        version = DatasetStore(self.root).create("Source", [self.source(1)])
+        parent = queue.enqueue(version["id"])
+        self.assertTrue(run_once(queue, "cpu"))
+        child = queue.enqueue(version["id"], parent_job_id=parent["id"])
+        queue.claim("gpu", device="CUDA", identity=child["id"])
+        archive = self.root / "var/dozo/config/research" / (child["config_revision"] + ".json")
+        archive.unlink()
+        for owner, expected in (("stale", "running"), ("gpu", "failed")):
+            args = ["worker", "--root", str(self.root), "--cuda-job", child["id"], "--owner", owner]
+            with patch.object(worker.sys, "argv", args):
+                worker.main()
+            self.assertEqual(queue.health()["counts"], {"completed": 1, expected: 1})
+
+    def test_unavailable_current_config_cannot_fail_a_queued_job(self):
+        queue = TrainingQueue(self.root)
+        job = queue.enqueue(DatasetStore(self.root).create("Source", [self.source(1)])["id"])
+        before = queue.detail(job["id"])
+        self.path.unlink()
+        with self.assertRaises(ConfigError):
+            run_once(queue, "worker")
+        self.write()
+        self.assertEqual(queue.detail(job["id"]), before)
 
     def test_concurrent_manual_saves_and_overlay_survives_base_updates(self):
         original = research_config()

@@ -1,4 +1,4 @@
-"""Run the Studies page against a loopback gateway, a disposable root and the coin-flip fixture study."""
+"""Exercise a fresh Studies catalog, then add a fixture recipe and enable RSI in a disposable root."""
 import fcntl
 from functools import partial
 import json
@@ -14,6 +14,7 @@ from unittest.mock import patch
 PROJECT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(PROJECT / "web"), str(PROJECT / "tests"), str(PROJECT / "web/tests"), str(PROJECT)]
 import fixture_study_coin_flip as coin
+from dozo.core import research_components
 from dozo.robot_learning.evaluation import study_registry, study_runs
 from preview_server import Handler
 from study_api import start_dispatcher, stop_dispatcher
@@ -40,7 +41,13 @@ def main():
             raise RuntimeError("The fixture bundle changed during capture. Finish the build and retry.")
         (root / "logs").mkdir()
         registry = root / "studies.json"
-        registry.write_text(json.dumps(coin.registry()))
+        shutil.copyfile(study_registry.SOURCE, registry)
+        with_coin = root / "with-coin.json"
+        catalog = coin.registry()
+        catalog["studies"][:0] = json.loads(registry.read_bytes())["studies"]
+        with_coin.write_text(json.dumps(catalog))
+        receipt = root / research_components.RECEIPT
+        receipt.parent.mkdir(parents=True, exist_ok=True)
         # Recipes run in this interpreter and import the fixture module from tests/.
         environment = {study_runs.INTERPRETER_ENV: sys.executable,
                        "PYTHONPATH": os.pathsep.join(filter(None, (str(PROJECT / "tests"), os.environ.get("PYTHONPATH"))))}
@@ -56,7 +63,9 @@ def main():
         thread.start()
         try:
             with patch.object(study_registry, "SOURCE", registry), patch.dict(os.environ, environment):
-                fixture = {"origin": f"http://127.0.0.1:{server.server_port}"}
+                fixture = {"origin": f"http://127.0.0.1:{server.server_port}",
+                           "registry": str(registry), "withCoin": str(with_coin), "receipt": str(receipt),
+                           "components": [*research_components.DEFAULT, "rsi"]}
                 start_dispatcher(server)
                 try:
                     subprocess.run(["node", str(Path(__file__).with_name("studies.mjs")), json.dumps(fixture)], check=True)

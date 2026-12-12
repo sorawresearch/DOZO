@@ -21,8 +21,12 @@ For a scene demonstration, take the RGB observation before its control interval.
 
 Keep calibration, learned normalization and action conventions attached to the artifact that defines them. Use a held-out episode when measuring task quality. Compare native success separately from a training loss, inferred action or the existence of an MP4. Give a cancelled or budget-limited job its actual termination reason.
 
+## Keep study execution reproducible
+
+- Add runtime files to [staging](../scripts/stage_modules.py) and exercise the registered entry point from outside the checkout. See [studies](../docs/studies.en.md) for runtime prerequisites. Score held-out trajectories after the initialization prefix. Keep the later samples unavailable to the initializer.
+
 ## Preserve persistent state
 
-Use the existing store's transaction, immutable file publication, revision or lease mechanism. Capture a dependency before admitting work and verify the pinned artifact when consuming it. Account for an older record missing a field, a stale editor, a retry after partial work and a parent checkpoint referenced by a child when the operation touches these cases. Store tags, favorites, trash state and purge receipts through the [checkpoint API implementation](training/checkpoints.py).
+Use [core.records](core/records.py) for file digests and atomic JSON publication. Keep a reservation until its native record is durable, or record the failed publication for recovery. A log reader should preserve valid events around an incomplete line. Use the existing store's transaction, immutable file publication, revision or lease mechanism. Capture a dependency before admitting work and verify the pinned artifact when consuming it. Account for an older record missing a field, a stale editor, a retry after partial work and a parent checkpoint referenced by a child when the operation touches these cases. Store tags, favorites, trash state and purge receipts through the [checkpoint API implementation](training/checkpoints.py).
 
 From the repository root, `python3 -m unittest discover -s tests` runs the shared domain suite. For example, `python3 -m unittest discover -s tests -p 'test_scene_training.py'` exercises the scene-to-training handoff. For an externally visible contract change also exercise its HTTP handler and browser or CLI caller. Use the [research configuration reference](../docs/research-config.en.md) and [data manual](../docs/data-training.en.md) to update operator-facing contracts in both languages.

@@ -1,13 +1,12 @@
 // Hardware: the library of robots, sensors and computers, one model page, the lab's devices and linked sources.
 // Source: design/prototype/HWLibrary.dc.html, HWAsset, HWDevices and HWSources.
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { readJson } from "../access/api";
-import { Banner, EmptyState, Icon, StatusBadge } from "../ui";
-import { PageLoading } from "../ui/LoadingState";
+import { Banner, Dialog, PanelPending, EmptyState, Icon, StatusBadge } from "../ui";
 import { EntryDialog } from "./EntryDialog";
 import { HardwareDevices } from "./HardwareDevices";
 import { HardwareSources, type Imported } from "./HardwareSources";
-import { bytes, categoryIcon, hardwareHref, manifestPath, sourceName, sourceUrl, useLibrary, useLibraryStatus, availablePackage, type LibraryStatus, type Entry, type Library, type Manifest } from "./libraryApi";
+import { bytes, categoryIcon, fileUrl, hardwareHref, manifestPath, sourceName, sourceUrl, useLibrary, useLibraryPart, useLibraryStatus, type DevicesPart, type SourcesPart, availablePackage, type LibraryStatus, type Entry, type Library, type Manifest } from "./libraryApi";
 import "./library.css";
 
 const ModelViewer = lazy(() => import("./ModelViewer").then(m => ({ default: m.ModelViewer })));
@@ -24,50 +23,64 @@ export default function HardwarePage() {
   const params = new URLSearchParams(location.search);
   const view = VIEWS.includes(params.get("view") as View) ? params.get("view") as View : "library";
   const model = params.get("model");
-  const library = useLibrary();
+  const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<{ entry: Entry | null; imported?: Imported } | null>(null);
+  // The My devices and Sources tabs read only their own part. The library, a model and the entry form read it all.
+  const part = !model && (view === "devices" || view === "sources") ? view : null;
+  const [libraryAttempt, retryLibrary] = useState(0);
+  const library = useLibrary(libraryAttempt, !part || !!editing);
+  const devices = useLibraryPart<DevicesPart>(part === "devices" ? part : null, attempt);
+  const sources = useLibraryPart<SourcesPart>(part === "sources" ? part : null, attempt);
   const { data } = library;
-  const live = useLibraryStatus(data?.devices ?? []);
+  const counts = (part === "devices" ? devices.data : part === "sources" ? sources.data : data)?.counts;
+  const live = useLibraryStatus((part === "devices" ? devices.data : data)?.devices ?? []);
 
-  if (!data) return library.error
-    ? <div className="page"><header className="page-header"><h1>Hardware</h1></header><Banner tone="danger">{library.error}</Banner></div>
-    : <PageLoading title="Hardware" />;
-  const entry = model ? data.entries.find(e => e.id === model) : undefined;
-  const attention = data.entries.filter(e => !e.package || e.package.missing || e.package.checks.fail > 0).length;
-  const liveCount = data.devices.filter(d => live(d).status === "online").length;
+  // Until its read answers, each panel keeps its frame and waits in its own body.
+  const failed = part === "devices" ? devices.error : part === "sources" ? sources.error : library.error;
+  const pending = (label: string) => <PanelPending label={label} error={failed} retry={() => (part ? setAttempt : retryLibrary)(n => n + 1)} />;
+  const entry = model ? data?.entries.find(e => e.id === model) : undefined;
+  const attention = data?.entries.filter(e => !e.package || e.package.missing || e.package.checks.fail > 0).length ?? 0;
+  const liveCount = data?.devices.filter(d => live(d).status === "online").length ?? 0;
 
   return (
     <div className="page hw-page">
       <header className="page-header">
-        {entry && <a className="icon-btn bordered btn" href={hardwareHref()} aria-label="Back to the library"><Icon name="left" /></a>}
+        {model && <a className="icon-btn bordered btn" href={hardwareHref()} aria-label="Back to the library"><Icon name="left" /></a>}
         <div className="page-title">
           <span className="label">Workcell</span>
           <h1>{entry ? entry.name : "Hardware"}</h1>
         </div>
         <span className="spacer" />
-        {data.can_edit && !entry && (
+        {(data ?? devices.data ?? sources.data)?.can_edit && !model && (
           <button type="button" className="btn primary" onClick={() => setEditing({ entry: null })}><Icon name="plus" size={16} />Add to library</button>
         )}
-        {data.can_edit && entry && (
+        {data?.can_edit && entry && (
           <button type="button" className="btn" onClick={() => setEditing({ entry })}><Icon name="edit" size={16} />Edit</button>
         )}
       </header>
-      {!entry && (
+      {!model && (
         <nav className="line-tabs" aria-label="Hardware">
           {VIEWS.map(v => (
             <a key={v} href={hardwareHref(v === "library" ? {} : { view: v })} aria-current={view === v ? "page" : undefined} role="tab" aria-selected={view === v}>
               {v === "library" ? "Library" : v === "devices" ? "My devices" : "Sources"}
-              <span className="mono label">{v === "library" ? data.entries.length : v === "devices" ? data.devices.length : data.sources.length}</span>
+              <span className="mono label">{!counts ? "—" : v === "library" ? counts.entries : v === "devices" ? counts.devices : counts.sources}</span>
             </a>
           ))}
         </nav>
       )}
-      {model && !entry && <Banner tone="warn">This model is no longer in the library. <a href={hardwareHref()}>Open the library</a></Banner>}
-      {entry ? <ModelPage key={entry.id} entry={entry} library={data} live={live} />
-        : view === "devices" ? <HardwareDevices library={data} live={live} />
-        : view === "sources" ? <HardwareSources library={data} onAdd={imported => setEditing({ entry: null, imported })} />
-        : <LibraryView library={data} attention={attention} liveCount={liveCount} live={live} onAdd={() => setEditing({ entry: null })} />}
-      {editing && (
+      {model && data && !entry && <Banner tone="warn">This model is no longer in the library. <a href={hardwareHref()}>Open the library</a></Banner>}
+      {model ? entry ? <ModelPage key={entry.id} entry={entry} library={data!} live={live} /> : !data && <ModelPending pending={pending("Reading the model…")} />
+        : view === "devices" ? <HardwareDevices library={devices.data} live={live} pending={pending("Reading registered devices…")} />
+        : view === "sources" ? <HardwareSources library={sources.data} onAdd={imported => setEditing({ entry: null, imported })} pending={pending("Reading linked sources…")} />
+        : <LibraryView library={data} attention={attention} liveCount={liveCount} live={live} onAdd={() => setEditing({ entry: null })} pending={pending("Reading the library…")} />}
+      {editing && !data?.can_edit && (
+        <Dialog open wide icon="arm" title={editing.entry ? "Edit " + editing.entry.name : "Add to the library"} onClose={() => setEditing(null)}>
+          {data ? <Banner tone="warn">You no longer have permission to edit this library.</Banner> :
+            <PanelPending label="Reading the library…" error={library.error || (library.delayed ? "The library is temporarily unavailable." : "")}
+              retry={() => retryLibrary(n => n + 1)} />}
+        </Dialog>
+      )}
+      {editing && data?.can_edit && (
         <EntryDialog library={data} entry={editing.entry} imported={editing.imported} onClose={() => setEditing(null)}
           onSaved={() => setEditing(null)} />
       )}
@@ -75,13 +88,27 @@ export default function HardwarePage() {
   );
 }
 
-function LibraryView({ library, attention, liveCount, live, onAdd }: { library: Library; live: LibraryStatus; attention: number; liveCount: number; onAdd: () => void }) {
+/** One model's page before the library answers: the same cards, each waiting in its own body. */
+function ModelPending({ pending }: { pending: ReactNode }) {
+  return (
+    <div className="hw-model">
+      <div className="hw-model-main"><section className="card card-pad hw-viewer-card">{pending}</section></div>
+      <aside className="hw-model-side">
+        {["Identity", "Files", "Devices of this model"].map(title =>
+          <section key={title} className="card card-pad"><h2 className="label">{title}</h2>{pending}</section>)}
+      </aside>
+    </div>
+  );
+}
+
+function LibraryView({ library, attention, liveCount, live, onAdd, pending }: { library: Library | null; live: LibraryStatus; attention: number; liveCount: number; onAdd: () => void; pending: ReactNode }) {
+  const entries = library?.entries ?? [];
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<Record<string, string>>({});
   const facets = useMemo(() => {
     const count = (pick: (e: Entry) => string[]) => {
       const counts = new Map<string, number>();
-      library.entries.forEach(e => pick(e).forEach(v => counts.set(v, (counts.get(v) ?? 0) + 1)));
+      entries.forEach(e => pick(e).forEach(v => counts.set(v, (counts.get(v) ?? 0) + 1)));
       return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
     };
     return {
@@ -90,8 +117,8 @@ function LibraryView({ library, attention, liveCount, live, onAdd }: { library: 
       source: count(e => [sourceName(e.source)]),
       format: count(e => availablePackage(e)?.formats ?? ["No model files"]),
     };
-  }, [library.entries]);
-  const shown = library.entries.filter(e => {
+  }, [library?.entries]);
+  const shown = entries.filter(e => {
     const text = [e.name, e.manufacturer, e.kind, e.category, ...e.tags].join(" ").toLowerCase();
     return (!query || text.includes(query.toLowerCase()))
       && (!filters.category || e.category === filters.category)
@@ -105,12 +132,12 @@ function LibraryView({ library, attention, liveCount, live, onAdd }: { library: 
   return (
     <>
       <div className="stat-grid">
-        <div><span className="label">Models</span><span className="stat-value">{library.entries.length}</span></div>
-        <div><span className="label">Devices online</span><span className="stat-value">{liveCount} <small className="label">of {library.devices.length}</small></span></div>
-        <div><span className="label">Linked sources</span><span className="stat-value">{library.sources.length}</span></div>
-        <div><span className="label">Need attention</span><span className={"stat-value" + (attention ? " hw-warn" : "")}>{attention}</span></div>
+        <div><span className="label">Models</span><span className="stat-value">{library ? entries.length : "—"}</span></div>
+        <div><span className="label">Devices online</span><span className="stat-value">{library ? <>{liveCount} <small className="label">of {library.devices.length}</small></> : "—"}</span></div>
+        <div><span className="label">Linked sources</span><span className="stat-value">{library ? library.sources.length : "—"}</span></div>
+        <div><span className="label">Need attention</span><span className={"stat-value" + (attention ? " hw-warn" : "")}>{library ? attention : "—"}</span></div>
       </div>
-      {!library.entries.length ? (
+      {library && !entries.length ? (
         <EmptyState icon="arm" title="No hardware yet" action={library.can_edit && <button className="btn primary" onClick={onAdd}>Add to library</button>}>
           Upload a robot description or link a library such as MuJoCo Menagerie. Each model gets checks and a 3D preview.
         </EmptyState>
@@ -134,12 +161,12 @@ function LibraryView({ library, attention, liveCount, live, onAdd }: { library: 
                 <Icon name="search" size={15} />
                 <input type="search" placeholder="Search name, maker or tag" value={query} onChange={e => setQuery(e.target.value)} aria-label="Search hardware" />
               </label>
-              <span className="label">{shown.length} of {library.entries.length}</span>
+              {library && <span className="label">{shown.length} of {entries.length}</span>}
               {Object.values(filters).some(Boolean) && <button type="button" className="text-btn" onClick={() => setFilters({})}>Clear filters</button>}
             </div>
-            <div className="hw-grid">
+            {library ? <div className="hw-grid">
               {shown.map(e => <EntryCard key={e.id} entry={e} library={library} live={live} />)}
-            </div>
+            </div> : pending}
           </div>
         </div>
       )}
@@ -154,7 +181,8 @@ function EntryCard({ entry, library, live }: { entry: Entry; library: Library; l
   const checks = pkg?.checks;
   return (
     <a className="card hw-card" href={hardwareHref({ model: entry.id })}>
-      <div className="hw-thumb"><Icon name={categoryIcon[entry.category] ?? "layers"} size={40} stroke={1.2} /></div>
+      <div className="hw-thumb">{pkg?.picture ? <img src={fileUrl(pkg.id, pkg.picture)} alt="" loading="lazy" />
+        : <Icon name={categoryIcon[entry.category] ?? "layers"} size={40} stroke={1.2} />}</div>
       <div className="hw-card-body">
         <strong>{entry.name}</strong>
         <span className="label">{[entry.manufacturer, entry.kind || entry.category].filter(Boolean).join(" · ")}</span>
@@ -228,6 +256,7 @@ function ModelPage({ entry, library, live }: { entry: Entry; library: Library; l
         )}
       </div>
       <aside className="hw-model-side">
+        {pkg?.picture && <div className="card hw-thumb hw-model-picture"><img src={fileUrl(pkg.id, pkg.picture)} alt={entry.name} /></div>}
         <section className="card card-pad hw-facts">
           <h2 className="label">Identity</h2>
           <dl>

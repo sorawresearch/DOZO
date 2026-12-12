@@ -153,10 +153,10 @@
   "workspace_defaults": {
     "providers": {
       "anthropic": {
-        "enabled": true
+        "enabled": false
       },
       "openai": {
-        "enabled": true
+        "enabled": false
       },
       "google": {
         "enabled": false
@@ -165,17 +165,17 @@
         "enabled": false
       },
       "flock": {
-        "enabled": true
+        "enabled": false
       },
       "local": {
         "enabled": false,
         "base_url": "http://127.0.0.1:8000/v1"
       },
       "claude-code": {
-        "enabled": true
+        "enabled": false
       },
       "codex": {
-        "enabled": true
+        "enabled": false
       }
     },
     "tools": {
@@ -199,7 +199,7 @@
       "spend_per_day_usd": 20,
       "tasks_at_once": 2
     },
-    "instructions": "Report success rates with episodes and a 95% Wilson interval.\nName the protocol and the split for every number.\nUse \"Simulation Computer\" and \"Onboard Computer\" for the hosts.\nAt CyPhAI Labs the research host runs simulation and training. The Jetson owns the physical workcell.",
+    "instructions": "Report success rates with episodes and a 95% Wilson interval.\nName the protocol and the split for every number.\nUse \"Simulation Computer\" and \"Onboard Computer\" for the hosts.\nThe Simulation Computer runs simulation and training. The Onboard Computer owns the physical workcell.",
     "enabled_models": {}
   },
   "personal_defaults": {

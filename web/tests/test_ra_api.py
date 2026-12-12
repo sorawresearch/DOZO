@@ -9,6 +9,16 @@ from unittest.mock import patch
 import test_workcell_entry as fixture
 
 
+def start_with_providers_on(test):
+    """Start from a workspace that turned on the providers these tests use. Providers now ship off."""
+    from dozo.assistant import store
+    defaults = store.profile()["workspace_defaults"]["providers"]
+    for name in ("anthropic", "openai", "flock", "claude-code", "codex"):
+        patcher = patch.dict(defaults[name], {"enabled": True})
+        patcher.start()
+        test.addCleanup(patcher.stop)
+
+
 class AssistantGatewayTest(unittest.TestCase):
     setUp = fixture.WorkcellEntryTest.setUp
     call = fixture.WorkcellEntryTest.call
@@ -19,6 +29,7 @@ class AssistantGatewayTest(unittest.TestCase):
         return status, json.loads(body or b"{}")
 
     def test_roles_keys_and_private_conversations(self):
+        start_with_providers_on(self)
         auth = self.research.accounts
         auth.manage("admin", {"action": "create_workspace", "id": "bench", "name": "Benchmark lab"})
         auth.manage("admin", {"action": "create_workspace", "id": "other", "name": "Other lab"})
@@ -94,18 +105,106 @@ class AssistantGatewayTest(unittest.TestCase):
         status, events = self.request("sessions/" + session["id"] + "?after=0", reader)
         self.assertEqual((status, events["state"], events["events"]), (200, "idle", []))
         from dozo.assistant.runner import TurnUpdates
-        active = SimpleNamespace(updates=TurnUpdates(), partial={"text": "", "thinking": ""})
+        self.assertIsNone(events["active_user_seq"])
+        active = SimpleNamespace(active_user_seq=None, updates=TurnUpdates(), partial={"text": "", "thinking": ""})
         with patch("ra_api.runner.live", return_value=active):
             path = "sessions/" + session["id"] + "?after=0"
             self.assertEqual(self.request(path + "&wait=5", reader)[0], 400)
-            revision = self.request(path, reader)[1]["revision"]
+            pending = self.request(path, reader)[1]
+            self.assertIsNone(pending["active_user_seq"])
+            revision = pending["revision"]
+            active.active_user_seq = 7
             active.partial["text"] = "Partial reply"
             active.updates.notify(delta=True)
             with patch.object(active.updates.condition, "wait", side_effect=AssertionError("Missed a token update")):
                 status, update = self.request(path + f"&since={revision}&wait=5", reader)
+            self.assertEqual(update["active_user_seq"], 7)
             self.assertEqual((status, update["partial"]["text"], update["revision"]), (200, "Partial reply", revision + 1))
         self.assertEqual(self.request("sessions/" + session["id"] + "/turns", reader, {"text": "", "place": "chat"})[0], 400)
         self.assertEqual(self.request("sessions", reader, {"title": "Elsewhere"}, workspace="other")[0], 409)
+
+    def test_site_administrator_opens_plans_to_accounts(self):
+        auth = self.research.accounts
+        for workspace in ("bench", "other"):
+            auth.manage("admin", {"action": "create_workspace", "id": workspace, "name": workspace})
+        tokens = {}
+        for user, workspace in (("curator", "bench"), ("outsider", "other")):
+            auth.manage("admin", {"action": "create_account", "user": user, "password": "temporary test password"})
+            auth.manage("admin", {"action": "grant_workspace", "id": workspace, "subject_type": "user", "subject": user, "role": "editor"})
+            tokens[user] = auth.sign_in(user, "temporary test password")["token"]
+            auth.select_workspace(tokens[user], workspace)
+        auth.select_workspace(self.admin, "bench")
+        curator, outsider = tokens["curator"], tokens["outsider"]
+
+        status, mine = self.request("settings", curator)
+        self.assertEqual((status, mine["plans"]["codex"], mine["plan_access"]), (200, {"allowed": False}, None))
+        status, admin = self.request("settings", self.admin)
+        access = admin["plan_access"]
+        self.assertEqual((status, access["accounts"], access["profile"]), (200, {"claude-code": [], "codex": []},
+                                                                           {"claude-code": [], "codex": []}))
+        grant = {"engine": "codex", "accounts": ["curator"], "revision": access["revision"]}
+        # Workspace editors, here or in another workspace, cannot open a plan.
+        for token, workspace in ((curator, "bench"), (outsider, "other")):
+            status, error = self.request("plan-access", token, grant, workspace=workspace)
+            self.assertEqual(status, 403)
+            self.assertIn("site administrator", error["error"])
+        self.assertFalse(self.request("settings", curator)[1]["plans"]["codex"]["allowed"])
+        self.assertEqual(self.request("plan-access", self.admin, {**grant, "accounts": ["nobody"]})[0], 400)
+        self.assertEqual(self.request("plan-access", self.admin, {**grant, "extra": True})[0], 400)
+        self.assertEqual(self.request("plan-access", self.admin, grant, headers={"X-Workcell-Action": ""})[0], 403)
+        status, saved = self.request("plan-access", self.admin, grant)
+        self.assertEqual((status, saved["plan_access"]["accounts"]["codex"]), (200, ["curator"]))
+        self.assertEqual(self.request("plan-access", self.admin, grant)[0], 409)
+        self.assertTrue(self.request("settings", curator)[1]["plans"]["codex"]["allowed"])
+        self.assertTrue(self.request("sources", curator)[1]["plans"]["codex"]["allowed"])
+        self.assertFalse(self.request("settings", curator)[1]["plans"]["claude-code"]["allowed"])
+        self.assertFalse(self.request("settings", outsider, workspace="other")[1]["plans"]["codex"]["allowed"])
+        self.assertFalse(saved["plans"]["codex"]["allowed"], "the administrator opened it to curator only")
+        # The grant belongs to the account, so it follows the account into any workspace it works in.
+        revision = saved["plan_access"]["revision"]
+        status, saved = self.request("plan-access", self.admin, {"engine": "codex", "accounts": ["curator", "outsider"], "revision": revision})
+        self.assertEqual(status, 200)
+        self.assertTrue(self.request("settings", outsider, workspace="other")[1]["plans"]["codex"]["allowed"])
+        with auth.transaction(write=False) as db:
+            actions = [tuple(r) for r in db.execute("SELECT actor,action,target FROM audit WHERE action='assistant_plan_access'")]
+        self.assertEqual(actions, [("admin", "assistant_plan_access", "codex"), ("admin", "assistant_plan_access", "codex")])
+
+    def test_plan_access_rechecks_session_and_serializes_account_changes(self):
+        import sqlite3
+        from contextlib import closing
+        from dozo.assistant import store
+        from ra_api import _body
+
+        auth = self.research.accounts
+        auth.manage("admin", {"action": "create_workspace", "id": "bench", "name": "Benchmark lab"})
+        auth.select_workspace(self.admin, "bench")
+        before = store.plan_access(self.root)
+        grant = {"engine": "codex", "accounts": ["admin"], "revision": before["revision"]}
+
+        def revoke(handler):
+            auth.manage("admin", {"action": "revoke_sessions", "user": "admin"})
+            return _body(handler)
+
+        with patch("ra_api._body", revoke):
+            self.assertEqual(self.request("plan-access", self.admin, grant)[0], 403)
+        self.assertEqual(store.plan_access(self.root), before)
+        self.assertFalse(any(row["action"] == "assistant_plan_access" for row in auth.directory("admin")["audit"]))
+
+        token = auth.sign_in("admin", "temporary test password")["token"]
+        auth.select_workspace(token, "bench")
+        save = store.save_plan_access
+
+        def save_while_authorized(*args):
+            # A concurrent demotion must wait until the grant has been saved.
+            with closing(sqlite3.connect(auth.db_path, timeout=0)) as other:
+                with self.assertRaises(sqlite3.OperationalError) as busy:
+                    other.execute("BEGIN IMMEDIATE")
+                self.assertEqual(busy.exception.sqlite_errorcode, sqlite3.SQLITE_BUSY)
+            return save(*args)
+
+        with patch.object(store, "save_plan_access", save_while_authorized):
+            status, saved = self.request("plan-access", token, grant)
+        self.assertEqual((status, saved["plan_access"]["accounts"]["codex"]), (200, ["admin"]))
 
     def test_workspace_artifacts_are_audited_and_isolated(self):
         import ra_api

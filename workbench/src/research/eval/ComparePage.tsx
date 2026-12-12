@@ -1,13 +1,18 @@
+import { routeHref } from "../../routes";
 import { LoadingState } from "../../ui/LoadingState";
+import { ResearchPlot } from "../../ui/ResearchPlot";
+import type { TooltipComponentOption } from "echarts/components";
 import { VideoPlayer } from "../../ui/VideoPlayer";
 import { Select } from "../../ui/Select";
 // Two or three checkpoints side by side. Source: design/prototype/Compare.dc.html.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Banner, EmptyState, Icon, PageHeader, Segmented, useToast } from "../../ui";
+import { Banner, EmptyState, Icon, PageHeader, PanelPending, Segmented, useToast } from "../../ui";
 import { resource } from "../api";
 import { usePoll } from "../../data";
 import { site } from "../../site";
 import { arenaPath, type Arena } from "../arena/arenaApi";
+import { labValue } from "../arena/arenaModel";
+import { labCohorts, latestLabMeasurements } from "../arena/labResults";
 import { vlaRunsPath, type ActionEvaluation, type BenchmarkTask, type VlaDetail, type VlaRun } from "../vlaApi";
 import {
   checkpointName,
@@ -26,14 +31,16 @@ import {
   useCheckpointRegistry,
   vlaCheckpoints,
   writeParams,
+  type MetricKey,
   type MetricSpec,
 } from "./evalData";
 import "./eval.css";
 
 const MAX = 3;
-type Cell = number | null | undefined | "not-run";
+const pendingPanels = ["Summary", "Results by task", "Configuration diff", "Same task, same start"];
+type Cell = number | null | undefined | "Not run" | "Running";
 type Scope = string | undefined;
-type SummaryRow = { label: string; spec: MetricSpec; values: Cell[]; scopes: Scope[] };
+type SummaryRow = { label: string; spec: MetricSpec; values: Cell[]; scopes: Scope[]; suiteId?: string; headline?: boolean };
 
 // Values remain inspectable even when a historical report cannot establish a fair comparison.
 function sameScope(scopes: Scope[]) {
@@ -42,7 +49,8 @@ function sameScope(scopes: Scope[]) {
 
 export default function ComparePage() {
   const toast = useToast();
-  const { data: index, error } = useCheckpointRegistry();
+  const [revision, setRevision] = useState(0);
+  const { data: index, error } = useCheckpointRegistry(revision);
   const checkpoints = useMemo(() => vlaCheckpoints(index), [index]);
   const [ids, setIds] = useState(() => readParam("runs").split(",").filter(Boolean).slice(0, MAX));
   const [suiteParam, setSuite] = useState(readParam("suite"));
@@ -84,10 +92,26 @@ export default function ComparePage() {
       return report.dataset_sha256 + "/" + report.normalization_sha256;
   });
   // Use the same sealed report, frame/episode identities and workspace scope as the Arena ranks.
-  const protocols = usePoll<Pick<Arena, "lab">>(benchRuns.length ? arenaPath : null, site.ui.library_poll_ms);
-  const byRun = new Map(protocols.data?.lab.filter(row => row.comparable).map(row => [row.run_id, row.protocol_id]));
+  const protocols = usePoll<Pick<Arena, "lab" | "lab_snapshot_ready">>(benchRuns.length ? arenaPath : null, site.ui.library_poll_ms);
+  const lab = protocols.data?.lab ?? [];
+  const byRun = new Map(lab.map(row => [row.run_id, row]));
+  const protocolStatus = protocols.error ? "Protocol unavailable" :
+    !protocols.data || protocols.data.lab_snapshot_ready === false ? "Checking protocol…" : "Protocol unverified";
   function suiteScopes(suite: { id: string }) {
-    return selected.map(run => byRun.get(benchFor(run, suite.id)?.run.id ?? "") ?? undefined);
+    return selected.map(run => {
+      const result = byRun.get(benchFor(run, suite.id)?.run.id ?? "");
+      return result?.comparable ? result.protocol_id ?? undefined : undefined;
+    });
+  }
+  function benchmarkValues(suite: string, key: MetricKey | "errors"): Cell[] {
+    return selected.map(run => {
+      const attempt = benchFor(run, suite);
+      if (!attempt) return "Not run";
+      const result = attempt.detail?.benchmark;
+      const value = key === "errors" ? result?.errors : result?.metrics?.[key];
+      if (isNum(value)) return value;
+      if (attempt.run.state === "running" || attempt.run.state === "starting") return "Running";
+    });
   }
   function timingScopes(scopes: Scope[]) {
     return scopes.map((scope, i) => {
@@ -103,11 +127,9 @@ export default function ComparePage() {
     rows.push({
       label: (spec.label + " · ") + s.label,
       spec,
+      suiteId: s.id, headline: true,
       scopes: suiteScopes(s),
-      values: selected.map((r) => {
-        const b = benchFor(r, s.id);
-        return b ? b.detail?.benchmark?.metrics[spec.key] : "not-run";
-      }),
+      values: benchmarkValues(s.id, spec.key),
     });
   }
   const evalRows: [string, keyof ActionEvaluation, MetricSpec][] = [
@@ -127,12 +149,12 @@ export default function ComparePage() {
   }
   const currentScopes = suite ? suiteScopes(suite) : [];
   if (suite?.kind === "simulation") {
-    rows.push({ label: "Mean episode steps · " + suite.label, spec: specOf("mean_episode_steps"), scopes: currentScopes, values: selected.map((r) => (benchFor(r) ? benchFor(r)!.detail?.benchmark?.metrics.mean_episode_steps : "not-run")) });
+    rows.push({ suiteId: suite.id, label: "Mean episode steps · " + suite.label, spec: specOf("mean_episode_steps"), scopes: currentScopes, values: benchmarkValues(suite.id, "mean_episode_steps") });
     // The simulation benchmark does not record the hardware used for inference.
-    rows.push({ label: "Mean inference · " + suite.label, spec: specOf("mean_inference_ms"), scopes: [], values: selected.map((r) => (benchFor(r) ? benchFor(r)!.detail?.benchmark?.metrics.mean_inference_ms : "not-run")) });
+    rows.push({ suiteId: suite.id, label: "Mean inference · " + suite.label, spec: specOf("mean_inference_ms"), scopes: [], values: benchmarkValues(suite.id, "mean_inference_ms") });
   }
   if (suite)
-    rows.push({ label: "Episode errors · " + suite.label, spec: { key: "mean_episode_steps", label: "Errors", higher: false }, scopes: currentScopes, values: selected.map((r) => (benchFor(r) ? benchFor(r)!.detail?.benchmark?.errors : "not-run")) });
+    rows.push({ suiteId: suite.id, label: "Episode errors · " + suite.label, spec: { key: "mean_episode_steps", label: "Errors", higher: false }, scopes: currentScopes, values: benchmarkValues(suite.id, "errors") });
 
   async function copyLink() {
     const href = new URL(pageHref("compare", { runs: ids.join(","), suite: suiteParam }), location.href).href;
@@ -145,6 +167,12 @@ export default function ComparePage() {
   }
 
   const n = Math.max(selected.length, 1);
+  const panel = (title: string) => (
+    <section className="card ev-card ev-detail" aria-label={title} key={title}>
+      <h2 className="h2">{title}</h2>
+      <PanelPending label="Loading comparison checkpoints…" error={error && "Could not load the checkpoint registry. " + error} retry={() => setRevision(r => r + 1)} />
+    </section>
+  );
   return (
     <div className="page ev-page">
       <PageHeader title="Compare">
@@ -185,18 +213,21 @@ export default function ComparePage() {
       </PageHeader>
 
       {(trainedRefreshing || benchRefreshing) && <span className="label" role="status">Showing the last measured reports while newer results load.</span>}
-      {error && <Banner tone="danger">Could not load the checkpoint registry. {error}</Banner>}
+      {error && index && <Banner tone="danger">Could not load the checkpoint registry. {error}</Banner>}
       {(trainedError || benchError) && <Banner tone="warn">Some records could not be read. {[trainedError, benchError].filter(Boolean).join(" · ")}</Banner>}
       {missing.length > 0 && <Banner tone="warn">Not a saved checkpoint, left out: {missing.join(", ")}</Banner>}
 
-      {!index && error ? null : !index ? (
-        <div className="card ev-pad" style={{ paddingTop: 20 }}>
-          <LoadingState label="Loading comparison checkpoints…" />
-        </div>
+      {!index ? (
+        // The four panels are on screen before the registry names the checkpoints.
+        <>
+          {pendingPanels.slice(0, 2).map(panel)}
+          <div className="ev-split">{pendingPanels.slice(2).map(panel)}</div>
+        </>
       ) : checkpoints.length < 2 ? (
         <div className="card">
-          <EmptyState icon="compare" title="Nothing to compare yet">
-            Compare needs at least two saved checkpoints. Fine-tune a policy in Manage runs to add one.
+          <EmptyState icon="compare" title="Nothing to compare yet" action={<a className="btn primary" href={routeHref("jobs")}>Open Manage runs</a>}>
+            Compare needs at least two fine-tuned policies. Fine-tune one under Foundation models or Manage runs.
+            State-dynamics models are compared under <a href={routeHref("metrics")}>Training → Metrics</a>.
           </EmptyState>
         </div>
       ) : selected.length < 2 ? (
@@ -210,9 +241,13 @@ export default function ComparePage() {
           {rows.some(row => row.values.filter(isNum).length > 1 && !sameScope(row.scopes.filter((_, i) => isNum(row.values[i])))) && (
             <Banner>Raw scores are shown for different or unverified evaluation conditions. Deltas require matching held-out frames and normalization, or the same completed simulation protocol. Timing also requires matching hardware.</Banner>
           )}
-          <section className="card ev-card" aria-label="Summary">
+          <section className="card ev-card ev-compare-summary" aria-label="Summary">
+            {benchRuns.length > 0 && <p className="label ev-selection-rule">
+              Compare shows the newest attempt per checkpoint and suite, including unranked runs. Ties follow registry order.
+              {" "}Model arena ranks the latest verified result per checkpoint within each protocol.
+            </p>}
             <div className="table-scroll">
-              <div style={{ minWidth: 320 + n * 140, ["--n" as string]: n }} role="table" aria-label="Summary, differences against the first checkpoint">
+              <div style={{ ["--n" as string]: n }} role="table" aria-label="Summary, differences against the first checkpoint">
                 <div className="ev-grid" role="row">
                   <span className="h2" role="columnheader">
                     Summary
@@ -233,21 +268,46 @@ export default function ComparePage() {
                   const nums = row.values.filter(isNum);
                   const best = sameScope(row.scopes.filter((_, i) => isNum(row.values[i]))) && new Set(nums).size > 1 ? (row.spec.higher ? Math.max(...nums) : Math.min(...nums)) : undefined;
                   const ref = row.values[0];
+                  // Show an alternative only when a displayed protocol covers every selected checkpoint.
+                  const sources = selected.map(r => row.suiteId ? benchFor(r, row.suiteId)?.run : r);
+                  const cohorts = labCohorts(row.headline ? lab.filter(result =>
+                    result.suite === row.suiteId && result.metric === row.spec.key && result.comparable &&
+                    result.protocol_id && row.scopes.includes(result.protocol_id)) : []);
+                  const ranked = Array.from(cohorts.values(), latestLabMeasurements)
+                    .find(group => selected.every(run => group.has(run.id)));
                   return (
                     <div className="ev-grid" role="row" key={row.label}>
                       <span className="muted" role="rowheader">
                         {row.label}
+                        {row.headline && <a className="ev-source" href={pageHref("arena", { tab: "lab:" + row.suiteId })}>Model arena ↗</a>}
                       </span>
                       {row.values.map((v, i) => {
                         const d = i > 0 && sameScope([row.scopes[0], row.scopes[i]]) && isNum(v) && isNum(ref) ? formatDelta(v, ref, row.spec) : null;
+                        const text = typeof v === "string" ? v : formatMetric(v, row.spec);
+                        const source = sources[i];
+                        const result = source && byRun.get(source.id);
+                        const other = ranked?.get(selected[i].id);
+                        const protocol = row.scopes[i];
                         return (
-                          <span className={"val" + (isNum(v) && v === best ? " best" : "")} role="cell" key={i}>
-                            {v === "not-run" ? "Not run" : row.spec.label === "Errors" ? (isNum(v) ? v : "—") : formatMetric(v, row.spec)}
+                          <span className={"val" + (isNum(v) && v === best ? " best" : "")} role="cell" key={i} aria-label={d ? text + " " + d.text : text}>
+                            <span className="ev-short-id" aria-hidden="true">{selected[i].id.slice(-6)}</span>
+                            <span>{text}</span>
                             {d && (
                               <span className={"delta " + (d.better ? "delta-up" : "delta-down")} title={d.better ? "Better than the first checkpoint" : "Worse than the first checkpoint"}>
                                 {d.text}
                               </span>
                             )}
+                            {source && <a className="ev-source" href={manageRunsHref(source.id)} title={source.id}>
+                              Run {source.id.slice(-6)}
+                            </a>}
+                            {row.headline && source && isNum(v) && (
+                              <span className="ev-protocol" title={protocol}>
+                                {protocol ? "Protocol " + protocol.slice(0, 12) : result ? "Unranked · " + (result.reason || "Protocol unverified") : protocolStatus}
+                              </span>
+                            )}
+                            {other && other.run_id !== source?.id && <a className="ev-source" href={manageRunsHref(other.run_id)} title={other.run_id}>
+                              Arena {labValue(other.value, other.unit)} · Run {other.run_id.slice(-6)}
+                            </a>}
                           </span>
                         );
                       })}
@@ -259,11 +319,11 @@ export default function ComparePage() {
             </div>
           </section>
 
-          {suite && <TaskBars comparable={sameScope([currentScopes[0], currentScopes.at(-1)])} suite={suite} kind={suite.kind} selected={selected} color={color} benchFor={benchFor} />}
+          {suite && <TaskBars pending={pending} comparable={sameScope([currentScopes[0], currentScopes.at(-1)])} suite={suite} kind={suite.kind} selected={selected} color={color} benchFor={benchFor} />}
 
           <div className="ev-split">
-            <ConfigDiff selected={selected} color={color} configs={configs} trained={trained} onlyDiff={onlyDiff} setOnlyDiff={setOnlyDiff} />
-            {suite && <Replays suite={suite} selected={selected} color={color} benchFor={benchFor} />}
+            <ConfigDiff pending={trainedPending} selected={selected} color={color} configs={configs} trained={trained} onlyDiff={onlyDiff} setOnlyDiff={setOnlyDiff} />
+            {suite && <Replays pending={pending} suite={suite} selected={selected} color={color} benchFor={benchFor} />}
           </div>
         </>
       )}
@@ -273,66 +333,91 @@ export default function ComparePage() {
 
 type BenchFor = (run: VlaRun) => { run: VlaRun; detail?: VlaDetail } | undefined;
 
-function TaskBars({ suite, kind, selected, color, benchFor, comparable }: { comparable: boolean; suite: { id: string; label: string; headline_metric?: "translation_rmse" }; kind: string; selected: VlaRun[]; color: (r: VlaRun) => string; benchFor: BenchFor }) {
+function TaskBars({ suite, kind, selected, color, benchFor, comparable, pending }: { pending: boolean; comparable: boolean; suite: { id: string; label: string; headline_metric?: "translation_rmse" }; kind: string; selected: VlaRun[]; color: (r: VlaRun) => string; benchFor: BenchFor }) {
   const spec = specOf(headlineKey(kind, suite.headline_metric));
   const results = selected.map((r) => benchFor(r)?.detail?.benchmark).filter((b) => !!b);
   const tasks = taskColumns(results);
   const observed = results.flatMap(result => result.tasks.map(task => task.metrics[spec.key])).filter(isNum);
   const ceiling = spec.fraction ? 1 : Math.max(0, ...observed);
   const axis = spec.fraction ? "0–100%" : "0–" + formatMetric(ceiling, spec) + " native controller units";
-  const first = selected[0], last = selected[selected.length - 1];
-  const valueOf = (r: VlaRun, taskId: string) => benchFor(r)?.detail?.benchmark?.tasks.find((t) => t.id === taskId);
+  const left = 60;
+  const groups = tasks.map((task, i) => {
+    const cells = selected.map(run => {
+      const attempt = benchFor(run);
+      const result = attempt?.detail?.benchmark?.tasks.find(t => t.id === task.id);
+      const value = result?.metrics[spec.key];
+      const partial = result && result.episodes < result.planned_episodes;
+      const text = isNum(value) ? formatMetric(value, spec) + (partial ? " (partial)" : "") : attempt ? "Not scored" : "Not run";
+      const count = result && isNum(value) && isNum(result.successes) ? ` (${result.successes} of ${result.episodes})` : "";
+      return { value, partial, text, reading: checkpointName(run) + " · " + text + count };
+    });
+    const gain = comparable ? formatDelta(cells.at(-1)?.value, cells[0].value, spec) : null;
+    const name = "T" + (i + 1);
+    const reading = [name + " · " + task.label, ...cells.map(cell => cell.reading)].join("\n");
+    return { task, name, cells, gain, reading };
+  });
   return (
     <section className="card ev-card ev-detail" aria-labelledby="bars-title">
       <div className="ev-detail-head">
         <h2 id="bars-title" className="h2">
           {spec.label === "Success" ? "Task success" : spec.label} by task
         </h2>
-        <span className="label">{suite.label} · bars share one {axis} axis</span>
+        <span className="label">{suite.label}{observed.length > 0 && <> · bars share one {axis} axis</>}</span>
       </div>
       {!tasks.length ? (
-        <p className="label">No task results in this suite yet.</p>
+        pending ? <LoadingState label="Reading reports…" /> : <p className="label">No task results in this suite yet.</p>
       ) : (
         <div className="table-scroll">
-          <div className="ev-bars" style={{ minWidth: tasks.length * 82, maxWidth: tasks.length * 160, gridTemplateColumns: "repeat(" + tasks.length + ", minmax(0, 1fr))" }}>
-            {tasks.map((t, i) => {
-              const a = valueOf(first, t.id)?.metrics[spec.key], b = valueOf(last, t.id)?.metrics[spec.key];
-              const gain = comparable && selected.length > 1 && isNum(a) && isNum(b) ? formatDelta(b, a, spec) : null;
-              const desc = selected
-                .map((r) => {
-                  const task = valueOf(r, t.id);
-                  const v = task?.metrics[spec.key];
-                  return checkpointName(r) + " " + (isNum(v) ? formatMetric(v, spec) + (isNum(task?.successes) ? " (" + task!.successes + " of " + task!.episodes + ")" : "") : benchFor(r) ? "not scored" : "not run");
-                })
-                .join("; ");
-              return (
-                <div className="ev-bar-group" key={t.id} role="img" aria-label={"T" + (i + 1) + " " + t.label + ": " + desc}>
-                  <div className="ev-bar-plot">
-                    {selected.map((r) => {
-                      const task = valueOf(r, t.id);
-                      const v = task?.metrics[spec.key];
-                      const live = (benchFor(r)?.run.state === "running" || benchFor(r)?.run.state === "starting") && (!task || task.episodes < task.planned_episodes);
-                      return isNum(v) ? (
-                        <span key={r.id} className={"ev-bar" + (live ? " live" : "")} title={checkpointName(r) + " " + formatMetric(v, spec)} style={{ height: (ceiling > 0 ? Math.max(0, Math.min(1, v / ceiling)) * 100 : 0) + "%", background: color(r) }} />
-                      ) : (
-                        <span key={r.id} className="ev-bar missing" title={checkpointName(r) + (benchFor(r) ? " not scored" : " not run")} />
-                      );
-                    })}
-                  </div>
-                  <div className="ev-bar-label">
-                    <span className="mono">
-                      T{i + 1}
-                      {gain && <span className={gain.better ? "delta-up" : "delta-down"} style={{ paddingLeft: 6 }}>{gain.text}</span>}
-                    </span>
-                    <span>{t.label}</span>
-                  </div>
+          <div style={{ minWidth: (left + groups.length * 144) / 16 + "rem", maxWidth: Math.max(420, left + groups.length * 228) / 16 + "rem" }}>
+            <ResearchPlot height={172} label={spec.label + " by task · " + suite.label} option={({ color: token, scale }) => {
+              const tooltip: TooltipComponentOption = {
+                trigger: "axis", renderMode: "richText", confine: true,
+                backgroundColor: token("--surface-raised"), borderColor: token("--stroke"),
+                textStyle: { color: token("--text"), fontSize: 12 * scale },
+                axisPointer: { type: "shadow", shadowStyle: { color: token("--rule-soft") } },
+                formatter: params => groups[(Array.isArray(params) ? params[0] : params)?.dataIndex]?.reading ?? "",
+              };
+              return {
+                tooltip,
+                grid: { left: left * scale, right: 0, top: 10 * scale, bottom: 2 * scale, outerBoundsMode: "none" },
+                xAxis: { type: "category", data: groups.map(group => group.name), axisTick: { show: false },
+                  axisLabel: { show: false }, axisLine: { lineStyle: { color: token("--stroke") } } },
+                yAxis: { type: "value", min: 0, max: ceiling || 1, interval: (ceiling || 1) / 4,
+                  axisLabel: { color: token("--muted"), fontSize: 11 * scale,
+                    formatter: (v: number) => ceiling > 0 || v === 0 ? formatMetric(v, spec, 0) : "" },
+                  splitLine: { show: ceiling > 0, lineStyle: { color: token("--rule") } } },
+                series: selected.map((run, index) => ({
+                  type: "bar", name: checkpointName(run), barMaxWidth: 44 * scale,
+                  itemStyle: { color: token(color(run)), borderRadius: [3, 3, 0, 0] },
+                  data: groups.map(({ cells }) => {
+                    const { value, partial } = cells[index];
+                    return { value: isNum(value) ? value : "-", itemStyle: { opacity: partial ? 0.55 : 1 } };
+                  }),
+                })),
+              };
+            }} />
+            <div className="ev-bar-labels" style={{ paddingLeft: left / 16 + "rem" }}>
+              {groups.map(({ task, name, cells, gain, reading }) => (
+                <div className="ev-bar-label" key={task.id} role="img" aria-label={reading + (gain ? " · " + gain.text : "")}>
+                  <span className="mono">
+                    {name}
+                    {gain && <span className={gain.better ? "delta-up" : "delta-down"}> {gain.text}</span>}
+                  </span>
+                  <span>{task.label}</span>
+                  <span className="ev-bar-values">
+                    {cells.map((cell, i) => (
+                      <span key={selected[i].id} title={cell.reading}>
+                        <span className="dot" style={{ background: color(selected[i]) }} /> {cell.text}
+                      </span>
+                    ))}
+                  </span>
                 </div>
-              );
-            })}
+              ))}
+            </div>
           </div>
         </div>
       )}
-      {comparable && selected.length > 1 && <span className="label">The number under each task is the change from the first to the last checkpoint, in {spec.fraction ? "percentage points" : "native controller units"}.</span>}
+      {comparable && selected.length > 1 && <span className="label">The arrow and value beside each task ID show the change from the first to the last checkpoint, in {spec.fraction ? "percentage points" : "native controller units"}.</span>}
     </section>
   );
 }
@@ -372,7 +457,9 @@ function ConfigDiff({
   trained,
   onlyDiff,
   setOnlyDiff,
+  pending,
 }: {
+  pending: boolean;
   selected: VlaRun[];
   color: (r: VlaRun) => string;
   configs: Record<string, Record<string, unknown> | "unavailable">;
@@ -390,7 +477,7 @@ function ConfigDiff({
   const keys = Array.from(new Set(flat.flatMap((f) => Object.keys(f))));
   const rows = keys.map((k) => ({ k, values: flat.map((f) => f[k]), same: flat.every((f) => f[k] === flat[0][k]) }));
   const shown = onlyDiff ? rows.filter((r) => !r.same) : rows;
-  const loading = selected.some((r) => !configs[r.id] && trained[r.id]);
+  const loading = pending || selected.some((r) => !configs[r.id] && trained[r.id]);
   const complete = selected.length > 1 && selected.every(r => configs[r.id] && configs[r.id] !== "unavailable");
   return (
     <section className="card ev-card" aria-labelledby="diff-title" style={{ ["--n" as string]: selected.length }}>
@@ -436,7 +523,7 @@ function ConfigDiff({
 
 type Trial = NonNullable<BenchmarkTask["trials"]>[number];
 
-function Replays({ suite, selected, color, benchFor }: { suite: { id: string; label: string; kind: string }; selected: VlaRun[]; color: (r: VlaRun) => string; benchFor: BenchFor }) {
+function Replays({ suite, selected, color, benchFor, pending }: { pending: boolean; suite: { id: string; label: string; kind: string }; selected: VlaRun[]; color: (r: VlaRun) => string; benchFor: BenchFor }) {
   const results = selected.map((r) => benchFor(r)?.detail?.benchmark).filter((b) => !!b);
   const tasks = taskColumns(results).filter((t) => results.some((b) => b.tasks.find((x) => x.id === t.id)?.trials?.length));
   const [taskId, setTask] = useState(readParam("task"));
@@ -515,6 +602,7 @@ function Replays({ suite, selected, color, benchFor }: { suite: { id: string; la
         )}
       </div>
       {suite.kind !== "simulation" || !tasks.length ? (
+        suite.kind === "simulation" && pending ? <LoadingState label="Reading reports…" /> :
         <p className="label">{suite.kind !== "simulation" ? suite.label + " scores recorded frames, so it has no rollouts to replay." : "No recorded trials in this suite yet."}</p>
       ) : (
         <>

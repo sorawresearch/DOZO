@@ -1,21 +1,29 @@
 // The sign-in page. Source: design/prototype/Login.dc.html.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FactorRequired, signIn } from "./auth";
+import type { Arm } from "./loginArm";
 import { draw, newScene, phases, step, view, type Pointer } from "./loginScene";
 import { Banner, Icon, Mark } from "./ui";
 import "./login.css";
 
 /** Width of the sign-in column; the arm stands in the middle of the space left of it. */
-const CARD = 520;
 
 function useScene() {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const armCanvas = useRef<HTMLCanvasElement>(null);
   const pointer = useRef<Pointer>({ x: 0, y: 0, inside: false });
-  const [hud, setHud] = useState({ phase: 0, cube: 1, read: [0, 0, 0] });
+  const [hud, setHud] = useState({ phase: 0, can: 1, read: [0, 0, 0] });
   useEffect(() => {
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const scene = newScene();
-    let raf = 0, frame = 0, last = performance.now(), size = "";
+    let raf = 0, frame = 0, last = performance.now(), size = "", arm: Arm | undefined, closed = false;
+    // The arm and cans load after the page. Without WebGL or the models the table stays empty.
+    const host = armCanvas.current!;
+    import("./loginArm").then((m) => m.createArm(host)).then((loaded) => {
+      if (closed) return loaded.dispose();
+      arm = loaded;
+      size = ""; // Draw again, also when the pose is held for reduced motion.
+    }, () => {});
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
       const c = canvas.current, ctx = c?.getContext("2d");
@@ -27,21 +35,26 @@ function useScene() {
         c.width = Math.round(W * dpr);
         c.height = Math.round(H * dpr);
       }
-      const v = view(W, H, CARD), dt = Math.min(0.05, (now - last) / 1000);
+      const v = view(W, H, W / 2), dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       // With reduced motion the arm holds one pose, mid-carry, and redraws only on resize.
       const away = { x: 0, y: 0, inside: false };
       if (still) {
         if (!resized) return;
-        if (!scene.time) for (let i = 0; i < 210; i++) step(scene, 1 / 60, away, v);
+        if (!scene.time) for (let i = 0; i < 145; i++) step(scene, 1 / 60, away, v);
       } else step(scene, dt, pointer.current, v);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       draw(ctx, v, scene, still ? away : pointer.current);
+      arm?.render(v, scene, dpr);
       if (++frame % 6 === 0 || still)
-        setHud({ phase: scene.phase, cube: scene.held || scene.phase < 3 ? scene.count + 1 : scene.count, read: scene.read });
+        setHud({ phase: scene.phase, can: scene.held || scene.phase < 3 ? scene.count + 1 : scene.count, read: scene.read });
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      closed = true;
+      cancelAnimationFrame(raf);
+      arm?.dispose();
+    };
   }, []);
   // The arm follows the pointer over the scene only, not while it is over the sign-in card.
   const move = (e: React.PointerEvent) => {
@@ -50,13 +63,13 @@ function useScene() {
     pointer.current = { x: e.clientX - r.left, y: e.clientY - r.top, inside: !(e.target as Element).closest?.("form") };
   };
   const leave = () => (pointer.current = { ...pointer.current, inside: false });
-  return { canvas, hud, move, leave };
+  return { canvas, armCanvas, hud, move, leave };
 }
 
 const signed = (x: number) => (x < 0 ? "−" : "+") + Math.abs(x).toFixed(2);
 
 export function Login({signInRequired}: {signInRequired: boolean}) {
-  const { canvas, hud, move, leave } = useScene();
+  const { canvas, armCanvas, hud, move, leave } = useScene();
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(false);
@@ -96,11 +109,12 @@ export function Login({signInRequired}: {signInRequired: boolean}) {
   return (
     <div className="login" onPointerMove={move} onPointerLeave={leave}>
       <canvas ref={canvas} className="login-scene" aria-hidden="true" />
+      <canvas ref={armCanvas} className="login-scene" aria-hidden="true" />
       <div className="login-intro">
-        <div className="brand">
+        <div className="brand wordmark" role="img" aria-label="DOZO by CyPhAI Labs">
           <Mark size={32} />
           <span>
-            <b>DOZO</b>
+            <b>OZO</b>
             <small>by CyPhAI Labs</small>
           </span>
         </div>
@@ -110,12 +124,12 @@ export function Login({signInRequired}: {signInRequired: boolean}) {
           <div className="login-readout mono" aria-hidden="true">
             <span className="login-phase">
               <i />
-              {phases[hud.phase]} cube {hud.cube}
+              {phases[hud.phase]} can {hud.can}
             </span>
             <span>
               tool x {signed(hud.read[0])} · y {hud.read[1].toFixed(2)} · z {signed(hud.read[2])} m
             </span>
-            <span>Point at the table. The next cube goes there.</span>
+            <span>Point at the table. The next can goes there.</span>
           </div>
         </div>
       </div>

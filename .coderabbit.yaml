@@ -3,21 +3,23 @@
 language: en-US
 reviews:
   profile: chill
-  request_changes_workflow: false
+  auto_approvals:
+    enabled: true
+    min_blocking_severity: critical
   high_level_summary: true
   collapse_walkthrough: true
   poem: false
   in_progress_fortune: false
   auto_review:
     enabled: true
-    drafts: false
-    base_branches: ["main"]
+    drafts: true
+    base_branches: [".*"]
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 0
   path_filters:
-    # Generated from the maintained chapters by scripts/export_guides.py.
-    - "!docs/deployment-guide.en.md"
-    - "!**/package-lock.json"
-    # Dated evidence records describe finished experiments and are not edited.
-    - "!verification/**"
+    - "**/*"
+    - "**/package-lock.json"
+    - "**/*.lock"
   path_instructions:
     - path: "**"
       instructions: >-

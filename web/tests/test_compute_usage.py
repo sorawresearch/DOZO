@@ -1,7 +1,9 @@
 """Compute usage and placement rules: the GPU-hour ledger, who may read it, and saving rules against a revision."""
 
 from datetime import datetime, timedelta
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
+from threading import Event
+from types import SimpleNamespace
 from contextlib import closing
 from unittest.mock import patch
 import json
@@ -31,6 +33,53 @@ class LedgerTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.reg = Registry(self.root)
+
+    def test_compute_counts_linked_storage_but_never_a_linked_job(self):
+        from dozo.robot_learning.evaluation import study_runs
+        base = study_runs.directory(self.root)
+        base.parent.mkdir(parents=True, exist_ok=True)
+        storage = self.root / "storage"
+        folder = storage / ("study-run-" + "a" * 32)
+        folder.mkdir(parents=True)
+        base.symlink_to(storage, target_is_directory=True)
+        (storage / ("study-run-" + "b" * 32)).symlink_to(folder, target_is_directory=True)
+        now = time.time()
+        (folder / "job.json").write_text(json.dumps({
+            "id": folder.name, "study_id": "test", "phase": "pilot", "workspace": "lab",
+            "state": "succeeded", "created_at": now - 60, "finished_at": now,
+        }))
+        self.assertEqual(list(study_runs.run_records(self.root)), [])
+        server = SimpleNamespace(launch_root=self.root)
+        for rows in (compute_api.jobs(self.root, self.reg.config), compute_api.dashboard_jobs(server, self.reg.config)):
+            self.assertEqual([row["id"] for row in rows], [folder.name])
+
+    def test_overlapping_dashboard_scans_recheck_grants_and_release_failed_reads(self):
+        server = SimpleNamespace(launch_root=self.root)
+        config = self.reg.config
+        waiting = Event()
+
+        class ObservedFuture(Future):
+            def result(self, timeout=None):
+                if not self.done():
+                    waiting.set()
+                return super().result(timeout)
+
+        def scan(*args):
+            self.assertTrue(waiting.wait(3))
+            return [run("native", "running")]
+
+        with patch.object(compute_api, "Future", ObservedFuture), \
+                patch.object(compute_api, "_scan_jobs", side_effect=scan) as scans, \
+                patch.object(compute_api.ResourceCatalog, "job_grants", side_effect=[
+                    {("vla", "native"): {"workspace": "lab"}}, {}]) as grants, ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda _: compute_api.dashboard_jobs(server, config), range(2)))
+        self.assertEqual((scans.call_count, grants.call_count), (1, 2))
+        self.assertCountEqual([compute_api.redact(rows, {"workspace": "lab"})[0]["id"] for rows in results],
+                              ["native", None])
+        with patch.object(compute_api, "_scan_jobs", side_effect=[OSError("interrupted"), []]):
+            with self.assertRaises(OSError):
+                compute_api.dashboard_jobs(server, config)
+            self.assertEqual(compute_api.dashboard_jobs(server, config), [])
 
     def test_lifecycle_and_telemetry_are_accounted_once_and_survive_a_restart(self):
         # Ten closed minutes on GPU 0: six at 80 % and four at 2 %, which counts as held but idle.

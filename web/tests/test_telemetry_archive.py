@@ -3,6 +3,7 @@ import sqlite3
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -19,6 +20,20 @@ class TelemetryArchiveTests(unittest.TestCase):
 
     def record(self, t, state="online", seen=None):
         self.store.record({"time":t, "gpu_percent":None}, {"arm_B":(state, seen)})
+
+    def test_role_label_follows_site_without_rewriting_saved_measurements(self):
+        labels = {"research": "Training server", "workcell": "Bench 3"}
+        for role, label in labels.items():
+            with self.subTest(role=role):
+                store = TelemetryArchive(self.root / role, role, self.cfg)
+                sample = {"time": 100, "gpu_percent": 0}
+                store.record(sample, {role: ("online", 100)})
+                with patch("telemetry_archive.site", return_value={"labels": labels}):
+                    self.assertEqual(store.snapshot("status_only=1", now=100)["host"], label)
+                    result = store.snapshot(now=100)
+                self.assertEqual(result["host"], label)
+                self.assertEqual(result["samples"], [sample])
+                self.assertEqual(set(result["devices"]), {role})
 
     def test_restart_nulls_ordered_pages_retention_and_timing(self):
         self.record(100, seen=99.8)

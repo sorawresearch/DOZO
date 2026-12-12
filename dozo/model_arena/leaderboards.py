@@ -205,15 +205,25 @@ def overview(root, operator=False, *, include=None):
     return dict(data, operator=operator, **lab.overview(root, data["models"], include))
 
 
-def start_pull(root, by, fetch=fetch_bytes, background=True):
+def start_pull(root, by, fetch=fetch_bytes, background=True, sources=None):
+    """Read every registered source, or only the listed source ids. A partial pull keeps the
+    last readings of the sources it skips, so the board still shows all of them."""
+    reg = registry()
+    known = [s["id"] for s in reg["sources"]]
+    if sources is not None and (not isinstance(sources, list) or not sources
+                                or any(not isinstance(i, str) or i not in known for i in sources)):
+        raise ValueError("Choose one or more registered sources to pull.")
     with _locked(root):
         state = load_state(root)
-        reg = registry()
         lease = _pull_lease(root)
         if lease is None:
             raise RuntimeError("A source pull is already running or stopping.")
+        previous = (state["pull"] or {}).get("sources", {}) if sources else {}
         pull = {"id": "pull-" + uuid4().hex, "started_at": time.time(), "by": by, "state": "running",
-                "sources": {s["id"]: {"state": "waiting"} for s in reg["sources"]}}
+                "sources": {i: {"state": "waiting"} if sources is None or i in sources else previous.get(i, {"state": "waiting"})
+                            for i in known}}
+        if sources:
+            pull["only"] = [i for i in known if i in sources]
         try:
             state["pull"] = pull
             save_state(root, state)
@@ -222,7 +232,7 @@ def start_pull(root, by, fetch=fetch_bytes, background=True):
             raise
     def work():
         with lease:
-            _run_pull(root, reg, pull["id"], fetch)
+            _run_pull(root, reg, pull["id"], fetch, pull.get("only"))
     if background:
         threading.Thread(target=work, daemon=True, name="arena-source-pull").start()
     else:
@@ -343,8 +353,10 @@ def _clear_active_source(pull):
             pull["sources"][sid] = {"state": "waiting", "note": "Stopped before this source finished."}
 
 
-def _run_pull(root, reg, pull_id, fetch):
+def _run_pull(root, reg, pull_id, fetch, only=None):
     for src in reg["sources"]:
+        if only is not None and src["id"] not in only:
+            continue
         with _locked(root):
             state = load_state(root)
             pull = state["pull"]

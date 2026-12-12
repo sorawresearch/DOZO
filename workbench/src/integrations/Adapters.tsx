@@ -6,7 +6,7 @@ import { Select } from "../ui/Select";
 import { useAuth } from "../auth";
 import { usePoll } from "../data";
 import { site } from "../site";
-import { Banner, Dialog, EmptyState, Segmented } from "../ui";
+import { Banner, Dialog, EmptyState, PanelPending, Segmented } from "../ui";
 import {
   adaptersPath,
   change,
@@ -246,6 +246,7 @@ export function AdapterList({
           onChange={setKind}
         />
         <input
+          className="input"
           aria-label="Find an adapter"
           placeholder="Find a name, ID or version"
           value={query}
@@ -274,8 +275,10 @@ export function AdapterList({
       </div>
       {data && data.max_wheel_bytes !== undefined && <WorkspaceWheels items={data.wheel_sets ?? []}
         editable={mayEdit} limit={data.max_wheel_bytes} refresh={refresh} />}
-      {(error || delayed) && <Banner tone="warn">{data ? "Showing the last verified adapter data." : error}</Banner>}
-      {data && !filtered.length ? (
+      {(error || delayed) && data && <Banner tone="warn">Showing the last verified adapter data.</Banner>}
+      {!data ? (
+        <div className="int-list"><PanelPending label="Loading adapters…" error={error} retry={refresh} /></div>
+      ) : !filtered.length ? (
         <EmptyState icon="branch" title="No matching adapters">
           Register a versioned inference manifest or select another filter.
         </EmptyState>

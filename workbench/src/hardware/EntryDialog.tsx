@@ -4,6 +4,7 @@ import { Banner, Dialog, Icon } from "../ui";
 import { Select } from "../ui/Select";
 import { bytes, post, uploadArchive, type Entry, type Library, type Manifest } from "./libraryApi";
 import type { Imported } from "./HardwareSources";
+import { CatalogPicker } from "./CatalogPicker";
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
 
@@ -24,6 +25,10 @@ export function EntryDialog({ library, entry, imported, onClose, onSaved }: {
     license: entry?.license ?? "",
     description: entry?.description ?? "",
   });
+  // A new entry starts from a public library; a folder imported from Sources or an edit opens the form directly.
+  const [tab, setTab] = useState<"catalog" | "upload">(entry || imported ? "upload" : "catalog");
+  const optional = (f: typeof form) => [f.manufacturer, f.kind, f.version, f.license, f.tags, f.description].some(Boolean);
+  const [details, setDetails] = useState(optional(form));
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -41,6 +46,17 @@ export function EntryDialog({ library, entry, imported, onClose, onSaved }: {
       if (!form.name && result.robot?.name) setForm(f => ({ ...f, name: result.robot!.name }));
     } catch (e) { setError(e instanceof Error ? e.message : "The archive was not accepted."); }
     finally { setBusy(""); }
+  }
+
+  function pick(chosen: Imported) {
+    const prefill = chosen.prefill;
+    setManifest(chosen.package); setSource(chosen.source); setPackageChanged(true); setError("");
+    setForm(f => {
+      const next = { ...f, name: chosen.package.robot?.name ?? f.name, ...prefill,
+        category: prefill?.category ?? f.category, kind: prefill?.kind ?? "" };
+      if (optional(next)) setDetails(true);
+      return next;
+    });
   }
 
   async function save() {
@@ -75,12 +91,25 @@ export function EntryDialog({ library, entry, imported, onClose, onSaved }: {
           : <button type="button" className="btn danger-outline" disabled={!!busy} onClick={() => setConfirmRemove(true)}>Remove from library</button>)}
         <span className="spacer" />
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn primary" disabled={!!busy || !form.name.trim() || !id} onClick={save}>
+        <button type="button" className="btn primary" disabled={!!busy || (tab === "catalog" && !manifest) || !form.name.trim() || !id} onClick={save}>
           {busy === "save" ? "Saving…" : entry ? "Save" : "Add to library"}</button>
       </>}>
       <div className="hw-dialog">
         {error && <Banner tone="danger">{error}</Banner>}
-        <section className="hw-drop">
+        {!entry && !imported && <div className="seg" role="tablist" aria-label="Model files from">
+          {([["catalog", "From a public library"], ["upload", "Upload files"]] as const).map(([key, label]) =>
+            <button key={key} type="button" role="tab" aria-selected={tab === key} disabled={!!busy}
+              onClick={() => {
+                if (key === tab) return;
+                setTab(key); setManifest(null); setSource(null); setPackageChanged(false); setError("");
+              }}>{label}</button>)}
+        </div>}
+        {tab === "catalog" && !manifest ? <CatalogPicker library={library} onImported={pick} onImporting={active => setBusy(active ? "import" : "")} /> : <>
+        {tab === "catalog" ? <section className="hw-drop">
+          <div><strong>Model files</strong>
+            <span className="label">{manifest!.format ?? "No description"} · {manifest!.entry ?? "—"} · {manifest!.files.length} files · {bytes(manifest!.bytes)}</span></div>
+          <button type="button" className="btn" disabled={!!busy} onClick={() => { setManifest(null); setSource(null); setPackageChanged(false); }}>Choose another model</button>
+        </section> : <section className="hw-drop">
           <div>
             <strong>Model files</strong>
             {current ? <span className="label">{current.format ?? "No description"} · {current.entry ?? "—"} · {current.files.length} files · {bytes(current.bytes)}</span>
@@ -91,8 +120,8 @@ export function EntryDialog({ library, entry, imported, onClose, onSaved }: {
           <input ref={file} type="file" accept=".zip,application/zip" hidden onChange={e => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
           <button type="button" className="btn" disabled={!!busy} onClick={() => file.current?.click()}>
             <Icon name="upload" size={15} />{busy === "upload" ? "Checking…" : manifest || entry?.package ? "Replace" : "Upload .zip"}</button>
-          {(manifest || (!packageChanged && entry?.package)) && <button type="button" className="text-btn" onClick={() => { setManifest(null); setSource(null); setPackageChanged(true); }}>Remove files</button>}
-        </section>
+          {(manifest || (!packageChanged && entry?.package)) && <button type="button" className="text-btn" disabled={!!busy} onClick={() => { setManifest(null); setSource(null); setPackageChanged(true); }}>Remove files</button>}
+        </section>}
         {checks.length > 0 && (
           <ul className="hw-checks compact">
             {checks.map(c => (
@@ -104,18 +133,23 @@ export function EntryDialog({ library, entry, imported, onClose, onSaved }: {
           </ul>
         )}
         <div className="hw-form">
-          <label className="field"><span>Name</span><input className="input" required value={form.name} onChange={set("name")} placeholder="RoArm-M3" /></label>
+          <label className="field"><span>Name<span className="hw-required" aria-hidden="true">Required</span></span>
+            <input className="input" required value={form.name} onChange={set("name")} placeholder="RoArm-M3" /></label>
           <label className="field"><span>Model ID</span>
             <input className="input mono" value={id} disabled={!!entry} onChange={set("id")} pattern="[a-z0-9][a-z0-9_-]{0,47}" /></label>
+          <label className="field"><span>Category<span className="hw-required" aria-hidden="true">Required</span></span>
+            <Select className="input" aria-label="Category" aria-required value={form.category} onValueChange={category => setForm(f => ({ ...f, category, kind: "" }))}>
+              {library.categories.map(c => <option key={c}>{c}</option>)}
+            </Select></label>
+        </div>
+        <details className="hw-optional" open={details} onToggle={e => setDetails(e.currentTarget.open)}>
+          <summary>Optional details</summary>
+          <div className="hw-form">
           <label className="field"><span>Maker</span>
             <input className="input" list="hw-makers" value={form.manufacturer} onChange={set("manufacturer")} placeholder="Waveshare" />
             <datalist id="hw-makers">{makers.map(m => <option key={m} value={m} />)}</datalist></label>
-          <label className="field"><span>Category</span>
-            <Select aria-label="Category" value={form.category} onValueChange={category => setForm(f => ({ ...f, category, kind: "" }))}>
-              {library.categories.map(c => <option key={c}>{c}</option>)}
-            </Select></label>
           <label className="field"><span>Type</span>
-            <Select aria-label="Type" value={form.kind} onValueChange={kind => setForm(f => ({ ...f, kind }))}>
+            <Select className="input" aria-label="Type" value={form.kind} onValueChange={kind => setForm(f => ({ ...f, kind }))}>
               <option value="">—</option>
               {(library.kinds[form.category] ?? []).map(k => <option key={k}>{k}</option>)}
             </Select></label>
@@ -124,7 +158,9 @@ export function EntryDialog({ library, entry, imported, onClose, onSaved }: {
           <label className="field"><span>Tags</span><input className="input" value={form.tags} onChange={set("tags")} placeholder="6-dof, desktop, servo" /></label>
           <label className="field hw-wide"><span>Description</span>
             <textarea className="input" rows={3} value={form.description} onChange={set("description")} placeholder="What it is, how the lab uses it, calibration notes." /></label>
-        </div>
+          </div>
+        </details>
+        </>}
       </div>
     </Dialog>
   );

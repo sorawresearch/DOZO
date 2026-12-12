@@ -20,7 +20,8 @@ except ImportError:
 STATE = (
     "var/dozo", "var/node-reclamation.json", "var/telemetry", "logs", "var/runs", "configs/project/site.local.json",
     "datasets", "cache/scene-studio", "verification",
-    "configs/project/listener.local.json", "configs/project/compute.local.json", "configs/research/workbench.overrides.json",
+    "configs/project/listener.local.json", "configs/project/compute.local.json", "configs/assistant/plans.local.json",
+    "configs/research/workbench.overrides.json", "configs/robot_learning/rsi.local.json",
     RETIRED_POLICY_PROFILE, POLICY_PROFILE, "configs/robot_learning/extensions",
 )
 
@@ -37,6 +38,9 @@ def walk(base, names):
     def visit(path):
         info = path.lstat()
         yield path, info
+        if (path.relative_to(base).as_posix() in STATE and path.suffix == ".json" and path.relative_to(base).parts[0] == "configs"
+                and not stat.S_ISREG(info.st_mode)):
+            raise ValueError(f"Backup requires a regular private profile: {path.relative_to(base)}")
         if stat.S_ISDIR(info.st_mode):
             for child in sorted(path.iterdir()):
                 yield from visit(child)

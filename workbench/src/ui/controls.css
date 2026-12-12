@@ -6,15 +6,22 @@
   min-width: 0;
   max-width: 100%;
   height: var(--control-md);
-  padding: 0 10px;
+  padding: 0 10px 0 12px;
   border: 1px solid var(--stroke);
-  border-radius: var(--radius-element);
+  border-radius: var(--radius-inner);
   color: var(--text);
   background-color: var(--bg);
   text-align: left;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
+/* Text starts 13 px in from the trigger's edge (1 border + 12 padding) and from the menu's edge
+   (1 border + 4 viewport + 8 item), so a value and its options line up. */
+.dozo-select[data-size] { justify-content: space-between; padding: 0 10px 0 12px; font-weight: 400; }
+.dozo-select[data-size="form"] { height: 40px; font-size: var(--fs-14); border-radius: var(--radius-element); }
+.dozo-select[data-size="compact"] { height: var(--control-md); font-size: var(--fs-13); }
+.dozo-select-menu[data-size="form"] { font-size: var(--fs-14); }
+.dozo-select-menu[data-size="form"] .dozo-select-item { min-height: 36px; }
 .dozo-select-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dozo-select-arrow { flex: none; color: var(--muted); }
 .dozo-select:not(:disabled):hover { background: var(--surface-raised); border-color: var(--faint); }
@@ -32,14 +39,14 @@
   border: 1px solid var(--stroke);
   border-radius: var(--radius-element);
   box-shadow: var(--shadow-pop);
-  font: 13px/1.4 var(--sans);
+  font: var(--fs-13)/1.4 var(--sans);
 }
 .dozo-select-menu { overflow: hidden; }
 .dozo-select-items {
   max-height: min(320px, var(--radix-select-content-available-height));
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 3px;
+  padding: 4px;
 }
 .dozo-select-item {
   display: flex;
@@ -47,8 +54,8 @@
   justify-content: space-between;
   gap: 14px;
   min-height: 32px;
-  padding: 6px 9px;
-  border-radius: 4px;
+  padding: 6px 8px;
+  border-radius: var(--radius-inner);
   cursor: pointer;
   overflow-wrap: anywhere;
 }

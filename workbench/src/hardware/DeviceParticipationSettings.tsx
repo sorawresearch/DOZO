@@ -1,4 +1,4 @@
-import { siteLabels } from "../site";
+import { configuredDevices, siteLabels, workcellConfigured } from "../site";
 import { useState, useEffect } from "react";
 import { useAuth } from "../auth";
 import { Banner, StatusBadge } from "../ui";
@@ -50,6 +50,10 @@ export function DeviceParticipationSettings({state, busy, measured}: {
   const readings = useInstanceReadings(admission.instances.length > 0);
   const registered = new Map(admission.instances.map(instance => [instance.key, instance]));
   const keys = [...workcellDevices, ...admission.instances.map(row => row.key).filter(key => !workcellDevices.some(slot => slot === key))];
+  if (!workcellConfigured) return <fieldset className="settings-fields">
+    <legend>Device participation</legend>
+    <p className="label">No Onboard Computer is configured for this installation. <a href="#start">Getting started</a> shows how to connect one.</p>
+  </fieldset>;
   return <fieldset className="settings-fields">
     <legend>Device participation</legend>
     <p className="label">Choose which devices the platform monitors and uses for experiments. Hardware power is managed on site.</p>
@@ -67,14 +71,16 @@ export function DeviceParticipationSettings({state, busy, measured}: {
       const older = !!readings.data && admission.revision !== null && readings.data.revision < admission.revision;
       const observation = instance ? monitoredState(row,observing,older || readings.delayed || !!readings.error)
         : legacy ? measured(legacy) : "Waiting for status";
-      const label = id !== "workcell" && values[id] && !values.workcell ? "Paused with " + siteLabels.workcell : values[id] ? "Included" : "Not monitored";
+      const unconfigured = !!legacy && !configuredDevices[legacy];
+      const label = unconfigured ? "Not configured in the site profile"
+        : id !== "workcell" && values[id] && !values.workcell ? "Paused with " + siteLabels.workcell : values[id] ? "Included" : "Not monitored";
       return <div className="settings-row" key={id}>
         <div className="settings-key"><strong>{labelName}</strong>
           <small className="label participation-state">{label}</small>
         </div>
-        {observing && <span title="Latest telemetry observation"><StatusBadge label={observation} status={observation === "No signal" ? "offline" : observation.toLowerCase()}/></span>}
+        {observing && !unconfigured && <span title="Latest telemetry observation"><StatusBadge label={observation} status={observation === "No signal" ? "offline" : observation.toLowerCase()}/></span>}
         <button type="button" role="switch" className="settings-switch" aria-label={"Include " + labelName}
-          disabled={!admin || busy || !admission.current || conflict} aria-checked={values[id]} onClick={() => state.edit(id)}><span/></button>
+          disabled={unconfigured || !admin || busy || !admission.current || conflict} aria-checked={values[id] && !unconfigured} onClick={() => state.edit(id)}><span/></button>
       </div>;
     })}</>}
   </fieldset>;

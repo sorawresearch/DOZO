@@ -483,8 +483,16 @@ def analyze(folder, files):
     return manifest
 
 
+def picture(files, entry):
+    """A root-level image to show for a package: the one named like its entry, else the first by name."""
+    images = sorted(f for f in files if "/" not in f and PurePosixPath(f).suffix.lower() in (".png", ".jpg", ".jpeg"))
+    stem = PurePosixPath(entry).stem if entry else None
+    return next((f for f in images if PurePosixPath(f).stem == stem), images[0] if images else None)
+
+
 def summary(manifest):
     counts = {state: sum(1 for c in manifest["checks"] if c["status"] == state) for state in ("pass", "review", "fail")}
     return {"id": manifest["id"], "entry": manifest["entry"], "format": manifest["format"], "formats": manifest["formats"],
             "bytes": manifest["bytes"], "files": len(manifest["files"]), "checks": counts,
-            "preview": manifest["preview"], "simulation": manifest["simulation"]}
+            "preview": manifest["preview"], "simulation": manifest["simulation"],
+            "picture": picture([f["path"] for f in manifest["files"]], manifest["entry"])}

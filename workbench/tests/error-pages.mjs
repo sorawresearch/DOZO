@@ -21,8 +21,24 @@ try {
   assert.ok(await page.getByRole("navigation", {name:"Workspace", exact:true}).isVisible());
   await page.locator('.err-scene.live canvas').waitFor({timeout:20000});
   assert.equal(await page.locator('.err-details').getByText("#no-such-page").count(), 1);
-  await page.getByRole("link", {name:"Open Spatial", exact:true}).click();
-  await page.getByRole("heading", {name:"Spatial", exact:true}).waitFor();
+  await page.getByRole("link", {name:"Open Home", exact:true}).click();
+  await page.getByRole("heading", {name:"Home", exact:true}).waitFor();
+
+  // Simulate a tab that still points to assets from a previous release.
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 390, height: 844 });
+  const expired = /\/workbench\/assets\/(GettingStartedPage|ErrorScene)-[^/]+\.js$/;
+  await phone.route(expired, route => route.abort());
+  await phone.goto(origin + "/workbench/#start");
+  const recovery = phone.getByRole("button", { name: "Reload workbench" });
+  await recovery.waitFor();
+  await phone.locator(".err-scene img").waitFor();
+  assert.ok(await phone.locator(".err-page").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  assert.ok(await recovery.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+  await phone.unroute(expired);
+  await recovery.click();
+  await phone.getByRole("heading", { name: "Getting started", exact: true }).waitFor();
+  await phone.close();
 
   // Every page renders, with its scene, from the review link.
   const previews = {notFound:"This page isn’t on the table", serverError:"This page could not open", forbidden:"Workcell access required",

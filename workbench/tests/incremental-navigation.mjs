@@ -7,7 +7,8 @@ const hosts = JSON.parse(process.argv[2]);
 const browser = await chromium.launch({channel:"chrome", args:["--enable-unsafe-swiftshader"]});
 try {
   const base = hosts.research;
-  const context = await browser.newContext({viewport:{width:1440,height:900}});
+  // The full sidebar footer applies above 960 px of height; shorter screens use the compact sidebar.
+  const context = await browser.newContext({viewport:{width:1440,height:1000}});
   await signInFixture(context, base);
   const page = await context.newPage();
   let documents = 0;
@@ -52,14 +53,9 @@ try {
   const settingsBox = await settings.boundingBox();
   const signOutBox = await nav.getByRole("button", {name:/Sign out/}).boundingBox();
   const bottomGap = navBox.y + navBox.height - settingsBox.y - settingsBox.height;
-  assert.ok(settingsBox.y >= signOutBox.y + signOutBox.height && bottomGap >= 0 && bottomGap < 32,
+  // The desktop footer is one row of icon buttons (shell.css); Settings ends it at the bottom of the sidebar.
+  assert.ok(settingsBox.x >= signOutBox.x + signOutBox.width && Math.abs(settingsBox.y - signOutBox.y) < 2 && bottomGap >= 0 && bottomGap < 32,
     "Settings is the last action at the bottom of the sidebar");
-  const textLeft = row => row.locator(".nav-text").evaluate(label => {
-    const range = document.createRange();
-    range.selectNodeContents(label);
-    return range.getBoundingClientRect().left;
-  });
-  assert.ok(Math.abs(await textLeft(settings) - await textLeft(runs)) < 2, "Settings text aligns with the navigation labels");
 
   await collapse.click();
   await expand.waitFor();
@@ -77,7 +73,7 @@ try {
   await expand.press("Enter");
   await collapse.waitFor();
   await page.waitForFunction(w => Math.abs(document.querySelector(".app-sidebar").getBoundingClientRect().width - w) < 2, navBox.width);
-  assert.ok(Math.abs(await textLeft(settings) - await textLeft(runs)) < 2);
+  await runs.locator(".nav-text").waitFor();
 
   await page.setViewportSize({width:390, height:844});
   const phoneMenu = page.getByRole("button", {name:"Menu", exact:true});

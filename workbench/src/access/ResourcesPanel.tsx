@@ -2,6 +2,7 @@ import { navigateInApp } from "../appNavigation";
 import { useCallback, useEffect, useState } from "react";
 import { selectWorkspace, useAuth } from "../auth";
 import { Banner, EmptyState } from "../ui";
+import { LoadingTableRow } from "../ui/LoadingState";
 import { Select } from "../ui/Select";
 import { ActionDialog, Field } from "./ActionDialog";
 import { errorText, postJson, readJson, sizeLabel, type Directory, type ManagedResource } from "./api";
@@ -225,10 +226,8 @@ export function ResourcesPanel({ directory }: { directory: Directory | null }) {
         )}
       </div>
       {error && <Banner tone="danger">{error}</Banner>}
-      {!error && !data && <p role="status">Loading resources…</p>}
-
-      {data &&
-        (data.resources.length ? (
+      {/* The table and its header stay while a page or a filter is read. */}
+      {(data ? data.resources.length > 0 : !error) ? (
           <div className="table-scroll">
             <table className="data-table" aria-label="Resources">
               <thead>
@@ -243,7 +242,8 @@ export function ResourcesPanel({ directory }: { directory: Directory | null }) {
                 </tr>
               </thead>
               <tbody>
-                {data.resources.map((row) => {
+                {!data && <LoadingTableRow columns={7} label="Loading resources…" />}
+                {data?.resources.map((row) => {
                   const url = resourceLink(row),
                     archived = row.state === "archived";
                   return (
@@ -308,8 +308,8 @@ export function ResourcesPanel({ directory }: { directory: Directory | null }) {
             </table>
           </div>
         ) : (
-          <EmptyState icon="folder" title="No matching resources" />
-        ))}
+          data && <EmptyState icon="folder" title="No matching resources" />
+        )}
       {data && (offset > 0 || data.truncated) && (
         <div className="access-actions">
           <small>

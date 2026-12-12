@@ -1,0 +1,43 @@
+@media (max-width: 719px) {
+  .r-prediction,
+  .r-prediction tbody {
+    display: block;
+  }
+  .r-prediction thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .r-prediction tbody tr {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px 4px;
+    align-items: end;
+    padding: 12px 0;
+    border-top: 1px solid var(--rule);
+  }
+  .r-prediction tbody :is(th, td) {
+    grid-column: span 2;
+    height: auto;
+    border: 0;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  /* Group the two inputs when a command was recorded. Keep all three outputs together. */
+  .r-prediction tbody tr:has(> :nth-child(7)) > :nth-child(-n+4) {
+    grid-column: span 3;
+  }
+  .r-prediction th[scope="row"] { font-size: 13px; font-weight: 600; }
+  .r-prediction td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+  }
+}

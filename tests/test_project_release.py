@@ -16,11 +16,41 @@ from zipfile import ZipFile
 
 from dozo.core.paths import configuration_directory
 from scripts.deploy_project import ADAPTER_PROFILE, POLICY_PROFILE, activate, fingerprint, inventory, move_private_policy, protect_local_adapter_pins, publish_files
-from scripts.stage_modules import stage
+from scripts.export_public_source import check_tree
+from scripts.stage_modules import operator_profile, stage
 from workbench import bundle
 
 
 class ProjectReleaseTests(unittest.TestCase):
+    def test_local_settings_and_workspace_state_are_untracked(self):
+        root = Path(__file__).resolve().parents[1]
+        names = subprocess.check_output(["git", "ls-files", "-z", "--", "configs", "var/dozo"], cwd=root, text=True)
+        private = [name for name in names.split("\0") if name and
+                   (operator_profile(Path(name)) or name.startswith("var/dozo/") or ".local." in name)]
+        self.assertEqual(private, [])
+
+    def test_source_export_checks_private_paths_in_the_index(self):
+        with TemporaryDirectory() as tmp:
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=tmp, text=True).strip()
+
+            git("init", "-q")
+            for name in ("LICENSE", "README.md", "THIRD_PARTY.md"):
+                (Path(tmp) / name).write_text("Release")
+            git("add", ".")
+            check_tree(tmp, git("write-tree"))
+            for name in ("papers/workspace-studies.json", "configs/project/site.local.yaml",
+                         "configs/robot_learning/rsi.local.json", "configs/robot_learning/extensions/custom.json",
+                         "configs/research/workbench.overrides.json"):
+                path = Path(tmp) / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("{}")
+                git("add", "-f", name)
+                path.unlink()
+                with self.assertRaisesRegex(ValueError, "private or generated"):
+                    check_tree(tmp, git("write-tree"))
+                git("rm", "-q", "--cached", name)
+
     def test_private_builder_umask_preserves_secrets_and_allows_the_dynamic_viewer(self):
         with TemporaryDirectory() as tmp:
             base = Path(tmp).resolve()
@@ -87,11 +117,16 @@ class ProjectReleaseTests(unittest.TestCase):
             nested.write_text('ready = True')
             target = Path(tmp) / 'gpu'
             local = [Path('configs/research/workbench.overrides.json'), Path('configs/project/listener.local.json'), Path('configs/project/site.local.json')]
+            local.extend([Path("configs/robot_learning/rsi.local.json"),
+                          Path("configs/robot_learning/extensions/private.json")])
             for conf in local:
                 (root / conf).parent.mkdir(parents=True, exist_ok=True)
                 (root / conf).write_text('local edits')
                 (target / conf).parent.mkdir(parents=True, exist_ok=True)
                 (target / conf).write_text('running host')
+            catalogs = Path('configs/robot_learning')
+            for name in ('studies.json', 'rsi.json'):
+                shutil.copyfile(Path(__file__).resolve().parents[1] / catalogs / name, root / catalogs / name)
             site = Path('configs/project/site.json')
             configured = {'network': {'research': {'listen_host': '127.0.0.1'}}}
             (root / site).write_text(json.dumps(configured))
@@ -104,6 +139,15 @@ class ProjectReleaseTests(unittest.TestCase):
             self.assertEqual(json.loads((fresh / site).read_text()), configured)
             for conf in local:
                 self.assertFalse((fresh / conf).exists())
+            for name, field in (("studies", "studies"), ("rsi", "plugins")):
+                path = root / catalogs / f"{name}.json"
+                release = path.read_bytes()
+                changed = json.loads(release)
+                changed[field].append({"id": "local", "module": "workspace.experiment"})
+                path.write_text(json.dumps(changed))
+                with self.assertRaisesRegex(ValueError, "ships with DOZO"):
+                    stage(root, fresh)
+                path.write_bytes(release)
 
     def test_installed_domain_modules_and_learning_resources(self):
         repository = Path(__file__).resolve().parents[1]
@@ -129,8 +173,12 @@ import dozo.model_arena
 assert callable(dozo.assistant.sessions) and callable(dozo.assistant.settings)
 assert dozo.model_arena.registry()["models"]
 for module in ("dozo.hardware.deployment.transfer", "dozo.robot_learning.policies.vla.openvla.openvla_actions",
-               "dozo.robot_learning.world_models.transitions", "dozo.robot_learning.policies.agentic_robotics"):
+               "dozo.robot_learning.world_models.transitions", "dozo.robot_learning.policies.agentic_robotics",
+               "dozo.robot_learning.rsi"):
     assert Path(import_module(module).__file__).is_relative_to(Path(sys.argv[1]) / "dozo")
+from dozo.robot_learning.rsi import plugins, profile
+for entry in profile.load()["plugins"]:
+    plugins.load_evaluator(plugins.load(entry))
 assert {entry.name for entry in Path(sys.argv[1]).iterdir()} == {"dozo"}
 assert {entry.name for entry in (Path(sys.argv[1]) / "dozo").glob("*.py")} == {"__init__.py"}
 """
@@ -279,9 +327,10 @@ assert not any(find_spec(name) for name in ("dozo.robot_learning.policies", "doz
                 with self.subTest(adapter=adapter):
                     source = root / adapter
                     shutil.copytree(repo / "examples/adapters" / adapter, source)
-                    subprocess.run([sys.executable, "-m", "pip", "wheel", "--no-cache-dir", "--no-index",
-                                    "--no-deps", "--no-build-isolation", "--wheel-dir", root, source],
-                                   cwd=root, check=True, capture_output=True)
+                    # Use the adapters' declared build backend directly. The uv environment need not ship pip.
+                    subprocess.run([sys.executable, "-c",
+                                    "import sys, setuptools.build_meta as backend; backend.build_wheel(sys.argv[1])", root],
+                                   cwd=source, check=True, capture_output=True)
                     prefix = distribution + ("-1.1.0" if adapter == "joint-task" else "-1.0.0")
                     with ZipFile(root / f"{prefix}{build}-py3-none-any.whl") as wheel:
                         metadata = wheel.read(f"{prefix}.dist-info/METADATA").decode()

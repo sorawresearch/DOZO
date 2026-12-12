@@ -267,6 +267,11 @@ export async function scenePolicyWorkflow(browser, origin, sceneUrl) {
     await evaluation.getByText("Task failed", {exact:true}).waitFor();
     assert.ok((await evaluation.getByRole("link", {name:"Open replay"}).getAttribute("href")).includes(testId));
     assert.ok((await evaluation.getByRole("link", {name:/Checkpoint/}).getAttribute("href")).includes(fit));
+    await page.getByLabel("Search scene recordings").fill("unmatched-filter");
+    await page.getByText("No matching scene recordings.").waitFor();
+    await btn("Clear filters").click();
+    assert.equal(await page.getByLabel("Search scene recordings").inputValue(), "");
+    await page.getByRole("row").filter({hasText:sourceId.slice(-12)}).waitFor();
     console.log(
       "Passed Studio checkpoint compatibility and pinning, live rollout and replay, same-revision training guards, optimizer updates and checkpoint handoff.",
     );

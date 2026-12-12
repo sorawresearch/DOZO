@@ -29,10 +29,11 @@ export function frameKind(episode: Episode): FrameKind {
 }
 
 /** Per-source facts and media. Hosts without the episode index fall back to the manifest. */
-export function useEpisodes(detail: DatasetDetail | null | undefined, revision = 0) {
+export function useEpisodes(detail: DatasetDetail | null | undefined, revision = 0, id = detail?.id) {
   const config = useResearchSettings();
   const { data, error } = usePoll<{ episodes: Episode[]; operator: boolean }>(
-    detail ? resource(versionsPath, detail.id) + "/episodes?view=registry" : null,
+    // The index needs the version's id only, so it is read beside the manifest.
+    id ? resource(versionsPath, id) + "/episodes?view=registry" : null,
     config.ui.versions_poll_ms,
     revision,
   );
@@ -70,10 +71,11 @@ export type SampleWindow = {offset:number; total:number; preview:Sample[]};
 /** Fetch one page around the playhead. Abandon an unneeded page when scrubbing or navigating away. */
 export function useEpisodeRows(versionId: string, runId: string | undefined, count: number, frame: number) {
   const settings = useResearchSettings();
-  const limit = settings.dataset.preview_page_size;
+  // The page size is a workspace default: no page is requested before it is known.
+  const limit = settings.ready ? settings.dataset.preview_page_size : 0;
   const offset = Math.floor(Math.max(0, Math.min(frame, count - 1)) / limit) * limit;
   const query = new URLSearchParams({run_id:runId ?? "", offset:String(offset), limit:String(limit)});
-  const path = runId && count ? resource(versionsPath, versionId) + "/preview?" + query : null;
+  const path = runId && count && limit ? resource(versionsPath, versionId) + "/preview?" + query : null;
   const {data, error} = usePoll<SampleWindow>(path, settings.ui.detail_poll_ms, 0, false);
   return {rows:data ?? undefined, error};
 }
@@ -204,11 +206,20 @@ export function useVersionChoice(page: "annotation" | "augmentation") {
   const [chosen, setChosen] = useState(() => new URLSearchParams(location.search).get("version") || "");
   const versions = data?.versions ?? [];
   const version = versions.find((v) => v.id === chosen) ?? (chosen ? undefined : versions[0]);
+  // A publication in another tab must not retarget the mounted editor on the next poll.
+  useEffect(() => {
+    if (!chosen && version) {
+      setChosen(version.id);
+      rememberSelection(page, version.id);
+    }
+  }, [chosen, version?.id, page]);
   function select(id: string) {
     setChosen(id);
     rememberSelection(page, id);
   }
-  return { data, error, versions, version, select, missing: !!data && !!chosen && !version };
+  // A linked version is read at once. The list confirms it, or names the newest version when there is no link.
+  return { data, error, versions, version, select, missing: !!data && !!chosen && !version,
+    id: version?.id ?? (data ? "" : chosen), pending: !data && !error };
 }
 
 export function VersionPicker({

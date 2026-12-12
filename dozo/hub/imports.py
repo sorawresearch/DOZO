@@ -2,6 +2,7 @@
 
 from collections import OrderedDict
 from contextlib import contextmanager
+from dataclasses import dataclass
 import hashlib
 import json
 import math
@@ -123,6 +124,18 @@ def has_imports(root, workspace):
         db.close()
 
 
+@dataclass(frozen=True)
+class Submission:
+    workspace: str
+    kind: str
+    repository: str
+    revision: str
+    selection: str
+    cached: sqlite3.Row | None = None
+    observed: tuple[int, int] | None = None
+    verified: bool = False
+
+
 class Imports:
     def __init__(self, root, limits=None):
         self.root = Path(root).resolve()
@@ -225,34 +238,63 @@ class Imports:
             db.execute("UPDATE imports SET state='failed', error=?, updated=? "
                        "WHERE workspace=? AND cache=? AND state='ready'", (CORRUPT, time.time(), workspace, key))
 
-    def intact(self, workspace, key, count):
+    def _verify_snapshot(self, workspace, key, count):
         with self.db() as db:
             entries = list(db.execute("SELECT path,size,sha256 FROM snapshot_files WHERE workspace=? AND cache=?",
                                       (workspace, key)))
         folder = self.base / "snapshots" / workspace / key
-        observed = snapshot_identity(folder)
         try:
             if not entries or len(entries) != count:
                 raise ValueError(CORRUPT)
             for entry in entries:
                 verified_file(folder, entry).close()
         except (ValueError, FileNotFoundError, NotADirectoryError):
-            self.mark_damaged(workspace, key, observed)
             return False
         return True
 
-    def submit(self, workspace, owner, body):
+    def intact(self, workspace, key, count):
+        folder = self.base / "snapshots" / workspace / key
+        observed = snapshot_identity(folder)
+        if not self._verify_snapshot(workspace, key, count):
+            self.mark_damaged(workspace, key, observed)
+            return False
+        return observed is not None and snapshot_identity(folder) == observed
+
+    def prepare_submission(self, workspace, body):
+        """Check potentially large immutable snapshots without holding any authority or storage lock."""
         kind, repo, revision, files = provider.selection(body, self.limits)
         selected = json.dumps(files)
-        verified_id = None
         if provider.COMMIT.fullmatch(revision):
             with self.db() as db:
-                cached = db.execute("SELECT id,cache,file_count FROM imports WHERE workspace=? AND kind=? "
+                cached = db.execute("SELECT id,cache,file_count,updated FROM imports WHERE workspace=? AND kind=? "
                                     "AND repository=? AND selection=? AND commit_sha=? AND state='ready' LIMIT 1",
                                     (workspace, kind, repo, selected, revision)).fetchone()
-            if cached and self.intact(workspace, cached["cache"], cached["file_count"]):
-                verified_id = cached["id"]
+            if cached:
+                observed = snapshot_identity(self.base / "snapshots" / workspace / cached["cache"])
+                verified = self._verify_snapshot(workspace, cached["cache"], cached["file_count"])
+                return Submission(workspace, kind, repo, revision, selected, cached, observed, verified)
+        return Submission(workspace, kind, repo, revision, selected)
+
+    def submit(self, workspace, owner, body):
+        return self.commit_submission(owner, self.prepare_submission(workspace, body))
+
+    def commit_submission(self, owner, request):
+        workspace, kind, repo = request.workspace, request.kind, request.repository
+        revision, selected, cached = request.revision, request.selection, request.cached
+        verified_id = None
+        if cached and not request.verified:
+            self.mark_damaged(workspace, cached["cache"], request.observed)
         with self.db(True) as db:
+            if cached and request.verified:
+                current = db.execute(
+                    "SELECT id,cache,file_count,updated FROM imports WHERE workspace=? AND id=? AND kind=? "
+                    "AND repository=? AND selection=? AND commit_sha=? AND state='ready'",
+                    (workspace, cached["id"], kind, repo, selected, revision),
+                ).fetchone()
+                folder = self.base / "snapshots" / workspace / cached["cache"]
+                if current != cached or request.observed is None or snapshot_identity(folder) != request.observed:
+                    raise ImportConflict("The cached import changed during verification. Retry the request.")
+                verified_id = cached["id"]
             # Mutable branches are resolved anew after each completed import.
             match = db.execute(
                 f"""SELECT {VIEW_COLUMNS} FROM imports WHERE workspace=? AND kind=? AND repository=?
@@ -287,11 +329,65 @@ class Imports:
             db.execute("UPDATE imports SET state='cancelled',updated=? WHERE id=?", (time.time(), identity))
             return self.view(self.row(db, workspace, identity))
 
+    def dataset_folder(self, workspace, identity, inside=""):
+        """Select a dataset folder and check the exact inventory used to seal its training binding."""
+        detail = self.detail(workspace, identity)
+        row = detail["import"]
+        if row["kind"] != "dataset" or row["state"] != "ready" or not row["local_path"]:
+            raise ValueError("Choose a completed Hugging Face dataset import.")
+        if not isinstance(inside, str) or len(inside) > 512 or inside.startswith("/") or "\\" in inside:
+            raise ValueError("Give the dataset folder as a path inside the import, such as lerobot/libero.")
+        base = Path(row["local_path"])
+        folder = base / inside
+        if folder.resolve() != folder or not folder.is_dir():
+            raise ValueError("That folder is not in the imported snapshot.")
+        prefix = "" if folder == base else folder.relative_to(base).as_posix() + "/"
+        expected = {item["path"].removeprefix(prefix): (item["size"], item["sha256"])
+                    for item in detail["files"] if item["path"].startswith(prefix)}
+        observed = snapshot_identity(base)
+
+        def verify_files(files):
+            if (len(detail["files"]) != row["file_count"] or
+                    {name: (size, sha) for name, size, sha in files} != expected):
+                self.mark_damaged(workspace, base.name, observed)
+                raise ValueError(CORRUPT)
+
+        @contextmanager
+        def publication():
+            # Serialize the final binding link with deletion and snapshot replacement.
+            with self.db(True) as db:
+                ready = db.execute(
+                    "SELECT 1 FROM imports WHERE workspace=? AND id=? AND kind='dataset' AND state='ready' AND cache=?",
+                    (workspace, identity, base.name),
+                ).fetchone()
+                if not ready or observed is None or snapshot_identity(base) != observed:
+                    raise ImportConflict("The dataset import changed during registration. Select a ready import and retry.")
+                yield
+
+        return folder, verify_files, publication()
+
+    def registration(self, workspace, key):
+        """A foundation dataset registered from this snapshot, if any. Deleting the snapshot would break it."""
+        snapshot = str(self.base / "snapshots" / workspace / key)
+        for path in sorted((self.root / "var/dozo/foundation/bindings" / workspace).glob("*/*/*.json")):
+            try:
+                target = json.loads(path.read_bytes())["path"]
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            if isinstance(target, str) and (target == snapshot or target.startswith(snapshot + os.sep)):
+                return path.stem
+        return None
+
     def delete(self, workspace, identity):
         with self.db(True) as db:
             row = self.row(db, workspace, identity)
             if row["state"] in ("queued", "downloading"):
                 raise ImportConflict("Cancel this transfer before deleting it.")
+            shared = row["cache"] and db.execute("SELECT 1 FROM imports WHERE workspace=? AND cache=? AND id<>? LIMIT 1",
+                                                 (workspace, row["cache"], identity)).fetchone()
+            binding = row["cache"] and not shared and self.registration(workspace, row["cache"])
+            if binding:
+                raise ImportConflict(f"Dataset {binding} is registered for training from this import. Keep the import while it is registered.")
             db.execute("DELETE FROM imports WHERE id=?", (identity,))
         if row["cache"]:
             self.drop_unused(workspace, row["cache"])
@@ -309,6 +405,15 @@ class Imports:
         if trash.exists():
             # A service restart can collect the same detached directory; retry leftovers on startup.
             shutil.rmtree(trash, ignore_errors=True)
+
+    def require_current_file(self, workspace, row, entry, stream):
+        """Reject a deleted or replaced snapshot before starting an authenticated download."""
+        with self.db() as db:
+            current = self.view(self.row(db, workspace, row["id"]))
+        opened = os.fstat(stream.fileno())
+        path = Path(row["local_path"]) / entry["path"]
+        if current != row or snapshot_identity(path) != (opened.st_dev, opened.st_ino):
+            raise ImportConflict("The import changed during verification. Retry the download.")
 
     def open_file(self, workspace, identity, name):
         name = relative(name)

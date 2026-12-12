@@ -59,6 +59,9 @@ try {
   await waitPolls(polls+4);
   const idlePaints = await paints()-atRest;
   const originalCanvas = await card.locator("canvas").elementHandle();
+  assert.equal(await card.locator(".uplot").count(), 1);
+  assert.equal(await page.evaluate(() => performance.getEntriesByType("resource")
+    .some(entry => entry.name.includes("/plotEngine-"))), false, "live telemetry must not load ECharts");
   const baseline = process.env.DOZO_CHART_BASELINE === "1";
   if (!baseline) assert.equal(idlePaints, 0, "empty archive deltas must not repaint a chart");
   rows.push(sample(start+2,24)); // Same numeric measurement at a new timestamp is a real plateau.
@@ -189,7 +192,7 @@ try {
         samples:rtxRows.filter(row=>row.time>Number(q.get("after") || 0))}});
     });
     await page.goto(research+"/workbench/#simulation");
-    const region = page.getByRole("region",{name:"Research host telemetry"});
+    const region = page.getByRole("region",{name:"Simulation Computer telemetry"});
     const picker = region.getByRole("combobox");
     const memory = region.locator(".rtx-memory");
     await region.locator('[data-chart="rtx-utilization"][data-sample-count="2"]').waitFor();

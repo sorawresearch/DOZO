@@ -1,11 +1,13 @@
+/* The same frame as every other page (.page): full width, its header on the shared 64 px bar. */
 .access-page {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: clamp(16px, 3vw, 42px);
+  min-width: 0;
+  padding: 0 32px 56px;
 }
 .access-page .page-header {
-  padding: 0;
-  margin: 0 0 22px;
+  margin: 0 0 20px;
+}
+@media (max-width: 719px) {
+  .access-page { padding: 0 16px 96px; }
 }
 .access-tabs,
 .access-tools,
@@ -23,11 +25,11 @@
 }
 .access-tabs .btn[aria-pressed="true"] {
   background: var(--surface-raised);
-  color: var(--text);
-  border-color: var(--stroke);
+  color: var(--accent);
+  border-color: var(--accent);
 }
 .access-content h2 {
-  font-size: 18px;
+  font-size: 16px;
   margin: 18px 0;
 }
 .access-tools {
@@ -95,6 +97,10 @@
 }
 .access-card .text-btn {
   justify-self: start;
+  color: var(--accent);
+}
+.access-card .text-btn:hover {
+  text-decoration: underline;
 }
 .access-tags {
   display: flex;
@@ -107,11 +113,11 @@
   font-size: 12px;
   padding: 3px 7px;
   border: 1px solid var(--rule);
-  border-radius: 5px;
+  border-radius: 4px;
 }
 .access-name small {
   display: block;
-  font-size: 10px;
+  font-size: 11px;
   margin-top: 3px;
   overflow-wrap: anywhere;
 }
@@ -132,7 +138,37 @@
   justify-content: flex-end;
   padding-top: 8px;
 }
+.account-team-label { display: none; }
 @media (max-width: 650px) {
+  .account-directory, .account-directory tbody { display: block; }
+  .account-directory thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .account-directory tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--rule-soft);
+  }
+  .account-directory.data-table td {
+    padding: 0;
+    height: auto;
+    border: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .account-directory td:first-child { font-size: 14px; }
+  .account-directory td:nth-child(4) { grid-column: 1 / -1; }
+  .account-directory td:last-child { grid-area: 1 / 2; }
+  .account-directory td:nth-child(3) { justify-self: end; }
+  .account-team-label { display: inline; color: var(--muted); }
+
   .access-page {
     padding: 14px 12px 78px;
   }
@@ -145,14 +181,14 @@
   word-break: break-all;
   padding: 12px;
   border: 1px solid var(--rule);
-  border-radius: 6px;
+  border-radius: 4px;
 }
 
 .authenticator-qr {
   justify-self: center;
   max-width: 100%;
   height: auto;
-  border-radius: 6px;
+  border-radius: 4px;
 }
 .authenticator-manual summary {
   color: var(--accent);

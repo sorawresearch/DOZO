@@ -2,7 +2,7 @@
 
 ## Run your first simulation experiment
 
-Open **Simulation → Scene editor → World transfer**. Use a workspace editor account to record demonstrations, train OpenVLA and test whether it can grasp and hold a yellow cube in a new layout. Both physical arms can remain disconnected.
+Open **World transfer** in the sidebar's Loops group, or **Simulation → Scene editor → World transfer**. Use a workspace editor account to record demonstrations, train OpenVLA and test whether it can grasp and hold a yellow cube in a new layout. Both physical arms can remain disconnected.
 
 1. In an empty **Scene editor**, open **World transfer → Load example layout**. You will see a RoArm-M3 and a yellow cube on the ground. Give the scene a name and click **Save scene**. To keep an existing scene, start from **New scene**.
 2. Reopen **World transfer**. Under **New experiment**, select **Use simulated capture** and **Create transfer experiment**. Keep the default variants for the first run. This loads an archived MuJoCo RGB image and aligned depth from this exact layout. Its camera pose and target pixel are known in simulation. [Capture provenance](/docs/examples/world-transfer/provenance.txt) · [Original RGB](/docs/examples/world-transfer/rgb.png) · [Capture JSON](/docs/examples/world-transfer/capture.json)
@@ -56,6 +56,8 @@ Collect corresponding points in both frames with a surveyed fixture. Do not gene
 
 The simulator expert uses object state. OpenVLA receives the pre-action RGB image and the instruction. An episode pairs RGB `[T,H,W,3]` with TCP actions `[T,7]`. The first three values specify world-frame translation in metres, the next three rotation increments in radians and the last value the binary jaw command. Physical feedback contains six measured joints. [Scene Studio manual](scene-studio.en.md)
 
+For a simulation-only visual target trial, workspace editors can POST to `/api/scenes/runs` with `mode` set to `method`, `method` set to `visual-target`, and the engine, scene ID, family ID and world ID. The yellow cube task requires a calibrated capture camera. The configured vision provider receives a rendered RGB observation and selects a pixel. The simulator projects it onto the cube's top face. Set `sealed_evaluation` to `true` before the first attempt to reserve this world and method digest. A development run precludes later sealing of the same pair. Record completed trials through `/api/scenes/worlds/{family_id}/evaluation` with the family revision, world ID and run ID. These trials are ineligible for physical handover.
+
 ## Prepare the physical trial
 
 A workcell editor or platform administrator can prepare a handover for a registered arm. Choose the exact instance, evaluation and accepted calibration. The package records the capture, camera, checkpoint, world transform, limits and evidence digests. Read its execution blockers. Actual execution requires a passing simulation, measured depth-supported surface agreement, an accepted matching calibration, admitted devices and a commissioned station. The present calibration integration supports the Arm A and D455 pairing. A shifted simulated variant is useful for robustness testing. Before physical handover, evaluate the same frozen checkpoint on the measured reference that matches the actual workcell.
@@ -80,7 +82,7 @@ Under **Data → Reviewed physical development episodes → Fine-tune on human d
 | `max_worlds`, `max_offset_m` | 32, 0.15 m | Maximum requested variant count and per-axis sampling bound. |
 | `max_capture_bytes`, `max_image_pixels` | 4 MiB, 4,194,304 | Limit combined original RGB and depth file bytes, and pixels per image. |
 | `support_tolerance_m`, `clearance_m` | 0.001 m each | Support-height tolerance and margin at support edges and obstacles. |
-| `surface_match_tolerance_m` | 0.008 m | Maximum annotated surface-to-box distance for a geometric match. |
+| `surface_match_tolerance_m` | 0.008 m | Maximum distance from the annotated depth point to the box faces turned to the camera. A point inside or behind the box is measured from those faces. |
 | `reach_min_m`, `reach_max_m` | 0.075–0.45 m | Coarse base-to-target reach bounds. Native simulation checks the motion and contact. |
 | `max_steps`, `max_frame_bytes`, `max_observation_age_s` | 32, 4 MiB, 3 s | Physical steps per trial, largest exposure, and maximum age at dispatch. A one-step trial uses a horizon of one. |
 | `max_translation_m`, `max_rotation_rad`, `max_joint_step_rad` | 0.005 m, 0.04 rad, 0.08 rad | Per-action translation and rotation norm limits, plus the independent physical joint limit. |
@@ -96,7 +98,7 @@ In **Scene editor → Real-to-World → Capture**, choose the tabletop cousin pr
 
 | Measurement | What to provide | What the result means |
 | --- | --- | --- |
-| Level slide | Separate straight, unforced releases on the same level surface. Each sample has time in seconds and signed position in metres. Put entire releases in either `fit` or `holdout`. | The first three positions initialize each release speed. The fitter estimates one kinetic friction coefficient from the fit set and reports each withheld trajectory's position error in metres. |
+| Level slide | Separate straight, unforced releases on the same level surface. Each sample has time in seconds and signed position in metres. Put entire releases in either `fit` or `holdout`. | Full fit tracks determine the kinetic friction coefficient. If the object has stopped by the first sample after release, record more frequently. The stopping distance alone cannot determine deceleration, so the fit is refused. With this coefficient fixed, only the first `initialization_samples` positions of each holdout track (default 3) determine its start position and speed. The remaining positions determine its prediction error in metres. |
 | Passive bounce | Add a `bounce` dataset with independently filmed or simulated drops. Track bottom-to-surface clearance in metres from rest through the first rebound apex. | The fit estimates effective normal restitution. A separate CPU MuJoCo solver searches contact damping using only fitting drops and reports held-out rebound error in metres against the default contact. |
 | Pendulum | An independent passive rig measured in seconds and angle in radians. Supply at least four complete cycles per release and reserve an entire release for validation. | The fit estimates effective dynamic length from oscillation periods, with amplitude correction. Compare with an independently measured geometric length using optional `reference_length_m`. This result describes the pendulum fixture. |
 

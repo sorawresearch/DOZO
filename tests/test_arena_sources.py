@@ -24,6 +24,7 @@ class ArenaSourcesTest(unittest.TestCase):
         self.successes = 1781
         self.broken = False
         self.registry = arena.registry()
+        self.all_sources = list(self.registry["sources"])
         self.registry["sources"] = [self.source]
         self.registry["results"] = [e for e in self.registry["results"] if e["source"] == "18"]
         self.rev = self.registry["results"][0]["evidence"]["source_revision"].split()[1]
@@ -41,6 +42,32 @@ class ArenaSourcesTest(unittest.TestCase):
     def pull(self):
         arena.start_pull(self.root, "researcher", fetch=self.fetch, background=False)
         return arena.overview(self.root)
+
+    def test_pull_reads_only_the_chosen_sources_and_keeps_the_rest(self):
+        other = next(s for s in self.all_sources if s["id"] != "18")
+        self.registry["sources"] = [self.source, other]
+        read = []
+        def fetch(url):
+            read.append(url)
+            if "huggingface.co" in url:
+                return self.fetch(url)
+            raise OSError("publisher offline")
+        arena.start_pull(self.root, "researcher", fetch=fetch, background=False)
+        first = {s["id"]: s for s in arena.overview(self.root)["sources"]}
+        self.assertEqual((first["18"]["state"], first[other["id"]]["state"]), ("current", "unreachable"))
+        kept = arena.overview(self.root)["pull"]["sources"]["18"]
+        read.clear()
+        pull = arena.start_pull(self.root, "researcher", fetch=fetch, background=False, sources=[other["id"]])
+        self.assertEqual(pull["only"], [other["id"]])
+        self.assertTrue(read)
+        self.assertFalse(any("huggingface.co" in url for url in read))
+        state = arena.overview(self.root)["pull"]
+        self.assertEqual(state["state"], "done")
+        self.assertEqual(state["sources"]["18"], kept)
+        self.assertEqual(state["sources"][other["id"]]["state"], "unreachable")
+        for bad in ([], ["no-such-source"], "18", [18]):
+            with self.assertRaises(ValueError):
+                arena.start_pull(self.root, "researcher", fetch=fetch, background=False, sources=bad)
 
     def test_publish_accept_keep_stale_version_and_retry(self):
         base = self.pull()["published"][0]

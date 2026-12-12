@@ -1,4 +1,4 @@
-import { siteLabels } from "../site";
+import { configuredDevices, siteLabels, workcellConfigured } from "../site";
 import { useDeviceParticipation } from "../hardware/DeviceParticipation";
 import { openSettings } from "../settings/SettingsHost";
 import { useAuth, useWorkcellAccess } from "../auth";
@@ -14,13 +14,15 @@ const ExternalObservationDialog = lazy(() => import("../hardware/ExternalObserva
 const HardwareInventory = lazy(() => import("../hardware/HardwareInventory"));
 
 type DeviceEntry = [DeviceId, string, IconName];
-const computers: DeviceEntry[] = [
+// Only devices the site profile configures are listed.
+const configured = ([id]: DeviceEntry) => id === "research" || configuredDevices[id as keyof typeof configuredDevices];
+const computers: DeviceEntry[] = ([
   ["workcell", siteLabels.workcell, "chip"], ["research", siteLabels.research, "chip"],
-];
-const peripherals: DeviceEntry[] = [
+] as DeviceEntry[]).filter(configured);
+const peripherals: DeviceEntry[] = ([
   ["camera", siteLabels.camera, "depth"],
   ["arm_B", siteLabels.arm_B, "arm"], ["arm_A", siteLabels.arm_A, "arm"],
-];
+] as DeviceEntry[]).filter(configured);
 const devices = [...computers, ...peripherals];
 
 export function Stamp({label, at, utc}: {label: string; at?: number | null; utc: boolean}) {
@@ -39,6 +41,8 @@ export function ConnectedNav({active}: {active: RouteId | null}) {
   const [externalOpen, showExternal] = useState(false);
   const [inventory, showInventory] = useState(false);
   const [open, setOpen] = useState(false);
+  // The menu opens 8px above the button that opened it, wherever the sidebar footer sits.
+  const [above, setAbove] = useState(0);
   const [footerVisible, setFooterVisible] = useState(false);
   const device = useDeviceConnections(footerVisible || open);
   const [history, setHistory] = useState<[DeviceId,string] | null>(null);
@@ -64,21 +68,22 @@ export function ConnectedNav({active}: {active: RouteId | null}) {
       const state = stateOf(id);
       return [label, state, state === "Online" ? "ok" : state === "No signal" ? "bad" : "unknown"];
     }),
-    ["Camera & arms", tally, !states.length ? "unknown" : online === states.length ? "ok" : noSignal === states.length ? "bad" : hasFeedback ? "warn" : "unknown"],
+    ...(peripherals.length ? [["Camera & arms", tally, !states.length ? "unknown" : online === states.length ? "ok" : noSignal === states.length ? "bad" : hasFeedback ? "warn" : "unknown"] as [string, string, "ok" | "bad" | "warn" | "unknown"]] : []),
   ];
-  // The compact sidebar shows one line: the least healthy of the three.
+  // The desktop sidebar shows one line, the least healthy of the three; the button's accessible name carries every line.
   const worst = (["bad", "warn", "unknown", "ok"] as const).find((tone) => lines.some((line) => line[2] === tone)) ?? "unknown";
+  const status = "Device connections: " + lines.map(([label, value]) => label + " " + value).join(", ");
   return <>
-    <AppNav active={active} onFooterVisibility={setFooterVisible} footer={<button className="device-card" title="Device connections"
-      aria-expanded={open} aria-controls="devices" onClick={() => setOpen(!open)}>
+    <AppNav active={active} onFooterVisibility={setFooterVisible} footer={<button className="device-card" title="Device connections" aria-label={status}
+      aria-expanded={open} aria-controls="devices" onClick={(event) => { setAbove(innerHeight - event.currentTarget.getBoundingClientRect().top + 8); setOpen(!open); }}>
       <span className="visually-hidden">Device connections</span>
       <Icon name="chip" size={18} className="device-shortcut" />
       {lines.map(([label, value, tone]) => <DeviceLine key={label} label={label} value={value} tone={tone} />)}
-      <span className="device-summary" aria-hidden="true"><i className={worst} />Devices</span>
+      <span className="device-summary" aria-hidden="true"><i className={worst} /><span>Devices</span></span>
     </button>} />
     {open && <>
       <div className="menu-scrim device-scrim" onClick={() => setOpen(false)} />
-      <section className="device-popover" id="devices" aria-label="Devices">
+      <section className="device-popover" id="devices" aria-label="Devices" style={{ bottom: above, maxHeight: `calc(100dvh - ${above + 16}px)` }}>
         <header><h2>Device connections</h2><button className="icon-btn" aria-label="Close device menu" onClick={() => setOpen(false)}><Icon name="close" size={14}/></button></header>
         {devices.map(([id, label, icon]) => {
           const {stamp} = device(id);
@@ -96,9 +101,13 @@ export function ConnectedNav({active}: {active: RouteId | null}) {
             <span className={"badge tone-" + (state === "Online" ? "success" : state === "No signal" ? "danger" : state === "Not monitored" ? "neutral" : "warn")}>{state}</span>
           </div>;
         })}
-        <button className="btn" onClick={() => { setOpen(false); openSettings("devices"); }}>Device participation</button>
-        <button className="btn" onClick={() => { setOpen(false); showExternal(true); }}>External sensors</button>
-        {admin && <button className="btn" onClick={() => { setOpen(false); showInventory(true); }}>Hardware inventory</button>}
+        {(workcellConfigured || admin) && <div className="device-actions">
+          {workcellConfigured && <>
+            <button type="button" onClick={() => { setOpen(false); openSettings("devices"); }}>Device participation</button>
+            <button type="button" onClick={() => { setOpen(false); showExternal(true); }}>External sensors</button>
+          </>}
+          {admin && <button type="button" onClick={() => { setOpen(false); showInventory(true); }}>Hardware inventory</button>}
+        </div>}
       </section>
       {history && <DeviceHistory id={history[0]} label={history[1]} close={()=>setHistory(null)}/>}
     </>}

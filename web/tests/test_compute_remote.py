@@ -7,11 +7,12 @@ import shutil
 import subprocess
 from pathlib import Path
 import sys
+import tarfile
 import tempfile
 import time
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import urllib.error
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -22,6 +23,7 @@ import compute_api
 from dozo.compute import agent
 from dozo.core.paths import CONFIG_DIR
 from dozo.robot_learning.evaluation import study_registry, study_runs
+from scripts.stage_modules import stage
 
 TESTS = Path(__file__).resolve().parents[2] / "tests"
 STUDIES = {"accepts": ["studies"], "workspaces": ["lab"], "max_jobs": 1, "keep_free_gb": 0, "availability": "always"}
@@ -32,10 +34,19 @@ class RemoteStudyTest(unittest.TestCase):
 
     def setUp(self):
         base.fixtures.WorkcellEntryTest.setUp(self)
-        source = self.root / "studies.json"
+        # Admission and /start must hash the same installation even while the checkout is edited.
+        stage(TESTS.parent, self.root)
+        runtime = self.root / "runtime"
+        configs = self.root / "configs"
+        self.recipe = Path(shutil.copy(coin.__file__, runtime))
+        source = configs / "robot_learning/studies.json"
         source.write_text(json.dumps(coin.registry()))
         self.enterContext(patch.object(study_registry, "SOURCE", source))
-        self.enterContext(patch.dict(os.environ, {"PYTHONPATH": str(TESTS), study_runs.INTERPRETER_ENV: sys.executable}))
+        self.enterContext(patch.object(study_runs, "PACKAGE_ROOT", runtime))
+        self.enterContext(patch.object(compute_api, "PACKAGE_ROOT", runtime))
+        self.enterContext(patch.object(compute_api, "CONFIG_DIR", configs))
+        self.enterContext(patch.object(sys, "path", [str(runtime), *sys.path]))
+        self.enterContext(patch.dict(os.environ, {"PYTHONPATH": str(runtime), study_runs.INTERPRETER_ENV: sys.executable}))
         self.server = f"http://127.0.0.1:{self.research.server_port}"
         self.work = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.key, self.id = self.join("Bench", "0.2.0")
@@ -58,6 +69,28 @@ class RemoteStudyTest(unittest.TestCase):
 
     def state(self, run_id):
         return study_runs.status(study_runs.run_folder(self.root, run_id))
+
+    def test_bundle_materializes_linked_profiles_and_excludes_operator_files(self):
+        configs = self.root / "configs"
+        configs.mkdir(exist_ok=True)
+        example = self.root / "examples" / "sample.json"
+        example.parent.mkdir(exist_ok=True)
+        example.write_bytes(b'{"id":1}')
+        (configs / "sample.json").symlink_to("../examples/sample.json")
+        (configs / "workbench.overrides.json").write_text("{}")
+        (configs / "site.local.json").write_text("{}")
+        (configs / "other.json").symlink_to("site.local.json")
+        extensions = configs / "robot_learning/extensions"
+        extensions.mkdir(parents=True)
+        (extensions / "private.json").write_text("{}")
+        (extensions.parent / "rsi.local.json").write_text("{}")
+        with patch.object(compute_api, "_bundles", {}):
+            bundle = compute_api.bundle(self.root, "dozo")
+        with tarfile.open(self.root / "var/dozo/compute/code" / (bundle["sha256"] + ".tar.gz")) as archive:
+            self.assertEqual(archive.extractfile("configs/sample.json").read(), example.read_bytes())
+            for name in ("site.local.json", "workbench.overrides.json", "other.json",
+                         "robot_learning/rsi.local.json", "robot_learning/extensions/private.json"):
+                self.assertNotIn("configs/" + name, archive.getnames())
 
     def test_machine_assignments_recover_old_records_and_recheck_native_ownership(self):
         second_key, second_id = self.join("Second", "0.2.0")
@@ -226,6 +259,18 @@ print(json.dumps(runner.result))
                 if fault == "finish_reply":
                     self.assertEqual(previous["finished_at"], final["finished_at"])
 
+    def test_start_rejects_source_drift_after_remote_admission(self):
+        identity = self.launch(self.id)["id"]
+        with self.recipe.open("a") as stream:
+            stream.write("\n# Changed after admission.\n")
+        code, body = self.machine(f"/api/compute/agent/jobs/{identity}/start", {"claim": "0" * 32}, self.key)
+        self.assertEqual(code, 400, body)
+        self.assertIn("recipe sources changed", body["error"])
+        final = self.state(identity)
+        self.assertEqual(final["state"], "failed")
+        self.assertNotIn("code_sha256", final["remote"])
+        self.assertEqual(self.beat(self.key)["jobs"], [])
+
     def test_process_exit_before_and_after_terminal_receipt_and_during_cleanup(self):
         command = """
 import json, os, sys
@@ -314,7 +359,7 @@ Interrupted(server, key, None, identity, Path(work), sys.executable, interval=.1
               patch.object(agent, "_post", return_value={"jobs": [advertised]}),
               patch.object(agent.shutil, "disk_usage", return_value=type(shutil.disk_usage(self.work))(1024, 1024, 0)),
               patch.object(agent.Runner, "start", lambda worker: started.append(worker.id)),
-              patch.object(agent.time, "sleep", side_effect=OneHeartbeat),
+              patch.object(agent, "time", Mock(wraps=time, sleep=Mock(side_effect=OneHeartbeat))),
               self.assertRaises(OneHeartbeat)):
             agent.main(["--server", self.server, "--work", str(self.work), "--key-file", str(keyfile)])
         self.assertEqual(started, [identity])
@@ -324,6 +369,100 @@ Interrupted(server, key, None, identity, Path(work), sys.executable, interval=.1
             restarted.run()
         self.assertEqual(self.state(identity)["state"], "completed")
         self.assertTrue(restarted.result["delivery_receipt"])
+
+    @patch.object(study_runs, "MAX_REMOTE_LOG", 32)
+    def test_large_log_keeps_the_failure_tail_and_private_original_across_lost_replies(self):
+        identity = self.launch(self.id)["id"]
+        runner = self.runner(identity)
+        original = b"first bytes here" + b"middle" * 30 + b"final failure!\xff\n"
+        folder = study_runs.run_folder(self.root, identity)
+        archive = self.work / "retained-logs" / (identity + ".log")
+
+        def execute(spec, state, _lock):
+            (runner.base / "log.txt").write_bytes(original)
+            self.assertEqual(runner._report(state)["log_offset"], 16)
+            self.assertEqual((folder / "log.txt").read_bytes(), original[:16])
+            return 3, None
+
+        def interrupt(worker, when):
+            call = worker._call
+            def lost_reply(action, body):
+                result = call(action, body)
+                if action == when and (action == "finish" or body["log_offset"] == 16):
+                    raise OSError("Lost reply")
+                return result
+            return patch.object(worker, "_call", side_effect=lost_reply)
+
+        with patch.object(runner, "_execute", side_effect=execute), interrupt(runner, "report"):
+            runner.run()
+        self.assertTrue(runner.journal.exists())
+        self.assertEqual(archive.read_bytes(), original)
+        self.assertEqual(archive.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(archive.parent.stat().st_mode & 0o777, 0o700)
+        retry = self.runner(identity)
+        with interrupt(retry, "finish"):
+            retry.run()
+        self.assertTrue(retry.journal.exists())
+        previous = self.state(identity)
+        restarted = self.runner(identity)
+        restarted.run()
+        self.assertEqual(restarted.result["delivery_receipt"], previous["remote"]["delivery_receipt"])
+        self.assertFalse(restarted.base.exists())
+        self.assertEqual(archive.read_bytes(), original)
+        self.assertEqual(agent._pending(self.work, self.server, self.key), [])
+        self.assertEqual((folder / "log.txt").read_bytes(), original[:16] + original[-16:])
+        view = study_runs.detail(self.root, "lab", identity)
+        self.assertEqual(view["state"], "failed")
+        self.assertEqual(view["log_tail"], original[-16:].decode("utf-8", "replace"))
+        self.assertEqual(view["remote"]["log_capture"], {"original_bytes": len(original), "stored_bytes": 32,
+                                                       "tail_bytes": 16, "truncated": True})
+        self.assertNotIn("final failure", (folder / "job.json").read_text())
+        with self.assertRaises(study_runs.ConfigChanged):
+            study_runs.remote_finish(self.root, self.id, identity, 3, artifacts={}, log_bytes=len(original) + 1)
+
+    @patch.object(study_runs, "MAX_REMOTE_LOG", 32)
+    def test_log_boundary_and_legacy_delivery(self):
+        for size, legacy in ((0, False), (32, False), (33, True)):
+            with self.subTest(size=size, legacy=legacy):
+                identity = self.launch(self.id)["id"]
+                runner = self.runner(identity)
+                original = bytes(range(size))
+                start = study_runs.remote_start
+
+                def spec(*args):
+                    data = start(*args)
+                    if legacy:
+                        del data["log_tail_reserve"]
+                    return data
+
+                def execute(spec, state, _lock):
+                    (runner.base / "log.txt").write_bytes(original)
+                    runner._report(state)
+                    return 3, None
+
+                with patch.object(study_runs, "remote_start", side_effect=spec), patch.object(runner, "_execute", side_effect=execute):
+                    runner.run()
+                self.assertTrue(runner.result["delivery_receipt"])
+                self.assertEqual((study_runs.run_folder(self.root, identity) / "log.txt").read_bytes(), original[:32])
+                remote = self.state(identity)["remote"]
+                archive = self.work / "retained-logs" / (identity + ".log")
+                if legacy:
+                    self.assertNotIn("log_capture", remote)
+                    self.assertEqual(archive.read_bytes(), original)
+                else:
+                    self.assertFalse(archive.exists())
+                    self.assertEqual(remote["log_capture"], {"original_bytes": size, "stored_bytes": size,
+                                                           "tail_bytes": 0, "truncated": False})
+
+    def test_log_manifest_rejects_missing_bytes_and_invalid_lengths(self):
+        identity = self.launch(self.id)["id"]
+        runner = self.runner(identity)
+        runner._call("start", {"claim": "a" * 32})
+        for size, expected in ((False, 400), (-1, 400), (1, 409)):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                runner._call("finish", {"exit_code": 3, "artifacts": {}, "log_bytes": size})
+            self.assertEqual(caught.exception.code, expected)
+            self.assertEqual(self.state(identity)["state"], "running")
 
     def test_lost_log_reply_replays_identical_bytes_and_conflicting_file_is_rejected(self):
         job = self.launch(self.id)

@@ -1,7 +1,8 @@
 """Serve the research assistant: settings, provider keys, conversations, turns and approvals.
 
 Every member of a workspace can talk to RA. Its tools act with the member's own role, so a viewer's
-assistant reads but never changes anything. Workspace settings and keys need an editor.
+assistant reads but never changes anything. Workspace settings and keys need an editor. A site
+administrator opens Claude Code and Codex to accounts.
 """
 import json
 import os
@@ -60,12 +61,21 @@ def _body(handler, limit=262144):
     return body
 
 
-def _public_settings(root, user, workspace, editor):
+def _admin(handler):
+    scope = getattr(handler, "resource_scope", None)
+    return bool(scope and scope.admin)
+
+
+def _public_settings(root, user, workspace, editor, admin):
+    """The settings document. ``plan_access`` is the plan grants and their revision for a site administrator,
+    with ``profile`` naming the accounts the shipped profile lists; it is None for everyone else."""
     data = store.settings(root, user, workspace)
+    shipped = store.profile()["worker"]["plans"]
     return {**data, "keys": store.key_status(root, workspace), "editor": editor, "providers": store.provider_catalogs(root, workspace),
             "local_endpoints": store.profile()["worker"]["local_endpoints"],
             "registry": registry.public(store.profile()),
-            "plans": {engine: {"allowed": store.plan_allowed(engine, user)} for engine in plans.ENGINES},
+            "plans": {engine: {"allowed": store.plan_allowed(root, engine, user)} for engine in plans.ENGINES},
+            "plan_access": {**store.plan_access(root), "profile": {e: shipped[e]["accounts"] for e in plans.ENGINES}} if admin else None,
             "tools": [{"name": t.name, "label": t.label, "kind": t.kind, "description": t.note or t.description} for t in tools.TOOLS.values()],
             "agent": runner.status(), "spent_today_usd": round(store.spent_today(root, user, workspace), 4)}
 
@@ -76,14 +86,14 @@ def _sources(root, user, workspace):
     Returns:
         dict: ``{"plans": {engine: {"allowed": bool, "installed": bool, "version": str|None,
         "sign_in": str|None, "models": list[dict], "error": str|None}}, "local": [scan entry]}``.
-        A plan's status and models are read only for an account the operator lists, and models only
+        A plan's status and models are read only for an account the plan is open to, and models only
         when the tool is installed and signed in. ``local`` is ``local_servers.scan`` of
         ``worker.local_endpoints`` with the workspace's local key sent only to the server it was saved for.
     """
     team = store.settings(root, user, workspace)["workspace"]["values"]
     out = {}
     for engine in plans.ENGINES:
-        entry = {"allowed": store.plan_allowed(engine, user), "installed": False, "version": None,
+        entry = {"allowed": store.plan_allowed(root, engine, user), "installed": False, "version": None,
                  "sign_in": None, "models": [], "error": None}
         if entry["allowed"]:
             entry.update(plans.status(engine))
@@ -110,6 +120,7 @@ def _events(root, user, workspace, sid, after):
         state = "interrupted"  # The gateway restarted during the turn; what was recorded is kept.
     return {"session": {**summary, "state": state}, "events": visible,
             "cursor": summary["cursor"], "state": state,
+            "active_user_seq": turn.active_user_seq if turn else None,
             "partial": dict(turn.partial) if turn else None}
 
 
@@ -121,7 +132,7 @@ def serve(handler, url):
         if url == PREFIX + "launcher":
             return handler.json_reply(200, store.personal_settings(root, user, workspace))
         if url == PREFIX + "settings":
-            return handler.json_reply(200, _public_settings(root, user, workspace, editor))
+            return handler.json_reply(200, _public_settings(root, user, workspace, editor, _admin(handler)))
         if url == PREFIX + "sources":
             return handler.json_reply(200, _sources(root, user, workspace))
         if url == PREFIX + "sessions":
@@ -198,7 +209,26 @@ def manage(handler, path):
             if isinstance(changes, dict) and "workspace" in changes and not editor:
                 return handler.json_reply(403, {"error": "Workspace editor access is required to change these settings."})
             store.save_batch(root, user, workspace, changes)
-            return handler.json_reply(200, _public_settings(root, user, workspace, editor))
+            return handler.json_reply(200, _public_settings(root, user, workspace, editor, _admin(handler)))
+        if path == PREFIX + "plan-access":
+            if not _admin(handler):
+                return handler.json_reply(403, {"error": "Only a site administrator can open a plan to accounts."})
+            if body.keys() != {"engine", "accounts", "revision"}:
+                raise ValueError("Submit the plan, its accounts and the revision you read.")
+            authority = handler.server.accounts
+            # Serialize account changes with the grant write, including its file revision check.
+            with authority.transaction() as db:
+                current = authority._principal(db, session_token(handler), touch=False)
+                if not current or current["user"] != user or not current["admin"]:
+                    raise PermissionError("Current administrator access is required.")
+                if current["workspace"] != workspace:
+                    raise RuntimeError("The active workspace changed. Refresh before continuing.")
+                known = {account["user"] for account in authority._directory(db)["accounts"]}
+                if not isinstance(body["accounts"], list) or not all(isinstance(a, str) and a in known for a in body["accounts"]):
+                    raise ValueError("Choose existing accounts.")
+                store.save_plan_access(root, body["revision"], body["engine"], body["accounts"])
+                authority._audit(db, user, "assistant_plan_access", body["engine"])
+            return handler.json_reply(200, _public_settings(root, user, workspace, editor, True))
         if path == PREFIX + "keys":
             if not editor:
                 return handler.json_reply(403, {"error": "Workspace editor access is required to change provider keys."})
@@ -206,12 +236,12 @@ def manage(handler, path):
             store.set_key(root, user, workspace, provider, key, body.get("endpoint"))
             if key is not None and provider in store.hosted():
                 store.refresh_catalog(root, workspace, provider, expected_key=key.strip())
-            return handler.json_reply(200, _public_settings(root, user, workspace, editor))
+            return handler.json_reply(200, _public_settings(root, user, workspace, editor, _admin(handler)))
         if path == PREFIX + "models/refresh":
             if not editor:
                 return handler.json_reply(403, {"error": "Workspace editor access is required to refresh provider models."})
             store.refresh_catalog(root, workspace, body.get("provider"))
-            return handler.json_reply(200, _public_settings(root, user, workspace, editor))
+            return handler.json_reply(200, _public_settings(root, user, workspace, editor, _admin(handler)))
         if path == PREFIX + "sessions":
             return handler.json_reply(200, conversations.create(root, user, workspace, body.get("title"), body.get("origin", "page")))
         match = SESSION.fullmatch(path)
@@ -240,7 +270,7 @@ def manage(handler, path):
         if action == "fork":
             new, message = conversations.fork(root, user, workspace, sid, body.get("seq"))
             return handler.json_reply(200, {"session": new, "text": message["text"]})
-    except tools.ToolError as exc:
+    except (tools.ToolError, PermissionError) as exc:
         return handler.json_reply(403, {"error": str(exc)})
     except KeyError as exc:
         return handler.json_reply(404, {"error": str(exc).strip("'") or "Unknown conversation."})

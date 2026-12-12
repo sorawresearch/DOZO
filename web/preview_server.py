@@ -14,7 +14,7 @@ import uuid
 from functools import partial
 from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from workbench_http import (PRIVATE_REVALIDATE, PUBLIC_GUIDE, VENDOR_MODEL, WorkbenchHTTPServer,
                             is_document_navigation, send_http_error, wants_error_page)
@@ -23,10 +23,28 @@ from workbench_project import load_project
 
 load_project()
 
-HARDWARE_PACKAGE_MEDIA = re.compile(r"/api/hardware/library/packages/[a-f0-9]{64}/files/.+\Z")
+from dozo.core.service_logging import configure, http_log, request_id
+
+# Only fixed route families enter the service journal. Never copy user-supplied path segments.
+ROUTES = frozenset((
+    "admin", "auth", "compute", "data", "hardware", "home", "hub", "integrations", "notifications",
+    "ra", "research", "rsi", "runs", "scenes", "sim", "studies", "training", "workcell", "workspaces",
+))
+
+
+def request_route(path):
+    path = path.partition("?")[0]
+    if path in ("/api/sim/telemetry", "/api/studies/catalog", "/api/compute/state"):
+        return path
+    parts = path.split("/", 3)
+    if len(parts) > 2 and parts[1] == "api":
+        return "/api/" + (parts[2] if parts[2] in ROUTES else "other")
+    return "/" + parts[1] if len(parts) > 1 and parts[1] in ("workbench", "docs") else "/"
+
+HARDWARE_PACKAGE_MEDIA = re.compile(r"/api/hardware/library/(?:packages/[a-f0-9]{64}/files/.+|sources/[a-z0-9][a-z0-9-]{0,63}/image)\Z")
 SCENE_PREVIEW_MEDIA = re.compile(r"/api/scenes/(?:asset-(?:material|mesh|thumbnail)|(?:scene-[0-9a-f]{64}/)?assets/[a-z][a-z0-9_-]{0,63}/thumbnail)\Z")
 
-def arena_encoding(header, size):
+def json_encoding(header, size):
     weights = {}
     for offer in header.lower().split(","):
         coding, *params = offer.strip().split(";")
@@ -59,22 +77,72 @@ def arena_view_access(handler):
             "include": partial(scope.visible, "vla") if scope else None}
 
 
-class Handler(SimpleHTTPRequestHandler):
+class RequestTrace:
+    """Share request correlation and safe diagnostics with the sealed release entry."""
+
+    def log_error(self, fmt, *args):
+        # BaseHTTPRequestHandler catches socket timeouts internally.
+        if any(isinstance(arg, TimeoutError) for arg in args):
+            self.response_outcome = "timeout"
+        else:
+            http_log.warning("HTTP protocol error")
+
+    def end_headers(self):
+        if identity := request_id.get():
+            self.send_header("X-Request-ID", identity)
+        self.response_started = True
+        super().end_headers()
+
+    def parse_request(self):
+        parsed = super().parse_request()
+        if parsed:
+            self.dispatch_started = time.monotonic()
+        return parsed
+
+    def log_request(self, code="-", size="-"):
+        self.response_status = int(code)
+        self.response_ready = time.monotonic()
+
     def handle_one_request(self):
+        token = request_id.set(uuid.uuid4().hex)
+        started = time.monotonic()
+        self.response_status = None
+        self.dispatch_started = self.response_ready = None
+        self.response_outcome = "complete"
         self.response_started = False
         self.workbench_error_document = False
         try:
             super().handle_one_request()
         except (BrokenPipeError, ConnectionResetError):
+            self.response_outcome = "disconnected"
             self.close_connection = True
         except Exception:
-            self.server.handle_error(self.request, self.client_address)
+            self.response_outcome = "failed"
+            http_log.exception("Request failed")
             self.close_connection = True
             if not self.response_started and getattr(self, "headers", None) is not None:
                 self._headers_buffer = []
                 self.cache_header_set = False
                 self.send_error(500)
+        finally:
+            try:
+                if self.response_status is not None or self.response_outcome != "complete":
+                    method = getattr(self, "command", None)
+                    finished = time.monotonic()
+                    # Browsers may preconnect seconds before sending the request headers.
+                    dispatched = self.dispatch_started or started
+                    http_log.info("HTTP request", extra={
+                        "method": method if method in ("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS") else "other",
+                        "route": request_route(getattr(self, "path", "")), "status": self.response_status,
+                        "wait_ms": round((dispatched - started) * 1000, 3),
+                        "handler_ms": round(((self.response_ready or finished) - dispatched) * 1000, 3),
+                        "duration_ms": round((finished - dispatched) * 1000, 3), "outcome": self.response_outcome,
+                    })
+            finally:
+                request_id.reset(token)
 
+
+class Handler(RequestTrace, SimpleHTTPRequestHandler):
     def send_error(self, code, message=None, explain=None):
         self.close_connection = True
         send_http_error(self, code)
@@ -93,6 +161,9 @@ class Handler(SimpleHTTPRequestHandler):
             if url.startswith("/api/studies/"):
                 from study_api import serve_studies
                 return serve_studies(self, url)
+            if url.startswith("/api/rsi/"):
+                from rsi_api import serve_rsi
+                return serve_rsi(self, url)
             if url == "/api/arena":
                 return self.arena_overview()
             if url.startswith("/api/ra/"):
@@ -209,8 +280,9 @@ class Handler(SimpleHTTPRequestHandler):
                     self.wfile.flush()
                     heartbeat = now
                 time.sleep(0.025)
-        except (ConnectionError, TimeoutError):
-            return
+        except (ConnectionError, TimeoutError) as exc:
+            self.response_outcome = "timeout" if isinstance(exc, TimeoutError) else "disconnected"
+            self.close_connection = True
 
     def json_reply(self, status, data, *, etag=None):
         if status >= 400 and wants_error_page(self):
@@ -224,17 +296,20 @@ class Handler(SimpleHTTPRequestHandler):
         cacheable = path.startswith(("/api/arena", "/api/data/", "/api/scenes", "/api/training/",
                                      "/api/runs", "/api/sim/catalog", "/api/research/", "/api/admin/directory",
                                      "/api/access/resources", "/api/access/audit", "/api/hub/imports",
-                                     "/api/integrations/adapters", "/api/studies/")) or path in ("/api/ra/sessions", "/api/hardware/library")
+                                     "/api/integrations/adapters", "/api/studies/", "/api/rsi/")) or path in ("/api/ra/sessions", "/api/hardware/library")
         if tag is None and status == 200 and self.command in ("GET", "HEAD") and cacheable:
             import hashlib
             payload = json.dumps(data).encode()
             tag = '"' + hashlib.sha256(payload).hexdigest() + '"'
-        negotiates = path == "/api/arena" and status == 200 and self.command in ("GET", "HEAD")
+        if path == "/api/sim/telemetry":
+            payload = json.dumps(data, allow_nan=False, separators=(",", ":")).encode()
+        negotiates = (path in ("/api/arena", "/api/studies/catalog", "/api/sim/telemetry")
+                      and status == 200 and self.command in ("GET", "HEAD"))
         encoding = None
         if negotiates:
             if payload is None:
                 payload = json.dumps(data).encode()
-            encoding = arena_encoding(self.headers.get("Accept-Encoding", ""), len(payload))
+            encoding = json_encoding(self.headers.get("Accept-Encoding", ""), len(payload))
             if not encoding:
                 self.send_response(406)
                 self.send_header("Vary", "Accept-Encoding")
@@ -276,8 +351,9 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 self.wfile.write(payload)
             except (BrokenPipeError, ConnectionResetError):
-                # A page change can cancel a read after its headers have been sent.
-                return
+                # Domain handlers must not retry a response after its headers are sent.
+                self.response_outcome = "disconnected"
+                self.close_connection = True
 
     def gpu_status(self, refresh=False):
         server = self.server
@@ -307,7 +383,11 @@ class Handler(SimpleHTTPRequestHandler):
         data = snap.view(**access) if snap else overview(self.server.launch_root, **access)
         from arena_api import personalize
         data["can_review"] = access_gateway.research_can_edit(self, admin_only=True)
-        return self.json_reply(200, personalize(self, data))
+        part = parse_qs(urlsplit(self.path).query).get("part", [""])[0]
+        try:
+            return self.json_reply(200, personalize(self, data, part))
+        except ValueError as exc:
+            return self.json_reply(400, {"error": str(exc)})
 
     def arena_write(self):
         """Pull sources again (editors) or decide on changed values (administrators)."""
@@ -327,7 +407,7 @@ class Handler(SimpleHTTPRequestHandler):
                 raise ValueError("Expected a JSON object.")
             root = self.server.launch_root
             if self.path == "/api/arena/pull":
-                return self.json_reply(202, arena.start_pull(root, who))
+                return self.json_reply(202, arena.start_pull(root, who, sources=body.get("sources")))
             if self.path == "/api/arena/stop":
                 pull_id = body.get("pull_id")
                 if not isinstance(pull_id, str) or not pull_id:
@@ -358,6 +438,9 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path.startswith("/api/studies/"):
             from study_api import serve_studies
             return serve_studies(self, self.path, writing=True)
+        if self.path.startswith("/api/rsi/"):
+            from rsi_api import serve_rsi
+            return serve_rsi(self, urlsplit(self.path).path, writing=True)
         if self.path.startswith("/api/ra/"):
             from ra_api import manage as manage_assistant
             return manage_assistant(self, self.path)
@@ -442,14 +525,13 @@ class Handler(SimpleHTTPRequestHandler):
             gpu = self.gpu_status(refresh=True)
             if not gpu['ready']:
                 return self.json_reply(409, {'error': gpu['message']})
-            with index_lock(logs):
+            from workspace_scope import native_publication
+            with index_lock(logs), native_publication(self, "run") as reserve:
                 run_id = 'web-' + preset + '-' + uuid.uuid4().hex[:12]
-                if hasattr(self, "actor"):
-                    from workspace_scope import record_created
-                    try:
-                        record_created(self, "run", run_id)
-                    except PermissionError:
-                        return self.json_reply(403, {"error": "Workspace access changed before launch."})
+                try:
+                    reserve(run_id)
+                except PermissionError:
+                    return self.json_reply(403, {"error": "Workspace access changed before launch."})
                 log_path = logs / (run_id + '.log')
                 log = stack.enter_context(log_path.open('x'))
                 run = dict(id=run_id, preset=preset, task=task, method_id=method['id'],
@@ -525,7 +607,6 @@ class Handler(SimpleHTTPRequestHandler):
         if not getattr(self, "cache_header_set", False):
             self.send_header("Cache-Control", "no-store")
         self.cache_header_set = False
-        self.response_started = True
         super().end_headers()
 
 
@@ -542,7 +623,7 @@ def wait_for_release_acceptance(server, launch_root):
     except FileNotFoundError:
         sealed_files = set()
 
-    class AcceptanceHandler(BaseHTTPRequestHandler):
+    class AcceptanceHandler(RequestTrace, BaseHTTPRequestHandler):
         def do_GET(self):
             path = urlsplit(self.path).path
             if self.path == "/workbench/" and not is_document_navigation(self):
@@ -600,6 +681,7 @@ if __name__ == '__main__':
         args.operator = [*net["operator_clients"], node["host"]] if research else []
     if not args.bind or not args.port:
         parser.error("Supply a site service or both --bind and --port")
+    configure('gateway')
     root = args.root.resolve(strict=True)
     server = WorkbenchHTTPServer((args.bind, args.port), partial(Handler, directory=str(root)))
     from lab_tls import setup_listener
@@ -644,18 +726,21 @@ if __name__ == '__main__':
         ensure_watcher(server)
         from study_api import start_dispatcher, stop_dispatcher
         start_dispatcher(server)
+        from rsi_api import start_driver, stop_driver
+        start_driver(server)
     serve = server.serve_forever
     if args.site_service == "research" and args.launch_root:
         from listener_settings import ListenerControl
         server.listener_control = ListenerControl(server, args.bind)
         serve = server.listener_control.serve_forever
-    print(f'{scheme.upper()} listener on {server.server_address[0]} port {server.server_port}', flush=True)
+    http_log.info("%s listener on port %s", scheme.upper(), server.server_port)
     try:
         serve()
     except KeyboardInterrupt:
         pass
     finally:
         if args.launch_root:
+            stop_driver(server)
             stop_dispatcher(server)
         if getattr(server, "package_maintenance", None):
             server.package_maintenance.set()

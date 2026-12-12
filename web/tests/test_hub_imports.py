@@ -1,6 +1,7 @@
 """Verify scoped HTTP access, pinned bytes, cache ownership, cancellation and recovery."""
 
 # ruff: noqa: E402
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 import hashlib
 from io import BytesIO
@@ -16,7 +17,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "web"), str(Path(__file__).parent)]
 import test_workcell_entry as http_fixture
-from dozo.hub import provider
+from dozo.hub import imports, provider
 from dozo.hub.imports import Imports, has_imports, read_import_json
 from dozo.hub.worker import Worker
 
@@ -113,6 +114,137 @@ class HubImportTest(unittest.TestCase):
         self.store.delete("lab", second)
         self.assertFalse(snapshot.exists())
         self.assertFalse(has_imports(self.root, "lab"))
+
+    def test_dataset_import_registers_for_training_and_is_kept_while_registered(self):
+        from types import SimpleNamespace
+        from research_api import register_foundation_dataset
+        from dozo.data.integrity import IntegrityError
+        from dozo.robot_learning.training.publisher import registry
+        model_import = self.submit()
+        dataset = self.submit(kind="dataset", repository="lab/demos")
+        self.worker.run_one()
+        self.worker.run_one()
+        handler = SimpleNamespace(resource_scope=SimpleNamespace(workspace="lab", user="owner"),
+                                  server=SimpleNamespace(accounts=Authority()))
+        body = {"model": "pi05", "stage": "finetune", "id": "demos-v1", "label": " Lab demos ", "import_id": dataset,
+                "settings": {"tuning": "lora"}}
+        checked = []
+        adapter = SimpleNamespace(validate=lambda ctx: checked.append((ctx.dataset, ctx.settings)))
+        with patch.object(registry, "adapter", lambda model: adapter), \
+                patch.object(registry, "options", lambda: {"home": str(self.root / "models")}):
+            # Only a ready dataset import of this workspace, and only a folder inside its snapshot, can be registered.
+            for change, message in [({"import_id": model_import}, "completed Hugging Face dataset"),
+                                    ({"folder": "../.."}, "not in the imported snapshot"),
+                                    ({"folder": "/etc"}, "path inside the import"),
+                                    ({"import_id": "hub-" + "0" * 32}, "from this workspace")]:
+                with self.assertRaisesRegex(ValueError, message):
+                    register_foundation_dataset(handler, self.root, {**body, **change})
+            with self.assertRaisesRegex(ValueError, "from this workspace"):
+                register_foundation_dataset(SimpleNamespace(resource_scope=SimpleNamespace(workspace="other")), self.root, body)
+            result = register_foundation_dataset(handler, self.root, body)
+            snapshot = Path(self.store.detail("lab", dataset)["import"]["local_path"]).resolve()
+            self.assertEqual(checked, [(snapshot, {"tuning": "lora"})])
+            stored = registry.read_binding(self.root, "lab", "pi05", "finetune", "demos-v1")
+            self.assertEqual((stored["label"], stored["path"], stored["digest"]), ("Lab demos", str(snapshot), result["digest"]))
+            # Registering the same thing again is a no-op; the same ID with other settings is a conflict.
+            register_foundation_dataset(handler, self.root, body)
+            with self.assertRaisesRegex(IntegrityError, "Choose a new ID"):
+                register_foundation_dataset(handler, self.root, {**body, "settings": {"tuning": "full"}})
+        # The registered snapshot stays until its registration is gone.
+        with self.assertRaisesRegex(Exception, "demos-v1 is registered for training"):
+            self.store.delete("lab", dataset)
+        self.assertTrue(snapshot.exists())
+        (registry.binding_directory(self.root, "lab", "pi05", "finetune") / "demos-v1.json").unlink()
+        self.store.delete("lab", dataset)
+        self.assertFalse(snapshot.exists())
+
+    def test_revoked_editor_cannot_publish_a_validated_binding(self):
+        from types import SimpleNamespace
+        from research_api import register_foundation_dataset
+        from dozo.robot_learning.training.publisher import registry
+
+        identity = self.submit(kind="dataset")
+        self.worker.run_one()
+        authority = Authority()
+        handler = SimpleNamespace(resource_scope=SimpleNamespace(workspace="lab", user="owner"),
+                                  server=SimpleNamespace(accounts=authority))
+        body = dict(model="pi05", stage="finetune", id="demos", label="Demos", import_id=identity, settings={})
+        with (patch.object(registry, "adapter") as adapter,
+              patch.object(registry, "options", return_value={"home": str(self.root)}),
+              patch.object(authority, "ownership_write", return_value=nullcontext()) as authorize):
+            def revoke(ctx):
+                authorize.assert_not_called()
+                authorize.side_effect = PermissionError("Role changed")
+            adapter.return_value.validate.side_effect = revoke
+            with self.assertRaisesRegex(PermissionError, "Role changed"):
+                register_foundation_dataset(handler, self.root, body)
+            authorize.assert_called_once_with("lab", "owner", "owner")
+        with self.assertRaises(KeyError):
+            registry.read_binding(self.root, "lab", "pi05", "finetune", "demos")
+
+    def test_foundation_registration_rejects_import_deleted_during_validation(self):
+        from types import SimpleNamespace
+        from research_api import register_foundation_dataset
+        from dozo.data.integrity import IntegrityError
+        from dozo.robot_learning.training.publisher import registry
+
+        handler = SimpleNamespace(resource_scope=SimpleNamespace(workspace="lab", user="owner"),
+                                  server=SimpleNamespace(accounts=Authority()))
+        first = self.submit(kind="dataset")
+        self.worker.run_one()
+        second = self.submit(kind="dataset")
+        self.worker.run_one()
+        snapshot = Path(self.store.detail("lab", first)["import"]["local_path"])
+        with (patch.object(registry, "adapter") as adapter,
+              patch.object(registry, "options", return_value={"home": str(self.root)})):
+            for identity, shared in [(first, True), (second, False)]:
+                with self.subTest(shared=shared):
+                    body = dict(model="pi05", stage="finetune", id="demos", label="Demos", import_id=identity, settings={})
+                    adapter.return_value.validate.side_effect = lambda ctx, key=identity: self.store.delete("lab", key)
+                    with self.assertRaisesRegex(IntegrityError, "import changed during registration"):
+                        register_foundation_dataset(handler, self.root, body)
+                    self.assertEqual(snapshot.exists(), shared)
+                    with self.assertRaises(KeyError):
+                        registry.read_binding(self.root, "lab", "pi05", "finetune", "demos")
+
+    def test_foundation_registration_matches_the_selected_subtree_to_the_import(self):
+        from types import SimpleNamespace
+        from research_api import register_foundation_dataset
+        from dozo.robot_learning.training.publisher import registry
+
+        handler = SimpleNamespace(resource_scope=SimpleNamespace(workspace="lab", user="owner"),
+                                  server=SimpleNamespace(accounts=Authority()))
+        body = dict(model="pi05", stage="finetune", id="episodes", label="Episodes", folder="data/train/", settings={})
+        files = {name: (len(data), hashlib.sha256(data).hexdigest()) for name, data in [
+            ("data/train/meta/adapter.json", PAYLOAD), ("data/train/examples.parquet", self.source.lfs),
+            ("data/train-extra/examples.parquet", self.source.lfs)]}
+        with (patch.object(provider, "plan", return_value=(SHA, files)),
+              patch.object(registry, "adapter") as adapter,
+              patch.object(registry, "options", return_value={"home": str(self.root)})):
+            for damage in ("same size", "removed", "extra"):
+                with self.subTest(damage=damage):
+                    identity = self.submit(kind="dataset")
+                    self.worker.run_one()
+                    folder = Path(self.store.detail("lab", identity)["import"]["local_path"]) / "data/train"
+                    target = folder / "meta/adapter.json"
+                    if damage == "same size":
+                        target.chmod(0o600)
+                        target.write_bytes(b"x" * len(PAYLOAD))
+                    elif damage == "removed":
+                        target.unlink()
+                    else:
+                        (folder / "meta/extra.json").write_bytes(PAYLOAD)
+                    with self.assertRaisesRegex(ValueError, "verified import"):
+                        register_foundation_dataset(handler, self.root, {**body, "import_id": identity})
+                    self.assertEqual(self.state(identity), "failed")
+                    with self.assertRaises(KeyError):
+                        registry.read_binding(self.root, "lab", "pi05", "finetune", "episodes")
+            adapter.assert_not_called()
+            repaired = self.submit(kind="dataset")
+            self.worker.run_one()
+            result = register_foundation_dataset(handler, self.root, {**body, "import_id": repaired})
+            self.assertEqual(result["digest"], registry.dataset_identity(folder))
+            self.assertEqual(adapter.return_value.validate.call_args.args[0].dataset, folder)
 
     def test_same_size_weight_damage_is_quarantined_and_repaired_for_all_references(self):
         first = self.submit()
@@ -305,6 +437,84 @@ class HubImportHttpTest(unittest.TestCase):
 
     def call(self, suffix="", method="GET", **kw):
         return self.fx.call(self.research, "/api/hub/imports" + suffix, method, **kw)
+
+    def completed_import(self):
+        self.role("editor")
+        row = self.store.submit("demo", "alex", BUNDLE)
+        with patch.object(provider, "open_url", Source().open):
+            Worker(self.store, self.auth).run_one()
+        return self.store.detail("demo", row["id"])["import"]
+
+    def check_concurrent_import(self, pending, revoke):
+        self.auth.select_workspace(self.fx.admin, "legacy")
+        started, resume = threading.Event(), threading.Event()
+        verify = imports.verified_file
+
+        def slow_verify(folder, item):
+            started.set()
+            if not resume.wait(5):
+                raise AssertionError("Verification was never released")
+            return verify(folder, item)
+
+        with patch.object(imports, "verified_file", slow_verify), ThreadPoolExecutor(max_workers=2) as pool:
+            request = pool.submit(pending)
+            try:
+                self.assertTrue(started.wait(2))
+                other = pool.submit(self.call, method="POST", token=self.fx.admin, data=BUNDLE, headers=EDITOR_HEADERS)
+                self.assertEqual(other.result(timeout=2)[0], 202)
+                revoke()
+            finally:
+                resume.set()
+            self.assertEqual(request.result(timeout=2)[0], 403)
+
+    def test_download_verification_releases_accounts_and_rechecks_session_before_sending(self):
+        original = self.completed_import()
+        path = "/" + original["id"] + "/file?path=adapter.json"
+        self.check_concurrent_import(lambda: self.call(path, token=self.token), lambda: self.auth.sign_out(self.token))
+
+    def test_pinned_verification_releases_accounts_and_rechecks_editor_before_writing(self):
+        original = self.completed_import()
+        self.check_concurrent_import(
+            lambda: self.call(method="POST", token=self.token, data={**BUNDLE, "revision": SHA}, headers=EDITOR_HEADERS),
+            lambda: self.role("viewer"),
+        )
+        self.assertEqual(self.store.list("demo"), [original])
+        with self.auth.transaction(write=False) as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM audit WHERE actor='alex' AND action='hub_import'").fetchone())
+
+    def test_download_rejects_a_replaced_file_after_verification(self):
+        original = self.completed_import()
+        verify = imports.verified_file
+
+        def replace_after_read(base, item):
+            stream = verify(base, item)
+            path = base / item["path"]
+            path.rename(path.with_name("previous.json"))
+            path.write_bytes(PAYLOAD)
+            return stream
+
+        with patch.object(imports, "verified_file", replace_after_read):
+            status, _, _ = self.call("/" + original["id"] + "/file?path=adapter.json", token=self.token)
+        self.assertEqual(status, 409)
+
+    def test_pinned_submission_rejects_a_replaced_snapshot_after_verification(self):
+        original = self.completed_import()
+        folder = Path(original["local_path"])
+        verify = imports.verified_file
+
+        def replace_after_read(base, item):
+            stream = verify(base, item)
+            if item["path"] == "weights.safetensors":
+                with self.store.db(True):
+                    folder.rename(folder.with_name("previous"))
+                    folder.mkdir()
+            return stream
+
+        with patch.object(imports, "verified_file", replace_after_read):
+            status, _, _ = self.call(method="POST", token=self.token, data={**BUNDLE, "revision": SHA},
+                                     headers=EDITOR_HEADERS)
+        self.assertEqual(status, 409)
+        self.assertEqual(self.store.list("demo"), [original])
 
     def test_web_permissions_range_scope_retirement_and_revocation(self):
         self.assertEqual(self.call()[0], 401)

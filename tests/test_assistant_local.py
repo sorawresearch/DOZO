@@ -226,6 +226,19 @@ class LocalServersTest(unittest.TestCase):
         self.assertNotIn("wrong-secret-key", json.dumps(wrong))
         self.assertNotIn("bad credential", json.dumps(wrong))
 
+    def test_remote_http_cannot_receive_a_local_key(self):
+        url = "http://models.example.test/v1"
+        with patch.object(local_servers, "_request", return_value={"data": []}) as request:
+            blocked = local_servers._probe(url, KEY)
+            self.assertFalse(blocked["running"])
+            self.assertIn("HTTPS", blocked["error"])
+            request.assert_not_called()
+            for endpoint, key in ((url, None), ("https://models.example.test/v1", KEY),
+                                  ("http://[::1]/v1", KEY), ("http://localhost/v1", KEY)):
+                request.reset_mock()
+                local_servers._probe(endpoint, key)
+                request.assert_any_call(endpoint + "/models", key)
+
     def test_unsendable_key_is_refused_before_any_request(self):
         [result] = local_servers.scan([self.keyed.endpoint], self.keys({self.keyed.endpoint: KEY + "\r\nX: y"}))
         self.assertEqual(result["error"], "The saved key cannot be sent in an HTTP header.")

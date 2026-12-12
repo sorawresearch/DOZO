@@ -10,6 +10,7 @@ import { labValue, metricLabel } from "./arenaModel";
 import { RankBadge, ScoreCell } from "./parts";
 
 import { labCohorts, rankLabCohort, runHref } from "./labResults";
+import "./pages.css";
 
 function taskMetric(key: string, value: number) {
   return metricLabel(key) + " " + (key === "success_rate" || key === "token_accuracy" ? labValue(value * 100, "%") : String(value));
@@ -44,7 +45,7 @@ export default function ArenaLab({ arena, suiteId, q }: { arena: Arena; suiteId:
   const groups = labCohorts(results);
   return <>
     <div className="ab-note">
-      <span className="ar-chip st-recorded">Lab protocol</span><span>{suite?.description ?? suite?.label} · Workspace results are separate from published scores.</span>
+      <span className="ar-chip st-recorded">Suite for new runs</span><span>{suite?.description ?? suite?.label} Archived runs use their recorded protocol. Select runs in one group to compare them here, separately from published scores.</span>
       <span className="spacer" />
       <button className="btn sm" type="button" disabled={!arena.operator || !choice} onClick={() => choice && setLaunch(choice.id)}
         title={!arena.operator ? "Requires workspace edit access" : !choice ? "No compatible checkpoint is selected in this workspace" : "Select a checkpoint and GPU"}>
@@ -60,36 +61,48 @@ export default function ArenaLab({ arena, suiteId, q }: { arena: Arena; suiteId:
       const unit = rows[0].unit ?? "%";
       const ranks = rankLabCohort(rows);
       const ordered = matched ? [...visible].sort((a, b) => (ranks.get(a.run_id)?.rank ?? Infinity) - (ranks.get(b.run_id)?.rank ?? Infinity)) : visible;
-      const selected = visible.filter(r => picks.includes(r.run_id));
-      return <section key={key} className="arp-card">
+      const selected = ordered.filter(r => picks.includes(r.run_id));
+      const direction = rows[0].higher_is_better === false ? "lower" : "higher";
+      return <section key={key} className="arp-card ab-lab">
         <div className="arp-head"><h3 className="h3">{matched ? metricLabel(rows[0].metric) : "Unranked measurements"}</h3>
-          {matched && <span className="label" title={rows[0].protocol_id!}>Protocol {rows[0].protocol_id!.slice(0, 12)} · {rows[0].higher_is_better === false ? "lower" : "higher"} is better · latest run per checkpoint ranked</span>}</div>
+          {matched && <span className="label" title={rows[0].protocol_id!}>Protocol {rows[0].protocol_id!.slice(0, 12)}
+            {rows[0].metric === "translation_rmse" && rows[0].samples != null && <> · {rows[0].samples} recorded frames</>} · {direction} is better · latest run per checkpoint ranked</span>}</div>
         <div className="ab-scroll"><table className="ab-table lab"><thead><tr><th>Rank</th><th>Checkpoint</th><th>Metric</th><th>Score</th><th>Observed</th><th>Evidence</th><th>Date</th></tr></thead><tbody>
           {ordered.map(r => {
             const rank = matched ? ranks.get(r.run_id) : undefined;
-            return <tr key={r.run_id}><td><RankBadge rank={rank?.rank} tied={rank?.tied} scope="Lab" total={matched ? ranks.size : undefined}/></td>
-              <td><span className="ab-ckpt">{matched && <input type="checkbox" checked={picks.includes(r.run_id)} aria-label={"Compare run " + r.run_id}
+            return <tr key={r.run_id}><td className="ab-lab-rank"><RankBadge rank={rank?.rank} tied={rank?.tied} scope="Lab" total={matched ? ranks.size : undefined}/></td>
+              <td className="ab-lab-name"><span className="ab-ckpt">{matched && <input type="checkbox" checked={picks.includes(r.run_id)} aria-label={"Compare run " + r.run_id}
                 onChange={e => setPicks(e.target.checked ? [...selected.map(x => x.run_id), r.run_id] : selected.filter(x => x.run_id !== r.run_id).map(x => x.run_id))}/>}
                 <span><b>{label(r.checkpoint)}</b><small>{r.checkpoint.slice(-8)}</small></span></span></td>
               <td>{metricLabel(r.metric)}{r.reason && <small className="label"> · {r.reason}</small>}</td>
-              <td>{r.unit && r.unit !== "%" ? <span className="mono">{labValue(r.value,r.unit)}</span> : <ScoreCell value={r.value} marks={{ours:true, title: String(r.value) + "%"}}/>}</td>
+              <td className="ab-lab-score">{r.unit && r.unit !== "%" ? <span className="mono">{labValue(r.value,r.unit)}</span> : <ScoreCell value={r.value} marks={{ours:true, title: String(r.value) + "%"}}/>}</td>
               <td>{r.metric === "success_rate" ? (r.successes ?? "—") + " / " + (r.episodes ?? "—") + " episodes" : (r.samples ?? "—") + " samples"}
                 {!!r.errors && <small className="label"> · {r.errors} errors</small>}</td>
               <td><a className="arp-link" href={runHref(r.run_id)}>Run {r.run_id.slice(-6)}</a>{r.evidence_url && <> · <a href={r.evidence_url} target="_blank" rel="noreferrer">Report</a></>}</td>
-              <td>{r.at ? timestamp(r.at) : "—"}</td></tr>;
+              <td className="ab-lab-date">{r.at ? timestamp(r.at) : "—"}</td></tr>;
           })}
         </tbody></table></div>
+        {matched && selected.length >= 2 && <div className="ar-local-compare" aria-label="Selected local runs"><h3>Selected runs · {metricLabel(rows[0].metric)}</h3>
+          <span className="label">{unit !== "%" && unit + " · "}{direction} is better</span>
+          {selected.map(r => <div key={r.run_id}>
+            <a href={runHref(r.run_id)}>{label(r.checkpoint)} · {r.run_id.slice(-6)}</a>
+            <b className="mono">{labValue(r.value,r.unit)}</b>
+            {unit === "%" && direction === "higher" && <meter aria-label={r.run_id} min="0" max={100} value={r.value}/>}
+          </div>)}</div>}
         {ordered.some(r => r.tasks?.length) && <div className="ab-scroll"><table className="ab-table" aria-label="Recorded task results">
           <thead><tr><th>Run</th><th>Task</th><th>Recorded metrics</th><th>Successes</th><th>Observed episodes</th><th>Samples</th><th>Errors</th></tr></thead><tbody>
           {ordered.flatMap(r => (r.tasks ?? []).map((task, i) => <tr key={r.run_id + i}><td><a href={runHref(r.run_id)}>{label(r.checkpoint)} · {r.run_id.slice(-6)}</a></td>
             <th scope="row">{task.label}</th><td>{[...Object.entries(task.metrics).map(([k,v]) => taskMetric(k,v)), ...Object.entries(task.base_metrics ?? {}).map(([k,v]) => "Base " + taskMetric(k,v))].join(" · ") || "—"}</td>
-            <td>{task.successes ?? "—"}</td><td>{task.episodes ?? "—"}</td><td>{task.samples ?? "—"}</td><td>{task.errors ?? "—"}</td></tr>))}
+            <td data-label="Successes">{task.successes ?? "—"}</td><td data-label="Observed episodes">{task.episodes ?? "—"}</td>
+            <td data-label="Samples">{task.samples ?? "—"}</td><td data-label="Errors">{task.errors ?? "—"}</td></tr>))}
           </tbody></table></div>}
-        {matched && selected.length >= 2 && <div className="ar-local-compare" aria-label="Selected local runs"><h3>Selected runs · {metricLabel(rows[0].metric)}</h3>
-          {selected.map(r => <div key={r.run_id}><span>{label(r.checkpoint)} · {r.run_id.slice(-6)}</span><meter aria-label={r.run_id} min="0" max={unit === "%" ? 100 : Math.max(Number.EPSILON, ...selected.map(v => v.value))} value={r.value}/><b>{labValue(r.value,r.unit)}</b></div>)}</div>}
       </section>;
     })}
-    {!!attempts.length && <section className="arp-card"><h3>Runs without a scored result</h3><div className="ab-scroll"><table className="ab-table"><thead><tr><th>Checkpoint</th><th>Status</th><th>Reason</th><th>Run</th></tr></thead>
-      <tbody>{attempts.map(a => <tr key={a.run_id}><td>{label(a.checkpoint)}</td><td>{a.state}</td><td>{a.reason || "Awaiting a measured result"}</td><td><a href={runHref(a.run_id)}>Open run {a.run_id.slice(-6)}</a></td></tr>)}</tbody></table></div></section>}
+    {!!attempts.length && <section className="arp-card ab-lab"><h3>Runs without a scored result</h3><div className="ab-scroll"><table className="ab-table"><thead><tr><th>Checkpoint</th><th>Status</th><th>Reason</th><th>Run</th></tr></thead>
+      <tbody>{attempts.map(a => <tr key={a.run_id}>
+        <td><span className="ab-ckpt"><span><b>{label(a.checkpoint)}</b><small>{a.checkpoint.slice(-8)}</small></span></span></td>
+        <td data-label="Status">{a.state}</td><td>{a.reason || "Awaiting a measured result"}</td>
+        <td><a href={runHref(a.run_id)}>Open run {a.run_id.slice(-6)}</a></td>
+      </tr>)}</tbody></table></div></section>}
   </>;
 }

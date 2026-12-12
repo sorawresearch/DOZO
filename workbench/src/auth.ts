@@ -65,7 +65,8 @@ function publish(next: AuthState) {
     state.workspace !== next.workspace ||
     state.admin !== next.admin ||
     JSON.stringify(state.access) !== JSON.stringify(next.access) ||
-    JSON.stringify(state.workspaces) !== JSON.stringify(next.workspaces);
+    state.workspaces.find(w => w.id === state.workspace)?.role !== next.workspaces.find(w => w.id === next.workspace)?.role ||
+    state.workspaces.some(old => !next.workspaces.some(w => w.id === old.id && (w.role === old.role || w.role === "editor")));
   state = next;
   if (next.status === "signed-in") hadSession = true;
   else if (next.status === "signed-out" && !next.ended) hadSession = false;
@@ -261,14 +262,22 @@ export async function disableMfa(current_password: string, code: string) {
   publish({ ...empty, status: "signed-out" });
   notify();
 }
-export function directoryChanged() {
+export function directoryChanged(resetSession = false) {
   invalidatePendingAuth();
   void refreshAuth();
-  notify();
+  // A directory edit usually leaves the other tabs' identity and drafts intact.
+  // Never broadcast the mutation itself. It may contain a password.
+  bus?.postMessage(resetSession ? "refresh" : "directory-changed");
 }
 bus?.addEventListener("message", (event) => {
   if (event.data === "catalog-write" || event.data?.type === "catalog-write") {
     window.dispatchEvent(new CustomEvent("dozo:catalog-write", {detail:event.data.path}));
+    return;
+  }
+  if (event.data === "directory-changed") {
+    invalidatePendingAuth();
+    void refreshAuth();
+    window.dispatchEvent(new Event("dozo:directory-changed"));
     return;
   }
   // Another tab changed the account on purpose (sign-in, sign-out, password); a resulting 401 is not an expired session.
