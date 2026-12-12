@@ -226,9 +226,31 @@ try {
   assert.ok((await parent.innerText()).includes(first.slice(-8)));
   assert.equal(await parent.getByRole("radio", { checked: true }).getAttribute("value"), first);
   assert.equal(await confirm.getByRole("textbox", { name: /^bias/ }).count(), 0);
+  // Editing the open pilot after submission must prevent a late launch from replacing the draft.
+  const launchURL = origin + "/api/studies/runs";
+  let releaseLaunch;
+  const heldLaunch = new Promise(resolve => { releaseLaunch = resolve; });
+  await page.route(launchURL, async route => {
+    if (route.request().method() === "POST") await heldLaunch;
+    await route.continue();
+  });
+  const launched = page.waitForResponse(r => r.url() === launchURL && r.request().method() === "POST");
+  const pilotNotes = run.getByRole("region", { name: "Notes" });
+  const pilotDraft = pilotNotes.getByRole("textbox", { name: "Note" });
   await button("Start run", confirm).click();
-  await page.locator(`[aria-label="Study run"][data-state="completed"]:not([data-run="${first}"])`).waitFor();
-  const second = await run.getAttribute("data-run");
+  try {
+    await button("Submitting…", confirm).waitFor();
+    await button("Edit", pilotNotes).click();
+    await pilotDraft.fill("Keep this pilot note");
+  } finally { releaseLaunch(); }
+  const { id: second } = await (await launched).json();
+  await page.unroute(launchURL);
+  await confirm.waitFor({ state: "detached" });
+  assert.equal(await run.getAttribute("data-run"), first);
+  assert.equal(await pilotDraft.inputValue(), "Keep this pilot note");
+  await button("Cancel", pilotNotes).click();
+  await page.locator(`tr[data-run="${second}"]`).getByRole("button").click();
+  await page.locator(`[aria-label="Study run"][data-state="completed"][data-run="${second}"]`).waitFor();
   await run.getByRole("heading", { name: "Parent runs" }).waitFor();
   await button("Pilot · " + first.slice(-8), run).click();
   await page.locator(`[aria-label="Study run"][data-run="${first}"]`).waitFor();

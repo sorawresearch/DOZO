@@ -622,6 +622,15 @@ try {
   summary = page.getByRole("complementary", { name: "Summary" });
   const parentChoice = form.getByRole("group", { name: "Parent checkpoint" }).locator("input:checked");
   assert.equal(await parentChoice.inputValue(), admitted.id);
+  // Checkpoints outlive the recent jobs page. Reopen this link with the parent only in the detail API.
+  const jobsUrl = origin + "/api/training/jobs";
+  const recent = await (await page.request.get(jobsUrl)).json();
+  await page.route(jobsUrl, route => route.fulfill({ json: { ...recent, jobs: [] } }));
+  await page.reload();
+  await form.waitFor();
+  assert.equal(await parentChoice.count(), 1, "An older checkpoint must not open a training job from scratch");
+  assert.equal(await parentChoice.inputValue(), admitted.id);
+  await page.unroute(jobsUrl);
   assert.equal(
     await form.getByLabel("Learning rate").inputValue(),
     String(settings.training.finetune_learning_rate),
@@ -816,6 +825,9 @@ try {
   assert.equal(tomb.bytes,0);
   assert.deepEqual(tomb.metrics,child.metrics);
   await page.keyboard.press("Escape");
+  await page.goto(origin + "/workbench/?view=runs&launch=new&job=" + child.id + "#training");
+  await page.getByText(/The linked checkpoint is unavailable/).waitFor();
+  assert.equal(await form.count(), 0, "A deleted checkpoint must not open a training form");
 
   // An older open form must surface a server conflict, even if its controls
   // display a plausible set of limits. The persisted queue must stay unchanged.

@@ -368,12 +368,25 @@ export default function StudiesPage() {
   const [runParam, setRunParam] = useState(readParam("run"));
   const [initialView] = useState(() => readParam("view"));
   const view: View = initialView === "registry" || initialView === "register" ? "registry" : "phases";
-  const [{ phase: form, initial, formKey }, setForm] = useState<{ phase: string; initial?: Run; formKey: number }>({ phase: "", formKey: 0 });
+  const [launchForm, setForm] = useState<{ phase: string; initial?: Run; formKey: number }>({ phase: "", formKey: 0 });
+  const { phase: form, initial, formKey } = launchForm;
   const closeForm = () => setForm({ phase: "", formKey: 0 });
   const [comparison, setComparing] = useState(linkedComparison);
   const [picked, setPicked] = useState<string[]>(comparison ?? []);
   const [dirty, setDirty] = useState(false);
   const [noteDirty, setNoteDirty] = useState(false);
+  // A launch can finish after the user switches runs, replaces the form or starts a note.
+  const latest = useRef({ launchForm, runParam, comparison, noteDirty });
+  useLayoutEffect(() => { latest.current = { launchForm, runParam, comparison, noteDirty }; });
+  function launched(run?: Run) {
+    bump((n) => n + 1);
+    const current = latest.current;
+    if (current.launchForm !== launchForm) return;
+    closeForm();
+    if (!run || current.noteDirty || current.runParam !== runParam || current.comparison !== comparison) return;
+    setComparing(null);
+    setRunParam(run.id);
+  }
   const discardMessage = dirty && noteDirty ? "Discard the run parameters and unsaved note?" : noteDirty ? DISCARD_NOTES : DISCARD;
   useDraftNavigationGuard(dirty || noteDirty, discardMessage);
   const canLeave = () => (!dirty && !noteDirty) || window.confirm(discardMessage);
@@ -630,8 +643,7 @@ export default function StudiesPage() {
               <LaunchForm key={formKey} study={study} phase={formPhase} runs={mine} selected={comparing ? "" : selected}
                 revision={catalog.data.revision} writable={ready} busyStudy={!!activeRun} machines={catalog.data.machines ?? []}
                 maxSweepRuns={limits?.max_sweep_runs ?? 64} initial={initial} setDirty={setDirty} close={closeForm}
-                launched={(run) => { closeForm(); setComparing(null); if (!noteDirty) setRunParam(run.id); bump((n) => n + 1); }}
-                sweepStarted={() => { closeForm(); bump((n) => n + 1); }} />
+                launched={launched} sweepStarted={() => launched()} />
             )}
           </div>
           <div className="card study-runs">

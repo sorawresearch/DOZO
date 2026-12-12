@@ -69,7 +69,7 @@ export function useCompute(revision = 0) {
       }),
     };
   }, [machines.data, jobs.data, jobs.error, jobs.delayed]);
-  return { ...machines, data };
+  return { ...machines, data, jobs };
 }
 
 /** Per-minute history of one machine, read again every minute. */

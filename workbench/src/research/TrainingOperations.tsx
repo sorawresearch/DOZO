@@ -7,7 +7,7 @@ import { Select } from "../ui/Select";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePoll } from "../data";
 import { Banner, Dialog, EmptyState, Icon, PageHeader, PanelPending, Skeleton, StatusBadge, useToast, type IconName } from "../ui";
-import { channelName, initialParam, jobsPath, recordHref, versionsPath, type Dataset, type Job, type Recipe } from "./api";
+import { channelName, initialParam, jobsPath, recordHref, resource, versionsPath, type Dataset, type Job, type Recipe } from "./api";
 import { useResearchSettings } from "./ResearchSettings";
 import { JobInspector } from "./JobInspector";
 import { recipeBlocker, Section, TrainingForm, TrainingSetup } from "./TrainingForm";
@@ -78,6 +78,10 @@ export function TrainingOperations({
   const jobs = data?.jobs || [],
     recipes = data?.recipes || [],
     versions = library?.versions || [];
+  // A linked checkpoint can be older than the recent jobs page. Resolve it before initializing the form.
+  const parentId = launch === "new" ? job : "";
+  const parent = usePoll<Job>(parentId ? resource(jobsPath, parentId) : null, config.ui.jobs_poll_ms, revision, false);
+  const parentJob = parent.data;
   const all = useMemo(
     () => [...(data?.jobs || []), ...(experiments?.runs || [])].sort((a, b) => b.created_at - a.created_at),
     [data, experiments],
@@ -98,7 +102,9 @@ export function TrainingOperations({
   const linkError =
     version && library && !library.versions.some((v) => v.id === version)
       ? "The linked dataset version is unavailable. Choose a saved version in Datasets."
-      : "";
+      : parent.unavailable || (parentJob && (parentJob.id !== parentId || parentJob.state !== "completed" || !parentJob.has_checkpoint))
+        ? "The linked checkpoint is unavailable. Choose a completed run with a saved checkpoint."
+        : "";
   function changed(next: string) {
     onSelect(next);
     refresh((v) => v + 1);
@@ -120,7 +126,7 @@ export function TrainingOperations({
   const suiteLabel = (run: VlaRun) => experiments?.suites.find((s) => s.id === run.suite)?.label ?? run.label;
 
   if (!linkError && (launch || version)) {
-    if (!data || !experiments || !library || !config.ready)
+    if (!data || !experiments || !library || !config.ready || (parentId && !parentJob))
       // The form's frame is on screen while its recipes, datasets and runs load.
       return (
         <div className="tl-launch-page">
@@ -129,7 +135,8 @@ export function TrainingOperations({
             <div className="tl-launch-form">
               {["Dataset version", "Recipe"].map((title, i) => (
                 <Section key={title} n={i + 1} title={title} done={false}>
-                  <PanelPending label="Loading recipes and datasets…" error={error || experimentError || libraryError} retry={() => refresh((v) => v + 1)} />
+                  <PanelPending label={parentId && !parentJob ? "Loading the parent checkpoint…" : "Loading recipes and datasets…"}
+                    error={parent.error || error || experimentError || libraryError} retry={() => refresh((v) => v + 1)} />
                 </Section>
               ))}
             </div>
@@ -140,7 +147,6 @@ export function TrainingOperations({
           </div>
         </div>
       );
-    const parentJob = jobs.find((j) => j.id === job && j.state === "completed" && j.has_checkpoint);
     return (
       <TrainingForm
         index={experiments}
@@ -153,7 +159,7 @@ export function TrainingOperations({
         workers={data.health?.online_workers}
         initialVersion={version || undefined}
         fromScene={launch === "scene"}
-        parentJob={parentJob}
+        parentJob={parentJob ?? undefined}
         onClose={() => onCloseLaunch(job)}
         onSaved={(next) => {
           refresh((v) => v + 1);

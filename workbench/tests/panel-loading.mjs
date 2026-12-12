@@ -96,6 +96,17 @@ async function settingsPages(context) {
   }, async main => {
     await loading(main, "Reading jobs…").waitFor({state:"detached"});
   });
+  await hold(context, "compute jobs before machines", "?view=queue#compute", "/api/compute/state?part=machines", async main => {
+    await main.getByRole("row", {name:/Fixture training.*simulation/}).waitFor();
+    await main.getByRole("link", {name:"Open training run"}).waitFor();
+    await loading(main, "Reading machines…").waitFor();
+  }, async main => {
+    await main.getByRole("region", {name:"Last 12 hours"}).getByText("Fixture outage").waitFor();
+    assert.ok(await main.getByRole("row", {name:/Fixture training/}).isVisible());
+  }, {fail:true, before:page => page.route("**/api/compute/state?part=jobs", route => route.fulfill({json:{
+    now:123, jobs:[{id:"fixture", title:"Fixture training", kind:"Training", machine:"simulation", requests:{gpus:1},
+      state:"queued", href:"?job=fixture#training"}],
+  }}))});
   await hold(context, "compute machines part", "#compute", "/api/compute/state?part=jobs", async main => {
     await main.getByRole("link", {name:/Simulation Computer/}).waitFor();
     await main.getByText("GPUs busy", {exact:true}).waitFor();

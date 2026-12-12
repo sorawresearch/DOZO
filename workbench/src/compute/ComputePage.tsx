@@ -48,8 +48,8 @@ export default function ComputePage() {
   const retry = () => setRevision(r => r + 1);
   const pending = (label: string, error = read.error) => <PanelPending label={label} error={error} retry={retry} />;
   const machine = machineId ? data?.machines.find(m => m.id === machineId) : undefined;
-  const running = data?.jobs.filter(j => j.state === "running" || j.state === "starting") ?? [];
-  const waiting = data?.jobs.filter(j => j.state === "queued") ?? [];
+  const running = read.jobs.data?.jobs.filter(j => j.state === "running" || j.state === "starting") ?? [];
+  const waiting = read.jobs.data?.jobs.filter(j => j.state === "queued") ?? [];
   return (
     <div className="page cp-page">
       <header className="page-header cp-head">
@@ -67,14 +67,14 @@ export default function ComputePage() {
         {data?.can_manage && !machineId && (view === "machines" || view === "queue") && <button type="button" className="btn primary" onClick={() => setAdding({})}><Icon name="plus" size={16} />Add a machine</button>}
       </header>
       {read.error && data && <Banner tone="warn">Showing the last reading. {read.error}</Banner>}
-      {data?.jobs_error && (!data.jobs_pending || machineId || view !== "queue") && (
-        <Banner tone={data.jobs_pending ? "danger" : "warn"} action={<button type="button" className="btn sm" onClick={retry}>Retry</button>}>
-          {data.jobs_pending ? "Jobs unavailable." : "Showing the last queue reading."} {data.jobs_error}
+      {read.jobs.error && (read.jobs.data || machineId || view !== "queue") && (
+        <Banner tone={read.jobs.data ? "warn" : "danger"} action={<button type="button" className="btn sm" onClick={retry}>Retry</button>}>
+          {read.jobs.data ? "Showing the last queue reading." : "Jobs unavailable."} {read.jobs.error}
         </Banner>)}
       {data?.hold.on && <Banner tone="warn">New jobs are held on every registered machine{data.hold.by ? ` (held by ${data.hold.by} ${data.hold.at ? ago(data.now - data.hold.at) + " ago" : ""})` : ""}. Running jobs continue. Studies can still run on {siteLabels.research}.</Banner>}
       {!machineId && <nav className="line-tabs" aria-label="Compute">
         <a href={href({})} role="tab" aria-selected={view === "machines"} aria-current={view === "machines" ? "page" : undefined}>Machines <span className="mono label">{data ? data.machines.length : "—"}</span></a>
-        <a href={href({ view: "queue" })} role="tab" aria-selected={view === "queue"} aria-current={view === "queue" ? "page" : undefined}>Queue <span className="mono label">{data && !data.jobs_pending ? `${running.length} running · ${waiting.length} waiting` : "—"}</span></a>
+        <a href={href({ view: "queue" })} role="tab" aria-selected={view === "queue"} aria-current={view === "queue" ? "page" : undefined}>Queue <span className="mono label">{read.jobs.data ? `${running.length} running · ${waiting.length} waiting` : "—"}</span></a>
         <a href={href({ view: "usage" })} role="tab" aria-selected={view === "usage"} aria-current={view === "usage" ? "page" : undefined}>Usage <span className="mono label">{days} d</span></a>
         <a href={href({ view: "rules" })} role="tab" aria-selected={view === "rules"} aria-current={view === "rules" ? "page" : undefined}>Placement rules</a>
         <span className="spacer" />
@@ -83,7 +83,7 @@ export default function ComputePage() {
       {editing && conflict && <Banner tone="warn">{conflict} Your draft is still shown. Discard it to load the latest rules.</Banner>}
       {machineId && data && !machine && <Banner tone="warn">This machine is no longer registered. <a href={href({})}>Show all machines</a></Banner>}
       {machineId ? machine ? <MachineDetail key={machine.id} machine={machine} refreshing={refreshing} data={data!} onChanged={() => setRevision(r => r + 1)} /> : !data && <MachinePending pending={pending("Reading the machine…")} />
-        : view === "queue" ? <QueueView data={data} pending={pending} /> : view === "usage" ? <UsageView days={+days} />
+        : view === "queue" ? <QueueView read={read} pending={pending} /> : view === "usage" ? <UsageView days={+days} />
         : view === "rules" ? <RulesView data={data} draft={editing ? draft : null} setDraft={setDraft} busy={saving || refreshing} pending={pending} /> : <MachinesView data={data} onAdd={setAdding} pending={pending} />}
       {adding && data?.can_manage && <AddMachine data={data} preset={adding} onClose={() => { setAdding(null); setRevision(r => r + 1); }} />}
     </div>
@@ -234,7 +234,8 @@ function Lane({ m, jobs, now }: { m: Machine; jobs: Job[]; now: number }) {
   );
 }
 
-function QueueView({ data, pending }: { data: ComputeState | null; pending: Pending }) {
+function QueueView({ read, pending }: { read: ReturnType<typeof useCompute>; pending: Pending }) {
+  const { data: fleet, jobs: { data, error } } = read;
   const [selected, setSelected] = useState<number>(0);
   const [filter, setFilter] = useState<"all" | "running" | "waiting">("all");
   const rows = (data?.jobs ?? []).filter(j => filter === "all" || (filter === "running" ? j.state === "running" : j.state === "queued"));
@@ -245,27 +246,27 @@ function QueueView({ data, pending }: { data: ComputeState | null; pending: Pend
       <section className="card cp-timeline" aria-label="Last 12 hours">
         <div className="cp-sec-head"><b>Last {SPAN_H} hours</b><span className="label">blocks are DOZO jobs · the shaded line is GPU utilization</span></div>
         <div className="cp-ticks"><span />{<div>{ticks.map(h => <span key={h} style={{ left: ((SPAN_H - h) / SPAN_H) * 100 + "%" }}>{h ? `−${h} h` : "now"}</span>)}</div>}</div>
-        {data ? data.machines.map(m => <Lane key={m.id} m={m} jobs={data.jobs} now={data.now} />) : pending("Reading machines…")}
+        {fleet ? fleet.machines.map(m => <Lane key={m.id} m={m} jobs={fleet.jobs} now={fleet.now} />) : pending("Reading machines…")}
       </section>
       <div className="cp-queue">
         <section className="card cp-jobs">
-          <div className="cp-sec-head"><b>Jobs</b><span className="mono label">{data && !data.jobs_pending && `${data.jobs.length} in the last day`}</span><span className="spacer" />
+          <div className="cp-sec-head"><b>Jobs</b><span className="mono label">{data && `${data.jobs.length} in the last day`}</span><span className="spacer" />
             <Segmented label="Show" value={filter} onChange={v => { setFilter(v); setSelected(0); }} options={[["all", "All"], ["running", "Running"], ["waiting", "Waiting"]] as const} /></div>
-          {data && !data.jobs_pending && !rows.length ? <EmptyState icon="queue" title="No jobs">Training runs, studies and simulations appear here while they run or wait, and for a day after they end.</EmptyState> : (
+          {data && !rows.length ? <EmptyState icon="queue" title="No jobs">Training runs, studies and simulations appear here while they run or wait, and for a day after they end.</EmptyState> : (
             <div role="table" aria-label="Jobs" className="cp-table">
               <div role="row" className="cp-tr head"><span role="columnheader">Job</span><span role="columnheader">Needs</span><span role="columnheader">Runs on</span><span role="columnheader">State</span><span role="columnheader">Time</span></div>
-              {(!data || data.jobs_pending) && <div role="row" className="cp-tr-pending"><span role="cell">{pending("Reading jobs…", data?.jobs_error)}</span></div>}
+              {!data && <div role="row" className="cp-tr-pending"><span role="cell">{pending("Reading jobs…", error)}</span></div>}
               {data && rows.map((j, i) => (
                 <button type="button" role="row" key={(j.id ?? "x") + i} className={"cp-tr" + (j === job ? " sel" : "")} onClick={() => setSelected(i)}>
                   <span role="cell" className="cp-job"><b>{j.title}</b><span className="cp-row"><span className={"chip k-" + j.kind.toLowerCase()}>{j.kind}</span><span className="label">{j.workspace === "other" ? "another workspace" : [j.workspace, j.owner].filter(Boolean).join(" · ")}</span></span></span>
                   <span role="cell" className="mono cp-small">{j.requests.gpus ? `${j.requests.gpus} GPU` : "CPU"}{j.requests.note && <span className="label">{j.requests.note}</span>}</span>
-                  <span role="cell" className="cp-small">{(data.machines.find(m => m.id === j.machine)?.name ?? j.machine) || "Not placed yet"}{j.gpu_index != null && <span className="label">GPU {j.gpu_index}</span>}</span>
+                  <span role="cell" className="cp-small">{(fleet?.machines.find(m => m.id === j.machine)?.name ?? j.machine) || "Not placed yet"}{j.gpu_index != null && <span className="label">GPU {j.gpu_index}</span>}</span>
                   <span role="cell" className="cp-small"><StatusBadge status={j.state === "starting" ? "running" : j.state} />{j.position ? <span className="label">{j.position === 1 ? "next" : `#${j.position} in line`}</span> : j.progress?.total ? <span className="mono label">{j.progress.done} / {j.progress.total}</span> : null}</span>
                   <span role="cell" className="mono label cp-small">{j.started_at ? duration((j.finished_at ?? data.now) - j.started_at) : j.created_at ? "waiting " + duration(data.now - j.created_at) : "—"}</span>
                 </button>))}
             </div>)}
         </section>
-        {job && data && <JobPanel job={job} data={data} />}
+        {job && data && <JobPanel job={job} now={data.now} machine={fleet?.machines.find(m => m.id === job.machine)} />}
       </div>
       <section className="card cp-rules">
         {[["filter", "One queue per kind of work", "Training, studies, VLA runs and simulations keep their own queues and rules. This page shows them together with the machine each one holds."],
@@ -278,21 +279,20 @@ function QueueView({ data, pending }: { data: ComputeState | null; pending: Pend
   );
 }
 
-function JobPanel({ job, data }: { job: Job; data: ComputeState }) {
-  const m = data.machines.find(x => x.id === job.machine);
+function JobPanel({ job, now, machine: m }: { job: Job; now: number; machine?: Machine }) {
   const procs = m?.sample?.processes.filter(p => job.id && p.job === job.id) ?? [];
   const progress = job.progress?.total ? (job.progress.done ?? 0) / job.progress.total * 100 : null;
   return (
     <aside className="card cp-panel" aria-label="Selected job">
       <div className="cp-row"><span className={"chip k-" + job.kind.toLowerCase()}>{job.kind}</span><StatusBadge status={job.state === "starting" ? "running" : job.state} /></div>
       <b className="cp-panel-title">{job.title}</b>
-      <span className="label">{job.workspace === "other" ? "Another workspace" : [job.workspace, job.owner].filter(Boolean).join(" · ") || "Lab queue"}{job.created_at ? ` · queued ${ago(data.now - job.created_at)}` : ""}</span>
+      <span className="label">{job.workspace === "other" ? "Another workspace" : [job.workspace, job.owner].filter(Boolean).join(" · ") || "Lab queue"}{job.created_at ? ` · queued ${ago(now - job.created_at)}` : ""}</span>
       {progress != null && <div className="cp-progress"><div className="cp-row"><span className="label">{job.progress?.stage ?? "Progress"}</span><span className="mono">{job.progress?.done} / {job.progress?.total}</span></div><span className="cp-meter"><i style={{ width: progress + "%" }} /></span></div>}
       <dl className="cp-dl">
         <div><dt>Needs</dt><dd>{job.requests.gpus ? `${job.requests.gpus} GPU` : "CPU only"}{job.requests.note ? ` · ${job.requests.note}` : ""}</dd></div>
         <div><dt>Runs on</dt><dd>{(m?.name ?? job.machine) || "Not placed yet"}{job.gpu_index != null ? ` · GPU ${job.gpu_index}` : ""}</dd></div>
         <div><dt>GPU memory held</dt><dd className="mono">{procs.length ? gb(procs.reduce((a, p) => a + (p.memory_used ?? 0), 0)) + " GiB" : "—"}</dd></div>
-        <div><dt>Started</dt><dd>{job.started_at ? ago(data.now - job.started_at) : "not yet"}</dd></div>
+        <div><dt>Started</dt><dd>{job.started_at ? ago(now - job.started_at) : "not yet"}</dd></div>
       </dl>
       {procs.length > 0 && <div className="cp-procs">{procs.map(p => <span key={p.pid} className="mono label">PID {p.pid} · GPU {p.gpu_index} · {gb(p.memory_used)} GiB</span>)}</div>}
       {job.href && <a className="btn sm" href={job.href}>Open {job.kind === "Study" ? "study run" : job.kind === "Simulation" ? "run history" : "training run"} <Icon name="right" size={13} /></a>}
