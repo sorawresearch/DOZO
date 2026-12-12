@@ -12,7 +12,7 @@ import time
 from http.client import responses
 from http.server import ThreadingHTTPServer
 from ipaddress import IPv6Address
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Event, Lock, Thread
 
 from security_policy import read_policy
 
@@ -133,6 +133,9 @@ class WorkbenchHTTPServer(ThreadingHTTPServer):
         policy = read_policy()
         self.read_timeout = policy["http_read_timeout_s"]
         self.worker_slots = BoundedSemaphore(policy["http_max_connections"])
+        self._pollers = []
+        self._poll_lock = Lock()
+        self._closing = Event()
         self.research_tls_context = None
         host = server_address[0]
         self.dual_stack = host == "*" and socket.has_dualstack_ipv6()
@@ -142,6 +145,29 @@ class WorkbenchHTTPServer(ThreadingHTTPServer):
         if ":" in host:
             self.address_family = socket.AF_INET6
         super().__init__(server_address, RequestHandlerClass, bind_and_activate)
+
+    def start_poller(self, name, poll, interval):
+        """Keep polling across listener rebinds and stop on final server close."""
+        def loop():
+            while not self._closing.is_set():
+                poll()
+                if self._closing.wait(interval()):
+                    break
+
+        with self._poll_lock:
+            if self._closing.is_set():
+                return None
+            thread = Thread(target=loop, daemon=True, name=name)
+            thread.start()
+            self._pollers.append(thread)
+            return thread
+
+    def server_close(self):
+        with self._poll_lock:
+            self._closing.set()
+        super().server_close()
+        for thread in self._pollers:
+            thread.join()
 
     def server_bind(self):
         if self.address_family == socket.AF_INET6:

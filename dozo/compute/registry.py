@@ -194,13 +194,16 @@ def clean_rules(raw, config):
 def fold(samples, t):
     """One chart point: averages of the samples, maxima for memory."""
     avg = lambda vals: round(sum(vals) / len(vals), 2) if vals else None
+    def peak(rows):
+        return max((row["memory_used"] for row in rows if row["memory_used"] is not None), default=None)
+
     gpus = {}
     for s in samples:
         for g in s["gpus"]:
             gpus.setdefault(g["index"], []).append(g)
     return {"t": t, "cpu": avg([s["cpu_percent"] for s in samples if s["cpu_percent"] is not None]),
-            "mem": max((s["memory_used"] or 0 for s in samples), default=None),
-            "gpus": {str(i): {"util": avg([g["util"] for g in gs if g["util"] is not None]), "mem": max((g["memory_used"] or 0 for g in gs), default=None),
+            "mem": peak(samples),
+            "gpus": {str(i): {"util": avg([g["util"] for g in gs if g["util"] is not None]), "mem": peak(gs),
                               "temp": avg([g["temperature"] for g in gs if g["temperature"] is not None]), "power": avg([g["power"] for g in gs if g["power"] is not None])}
                      for i, gs in gpus.items()}}
 
@@ -354,7 +357,12 @@ class Registry:
         """Per-minute points of the last day, or with `recent` every report of the last RECENT_S seconds."""
         with self.lock:
             h = self.history.get(machine)
-            return (list(h.recent) if recent else h.read()) if h else []
+            if not h:
+                return []
+            if recent:
+                cutoff = time.time() - RECENT_S
+                return [point for point in h.recent if point["t"] >= cutoff]
+            return h.read()
 
     def change(self, machine, revision, *, name=None, rules=None, paused=None):
         with closing(self._db()) as db:

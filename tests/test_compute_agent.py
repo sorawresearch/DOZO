@@ -17,6 +17,33 @@ ORIN = ("12-01-2026 08:15:44 RAM 22400/62841MB (lfb 5x4MB) SWAP 0/31420MB CPU [2
 
 
 class AgentTest(unittest.TestCase):
+    def test_archive_failure_keeps_the_only_full_log_after_delivery(self):
+        with TemporaryDirectory() as root:
+            runner = agent.Runner("gateway", "key", None, "study-run-" + "a" * 32, Path(root), "python")
+            runner.base.mkdir(parents=True)
+            runner.journal = runner.base / "delivery.json"
+            log = runner.base / "log.txt"
+            log.write_bytes(b"0123456789")
+            state = dict(server=runner.server, owner=hashlib.sha256(b"key").hexdigest(), log_limit=8,
+                         log_tail_reserve=2, log_offset=0)
+            runner._queue_delivery(state, 0, None, None)
+
+            def gateway(action, body):
+                if action == "report":
+                    return {"log_offset": body["log_offset"] + len(base64.b64decode(body["log_b64"]))}
+                self.assertEqual(action, "finish")
+                payload = json.dumps(dict(run_id=runner.id, **body), sort_keys=True, separators=(",", ":"))
+                return {"delivery_receipt": hashlib.sha256(payload.encode()).hexdigest()}
+
+            with patch.object(agent, "_retain_log", side_effect=OSError("Archive offline")), \
+                    patch.object(runner, "_call", side_effect=gateway):
+                runner.run()
+            saved = json.loads(runner.journal.read_bytes())
+            self.assertEqual(saved["delivery_receipt"], runner.result["delivery_receipt"])
+            self.assertIn("Archive offline", saved["blocked"])
+            self.assertEqual(log.read_bytes(), b"0123456789")
+            self.assertEqual(agent._pending(runner.work, runner.server, runner.key), [])
+
     def test_changed_log_cannot_spin_or_finish_with_a_stale_tail(self):
         for fault in ("truncate", "append", "lost_reply", "during_finish"):
             with self.subTest(fault=fault), TemporaryDirectory() as root:

@@ -206,25 +206,10 @@ def ensure_watcher(server):
         if getattr(server, "notification_watcher", None) is not None or getattr(server, "launch_root", None) is None:
             return
 
-        def listening():
-            try:
-                return server.socket.fileno() != -1
-            except (AttributeError, OSError):
-                return False
-
-        if not listening():
+        if not hasattr(server, "start_poller"):
             server.notification_watcher = False
             return
         state = {"started": time.time(), "machines": {}}
         interval = notifications.settings()["watch_s"]
-
-        def loop():
-            missed = 0  # A listener rebind closes the socket for a moment; a closed gateway stays closed.
-            while missed < 3:
-                missed = 0 if listening() else missed + 1
-                if not missed:
-                    watch(server, state)
-                time.sleep(interval)
-
-        server.notification_watcher = threading.Thread(target=loop, daemon=True, name="notification-watcher")
-        server.notification_watcher.start()
+        server.notification_watcher = server.start_poller(
+            "notification-watcher", lambda: watch(server, state), lambda: interval)

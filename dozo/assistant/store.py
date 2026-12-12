@@ -419,7 +419,7 @@ def save_batch(root, user, workspace, changes):
             saved = _view("workspace", _row(db, "workspace", workspace, user))["values"]["providers"]
         for provider, setting in values["providers"].items():
             if setting["enabled"] and not saved.get(provider, {}).get("enabled") and \
-                    not provider_verified(root, user, workspace, provider, values):
+                    not provider_verified(root, user, workspace, provider, values, saved):
                 raise ValueError(f"Verify {profile()['providers'][provider]['label']} before turning it on.")
     with _lock, _db(root) as db:
         db.execute("BEGIN IMMEDIATE")
@@ -499,7 +499,7 @@ def check_endpoint(url):
         raise ValueError("Choose a local model endpoint allowed by the deployment profile.")
 
 
-def provider_verified(root, user, workspace, provider, values):
+def provider_verified(root, user, workspace, provider, values, saved):
     """Whether a provider has shown it works, so a workspace may turn it on.
 
     Args:
@@ -508,6 +508,7 @@ def provider_verified(root, user, workspace, provider, values):
         workspace (str): Workspace id.
         provider (str): A provider in ``profile()["providers"]``.
         values (dict): The submitted workspace values. Local reads its server from them.
+        saved (dict): Previously stored providers, including the endpoint that owns any legacy Local key.
 
     Returns:
         bool: Hosted, the saved key fetched a model list. Local, the server answers. Plan, it is open to
@@ -520,7 +521,9 @@ def provider_verified(root, user, workspace, provider, values):
         return provider_catalogs(root, workspace)[provider]["fetched_at"] is not None
     if kind == "local":
         url = values["providers"]["local"]["base_url"]
-        return bool(local_servers.scan([url], lambda endpoint: local_key(root, workspace, endpoint, url))[0]["running"])
+        check_endpoint(url)
+        previous = saved["local"]["base_url"]
+        return bool(local_servers.scan([url], lambda endpoint: local_key(root, workspace, endpoint, previous))[0]["running"])
     state = plans.status(provider)
     return plan_allowed(root, provider, user) and state["installed"] and state["sign_in"] not in (None, "signed-out")
 

@@ -36,7 +36,12 @@ def write_json(path, value, *, staging_dir=None, mode=0o600, sort_keys=False):
             os.replace(staged, path)
         finally:
             staged.unlink(missing_ok=True)
-    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    sync_directory(path.parent)
+
+
+def sync_directory(path):
+    """Persist a newly published name before acknowledging the write."""
+    directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(directory)
     finally:

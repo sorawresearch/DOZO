@@ -11,6 +11,7 @@ import subprocess
 from tempfile import NamedTemporaryFile
 
 from dozo.core.paths import CONFIG_DIR
+from dozo.core.records import sync_directory
 from dozo.robot_learning import registry as learning
 from dozo.robot_learning.training.publisher.assets import check_source, check_weight, content_id, source_path, weight_path
 from dozo.data.integrity import file_hash
@@ -131,6 +132,7 @@ def register(root, workspace, model, stage, identity, label, folder, settings, *
             except FileExistsError:
                 if json.loads(path.read_bytes()) != document:
                     raise BindingConflict("This dataset ID is already registered with different data or settings. Choose a new ID.") from None
+            sync_directory(dest)
     return document
 
 

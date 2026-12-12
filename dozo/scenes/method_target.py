@@ -18,9 +18,14 @@ def identity(method):
     """Pin the selector source and the provider settings. A changed model or prompt is a new method."""
     from dozo.robot_learning.policies.agentic_robotics.profile import load_policy
     from dozo.robot_learning.policies.agentic_robotics import grasp_target
+    from dozo.robot_learning.policies.agentic_robotics.agentic_policy_base import (
+        agentic_policy_providers, agentic_policy_transport,
+    )
 
     policy = load_policy()
-    sources = [hashlib.sha256(Path(module).read_bytes()).hexdigest() for module in (grasp_target.__file__, __file__)]
+    modules = (grasp_target, agentic_policy_transport, agentic_policy_providers)
+    sources = [hashlib.sha256(Path(name).read_bytes()).hexdigest()
+               for name in (__file__, *(module.__file__ for module in modules))]
     return {"id": method, "policy": policy, "digest": digest_json({"id": method, "policy": policy, "sources": sources})}
 
 

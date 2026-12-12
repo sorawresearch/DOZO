@@ -68,33 +68,24 @@ def registry(server):
             reg.local_hardware = agent.hardware()
             sampler = agent.Sampler(agent.disk_paths(reg.config["local_disks"], server.launch_root))
 
-            def listening():
+            accounted = 0.0
+
+            def sample():
+                nonlocal accounted
                 try:
-                    return server.socket.fileno() != -1
-                except (AttributeError, OSError):
-                    return False
+                    reg.record(LOCAL, sampler.sample())
+                except Exception as exc:  # A failed reading must not stop later ones.
+                    logging.getLogger(__name__).warning("Local compute sample failed (%s)", type(exc).__name__)
+                if time.time() - accounted >= 60:
+                    accounted = time.time()
+                    try:
+                        account_jobs(reg, server.launch_root)
+                        reg.local_hardware = agent.hardware()  # Addresses change with DHCP and VPNs.
+                    except Exception as exc:
+                        logging.getLogger(__name__).warning("Compute accounting refresh failed (%s)", type(exc).__name__)
 
-            def loop():
-                # A listener rebind closes the socket for a moment; a gateway closed for three readings has stopped.
-                missed, accounted = 0, 0.0
-                while missed < 3:
-                    missed = 0 if listening() else missed + 1
-                    if not missed:
-                        try:
-                            reg.record(LOCAL, sampler.sample())
-                        except Exception as exc:  # A failed reading must not stop later ones.
-                            logging.getLogger(__name__).warning("Local compute sample failed (%s)", type(exc).__name__)
-                        if time.time() - accounted >= 60:
-                            accounted = time.time()
-                            try:
-                                account_jobs(reg, server.launch_root)
-                                reg.local_hardware = agent.hardware()  # Addresses change with DHCP and VPNs.
-                            except Exception as exc:
-                                logging.getLogger(__name__).warning("Compute accounting refresh failed (%s)", type(exc).__name__)
-                    time.sleep(reg.config["heartbeat_s"])
-
-            if listening():
-                threading.Thread(target=loop, daemon=True, name="compute-local-sampler").start()
+            if hasattr(server, "start_poller"):
+                server.start_poller("compute-local-sampler", sample, lambda: reg.config["heartbeat_s"])
         return reg
 
 
@@ -104,7 +95,7 @@ def _status(sample, config, paused=False):
     return "paused" if paused else "online"
 
 
-def machines(reg, admin, config=None):
+def machines(reg, admin, config=None, *, workspace=None):
     if config is None:
         config = reg.config
     local = reg.latest(LOCAL)
@@ -114,6 +105,9 @@ def machines(reg, admin, config=None):
              "created_by": None, "created_at": None, "last_seen": local["time"] if local else None}]
     for m in reg.machines():
         sample = reg.latest(m["id"])
+        allowed = m["rules"]["workspaces"]
+        if not admin and allowed != "all" and workspace not in allowed and m.get("hardware"):
+            m = {**m, "hardware": {**m["hardware"], "interfaces": []}}
         rows.append({**m, "builtin": False, "status": _status(sample, config, m["paused"]), "sample": sample,
                      "last_seen": sample["time"] if sample else m["last_seen"], "created_by": m["created_by"] if admin else None})
     return rows
@@ -532,14 +526,16 @@ def serve(h, path, actor):
             if part not in ("", "machines", "jobs"):
                 raise ValueError("Read part=machines, part=jobs or the whole state.")
             config = reg.config
-            rows = machines(reg, admin, config)
+            rows = machines(reg, admin, config, workspace=current.get("workspace"))
             body = {"can_manage": admin, "now": time.time()}
             if part != "machines":
                 job_rows = redact(dashboard_jobs(h.server, config), current)
                 owners = process_jobs(rows, job_rows)
                 body["jobs"] = job_rows
                 if part == "jobs":
-                    return h.json_reply(200, {**body, "processes": owners})
+                    local = next((m["sample"] for m in rows if m["id"] == LOCAL), None)
+                    return h.json_reply(200, {**body, "processes": owners,
+                                              "process_sample_time": local["time"] if local else None})
             attach_processes(rows, [] if part else job_rows, admin, {} if part else owners)
             authority, moment = gateway_ca(h.server.launch_root), time.localtime()
             return h.json_reply(200, {**body, "machines": rows, "hold": reg.hold(),

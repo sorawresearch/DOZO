@@ -14,6 +14,7 @@ help:
 setup:
 	git submodule update --init -- third_party/roarm_ws
 	test -x .venv/bin/python || uv venv .venv
+	@$(MAKE) --no-print-directory python-version PYTHON=.venv/bin/python
 	uv pip install --python .venv/bin/python -r requirements-dev.txt
 	npm --prefix workbench ci
 	npm --prefix dozo/assistant/runtime ci
@@ -23,7 +24,7 @@ build:
 	npm --prefix workbench run build
 
 python-version:
-	@$(PYTHON) -c 'import sys; want = open(".python-version").read().strip(); have = "%d.%d" % sys.version_info[:2]; sys.exit(None if have == want else "$(PYTHON) is Python " + have + ". DOZO tools use Python " + want + ". Run make setup or pass PYTHON=<a Python " + want + " interpreter>.")'
+	@$(PYTHON) -c 'import sys; want = open(".python-version").read().strip(); have = "%d.%d" % sys.version_info[:2]; sys.exit(None if have == want else "$(PYTHON) is Python " + have + ". DOZO tools use Python " + want + ". Move an incompatible .venv aside and run make setup or pass PYTHON=<a Python " + want + " interpreter>.")'
 
 lint: python-version
 	$(PYTHON) -m ruff check .

@@ -310,12 +310,13 @@ def catalog(root, source):
     if cache.is_file():
         return json.loads(cache.read_text())
     spec = _spec(root, source, "README.md")
+    cache.parent.mkdir(parents=True, exist_ok=True)
     rows = []
     if spec and spec[0] <= limits()["max_metadata_bytes"]:
-        readme = cache.with_suffix(".md")
-        _fetch_once(source, "README.md", spec, readme)
-        rows = parse_catalog(readme.read_text(errors="replace"))
-        readme.unlink()
+        with tempfile.TemporaryDirectory(dir=cache.parent) as staging:
+            readme = Path(staging) / "README.md"
+            _download(source, "README.md", spec, readme)
+            rows = parse_catalog(readme.read_text(errors="replace"))
     write_json(cache, rows)
     return rows
 

@@ -6,6 +6,7 @@ from pathlib import Path
 import statistics
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -30,6 +31,37 @@ class Request:
 
 
 class RunIndexTest(unittest.TestCase):
+    def test_concurrent_reads_share_only_the_same_snapshot_and_scope(self):
+        with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(3) as pool:
+            index = RunIndex(Path(folder), runs.RUN)
+            self.addCleanup(index.close)
+            cards = index.cards = []
+            started, release = threading.Event(), threading.Event()
+
+            def build():
+                started.set()
+                self.assertTrue(release.wait(5))
+                return "old"
+
+            first = pool.submit(index.scoped, cards, "alpha", build)
+            self.assertTrue(started.wait(5))
+            try:
+                shared = pool.submit(index.scoped, cards, "alpha", lambda: self.fail("Duplicate build"))
+                other = pool.submit(index.scoped, cards, "beta", lambda: "other")
+                self.assertEqual(other.result(timeout=5), "other")
+            finally:
+                release.set()
+            self.assertEqual(first.result(), shared.result())
+            # Match snapshot() publishing a new card generation.
+            index.cards = []
+            index.views.clear()
+
+            def interrupted():
+                raise OSError("retry")
+            with self.assertRaisesRegex(OSError, "retry"):
+                index.scoped(index.cards, "alpha", interrupted)
+            self.assertEqual(index.scoped(index.cards, "alpha", lambda: "new"), "new")
+
     def test_failed_refresh_retries_and_preserves_the_previous_group(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

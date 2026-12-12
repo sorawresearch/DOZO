@@ -271,8 +271,16 @@ class SettingsTest(unittest.TestCase):
         first = store.settings(self.root, "ana", "lab")["workspace"]
         before = first["values"]["providers"]["local"]["base_url"]
         team = json.loads(json.dumps(first["values"]))
-        team["providers"]["local"]["base_url"] = "http://127.0.0.1:11434/v1"
-        store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": first["revision"]}})
+        team["providers"]["local"].update(enabled=True, base_url="http://127.0.0.1:11434/v1")
+
+        def scan(endpoints, key):
+            self.assertEqual(endpoints, [team["providers"]["local"]["base_url"]])
+            self.assertIsNone(key(endpoints[0]))
+            return [{"running": True}]
+
+        with patch.object(local_servers, "scan", side_effect=scan) as probe:
+            store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": first["revision"]}})
+            probe.assert_called_once()
         self.assertEqual(store.key_status(self.root, "lab")["local"]["endpoint"], before)
         self.assertIsNone(store.local_key(self.root, "lab", "http://127.0.0.1:11434/v1", "http://127.0.0.1:11434/v1"))
         self.assertEqual(store.local_key(self.root, "lab", before, "http://127.0.0.1:11434/v1"), "local-fixture-key")

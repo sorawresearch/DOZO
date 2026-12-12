@@ -21,7 +21,10 @@ def request_body(h, limit):
     def invalid(value):
         raise ValueError("Input numbers must be finite.")
 
-    body = json.loads(h.rfile.read(length), object_pairs_hook=unique, parse_constant=invalid)
+    try:
+        body = json.loads(h.rfile.read(length), object_pairs_hook=unique, parse_constant=invalid)
+    except RecursionError:
+        raise ValueError("The JSON request is nested too deeply.") from None
     if not isinstance(body, dict):
         raise ValueError("Supply a JSON object.")
     return body

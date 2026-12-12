@@ -1,5 +1,6 @@
 """Incrementally index native run metadata. Native files remain the source of truth."""
 from collections import OrderedDict
+from concurrent.futures import Future
 from pathlib import Path
 import re
 import threading
@@ -56,6 +57,7 @@ class RunIndex:
         self.trash = set()
         self.cards = None
         self.views = OrderedDict()
+        self.building = {}
         self.protected = None
         self.current = None
         self.volatile = set()
@@ -158,13 +160,28 @@ class RunIndex:
             if cards is self.cards and key in self.views:
                 self.views.move_to_end(key)
                 return self.views[key]
-        view = build()
+            pending = (id(cards), key)
+            future = self.building.get(pending)
+            if future is None:
+                self.building[pending] = Future()
+        if future is not None:
+            return future.result()
+
+        # The caller holds cards alive until the build finishes. Other scopes and
+        # newer snapshots can build independently while this view is serialized.
+        try:
+            view = build()
+        except BaseException as error:
+            with self.lock:
+                self.building.pop(pending).set_exception(error)
+            raise
         with self.lock:
             if cards is self.cards:
                 self.views[key] = view
                 self.views.move_to_end(key)
                 if len(self.views) > 32:
                     self.views.popitem(last=False)
+            self.building.pop(pending).set_result(view)
         return view
 
 

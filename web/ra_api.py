@@ -120,6 +120,7 @@ def _events(root, user, workspace, sid, after):
         state = "interrupted"  # The gateway restarted during the turn; what was recorded is kept.
     return {"session": {**summary, "state": state}, "events": visible,
             "cursor": summary["cursor"], "state": state,
+            "active_user_seq": turn.active_user_seq if turn else None,
             "partial": dict(turn.partial) if turn else None}
 
 

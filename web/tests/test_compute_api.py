@@ -111,6 +111,30 @@ class ComputeTest(unittest.TestCase):
         self.assertIn("compute_join", actions)
         self.assertIn("compute_remove", actions)
 
+    def test_network_details_follow_machine_workspace_allocations(self):
+        lab, other = self.member(), self.member("other", "another")
+        _, join = self.manage({"action": "create_join", "name": "Bench", "kind": "server",
+                               "rules": {"workspaces": ["lab"]}})
+        _, machine = self.machine("/api/compute/agent/join", {"code": join["code"]})
+        interfaces = [{"name": "eth0", "mac": "00:11:22:33:44:55", "ips": ["192.0.2.7"]}]
+        body = {"hardware": {"interfaces": interfaces}, "sample": SAMPLE}
+        self.assertEqual(self.machine("/api/compute/agent/heartbeat", body, machine["key"])[0], 200)
+        for token, expected in ((other, []), (lab, interfaces), (self.admin, interfaces)):
+            row = next(m for m in self.state(token)[1]["machines"] if m["id"] == machine["machine"])
+            self.assertEqual(row["hardware"]["interfaces"], expected)
+
+    def test_gateway_close_stops_accounting_and_notification_pollers(self):
+        import compute_api
+        import notification_api
+
+        compute_api.registry(self.research)
+        notification_api.ensure_watcher(self.research)
+        threads = tuple(self.research._pollers)
+        self.assertCountEqual([thread.name for thread in threads], ["compute-local-sampler", "notification-watcher"])
+        self.research.shutdown()
+        self.research.server_close()
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+
     def test_members_read_and_other_workspaces_are_hidden(self):
         token = self.member("lab")
         runs = self.root / "var/dozo/studies/runs"
@@ -228,6 +252,13 @@ class ComputeTest(unittest.TestCase):
         self.assertEqual(points[-1]["gpus"]["0"]["util"], 65.0)
         self.assertEqual(points[-1]["mem"], 130)
 
+    def test_missing_memory_is_distinct_from_zero(self):
+        from dozo.compute.registry import fold
+        for value in (None, 0):
+            sample = dict(SAMPLE, memory_used=value, gpus=[dict(SAMPLE["gpus"][0], memory_used=value)])
+            point = fold([sample], 1)
+            self.assertEqual((point["mem"], point["gpus"]["0"]["mem"]), (value, value))
+
     def test_recent_readings_at_report_resolution(self):
         history = History(60)
         for i in range(211):  # Seven minutes of reports two seconds apart.
@@ -246,6 +277,11 @@ class ComputeTest(unittest.TestCase):
         status, _, body = self.call(self.research, f"/api/compute/machines/{machine}/history?window=recent", token=self.admin)
         self.assertEqual(status, 200)
         self.assertEqual([p["cpu"] for p in json.loads(body)["points"]], [12.5, 37.5])
+        import compute_api
+        reg = compute_api.registry(self.research)
+        with patch("dozo.compute.registry.time.time", return_value=time.time() + 301):
+            self.assertEqual(reg.series(machine, recent=True), [])
+            self.assertEqual(reg.latest(machine)["cpu_percent"], 37.5)
         status, _, body = self.call(self.research, f"/api/compute/machines/{machine}/history", token=self.admin)
         self.assertEqual([p["cpu"] for p in json.loads(body)["points"]][-1], 25.0)
 

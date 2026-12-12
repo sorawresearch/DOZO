@@ -1,5 +1,6 @@
 """HTTP adapters for DOZO's dataset registry and training queue on the research host."""
 
+from contextlib import contextmanager
 import hashlib
 import io
 import itertools
@@ -425,9 +426,15 @@ def register_foundation_dataset(handler, root, body):
         raise ValueError("Choose a Hugging Face dataset import from this workspace.") from None
     except FileNotFoundError:
         raise ValueError("The imported snapshot is missing. Import the dataset again.") from None
+    @contextmanager
+    def publish():
+        # Acquire authority before the import lock, only after hashing and validation.
+        with ownership_write(handler), publication:
+            yield
+
     try:
         document = registry.register(root, workspace, model, body["stage"], body["id"], body["label"].strip(),
-                                     folder, body["settings"], verify_files=verify_files, publication=publication)
+                                     folder, body["settings"], verify_files=verify_files, publication=publish())
     except (ImportConflict, registry.BindingConflict) as exc:
         raise IntegrityError(str(exc)) from None
     except FileNotFoundError:
@@ -472,7 +479,13 @@ def post_research(handler, path, config):
     if checkpoint:
         return handler.json_reply(200, checkpoints.update(root, config, checkpoint[1], body))
     if path == FOUNDATION_DATASETS:
-        return handler.json_reply(201, register_foundation_dataset(handler, root, body))
+        try:
+            binding = register_foundation_dataset(handler, root, body)
+        except PermissionError as exc:
+            if exc.errno is not None:
+                raise
+            return handler.json_reply(403, {"error": "Workspace access changed. Refresh before registering."})
+        return handler.json_reply(201, binding)
     if path.startswith("/api/training/vla/runs"):
         revision = handler.headers.get("X-Dozo-VLA-Config")
         if not revision:

@@ -105,15 +105,20 @@ class AssistantGatewayTest(unittest.TestCase):
         status, events = self.request("sessions/" + session["id"] + "?after=0", reader)
         self.assertEqual((status, events["state"], events["events"]), (200, "idle", []))
         from dozo.assistant.runner import TurnUpdates
-        active = SimpleNamespace(updates=TurnUpdates(), partial={"text": "", "thinking": ""})
+        self.assertIsNone(events["active_user_seq"])
+        active = SimpleNamespace(active_user_seq=None, updates=TurnUpdates(), partial={"text": "", "thinking": ""})
         with patch("ra_api.runner.live", return_value=active):
             path = "sessions/" + session["id"] + "?after=0"
             self.assertEqual(self.request(path + "&wait=5", reader)[0], 400)
-            revision = self.request(path, reader)[1]["revision"]
+            pending = self.request(path, reader)[1]
+            self.assertIsNone(pending["active_user_seq"])
+            revision = pending["revision"]
+            active.active_user_seq = 7
             active.partial["text"] = "Partial reply"
             active.updates.notify(delta=True)
             with patch.object(active.updates.condition, "wait", side_effect=AssertionError("Missed a token update")):
                 status, update = self.request(path + f"&since={revision}&wait=5", reader)
+            self.assertEqual(update["active_user_seq"], 7)
             self.assertEqual((status, update["partial"]["text"], update["revision"]), (200, "Partial reply", revision + 1))
         self.assertEqual(self.request("sessions/" + session["id"] + "/turns", reader, {"text": "", "place": "chat"})[0], 400)
         self.assertEqual(self.request("sessions", reader, {"title": "Elsewhere"}, workspace="other")[0], 409)

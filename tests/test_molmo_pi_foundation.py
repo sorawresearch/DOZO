@@ -75,6 +75,15 @@ class NativeTrainingContracts(unittest.TestCase):
         self.assertGreater(recipe["memory_by_setting"]["min_total_memory_gib"]["full"], 24)
         self.assertLessEqual(recipe["memory_by_setting"]["min_total_memory_gib"]["lora"], 24)
 
+    def test_molmoact2_accepts_a_single_pinned_hub_dataset(self):
+        ctx = self.context("molmoact2", "finetune")
+        self.robot_dataset(ctx.dataset)
+        _, env, _ = molmoact2.prepare(ctx)
+        root = Path(env["LEROBOT_DATA_ROOT"])
+        self.assertEqual((root / ctx.settings["repo_id"]).resolve(), ctx.dataset.resolve())
+        self.assertFalse(root.is_relative_to(ctx.output))
+        self.assertFalse(any(p.is_symlink() for p in ctx.dataset.rglob("*")))
+
     def test_molmoact2_schedules_distinct_objectives_and_explicit_local_tokenizers(self):
         for stage in ("pretrain", "finetune"):
             with self.subTest(stage=stage):

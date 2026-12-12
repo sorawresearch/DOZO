@@ -36,7 +36,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 KEY_FILE = Path.home() / ".config/dozo-agent/key.json"
 WORK_DIR = Path.home() / ".cache/dozo-agent"
 MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
@@ -453,7 +453,7 @@ class Runner(threading.Thread):
                     else:
                         self._queue_delivery(state, rc, stopped, None)
                 self.result = self._deliver(state)
-                if self.result is not None:
+                if self.result is not None and not state.get("blocked"):
                     # Atomic rename makes even a half-removed directory discoverable after a crash.
                     delivered = self.base.with_name(".delivered-" + self.id)
                     self.base.rename(delivered)
@@ -578,8 +578,13 @@ class Runner(threading.Thread):
         size = _log_size(log)
         if size != state.setdefault("log_bytes", size):
             raise ValueError("The study log size changed during delivery.")
+        retention_error = None
         if size > state["log_limit"]:
-            _retain_log(self.work, self.id, log)
+            try:
+                _retain_log(self.work, self.id, log)
+            except (OSError, ValueError) as error:
+                # Keep the only full copy in the outbox, but still publish the result.
+                retention_error = str(error)
         log_end = min(size, state["log_limit"])
         if not state.get("log_complete"):
             while True:
@@ -620,6 +625,11 @@ class Runner(threading.Thread):
             raise ValueError("The gateway did not acknowledge this delivery manifest.")
         if _log_size(log) != size:
             raise ValueError("The study log changed while awaiting the receipt. Keeping the local files.")
+        if retention_error is not None:
+            state["delivery_receipt"] = ack["delivery_receipt"]
+            state["blocked"] = f"Delivered. Archive the full log from the run directory before cleanup: {retention_error}"
+            _save_state(self.journal, state)
+            print(f"{self.id}: {state['blocked']}", file=sys.stderr)
         return ack
 
     @staticmethod

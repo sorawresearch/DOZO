@@ -216,6 +216,27 @@ class HardwareLibraryTest(unittest.TestCase):
         self.assertEqual(self.request(BASE + "?part=devices", token=stranger)[0], 403)
         self.assertEqual(self.call(self.research, BASE + "?part=sources")[0], 401)
 
+    def test_empty_and_concurrent_catalog_reads_use_independent_files(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        source = {"repository": "lab/robots", "commit": "a" * 40}
+        with patch.object(sources, "_spec", return_value=None) as lookup:
+            self.assertEqual(sources.catalog(self.root, source), [])
+            self.assertEqual(sources.catalog(self.root, source), [])
+            lookup.assert_called_once()
+        ready = Barrier(2, timeout=5)
+        source["commit"] = "b" * 40
+
+        def download(source, name, spec, target):
+            target.write_text(README)
+            ready.wait()
+
+        with patch.object(sources, "_spec", return_value=(len(README), "digest")), \
+                patch.object(sources, "_download", download), ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda _: sources.catalog(self.root, source), range(2)))
+        self.assertEqual(results, [sources.parse_catalog(README)] * 2)
+
     def test_menagerie_catalog_rows_and_package_picture(self):
         rows = sources.parse_catalog(README)
         self.assertEqual([(r["folder"], r["name"], r["section"], r["dofs"], r["license"]) for r in rows],

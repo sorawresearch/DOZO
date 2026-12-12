@@ -124,7 +124,8 @@ class HubImportTest(unittest.TestCase):
         dataset = self.submit(kind="dataset", repository="lab/demos")
         self.worker.run_one()
         self.worker.run_one()
-        handler = SimpleNamespace(resource_scope=SimpleNamespace(workspace="lab"))
+        handler = SimpleNamespace(resource_scope=SimpleNamespace(workspace="lab", user="owner"),
+                                  server=SimpleNamespace(accounts=Authority()))
         body = {"model": "pi05", "stage": "finetune", "id": "demos-v1", "label": " Lab demos ", "import_id": dataset,
                 "settings": {"tuning": "lora"}}
         checked = []
@@ -157,13 +158,38 @@ class HubImportTest(unittest.TestCase):
         self.store.delete("lab", dataset)
         self.assertFalse(snapshot.exists())
 
+    def test_revoked_editor_cannot_publish_a_validated_binding(self):
+        from types import SimpleNamespace
+        from research_api import register_foundation_dataset
+        from dozo.robot_learning.training.publisher import registry
+
+        identity = self.submit(kind="dataset")
+        self.worker.run_one()
+        authority = Authority()
+        handler = SimpleNamespace(resource_scope=SimpleNamespace(workspace="lab", user="owner"),
+                                  server=SimpleNamespace(accounts=authority))
+        body = dict(model="pi05", stage="finetune", id="demos", label="Demos", import_id=identity, settings={})
+        with (patch.object(registry, "adapter") as adapter,
+              patch.object(registry, "options", return_value={"home": str(self.root)}),
+              patch.object(authority, "ownership_write", return_value=nullcontext()) as authorize):
+            def revoke(ctx):
+                authorize.assert_not_called()
+                authorize.side_effect = PermissionError("Role changed")
+            adapter.return_value.validate.side_effect = revoke
+            with self.assertRaisesRegex(PermissionError, "Role changed"):
+                register_foundation_dataset(handler, self.root, body)
+            authorize.assert_called_once_with("lab", "owner", "owner")
+        with self.assertRaises(KeyError):
+            registry.read_binding(self.root, "lab", "pi05", "finetune", "demos")
+
     def test_foundation_registration_rejects_import_deleted_during_validation(self):
         from types import SimpleNamespace
         from research_api import register_foundation_dataset
         from dozo.data.integrity import IntegrityError
         from dozo.robot_learning.training.publisher import registry
 
-        handler = SimpleNamespace(resource_scope=SimpleNamespace(workspace="lab"))
+        handler = SimpleNamespace(resource_scope=SimpleNamespace(workspace="lab", user="owner"),
+                                  server=SimpleNamespace(accounts=Authority()))
         first = self.submit(kind="dataset")
         self.worker.run_one()
         second = self.submit(kind="dataset")
@@ -186,7 +212,8 @@ class HubImportTest(unittest.TestCase):
         from research_api import register_foundation_dataset
         from dozo.robot_learning.training.publisher import registry
 
-        handler = SimpleNamespace(resource_scope=SimpleNamespace(workspace="lab"))
+        handler = SimpleNamespace(resource_scope=SimpleNamespace(workspace="lab", user="owner"),
+                                  server=SimpleNamespace(accounts=Authority()))
         body = dict(model="pi05", stage="finetune", id="episodes", label="Episodes", folder="data/train/", settings={})
         files = {name: (len(data), hashlib.sha256(data).hexdigest()) for name, data in [
             ("data/train/meta/adapter.json", PAYLOAD), ("data/train/examples.parquet", self.source.lfs),

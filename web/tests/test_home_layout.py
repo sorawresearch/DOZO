@@ -50,6 +50,16 @@ class HomeLayoutTest(unittest.TestCase):
         layout["sections"][0]["title"] = "Alpha"
         self.assertEqual(self.get("viewer"), (200, {"layout": layout, "revision": 1}))
 
+    def test_excessive_nesting_is_a_bad_request(self):
+        from unittest.mock import patch
+        # The decoder's recursion threshold depends on the Python build and thread stack.
+        with patch("json_request.json") as decoder:
+            decoder.loads.side_effect = RecursionError
+            status, result = self.post("viewer", {"layout": None, "revision": 0})
+        self.assertEqual(status, 400)
+        self.assertIn("nested too deeply", result["error"])
+        self.assertEqual(self.get("viewer")[1]["revision"], 0)
+
     def test_stale_revision_conflicts(self):
         layout = {"sections": [section()]}
         self.assertEqual(self.post("viewer", {"layout": layout, "revision": 0})[0], 200)

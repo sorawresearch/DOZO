@@ -63,6 +63,12 @@ class SiteSetupTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("Configure an enabled workcell host", check_deploy(path).stderr)
 
+        external = self.root / "external"
+        (checkout / "configs").rename(external)
+        (checkout / "configs").symlink_to(external, target_is_directory=True)
+        self.assertIn("*.local.json", run("setup_site.py", "--output", template, "--update").stderr)
+        self.assertEqual((checkout / template).read_bytes(), FILE.read_bytes())
+
     def test_standalone_is_private_local_and_does_not_collect(self):
         self.assertEqual(self.setup_cli().returncode, 0)
         profile = read_site(self.template)

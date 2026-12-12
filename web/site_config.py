@@ -67,8 +67,10 @@ def normalize_browser_origin(value):
 def check_site_profile_path(path, *, allow_template=False):
     """Keep private profiles out of the release and remote compute archives."""
     path = Path(path).resolve()
-    if allow_template and path == FILE:
-        return
+    if path == FILE.resolve():
+        if allow_template:
+            return
+        raise ValueError("Keep the distributed site template unchanged. Use a *.local.json filename.")
     # On case-insensitive filesystems resolve() can keep the caller's directory spelling.
     for folder in path.parents:
         name = folder.name.casefold()
