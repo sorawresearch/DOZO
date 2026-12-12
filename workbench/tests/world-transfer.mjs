@@ -102,7 +102,12 @@ try {
   await button("Place Yellow cube").click();
   await page.getByLabel("Position X", { exact: true }).fill("0.25");
   await page.getByLabel("Position X", { exact: true }).press("Enter");
-  await page.getByLabel("Scene name", { exact: true }).fill("Transfer workcell");
+  const draftName = page.getByLabel("Scene name", { exact: true });
+  await draftName.fill("Transfer workcell");
+  await page.getByRole("link", { name: "World transfer", exact: true }).click();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  assert.equal(await draftName.inputValue(), "Transfer workcell");
+  assert.equal(Number(await page.getByLabel("Position X", { exact: true }).inputValue()), 0.25);
   await button("Save scene").click();
   await page.waitForURL((url) => url.searchParams.has("scene"));
   const reference = new URL(page.url()).searchParams.get("scene");

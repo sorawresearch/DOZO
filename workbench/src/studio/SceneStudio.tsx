@@ -180,6 +180,11 @@ export default function SceneStudio() {
     return () => ctrl.abort();
   }, [retry, applyScene]);
   useSceneNavigationGuard(dirty);
+  useEffect(() => {
+    const onNavigate = () => setTransferOpen(new URLSearchParams(location.search).get("transfer") === "open");
+    window.addEventListener("popstate", onNavigate);
+    return () => window.removeEventListener("popstate", onNavigate);
+  }, []);
   // Pinned records carry the simulator's sizes and origins. Library paths add previews to older snapshots.
   const assets = useMemo(() => {
     const byId = new Map((catalog?.assets || []).map((a) => [a.id, a]));

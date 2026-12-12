@@ -36,6 +36,14 @@ class SlideFitNoiseTest(unittest.TestCase):
     def setUp(self):
         self.settings = json.loads((ROOT / "configs/simulation/worlds.json").read_text())["slide_fit"]
 
+    def test_stop_before_first_observation_does_not_identify_friction(self):
+        observations = releases(np.random.default_rng(7), 0.4, 0.4, 0.0)
+        fit = observations["trajectories"][0]
+        for direction in (-1, 1):
+            fit.update(time_s=[0.3 * i for i in range(11)], position_m=[0] + [direction * 0.0204] * 10)
+            with self.assertRaisesRegex(ValueError, "deceleration"):
+                fit_sliding(observations, self.settings)
+
     def test_holdout_suffix_cannot_change_initial_state(self):
         observations = releases(np.random.default_rng(7), 0.4, 0.4, 0.0)
         baseline = fit_sliding(observations, self.settings)

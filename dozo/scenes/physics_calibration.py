@@ -40,7 +40,8 @@ def fit_sliding(observations, settings):
             # The variance leaves the start position free, since the first sample is as noisy as the rest.
             return minimize_scalar(lambda v: float(np.var(residual(t, x, v, a))), bounds=(0.0, fastest),
                                    method="bounded", options={"xatol":1e-9})
-        if a is None:
+        estimate_deceleration = a is None
+        if estimate_deceleration:
             own = minimize_scalar(lambda a: best(a).fun, bounds=[gravity*mu for mu in bounds], method="bounded",
                                   options={"xatol":1e-7})
             if not own.success:
@@ -50,6 +51,9 @@ def fit_sliding(observations, settings):
         if not velocity.success:
             raise ValueError("The initial speed fit did not converge.")
         v0 = float(velocity.x)
+        # A release that stopped by the first observation only identifies the distance v²/(2a).
+        if estimate_deceleration and v0 <= a * t[1]:
+            raise ValueError("Sample the moving release more frequently to determine deceleration.")
         return v0, float(np.mean(residual(t, x, v0, a)))
 
     for row in rows:

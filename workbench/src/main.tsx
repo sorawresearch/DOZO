@@ -1089,7 +1089,9 @@ function Workbench() {
         {content(solo)}
       </main></HistoryProvider>
     );
-  const LocalPage = researchPages[page];
+  // World transfer is a dialog in Scene Studio. Keep the same editor and unsaved scene.
+  const pageKey = page === "transfer" ? "simulation" : page;
+  const LocalPage = researchPages[pageKey];
   const resetLayout = () => {
     setLayout(defaultLayout(workcellConfigured));
     setLoose([]);
@@ -1192,7 +1194,7 @@ function Workbench() {
         )}
         {LocalPage && (
           <React.Suspense fallback={<PageLoading title={routeById[page].label} />}>
-            <PageBoundary key={page}><LocalPage key={page === "studies" ? viewQuery : page === "simulation" ? new URLSearchParams(viewQuery).get("studio") : undefined} /></PageBoundary>
+            <PageBoundary key={pageKey}><LocalPage key={pageKey === "studies" ? viewQuery : pageKey === "simulation" ? new URLSearchParams(viewQuery).get("studio") : undefined} /></PageBoundary>
           </React.Suspense>
         )}
         {page === "depth" && <React.Suspense fallback={<PageLoading title="Depth camera" />}><WorkcellDepth /></React.Suspense>}
@@ -1341,7 +1343,6 @@ const researchPages: Partial<Record<RouteId, React.ComponentType>> = {
   handbook: HandbookPage,
   start: GettingStartedPage,
   home: HomePage,
-  transfer: SimulationPage,
 };
 
 normalizeSettingsLink();
