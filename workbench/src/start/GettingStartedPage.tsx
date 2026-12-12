@@ -16,8 +16,8 @@ export default function GettingStartedPage() {
         const [status, label, tone] = badges[item.state];
         return <li key={item.id} className="setup-item" data-state={item.state}>
           <div className="setup-head">
-            <strong>{item.title}</strong>
-            <StatusBadge status={status} label={label} tone={tone} />
+            <strong>{item.title}{!item.required && " (optional)"}</strong>
+            <StatusBadge status={status} label={label} tone={!item.required && item.state === "todo" ? "neutral" : tone} />
           </div>
           <p>{item.detail}</p>
           {item.command && <pre className="mono">{item.command.join("\n")}</pre>}

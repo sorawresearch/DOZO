@@ -19,9 +19,8 @@ try {
   const profile = await (
     await page.request.get(origin + "/api/training/vla")
   ).json();
-  const research = (
-    await (await page.request.get(origin + "/api/research/config")).json()
-  ).revision;
+  const settings = await (await page.request.get(origin + "/api/research/config")).json();
+  const research = settings.revision;
   await checkFoundationTraining(browser, { origin, profile, research });
   const revision = "test-vla-revision";
   const parent = "vla-" + "a".repeat(32),
@@ -219,6 +218,41 @@ try {
   assert.equal(await recipeCards.getByText(missing.message, {exact:true}).count(), 2);
   assert.ok(await page.getByRole("button", {name:"Start fine-tuning"}).isDisabled());
   runtimeReady = true;
+  // A ready GPU must not override the workspace's numerical recipe or supply a fallback.
+  const versionsUrl = origin + "/api/data/versions";
+  const defaultsUrl = origin + "/api/research/workspace-defaults";
+  const version = {name:"Joint recordings", version:1, id:"joint", channel:"robodojo-joint-control-v1", splits:{train:12, validation:4}};
+  const grasp = {...version, id:"grasp", name:"Grasp recordings", channel:"grasp-telemetry-v1"};
+  await page.route(versionsUrl, route => route.fulfill({json:{versions:[version, grasp]}}));
+  await page.route(defaultsUrl, route => route.fulfill({json:{
+    ...settings, training:{...settings.training, default_recipe:"joint-control-linear"},
+  }}));
+  await page.goto(origin + "/workbench/?view=runs&launch=new#training");
+  const selectedRecipe = recipeCards.getByRole("radio", {checked:true});
+  assert.equal(await selectedRecipe.inputValue(), "joint-control-linear");
+  const datasetPicker = page.getByRole("region", {name:"Dataset version"}).getByRole("combobox");
+  await choose(datasetPicker, grasp.id);
+  assert.equal(await selectedRecipe.count(), 0);
+  assert.ok(await page.getByRole("button", {name:"Start training", exact:true}).isDisabled());
+  await choose(datasetPicker, version.id);
+  assert.equal(await selectedRecipe.inputValue(), "joint-control-linear");
+  await page.goto(origin + "/workbench/?version=" + grasp.id + "#training");
+  await recipeCards.waitFor();
+  assert.equal(await selectedValue(datasetPicker), grasp.id);
+  assert.equal(await selectedRecipe.count(), 0);
+  assert.ok(await page.getByRole("button", {name:"Start training", exact:true}).isDisabled());
+  const jobsUrl = origin + "/api/training/jobs";
+  const jobs = await (await page.request.get(jobsUrl)).json();
+  await page.route(jobsUrl, route => route.fulfill({json:{
+    ...jobs, recipes:jobs.recipes.map(r => r.channel === version.channel ? {...r, available:false} : r),
+  }}));
+  await page.goto(origin + "/workbench/?view=runs&launch=new#training");
+  await recipeCards.waitFor();
+  assert.equal(await selectedRecipe.count(), 0);
+  assert.ok(await page.getByRole("button", {name:"Start training", exact:true}).isDisabled());
+  await page.unroute(jobsUrl);
+  await page.unroute(defaultsUrl);
+  await page.unroute(versionsUrl);
   await checkRolloutCamera(page, { origin, runs, simulation });
   await checkTrainingReader(page, { origin, parent, comparison, sim, held });
   assert.deepEqual(requests, []);
@@ -338,23 +372,25 @@ try {
     .getByRole("article", { name: "VLA run details" })
     .getByText("Cancelled", { exact: true })
     .waitFor();
-  // Fine-tuning opens as a page inside Manage runs.
+  // A workspace without saved numerical data still supports an explicit GPU choice.
+  await page.route(versionsUrl, route => route.fulfill({json:{versions:[]}}));
+  await page.reload();
   await page
-    .getByRole("button", { name: "Fine-tune OpenVLA", exact: true })
+    .getByRole("button", { name: "New training job", exact: true })
     .click();
   await page.waitForURL(
     (url) => url.hash === "#training" && url.searchParams.get("launch") === "new",
   );
+  await recipeCards.waitFor();
+  assert.equal(await selectedRecipe.count(), 0);
+  assert.ok(await page.getByRole("button", {name:"Start training", exact:true}).isDisabled());
+  await page.getByRole("link", {name:"Create a dataset version"}).waitFor();
+  await recipeCards.getByText(train.id, {exact:true}).click();
   await page
     .getByRole("heading", { name: "Fine-tune OpenVLA", level: 1 })
     .waitFor();
-  assert.equal(
-    await page
-      .getByRole("radiogroup", { name: "Training recipe" })
-      .getByRole("radio", { checked: true })
-      .inputValue(),
-    train.id,
-  );
+  assert.equal(await selectedRecipe.inputValue(), train.id);
+  await page.unroute(versionsUrl);
   await choose(page.getByRole("combobox", {name:"GPU device"}), "2");
   await choose(page.getByRole("combobox", {name:"Execution mode"}), "ddp");
   await page.getByLabel("Wall time limit (seconds)").fill("480");

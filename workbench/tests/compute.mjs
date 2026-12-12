@@ -1,5 +1,5 @@
 // Compute: the gateway's own machine, adding a machine with the real agent, its GPU report, usage, placement rules, live detail, rename, pause,
-// removal, and adding the Onboard Computer from its hint.
+// removal, and adding a configured workcell from its hint.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -18,6 +18,14 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
+  // Start standalone, then reload with a named workcell before testing the edge preset.
+  let workcellConfigured = false;
+  await page.route("**/workbench/site.js", async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, body:await response.text() +
+      `\nwindow.dozoSite.workcell_devices={workcell:${workcellConfigured},camera:false,arm_A:false,arm_B:false};
+      window.dozoSite.labels.workcell="Bench controller";`});
+  });
   // Machines can be ready while the independent jobs request is still pending.
   const jobsUrl = url => url.pathname === "/api/compute/state" && url.searchParams.get("part") === "jobs";
   let jobsGate = Promise.withResolvers(), jobsMode = "failure";
@@ -30,6 +38,10 @@ try {
   await page.goto(origin + "/workbench/#compute");
   await page.getByRole("heading", {name:"Compute", exact:true}).waitFor();
   await page.getByRole("link", {name:/Simulation Computer/}).waitFor();
+  const grid = page.locator(".cp-grid");
+  await grid.getByRole("button", {name:/Add a machine/}).waitFor();
+  assert.equal(await grid.getByRole("button").count(), 1);
+  assert.equal(await grid.locator(".cp-hint").count(), 0);
   assert.ok(await page.getByRole("navigation", {name:"Workspace", exact:true}).getByRole("link", {name:"Compute"}).isVisible());
 
   const stats = page.locator(".cp-stats");
@@ -232,9 +244,10 @@ try {
   assert.match(reader.url(), /\?view=runs#training$/);
   await reader.getByRole("group", {name:"Compute status"}).getByText("Read-only access").waitFor();
   assert.equal(await reader.getByRole("link", {name:"scene training"}).count(), 0);
-  assert.ok(await reader.getByRole("button", {name:"Fine-tune OpenVLA"}).isDisabled());
+  assert.ok(await reader.getByRole("button", {name:"New training job"}).isDisabled());
   await viewer.close();
 
+  workcellConfigured = true;
   await page.goto(origin + `/workbench/?machine=${machine}#compute`);
   await page.getByRole("heading", {name:"RunPod pod", exact:true}).waitFor();
   await page.getByText("41822").waitFor();
@@ -289,21 +302,21 @@ try {
   const after = await fetch(origin + "/api/compute/agent/heartbeat", {method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer " + key}, body:JSON.stringify({sample:{}})});
   assert.equal(after.status, 401);
 
-  // Without an edge device, the Onboard Computer hint opens Add a machine preset for the Jetson.
-  await page.getByRole("button", {name:/Add the Onboard Computer/}).click();
+  // A configured workcell offers a preset until an edge device joins.
+  await page.getByRole("button", {name:/Add Bench controller/}).click();
   const onboard = page.getByRole("dialog", {name:"Add a machine"});
-  assert.equal(await onboard.getByLabel("Name").inputValue(), "Onboard Computer");
+  assert.equal(await onboard.getByLabel("Name").inputValue(), "Bench controller");
   assert.equal(await onboard.getByRole("button", {name:"Jetson or edge device"}).getAttribute("aria-pressed"), "true");
   await onboard.getByRole("button", {name:"Create join command"}).click();
   const jetsonCode = (await onboard.locator(".cp-code").textContent()).match(/--join (dz_join_\S+)/)[1];
   const jetsonKey = join(mkdtempSync(join(tmpdir(), "dozo-agent-")), "key.json");
   execFileSync("python3", [agent, "--server", origin, "--join", jetsonCode, "--key-file", jetsonKey, "--once", "--no-jobs"], {stdio:"pipe"});
-  await onboard.getByText("Onboard Computer joined").waitFor({timeout:10000});
+  await onboard.getByText("Bench controller joined").waitFor({timeout:10000});
   await onboard.getByRole("button", {name:"Done"}).click();
-  await page.getByRole("link", {name:/Onboard Computer.*Edge device/}).waitFor();
-  assert.equal(await page.getByRole("button", {name:/Add the Onboard Computer/}).count(), 0);
+  await page.getByRole("link", {name:/Bench controller.*Edge device/}).waitFor();
+  assert.equal(await page.getByRole("button", {name:/Add Bench controller/}).count(), 0);
   assert.deepEqual(errors, []);
-  console.log("Compute passed: own machine, agent join, GPU report, queue, hold, usage, placement rules, viewer scope, live detail, addresses, rename, health, pause, removal and the Onboard Computer.");
+  console.log("Compute passed: own machine, agent join, GPU report, queue, hold, usage, placement rules, viewer scope, live detail, addresses, rename, health, pause, removal and the configured workcell.");
 } finally {
   await browser.close();
 }

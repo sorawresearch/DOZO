@@ -195,8 +195,8 @@ export function StudyRun({
   id,
   revision,
   writable,
-  phaseTitle,
-  needsGpu,
+  phaseTitle: currentPhaseTitle,
+  canCancel = writable,
   machineName,
   open,
   changed,
@@ -207,7 +207,7 @@ export function StudyRun({
   revision: string;
   writable: boolean;
   phaseTitle: (phase: string) => string;
-  needsGpu: boolean;
+  canCancel?: boolean;
   machineName: (id: string) => string;
   open: (run: string) => void;
   changed: () => void;
@@ -257,6 +257,8 @@ export function StudyRun({
     return <section className="card card-pad study-run" aria-label="Study run"><Banner tone="warn">This run is unavailable in the selected workspace.</Banner></section>;
   if (!run)
     return <section className="card card-pad study-run" aria-label="Study run">{error ? <Banner tone="warn">{error}</Banner> : <LoadingState label="Opening the run…" />}</section>;
+  const phaseTitle = (id: string) => run.study_entry?.phases.find(p => p.id === id)?.title ?? currentPhaseTitle(id);
+  const needsGpu = run.needs_gpu ?? run.study_entry?.needs_gpu;
   const outcome = run.reason ? (reasons[run.reason] ?? run.reason) : running ? "In progress" : "—";
   const failure = !running && run.state !== "completed";
   const capture = run.remote?.log_capture;
@@ -269,7 +271,7 @@ export function StudyRun({
           <span className="spacer" />
           <button type="button" className="btn sm" onClick={() => void copyLink()}>
             <Icon name="link" size={14} />{copied ? "Copied" : "Copy link"}</button>
-          {writable && running && !owned && <button className="btn sm danger-outline" disabled={busy} onClick={() => void cancel()}>Cancel run</button>}
+          {canCancel && running && !owned && <button className="btn sm danger-outline" disabled={busy} onClick={() => void cancel()}>Cancel run</button>}
         </div>
         {owned && run.owner?.line && <span>Run by RSI line <a href={lineHref(run.owner.line)}>{lineTitle(run.owner.line)}</a></span>}
         <span className="label">{run.actor} · submitted {timestamp(run.created_at)} · run time {duration(run)}</span>
@@ -285,7 +287,7 @@ export function StudyRun({
             ) : (
               <LoadingState label={run.state === "waiting" ? (run.message ?? "Waiting to start.") : run.state === "queued" ? (run.remote ? `Waiting for ${machineName(run.remote.machine)} to start it…` : "Waiting for the supervisor…") : "The recipe has not reported progress yet."} />
             )}
-            {run.state !== "waiting" && <a className="study-placement" href="?view=queue#compute"><Icon name="chip" size={16} />
+            {run.state !== "waiting" && needsGpu != null && <a className="study-placement" href="?view=queue#compute"><Icon name="chip" size={16} />
               {run.remote ? (
                 <span>Runs on <b>{machineName(run.remote.machine)} · {needsGpu ? "GPU" : "CPU"}</b>, from a verified code bundle. Files return with their digests.</span>
               ) : (

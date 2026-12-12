@@ -26,7 +26,7 @@
 | `dataset.preview_page_size`、`max_preview_page_size` | `8`、`64` | 检查器默认每页样本数，以及接口允许的一次预览上限。 |
 | `dataset.capture_threads` | `4` | 一个网页服务进程中所有数据发布请求共享的采集线程数。 |
 | `dataset.validation_fraction` | `0.2` | 对唯一轨迹内容的哈希排序，按此比例向下取整，取靠前的组作为验证集。只有一组时全部用于训练。有两组及以上至少保留一组验证。 |
-| `training.default_recipe` | `state-transition-linear` | 新作业的首选配方。所选通道与默认配方不兼容时，选用第一种兼容配方；微调时沿用父作业的配方。 |
+| `training.default_recipe` | `state-transition-linear` | 工作台仅在配方可用且兼容所选数据集时采用该默认值，其他情况请自行选择。直接调用训练 API 并省略配方时，系统会回退到第一个兼容的数值配方。微调沿用父作业的配方。 |
 | `training.default_epochs`、`max_epochs` | `12`、`500` | 新作业的默认更新轮数和最大可用轮数。 |
 | `training.default_learning_rate`、`finetune_learning_rate`、`max_learning_rate` | `0.03`、`0.01`、`1` | 从头训练和微调的默认学习率，以及允许的最大正学习率。 |
 | `training.workers` | `2` | 服务启动的进程数和同时运行的作业上限。单独启动工作进程时可指定更少的数量。 |
@@ -54,7 +54,7 @@
 
 ## 已注册的研究
 
-`configs/robot_learning/studies.json` 列出 **Studies** 页面可以运行的研究，以及适用于每次运行的限制。它是随版本发布的文件。请在源码树中编辑，并与包含研究模块的代码一起部署。文件变化后，服务会重新读取并给出新的版本号，即其规范化 JSON 的 SHA-256。浏览器和 API 客户端在每次启动或取消时，都通过 `X-Dozo-Study-Config` 发送该版本号。文件格式错误时，研究相关路由会返回错误，直到文件被修正。[研究指南](studies.zh-CN.md)说明了页面、方案进程和报告。
+`configs/robot_learning/studies.json` 保存运行限制和 RSI 内部执行条目。新工作区没有预注册的用户研究。请先安装研究模块，再到需要它的各个工作区[注册研究](studies.zh-CN.md)。网关将修订保存到 `var/dozo/studies/registry/<workspace>.json`。启动或取消运行时，将当前工作区返回的目录版本填入 `X-Dozo-Study-Config`，它涵盖发布配置和工作区登记内容。注册表格式错误时需要先修正。
 
 每次运行都会保存注册表版本、所属研究条目的摘要以及准入时生效的限制。修改或删除条目后，已有的运行仍可读取，已固定的文件仍可下载。只要研究 ID 和阶段 ID 仍然存在，就可以继续选择旧版本下的父运行。
 
@@ -76,7 +76,7 @@
 | `studies[].needs_gpu` | `true` 或 `false` | — | `true` 为运行保留研究 GPU 并暴露一张显卡。`false` 对方案隐藏所有显卡。 |
 | `studies[].gpu_memory_gb` | 数值，大于 0 且不超过 1024 | 不设置 | 可选，仅用于 GPU 研究。方案在单块 GPU 上需要的可用显存（GB），例如 `18`。分配到已注册机器时，扣除该机器的预留显存后仍需满足这一数值。已有运行不受影响。 |
 | `studies[].phases[]` | `id`、`title`、`description`、`requires` | — | 运行顺序。`requires` 列出前置阶段 ID，启动时必须为每个前置阶段选择一次已完成的运行作为父运行。 |
-| `studies[].parameters[]` | `name`、`type`、`default`、`doc`，可选 `unit` 和 `phases` | — | 一个表单字段。`type` 为 `int`、`float`、`string` 或 `choice`。数值需要 `min` 和 `max`。选项需要 `choices`。`phases` 把字段限制在列出的阶段内。省略时每个阶段都提供该字段。 |
+| `studies[].parameters[]` | `name`、`type`、`default`、`doc`，可选 `unit` 和 `phases` | — | 一个表单字段。`type` 为 `int`、`float`、`string`、`choice`，安装 RSI 后还可使用 `rsi_revision`。修订参数的默认值为空，不设置范围、选项或单位。数值需要 `min` 和 `max`。选项需要 `choices`。`phases` 把字段限制在列出的阶段内。省略时每个阶段都提供该字段。 |
 
 例如，`{"name": "histories", "type": "int", "default": 32, "min": 1, "max": 512, "unit": "histories", "doc": "Independent supervisor histories.", "phases": ["sealed"]}` 只在 sealed 阶段提供一个 1 到 512 的整数字段，并预填 32。出厂注册表只列出一项研究 `rsi-generation`，它只由 RSI 驱动程序启动（见下文）。未安装 RSI 组件时，它不会出现在目录中。
 
@@ -84,7 +84,9 @@
 
 RSI（递归自我改进）是可选的研究组件。它不包含在 `full` 中，只有在 `--research-components` 中明确写出 `rsi` 时才会安装。组件关闭时，RSI 的路由和导航入口都不存在，Studies 目录中也不显示 `rsi-generation` 研究。line 及其状态和 plug-in 约定见[运行 RSI line](rsi.zh-CN.md)。
 
-`configs/robot_learning/rsi.json` 是 RSI 配置。它随版本发布，本版本没有操作员覆盖文件。请在源码树中编辑，并与代码一起部署。文件变化后，服务会重新读取并给出新的版本号，即其规范化 JSON 的 SHA-256。文件格式错误时，RSI 路由会返回错误，直到文件被修正。创建请求可在限制内覆盖每个 `line_defaults` 值。每条 line 都会固定其创建时的配置值，因此修改默认值或限制只影响新建的 line。运行中的 line 保留其已固定的设置。若某条 line 的 plug-in 条目或代码在两代之间发生变化，它会暂停，直到编辑者执行 Resume。
+`configs/robot_learning/rsi.json` 提供限制、默认值和可选示例。站点可在安装主机上创建 `configs/robot_learning/rsi.local.json`，只填写 `schema_version`（整数 `1`）和 `plugins`（按下表填写，整体替换插件列表）。例如 `{"schema_version":1,"plugins":[]}` 会阻止新建 line，直到站点登记插件。没有该文件时只提供示例。工作台不会预选任何插件。
+
+请原子替换文件。条目无效时目录暂停服务，修正后恢复。网关重新读取变化并根据生效配置计算版本摘要。创建 line 时可在限制内覆盖各项 `line_defaults`。已有 line 保留原设置。若插件改变或被移除，相关 line 会在下一代开始前暂停。恢复兼容条目，核查配置后再继续。文件只保存在主机及其私有备份中。
 
 `rsi-generation` 是 `studies.json` 中带有 `"managed_by": "rsi"` 的受管研究，只有 RSI 驱动程序可以启动它。Studies 页面以只读方式列出它的运行，通过 HTTP 启动会被拒绝。工作区不能注册带 `managed_by` 的研究，也不能使用 ID `rsi-generation`。它的 `generation` 参数最大值为 `limits.max_generations - 1`，因此两者需要一起修改。
 

@@ -1,6 +1,6 @@
 """The RSI release profile ``configs/robot_learning/rsi.json``: limits, plug-in entries and gate defaults.
 
-The profile ships with the release and has no operator override file. Validation never imports a
+Sites can replace the plug-in list in a private sibling rsi.local.json. Validation never imports a
 plug-in module: a credit rule must be built in or named by the entry's ``plugin_credit`` list, and
 :func:`dozo.robot_learning.rsi.plugins.load` confirms those names in the study process.
 """
@@ -161,14 +161,27 @@ def validate(document):
 
 
 @lru_cache(maxsize=4)
-def _read(path, changed_ns, size):
-    document = validate(json.loads(path.read_bytes()))
+def _read(release, local):
+    document = validate(json.loads(release))
+    if local is not None:
+        override = json.loads(local)
+        _keys(override, {"schema_version", "plugins"}, set(), "The site RSI plug-in catalog")
+        document = validate({**document, **override})
     return document, digest_json(document)
 
 
 def _current():
-    stat = SOURCE.stat()
-    return _read(SOURCE, stat.st_mtime_ns, stat.st_size)
+    try:
+        local = SOURCE.with_name("rsi.local.json").read_bytes()
+    except FileNotFoundError:
+        local = None
+    return _read(SOURCE.read_bytes(), local)
+
+
+def snapshot():
+    """Read one validated profile and the revision of those same settings."""
+    document, revision = _current()
+    return copy.deepcopy(document), revision
 
 
 def load():
@@ -181,9 +194,11 @@ def revision():
     return _current()[1]
 
 
-def plugin(plugin_id):
+def plugin(plugin_id, *, document=None):
     """One plug-in entry, or ``KeyError`` for an unknown ID."""
-    for row in _current()[0]["plugins"]:
+    if document is None:
+        document = _current()[0]
+    for row in document["plugins"]:
         if row["id"] == plugin_id:
             return copy.deepcopy(row)
     raise KeyError(plugin_id)

@@ -25,7 +25,7 @@ import {
 } from "./api";
 
 const DISCARD = "Discard the study you are editing?";
-const TYPES: Parameter["type"][] = ["int", "float", "string", "choice"];
+const TYPES: Parameter["type"][] = ["int", "float", "string", "choice", "rsi_revision"];
 
 type PhaseDraft = { id: string; title: string; description: string; requires: string };
 type ParamDraft = { name: string; type: Parameter["type"]; default: string; min: string; max: string; choices: string;
@@ -34,12 +34,12 @@ type Draft = { id: string; title: string; description: string; module: string; n
   phases: PhaseDraft[]; parameters: ParamDraft[] };
 
 const list = (text: string) => text.split(",").map((t) => t.trim()).filter(Boolean);
+const blankPhase = (): PhaseDraft => ({ id: "", title: "", description: "", requires: "" });
 const blankParam = (): ParamDraft => ({ name: "", type: "int", default: "", min: "", max: "", choices: "", unit: "", doc: "", phases: "" });
 
 function toDraft(study?: Study): Draft {
   if (!study) return { id: "", title: "", description: "", module: "", needs_gpu: false, gpu_memory_gb: "",
-    phases: [{ id: "pilot", title: "Pilot", description: "First phase of the study.", requires: "" }],
-    parameters: [{ ...blankParam(), name: "seed", default: "7", min: "0", max: "1000000", doc: "Seed of the recipe's random streams." }] };
+    phases: [blankPhase()], parameters: [] };
   return {
     id: study.id, title: study.title, description: study.description, module: study.module, needs_gpu: study.needs_gpu,
     gpu_memory_gb: study.gpu_memory_gb != null ? String(study.gpu_memory_gb) : "",
@@ -95,6 +95,83 @@ function toStudy(d: Draft): Study {
   return study;
 }
 
+// Compare the file with what the editor could actually save, ignoring JSON key order.
+// This catches unsupported fields and e.g. a single choice containing a comma.
+function orderedJson(value: unknown) {
+  return JSON.stringify(value, (_, item) => item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+    : item);
+}
+
+function studyDrafts(text: string) {
+  const document = JSON.parse(text, (_, value) => {
+    if (typeof value === "number" && (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))) {
+      throw new Error("Invalid number");
+    }
+    return value;
+  });
+  const entries: Study[] = "studies" in document ? document.studies : [document];
+  if (!Array.isArray(entries) || ("schema_version" in document && document.schema_version !== 1)) throw new Error("Invalid registry");
+  const drafts = entries.filter(entry => !("managed_by" in entry)).map(entry => {
+    const draft = toDraft(entry);
+    if (!draft.id || !draft.title || !draft.module || !draft.description || typeof draft.needs_gpu !== "boolean" ||
+        !draft.phases.length || draft.phases.some(p => !p.id || !p.title || !p.description) ||
+        draft.parameters.some(p => !TYPES.includes(p.type) || !p.name || !p.doc) ||
+        orderedJson(entry) !== orderedJson(toStudy(draft))) throw new Error("Invalid study");
+    return draft;
+  });
+  if (new Set(drafts.map(d => d.id)).size !== drafts.length) throw new Error("Duplicate study ID");
+  return drafts;
+}
+
+// Mounted only on a pristine new form. Finishing a file read never writes to the editor.
+function StudyImport({ apply }: { apply: (draft: Draft) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [id, setId] = useState("");
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState("");
+  const selected = drafts.find(d => d.id === id);
+  async function read(file: File) {
+    setReading(true);
+    setDrafts([]);
+    setId("");
+    setError("");
+    try {
+      if (file.size > 4 * 1024 * 1024) {
+        setError("Choose a study JSON file of at most 4 MiB.");
+        return;
+      }
+      const options = studyDrafts(await file.text());
+      setDrafts(options);
+      if (!options.length) setError("This file has no workspace studies. Component-managed studies are excluded.");
+    } catch {
+      setError("Cannot load this study JSON. Check the fields and use only values the form can preserve.");
+    } finally {
+      setReading(false);
+    }
+  }
+  return <>
+    <div className="study-row wrap">
+      <input ref={input} type="file" hidden accept=".json,application/json" onChange={e => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (file) void read(file);
+      }} />
+      <button className="btn sm" type="button" disabled={reading} onClick={() => input.current?.click()}>Load study JSON</button>
+      <span className="label">Review a local definition before saving. The file stays in your browser.</span>
+    </div>
+    {error && <Banner tone="danger">{error}</Banner>}
+    {drafts.length > 0 && <div className="study-row wrap">
+      <Select aria-label="Study from file" value={id} onValueChange={setId}>
+        <option value="" disabled>Choose a study</option>
+        {drafts.map(d => <option key={d.id} value={d.id}>{d.title} ({d.id})</option>)}
+      </Select>
+      <button className="btn sm" type="button" disabled={!selected} onClick={() => selected && apply(selected)}>Use draft</button>
+    </div>}
+  </>;
+}
+
 function Editor({ record, catalog, close, saved }: {
   record: RegistryRecord | null; catalog: Catalog; close: () => void; saved: (id: string) => void;
 }) {
@@ -106,7 +183,9 @@ function Editor({ record, catalog, close, saved }: {
   const issues = phaseProblems(draft.phases);
   const phaseIds = new Set(draft.phases.map(p => p.id.trim()));
   const scopes = draft.parameters.map(p => phaseReferences(p.phases, phaseIds));
-  const canSave = !busy && !issues.some(issue => issue.id || issue.requires) && !scopes.some(Boolean);
+  const rsiInstalled = catalog.studies.some(study => study.managed_by === "rsi");
+  const missingRsi = !rsiInstalled && draft.parameters.some(p => p.type === "rsi_revision");
+  const canSave = !busy && !missingRsi && !issues.some(issue => issue.id || issue.requires) && !scopes.some(Boolean);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   useDraftNavigationGuard(dirty && !busy, DISCARD);
   const editor = useRef<HTMLFormElement>(null);
@@ -134,12 +213,18 @@ function Editor({ record, catalog, close, saved }: {
         <div className="study-sweep-title"><h3>{record ? record.entry.title : "Register a study"}</h3>
           <span className="label">{record ? `Workspace study · revision ${record.revision} → ${record.revision + 1}` : "Workspace study · first revision"}</span></div>
       </header>
-      <p className="label">Study ID, title, recipe module and description are required. Install the Python package on the research host before checking its module.</p>
+      {!record && !dirty && <StudyImport apply={value => {
+        setDraft(value);
+        setCheck(null);
+        setProblem("");
+        editor.current?.querySelector<HTMLInputElement>('input[aria-label="Study ID"]')?.focus();
+      }} />}
+      <p className="label">Install your Python package on the research host before checking its module. Use the phase IDs and parameter names your recipe accepts.</p>
       <div className="study-two">
         <label className="field"><span>Study ID</span>
-          <input className="input mono" required aria-label="Study ID" value={draft.id} disabled={!!record} placeholder="grasp-reuse" onChange={(e) => set({ id: e.target.value })} /></label>
+          <input className="input mono" required aria-label="Study ID" value={draft.id} disabled={!!record} placeholder="my-study" onChange={(e) => set({ id: e.target.value })} /></label>
         <label className="field"><span>Title</span>
-          <input className="input" required aria-label="Title" value={draft.title} onChange={(e) => set({ title: e.target.value })} /></label>
+          <input className="input" required aria-label="Title" value={draft.title} placeholder="Study name" onChange={(e) => set({ title: e.target.value })} /></label>
       </div>
       <label className="field"><span>Recipe module</span>
         <span className="study-row study-module"><input className="input mono" required aria-label="Recipe module" value={draft.module} placeholder="my_package.my_study"
@@ -154,23 +239,24 @@ function Editor({ record, catalog, close, saved }: {
         </ul>
       )}
       <label className="field"><span>Description</span>
-        <textarea className="input" required aria-label="Description" rows={3} value={draft.description} onChange={(e) => set({ description: e.target.value })} /></label>
+        <textarea className="input" required aria-label="Description" rows={3} value={draft.description} placeholder="What question does this study address?" onChange={(e) => set({ description: e.target.value })} /></label>
       <div className="study-two">
         <label className="study-queue"><input type="checkbox" checked={draft.needs_gpu} onChange={(e) => set({ needs_gpu: e.target.checked })} />
           <span><b>GPU study</b><span className="label">Otherwise the recipe runs with the GPU hidden.</span></span></label>
         {draft.needs_gpu && <label className="field"><span>GPU memory needed (GB, optional)</span>
           <input className="input mono" aria-label="GPU memory needed" inputMode="decimal" value={draft.gpu_memory_gb} onChange={(e) => set({ gpu_memory_gb: e.target.value })} /></label>}
       </div>
-      <span className="study-sec">Phases · separate earlier phase IDs with commas</span>
+      <span className="study-sec">Phases · at least one required</span>
+      <span className="label">Add phases in execution order. For a dependent phase, list the earlier phase IDs in Requires, separated by commas.</span>
       {draft.phases.map((p, i) => (
         <fieldset className="study-edit-group" key={i}>
           <legend>Phase {i + 1}</legend>
           <div className="study-edit-fields">
             <label className="field"><span>ID</span>
-              <input className="input mono" aria-label={`Phase ${i + 1} ID`} required aria-invalid={!!issues[i].id} value={p.id} onChange={(e) => setPhase(i, { id: e.target.value })} />
+              <input className="input mono" aria-label={`Phase ${i + 1} ID`} required placeholder="e.g. evaluate" aria-invalid={!!issues[i].id} value={p.id} onChange={(e) => setPhase(i, { id: e.target.value })} />
               {issues[i].id && <span className="field-error">{issues[i].id}</span>}</label>
             <label className="field"><span>Title</span>
-              <input className="input" aria-label={`Phase ${i + 1} title`} required value={p.title} onChange={(e) => setPhase(i, { title: e.target.value })} /></label>
+              <input className="input" aria-label={`Phase ${i + 1} title`} required placeholder="e.g. Evaluation" value={p.title} onChange={(e) => setPhase(i, { title: e.target.value })} /></label>
             <label className="field"><span>Requires</span>
               <input className="input mono" aria-label={`Phase ${i + 1} requires`} value={p.requires} aria-invalid={!!issues[i].requires} disabled={i === 0 && !p.requires}
                 placeholder={i === 0 ? "None" : "Earlier phase IDs"} onChange={(e) => setPhase(i, { requires: e.target.value })} />
@@ -178,16 +264,17 @@ function Editor({ record, catalog, close, saved }: {
           </div>
           <div className="study-row">
             <label className="field"><span>Description</span>
-              <textarea className="input" rows={2} aria-label={`Phase ${i + 1} description`} required value={p.description} onChange={(e) => setPhase(i, { description: e.target.value })} /></label>
+              <textarea className="input" rows={2} aria-label={`Phase ${i + 1} description`} required placeholder="What does this phase do?" value={p.description} onChange={(e) => setPhase(i, { description: e.target.value })} /></label>
             <button type="button" className="icon-btn" aria-label={`Remove phase ${i + 1}`} disabled={draft.phases.length === 1}
               onClick={() => set({ phases: draft.phases.filter((_, j) => j !== i) })}><Icon name="trash" size={14} /></button>
           </div>
         </fieldset>
       ))}
-      <button type="button" className="btn sm" onClick={() => set({ phases: [...draft.phases, { id: "", title: "", description: "", requires: "" }] })}><Icon name="plus" size={13} />Add phase</button>
-      <span className="study-sec">Parameters</span>
+      <button type="button" className="btn sm" onClick={() => set({ phases: [...draft.phases, blankPhase()] })}><Icon name="plus" size={13} />Add phase</button>
+      <span className="study-sec">Parameters · optional</span>
       {draft.parameters.map((p, i) => {
         const numeric = p.type === "int" || p.type === "float";
+        const revision = p.type === "rsi_revision";
         return (
           <fieldset className="study-edit-group" key={i}>
             <legend>Parameter {i + 1}</legend>
@@ -195,10 +282,11 @@ function Editor({ record, catalog, close, saved }: {
               <label className="field"><span>Name</span>
                 <input className="input mono" aria-label={`Parameter ${i + 1} name`} value={p.name} onChange={(e) => setParam(i, { name: e.target.value })} /></label>
               <div className="field"><span>Type</span>
-                <Select className="input" aria-label={`Parameter ${i + 1} type`} value={p.type} onValueChange={(v) => setParam(i, { type: v as Parameter["type"] })}>
-                  {TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</Select></div>
+                <Select className="input" aria-label={`Parameter ${i + 1} type`} value={p.type} onValueChange={(v) => setParam(i,
+                  v === "rsi_revision" ? { type: v, default: "", unit: "" } : { type: v as Parameter["type"] })}>
+                  {TYPES.filter(t => t !== "rsi_revision" || rsiInstalled || revision).map((t) => <option key={t} value={t}>{t}</option>)}</Select></div>
               <label className="field"><span>Default</span>
-                <input className="input mono" aria-label={`Parameter ${i + 1} default`} value={p.default} onChange={(e) => setParam(i, { default: e.target.value })} /></label>
+                <input className="input mono" aria-label={`Parameter ${i + 1} default`} disabled={revision} value={p.default} onChange={(e) => setParam(i, { default: e.target.value })} /></label>
               {numeric && <>
                 <label className="field"><span>Min</span>
                   <input className="input mono" aria-label={`Parameter ${i + 1} minimum`} value={p.min} onChange={(e) => setParam(i, { min: e.target.value })} /></label>
@@ -208,7 +296,7 @@ function Editor({ record, catalog, close, saved }: {
               {p.type === "choice" && <label className="field study-edit-choices"><span>Choices</span>
                 <input className="input mono" aria-label={`Parameter ${i + 1} choices`} value={p.choices} onChange={(e) => setParam(i, { choices: e.target.value })} /></label>}
               <label className="field"><span>Unit</span>
-                <input className="input" aria-label={`Parameter ${i + 1} unit`} value={p.unit} onChange={(e) => setParam(i, { unit: e.target.value })} /></label>
+                <input className="input" aria-label={`Parameter ${i + 1} unit`} disabled={revision} value={p.unit} onChange={(e) => setParam(i, { unit: e.target.value })} /></label>
               <label className="field"><span>Phases</span>
                 <input className="input mono" aria-label={`Parameter ${i + 1} phases`} aria-invalid={!!scopes[i]} value={p.phases} placeholder="All if blank"
                   onChange={(e) => setParam(i, { phases: e.target.value })} />
@@ -223,6 +311,7 @@ function Editor({ record, catalog, close, saved }: {
           </fieldset>);
       })}
       <button type="button" className="btn sm" onClick={() => set({ parameters: [...draft.parameters, blankParam()] })}><Icon name="plus" size={13} />Add parameter</button>
+      {missingRsi && <Banner tone="warn">This study requires the RSI component. Install it before saving or remove the revision parameter.</Banner>}
       <Banner tone="info">Saving creates revision {record ? record.revision + 1 : 1}. Every run pins the revision it used, so earlier runs keep theirs and stay reproducible.</Banner>
       {problem && <Banner tone="danger">{problem}</Banner>}
       <div className="study-actions end">
@@ -306,7 +395,7 @@ export function StudyRegistry({ catalog, runs, runsStale, writable, refresh, cha
           <span className="spacer" />
           {writable && !editing && <button className="btn sm primary" onClick={() => setEditing("new")}><Icon name="plus" size={14} />Register a study</button>}
         </header>
-        <p className="label study-registry-note">Release studies ship with DOZO and are read-only. Workspace studies are saved as numbered revisions; each run pins the one it used.</p>
+        <p className="label study-registry-note">Each run keeps the workspace study revision it used. Release studies are read-only.</p>
         <div className="study-registry-note">
           <label className="study-row"><input type="checkbox" checked={hasRuns} disabled={!hasRuns && !runs}
             onChange={e => filterByRuns(e.target.checked)} />Only studies with runs in this workspace</label>
@@ -344,7 +433,7 @@ export function StudyRegistry({ catalog, runs, runsStale, writable, refresh, cha
               {registry.data && catalog && !release.length && !records.length && <tr><td colSpan={5}>
                 {hasRuns && !runs
                   ? runsStale ? "Clear the filter to show all studies while run counts are unavailable." : "Checking workspace runs…"
-                  : hasRuns ? "No listed study has a run in this workspace." : "No study is registered yet."}
+                  : hasRuns ? "No listed study has a run in this workspace." : "No study is currently registered."}
               </td></tr>}
             </tbody>
           </table>

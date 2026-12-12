@@ -54,6 +54,25 @@ class ComputeTest(unittest.TestCase):
         a.select_workspace(token, workspace)
         return token
 
+    def test_builtin_machine_uses_site_label_in_state_usage_and_export(self):
+        import compute_api
+        now = time.time()
+        compute_api.registry(self.research).account([{
+            "id": "local-run", "source": "vla", "kind": "Training", "state": "succeeded", "workspace": "lab",
+            "machine": "simulation", "started_at": now - 7200, "finished_at": now - 3600, "requests": {"gpus": 1},
+        }], now)
+        with patch.object(compute_api, "site", return_value={"labels": {"research": "Lab server"}}):
+            status, state = self.state()
+            self.assertEqual(status, 200)
+            host = state["machines"][0]
+            self.assertEqual((host["id"], host["name"]), ("simulation", "Lab server"))
+            status, _, body = self.call(self.research, "/api/compute/usage", token=self.admin)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)["machines"][0]["name"], host["name"])
+            status, _, body = self.call(self.research, "/api/compute/usage?format=csv", token=self.admin)
+            self.assertEqual(status, 200)
+            self.assertIn(b",lab,simulation,Lab server,", body)
+
     def test_join_heartbeat_manage_and_remove(self):
         status, state = self.state()
         self.assertEqual(status, 200)

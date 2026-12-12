@@ -41,6 +41,7 @@ from urllib.parse import parse_qs, urlsplit
 from auth_routes import session_token
 from json_request import request_body
 from resource_catalog import ResourceCatalog
+from site_config import site
 from dozo.compute import agent
 from dozo.compute.registry import EDITABLE, LOCAL, PLACED, Conflict, Registry, save_settings
 from dozo.core.paths import CONFIG_DIR, PACKAGE_ROOT
@@ -59,7 +60,7 @@ _lock = threading.Lock()
 
 
 def registry(server):
-    """One registry per gateway, with a background sampler for the Simulation Computer itself."""
+    """One registry per gateway, with a background sampler for the gateway host."""
     with _lock:
         reg = getattr(server, "compute_registry", None)
         if reg is None:
@@ -107,7 +108,7 @@ def machines(reg, admin, config=None):
     if config is None:
         config = reg.config
     local = reg.latest(LOCAL)
-    rows = [{"id": LOCAL, "name": "Simulation Computer", "kind": "server", "builtin": True, "status": _status(local, config),
+    rows = [{"id": LOCAL, "name": site()["labels"]["research"], "kind": "server", "builtin": True, "status": _status(local, config),
              "hardware": reg.local_hardware, "sample": local, "rules": {"accepts": ["training", "studies", "simulation"], "workspaces": "all",
              "max_jobs": 1, "keep_free_gb": 0, "availability": "always", "note": "Runs this gateway."}, "paused": False, "revision": None,
              "created_by": None, "created_at": None, "last_seen": local["time"] if local else None}]
@@ -135,14 +136,12 @@ def _scan_jobs(root, hours, numerical=None):
     """Collect native records without applying any account or workspace permissions."""
     root, out = Path(root), []
     try:
-        from dozo.robot_learning.evaluation import study_registry, study_runs
-        studies = study_registry.registry()[0]
+        from dozo.robot_learning.evaluation import study_runs
         for folder, row in study_runs.run_records(root, include_linked_root=True):
             waiting = row["state"] == study_runs.WAITING  # Admitted and pinned; starts when its sweep or study has room.
             if row["state"] not in study_runs.ACTIVE and not waiting and not _recent(row.get("finished_at"), hours):
                 continue
-            entry = studies.get(row["study_id"], {})
-            phase = next((p["title"] for p in entry.get("phases", []) if p["id"] == row["phase"]), row["phase"])
+            phase = study_runs.phase_title(row)
             progress = study_runs.read_progress(folder) if row["state"] == "running" else None
             out.append({"id": row["id"], "source": "study", "kind": "Study", "title": f'{row.get("title") or row["study_id"]} · {phase}',
                         "workspace": row["workspace"], "owner": row.get("actor"), "state": "queued" if waiting else row["state"], "created_at": row["created_at"],
@@ -328,7 +327,7 @@ def place(server, workspace, entry, choice):
     if choice == "auto":
         ready = sorted((r for r in rows if r["auto"]), key=lambda r: (r["active"] / r["max_jobs"], r["load"], -r["gpu_free_gb"]))
         if not ready:
-            raise ValueError("No registered machine can take this run now. Run it on the Simulation Computer or try later.")
+            raise ValueError(f"No registered machine can take this run now. Run it on {site()['labels']['research']} or try later.")
         chosen = ready[0]
     else:
         chosen = next((r for r in rows if r["id"] == choice), None)
@@ -369,6 +368,7 @@ def bundle(root, module):
             parts = f.relative_to(path).parts
             if (f.suffix not in (".py", ".json") or not f.is_file() or SECRET.search(f.name)
                     or f.name == "workbench.overrides.json"
+                    or (path == CONFIG_DIR and parts[:2] == ("robot_learning", "extensions"))
                     or any(x.startswith(".") or x in ("__pycache__", "node_modules") for x in parts)):
                 continue
             source = f
@@ -466,7 +466,7 @@ def usage_report(reg, days, workspace=None, now=None):
     today = date.fromtimestamp(now)
     dates = [today - timedelta(days=days - 1 - i) for i in range(days)]
     bounds = [time.mktime(d.timetuple()) for d in dates] + [now]
-    names = {LOCAL: "Simulation Computer", **{m["id"]: m["name"] for m in reg.machines()}}
+    names = {LOCAL: site()["labels"]["research"], **{m["id"]: m["name"] for m in reg.machines()}}
     cells, sampled, busy, idle = {}, 0.0, 0.0, 0.0
     legacy = 0
     for r in reg.usage(bounds[0], workspace, until=now):
@@ -597,7 +597,7 @@ def serve(h, path, actor):
                 result = reg.create_join(current["user"], body.get("name"), body.get("kind"), body.get("rules", {}))
             elif action in ("update", "pause"):
                 if body.get("id") == LOCAL:
-                    raise ValueError("The Simulation Computer is managed by its deployment.")
+                    raise ValueError(f"{site()['labels']['research']} is managed by its deployment.")
                 if action == "update" and set(body) - {"action", "id", "revision", "name", "rules"}:
                     raise ValueError("Unexpected fields.")
                 if action == "pause" and (set(body) != {"action", "id", "revision", "paused"} or type(body["paused"]) is not bool):

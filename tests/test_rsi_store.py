@@ -6,6 +6,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from dozo.core.research_config import ConfigChanged
 from dozo.data.integrity import IntegrityError
@@ -30,6 +31,11 @@ class StoreTest(unittest.TestCase):
 
     def make(self, workspace="lab", **changes):
         return store.create(self.root, workspace, "editor", body(**changes))
+
+    def test_changed_catalog_rejects_creation_before_writing(self):
+        with self.assertRaisesRegex(ConfigChanged, "Reload"):
+            store.create(self.root, "lab", "editor", body(), expected_revision="stale")
+        self.assertEqual(list(self.root.iterdir()), [])
 
     def test_create_resolves_and_pins_the_settings(self):
         line = self.make()
@@ -99,7 +105,7 @@ class StoreTest(unittest.TestCase):
         entry = profile.plugin("example")
         entry.update(predictor=False, gates=["paired_fixed"])
         original = profile.plugin
-        profile.plugin = lambda plugin_id: copy.deepcopy(entry)
+        profile.plugin = lambda plugin_id, *, document: copy.deepcopy(entry)
         try:
             with self.assertRaises(ValueError):
                 self.make()
@@ -110,7 +116,7 @@ class StoreTest(unittest.TestCase):
         entry = profile.plugin("example")
         entry.update(predictor=False, gates=["paired_fixed"])
         original = profile.plugin
-        profile.plugin = lambda plugin_id: copy.deepcopy(entry)
+        profile.plugin = lambda plugin_id, *, document: copy.deepcopy(entry)
         try:
             with self.assertRaisesRegex(ValueError, "^The search proposer needs a plug-in predictor.$"):
                 self.make(proposer="search", gate="paired_fixed",
@@ -289,14 +295,10 @@ class StoreTest(unittest.TestCase):
         # The cap counts the readable lines that have not ended: two of a limit of three leave room for one.
         document = profile.load()
         document["limits"]["max_lines_per_workspace"] = 3
-        original = profile.load
-        profile.load = lambda: copy.deepcopy(document)
-        try:
+        with patch.object(profile, "snapshot", return_value=(document, records.digest(document))):
             self.make(title="Third")
             with self.assertRaises(ConfigChanged):
                 self.make(title="Fourth")
-        finally:
-            profile.load = original
 
     def test_a_tampered_revision_is_an_integrity_error(self):
         line = self.make()

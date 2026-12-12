@@ -9,7 +9,7 @@ import type { ArenaProps } from "./ArenaPage";
 import ArenaNav, { comparePicks, setComparePicks, useUrlState } from "./ArenaNav";
 import type { Model, Published, Suite } from "./arenaApi";
 import {
-  aggregateSuite, sourceScore, suiteUnit, eligible, needsReview, comparisonFor, arenaHref, arenaParams, familyById, fit, fitLabel, memoryText, parameterSummary, paramsText, setArenaParams, sourceById, type Fit,
+  aggregateSuite, budgetLabel, sourceScore, suiteUnit, eligible, needsReview, comparisonFor, arenaHref, arenaParams, familyById, fit, fitLabel, memoryText, parameterSummary, paramsText, setArenaParams, sourceById, type Fit,
 } from "./arenaModel";
 import { FamilyMark, FitChip, InputIcons, Prov, RankBadge, SourceId, StateChip } from "./parts";
 import { HW_ROWS, armsText, inputsText, monthText, referenceRanks, when } from "./ArenaModelPage";
@@ -270,10 +270,11 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
                   <span className="label">bf16 inference</span>
                 </span>
               </div>
+              <span className="label">{budgetLabel(arena.computers.simulation)}</span>
               <div className="arp-chips">
                 {sim.map((h) => {
                   const f: Fit = fit(e.model.memory[h.key], arena.computers.simulation.gb);
-                  return <span key={h.key} className={"ar-chip fit-" + f} title={arena.computers.simulation.label + " · " + h.label + ": " + memoryText(e.model.memory[h.key])}>{h.label.split(" ·")[0].replace(" fine-tune", "")}: {fitLabel[f]}</span>;
+                  return <span key={h.key} className={"ar-chip fit-" + f} title={budgetLabel(arena.computers.simulation) + " · " + h.label + " · " + memoryText(e.model.memory[h.key])}>{h.label.split(" ·")[0].replace(" fine-tune", "")}: {fitLabel[f]}</span>;
                 })}
               </div>
             </div>
@@ -321,13 +322,13 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
 
       <section className="arp-two">
         <div className="card arp-table-card">
-          <div className="arp-head pad"><h2 className="h2">Hardware fit</h2><span className="label">Memory needed · fit on each computer</span></div>
+          <div className="arp-head pad"><h2 className="h2">Hardware fit</h2><span className="label">Memory needed for each reference budget</span></div>
           <div className="table-scroll">
             <div className="arc-grid" style={cols}>
               <span />
               {entries.map((e) => <span key={e.model.id} className="label arc-colhead"><i style={{ background: e.color }} />{e.model.name}</span>)}
               {HW_ROWS.map((h) => (
-                <Cells key={h.computer + h.key} k={h.label} d={arena.computers[h.computer].label + " · " + arena.computers[h.computer].capacity_gib + " GiB"}>
+                <Cells key={h.computer + h.key} k={h.label} d={budgetLabel(arena.computers[h.computer])}>
                   {entries.map((e) => {
                     const m = e.model.memory[h.key];
                     return <span key={e.model.id} className="arc-cell"><span className="mono">{memoryText(m)}</span><FitChip fit={fit(m, arena.computers[h.computer].gb)} /></span>;

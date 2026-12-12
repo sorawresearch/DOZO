@@ -8,6 +8,7 @@ try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const saved = JSON.stringify([{ i: "scene", x: 0, y: 0, w: 12, h: 13 }]);
   await context.addInitScript((layout) => {
+    if (location.protocol === "about:") return;
     if (!sessionStorage.getItem("seeded")) {
       localStorage.setItem("dozo.layout.4", layout);
       sessionStorage.setItem("seeded", "1");
@@ -63,7 +64,7 @@ try {
   assert.deepEqual(errors, []);
   console.log("Monitoring without an Onboard Computer passed.");
 
-  // Getting started: a checklist on its own page and a banner on Monitoring while required steps remain.
+  // An open or solo installation needs no GPU, assistant provider or second account.
   const now = Date.now() / 1000;
   const gpu0 = { index: 0, util: 12, memory_used: 2 ** 30, memory_total: 24 * 2 ** 30, temperature: 40, power: 30, power_limit: 350 };
   const computeState = ({ gpus }) => ({
@@ -80,25 +81,20 @@ try {
   });
   const noGpu = computeState({ gpus: [] }), withGpu = computeState({ gpus: [gpu0] });
   await page.route("**/api/compute/state?part=jobs", r => r.fulfill({ json: { jobs: [] } }));
-  await page.route("**/api/ra/settings", (r) => r.fulfill({ status: 500, json: { error: "down" } }));
-  await page.route("**/api/compute/state?part=machines", (r) => r.fulfill({ json: noGpu }));
-  await page.goto(origin + "/workbench/#spatial");
+  let assistantReads = 0, directoryReads = 0;
+  await page.route("**/api/ra/settings", r => {
+    assistantReads++;
+    return r.fulfill({ status: 500, json: { error: "down" } });
+  });
+  await page.route("**/api/admin/directory", r => {
+    directoryReads++;
+    return r.fulfill({ json: { accounts: [], workspaces: [], teams: [] } });
+  });
+  await page.route("**/api/compute/state?part=machines", r => r.fulfill({ json: noGpu }));
   const banner = page.getByRole("status").filter({ hasText: "setup step" });
-  const left = async () => (await banner.count()) ? Number((await banner.innerText()).match(/(\d+) setup steps? left/)[1]) : 0;
-  await banner.waitFor();
-  const before = await left();
-  assert.ok(before >= 1);
-  // Home carries the same banner.
-  let releaseCompute;
-  const computeGate = new Promise(resolve => { releaseCompute = resolve; });
-  const heldCompute = async route => { await computeGate; await route.fulfill({ json: noGpu }); };
-  await page.route("**/api/compute/state?part=machines", heldCompute);
   await page.goto(origin + "/workbench/");
   await page.getByRole("heading", { name: "Home", exact: true }).waitFor();
-  await page.getByText("Checking setup…", { exact: true }).waitFor();
-  assert.equal(await banner.count(), 0, "do not show a partial count while compute is pending");
-  releaseCompute();
-  await banner.waitFor();
+  assert.equal(await banner.count(), 0);
   const loaded = await page.evaluate(() => performance.getEntriesByType("resource").map(r => new URL(r.name).pathname));
   assert.deepEqual(loaded.filter(path => /\/assets\/(?:TrainingMetrics|TrainingWorkspace|RunHistory|RunHistoryPage|LossPlot|SignalPlot|ResearchPlot|plotEngine)-/.test(path)),
     [], "Home uses labels and summaries without loading chart and history panels");
@@ -110,23 +106,52 @@ try {
   assert.match(await running.getByRole("link", { name: "Set up a demonstration" }).getAttribute("href"),
     /\?studio=scene&sceneMode=demonstrate#simulation$/);
   assert.ok((await running.boundingBox()).height <= 125, "An empty queue fits one Home row");
-  await page.unroute("**/api/compute/state?part=machines", heldCompute);
-  assert.equal(await left(), before);
+  assert.equal(assistantReads, 0, "Home does not read optional assistant settings for its banner");
+
+  const admin = { required: true, user: "admin", admin: true, workspace: "solo", expires: now + 3600,
+    workspaces: [{ id: "solo", name: "Solo", role: "editor" }], mfa_enabled: false };
+  await page.route("**/api/auth/session", r => r.fulfill({ json: admin }));
+  await page.goto("about:blank");
+  await page.goto(origin + "/workbench/#spatial");
+  await banner.getByText("1 setup step left").waitFor();
+  assert.equal(directoryReads, 0, "Monitoring does not read the member directory for its banner");
+  assert.equal(assistantReads, 0);
   await banner.getByRole("link", { name: "Open Getting started" }).click();
-  await page.getByRole("heading", { name: "Getting started", exact: true }).waitFor();
   const list = page.getByRole("list", { name: "Setup checklist" });
   const item = (text) => list.getByRole("listitem").filter({ hasText: text });
-  await item("Simulation Computer reports its GPUs").getByText("To do", { exact: true }).waitFor();
-  await item("research assistant provider").getByText("Unavailable", { exact: true }).waitFor();
-  await item("Connect an Onboard Computer (optional)").getByText(/setup_site\.py --update --workcell-host/).waitFor();
-  await page.unroute("**/api/compute/state?part=machines");
-  await page.route("**/api/compute/state?part=machines", (r) => r.fulfill({ json: withGpu }));
+  await item("Turn on two-step verification").getByText("To do", { exact: true }).waitFor();
+  await item("reports its GPUs (optional)").getByText("To do", { exact: true }).waitFor();
+  await item("research assistant provider (optional)").getByText("Unavailable", { exact: true }).waitFor();
+  await item("invite a member (optional)").getByText("To do", { exact: true }).waitFor();
+  const station = item("Connect an Onboard Computer (optional)");
+  await station.getByText(/setup_site\.py --update --workcell-host/).waitFor();
+  await station.getByText(/restart the affected services/).waitFor();
+  assert.doesNotMatch(await station.innerText(), /deploy_project/);
+
+  admin.mfa_enabled = true;
+  await page.route("**/workbench/site.js", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: await response.text() +
+      "\nwindow.dozoSite.research_components = { ...window.dozoSite.research_components, assistant: false };" });
+  });
+  const priorReads = assistantReads;
+  await page.goto("about:blank");
+  await page.goto(origin + "/workbench/#start");
+  await item("Turn on two-step verification").getByText("Done", { exact: true }).waitFor();
+  await item("reports its GPUs").getByText("To do", { exact: true }).waitFor();
+  assert.equal(await item("research assistant provider").count(), 0);
+  assert.equal(assistantReads, priorReads, "An installation without the assistant skips its settings");
   await page.goto(origin + "/workbench/#spatial");
   await page.getByRole("region", { name: "Simulation Computer CPU load", exact: true }).waitFor();
-  for (let i = 0; i < 50 && await left() !== before - 1; i++) await page.waitForTimeout(100);
-  assert.equal(await left(), before - 1);
+  assert.equal(await banner.count(), 0, "Optional steps do not keep the banner open");
+  await page.unroute("**/api/compute/state?part=machines");
+  await page.route("**/api/compute/state?part=machines", r => r.fulfill({ json: withGpu }));
   await page.goto(origin + "/workbench/#start");
-  await item("Simulation Computer reports its GPUs").getByText("Done", { exact: true }).waitFor();
+  await item("reports its GPUs").getByText("Done", { exact: true }).waitFor();
+  await page.unroute("**/workbench/site.js");
+  await page.unroute("**/api/auth/session");
+  await page.unroute("**/api/admin/directory");
+  await page.goto("about:blank");
 
   // The sidebar alone switches Training views: the page repeats no tabs and titles the view the sidebar marks.
   await page.goto(origin + "/workbench/?view=runs#training");

@@ -1,6 +1,6 @@
 // Derived arena values shared by every arena page: score colour, ranks with ties,
 // hardware fit, and the view state kept in the URL.
-import type { Arena, Memory, Model, Published, Suite } from "./arenaApi";
+import type { Arena, Computers, Memory, Model, Published, Suite } from "./arenaApi";
 
 // Success scale: ink below 50%, through indigo, steel and jade, to gold at the top.
 const STOPS: [number, [number, number, number]][] = [
@@ -90,6 +90,11 @@ export function rankWithTies(rows: { id: string; value: number }[], higherIsBett
     out.set(r.id, { rank, tied: sorted[i - 1]?.value === r.value || sorted[i + 1]?.value === r.value });
   });
   return out;
+}
+
+/** Arena budgets come from the registry. Live GPU availability belongs to Compute. */
+export function budgetLabel(budget: Computers[keyof Computers]) {
+  return budget.label + " · " + budget.capacity_gib + " GiB";
 }
 
 export type Fit = "fits" | "tight" | "unclear" | "estimated_over" | "no" | "unknown";

@@ -1,4 +1,4 @@
-// The basic setup a new installation needs, as one ordered checklist. Read by Getting started and the Monitoring banner.
+// Getting started checks account security and the optional features of this installation.
 import type { Directory } from "../access/api";
 import type { Settings } from "../assistant/raApi";
 import type { MachinesPart } from "../compute/computeApi";
@@ -12,7 +12,7 @@ export type SetupItem = {
 };
 /** For each reading, `undefined` means it is still loading and `null` means it failed. */
 export type SetupInput = {
-  signedIn: boolean; admin: boolean; mfa: boolean; workcell: boolean;
+  signedIn: boolean; admin: boolean; mfa: boolean; workcell: boolean; assistant: boolean;
   compute: Pick<MachinesPart, "machines"> | null | undefined; ra: Settings | null | undefined; directory: Directory | null | undefined;
 };
 
@@ -33,22 +33,22 @@ export function setupItems(input: SetupInput): SetupItem[] {
   // An invited researcher cannot install drivers or edit the site profile; those steps name who does.
   const member = input.signedIn && !input.admin;
   items.push({
-    id: "gpu", title: siteLabels.research + " reports its GPUs", href: "#compute", required: true,
+    id: "gpu", title: siteLabels.research + " reports its GPUs", href: "#compute", required: false,
     ...read(input.compute, state => state.machines.some(m => m.builtin && m.status === "online" && (m.sample?.gpus.length ?? 0) > 0),
       ["The built-in machine is online and reports its GPUs on Compute.",
-        member ? "Compute does not list a GPU on the built-in machine yet. An administrator installs the NVIDIA driver; GPU training waits until then."
-          : "Compute does not list a GPU on the built-in machine yet. Check the NVIDIA driver and that nvidia-smi runs."],
+        member ? "CPU jobs can run without a GPU. Ask an administrator about local GPU training."
+          : "CPU jobs can run without a GPU. For local GPU training, check the NVIDIA driver and run nvidia-smi."],
       "Compute could not be read."),
   });
-  items.push({
-    id: "assistant", title: "Turn on a research assistant provider", href: "#assistant", required: true,
+  if (input.assistant) items.push({
+    id: "assistant", title: "Turn on a research assistant provider", href: "#assistant", required: false,
     ...read(input.ra, ra => Object.values(ra.workspace.values.providers).some(p => p.enabled),
       ["A verified provider is on for this workspace.",
-        "Save and verify an API key or a subscription plan in Research assistant settings, then turn it on."],
+        "An editor can verify an API key, local server or subscription plan in Research assistant settings and turn it on."],
       "Research assistant settings could not be read."),
   });
   if (input.admin) items.push({
-    id: "members", title: "Create a workspace and invite a member", href: "#access", required: true,
+    id: "members", title: "Create a workspace and invite a member", href: "#access", required: false,
     ...read(input.directory, directory => {
       const members = new Set(directory.accounts.filter(a => a.enabled && !a.admin).map(a => a.user));
       return directory.workspaces.some(w => Object.keys(w.users).some(user => members.has(user)) ||
@@ -57,22 +57,12 @@ export function setupItems(input: SetupInput): SetupItem[] {
     "The account directory could not be read."),
   });
   if (!member) items.push({
-    id: "workcell", title: "Connect an Onboard Computer (optional)", href: contextualGuide("spatial"), required: false,
-    ...(input.workcell ? { state: "done", detail: "The site profile configures an Onboard Computer." } : {
+    id: "workcell", title: "Connect an Onboard Computer", href: contextualGuide("spatial"), required: false,
+    ...(input.workcell ? { state: "done", detail: siteLabels.workcell + " is configured in the site profile." } : {
       state: "todo",
-      detail: "Add the Onboard Computer to the site profile on the " + siteLabels.research + ", then deploy again.",
-      command: [
-        "python3 scripts/setup_site.py --update --workcell-host <Onboard Computer IP> --camera-serial <serial> --arm-port arm_A=/dev/serial/by-id/<id>",
-        "python3 scripts/deploy_project.py simulation --deploy",
-      ],
+      detail: "Set STATION_IPV4 to the station address and run this command in the checkout. Install the updated configs/project/site.local.json on each affected host, validate it and restart the affected services. An upgrade keeps the installed profile.",
+      command: ['python3 scripts/setup_site.py --update --workcell-host "$STATION_IPV4"'],
     }),
   });
   return items;
-}
-
-/** Publish one count after all required reads settle. A failed check still needs attention. */
-export function remaining(items: SetupItem[]) {
-  const required = items.filter(item => item.required);
-  if (required.some(item => item.state === "checking")) return undefined;
-  return required.filter(item => item.state !== "done").length;
 }

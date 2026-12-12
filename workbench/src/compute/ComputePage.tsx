@@ -2,6 +2,7 @@
 // Design: design/prototype/ComputeMachines, ComputeQueue, ComputeMachine, ComputeAdd and ComputeUsage boards.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { recordHref } from "../research/api";
+import { siteLabels, workcellConfigured } from "../site";
 import { Banner, PanelPending, Dialog, EmptyState, Icon, Segmented, StatusBadge, useToast } from "../ui";
 import { LoadingState } from "../ui/LoadingState";
 import { Select } from "../ui/Select";
@@ -69,7 +70,7 @@ export default function ComputePage() {
         <Banner tone={data.jobs_pending ? "danger" : "warn"} action={<button type="button" className="btn sm" onClick={retry}>Retry</button>}>
           {data.jobs_pending ? "Jobs unavailable." : "Showing the last queue reading."} {data.jobs_error}
         </Banner>)}
-      {data?.hold.on && <Banner tone="warn">New jobs are held on every registered machine{data.hold.by ? ` (held by ${data.hold.by} ${data.hold.at ? ago(data.now - data.hold.at) + " ago" : ""})` : ""}. Running jobs continue; studies can still run on the Simulation Computer.</Banner>}
+      {data?.hold.on && <Banner tone="warn">New jobs are held on every registered machine{data.hold.by ? ` (held by ${data.hold.by} ${data.hold.at ? ago(data.now - data.hold.at) + " ago" : ""})` : ""}. Running jobs continue. Studies can still run on {siteLabels.research}.</Banner>}
       {!machineId && <nav className="line-tabs" aria-label="Compute">
         <a href={href({})} role="tab" aria-selected={view === "machines"} aria-current={view === "machines" ? "page" : undefined}>Machines <span className="mono label">{data ? data.machines.length : "—"}</span></a>
         <a href={href({ view: "queue" })} role="tab" aria-selected={view === "queue"} aria-current={view === "queue" ? "page" : undefined}>Queue <span className="mono label">{data && !data.jobs_pending ? `${running.length} running · ${waiting.length} waiting` : "—"}</span></a>
@@ -154,14 +155,14 @@ function MachinesView({ data, onAdd, pending }: { data: ComputeState | null; onA
       <div className="cp-sec-head"><b>Machines</b><span className="mono label">{data.machines.length} registered</span></div>
       <section className="cp-grid">
         {data.machines.map(m => <MachineCard key={m.id} m={m} jobs={data.jobs} now={data.now} />)}
-        {!edge && (data.can_manage
-          ? <button type="button" className="card cp-add" onClick={() => onAdd({ name: "Onboard Computer", kind: "edge" })}>
+        {workcellConfigured && !edge && (data.can_manage
+          ? <button type="button" className="card cp-add" onClick={() => onAdd({ name: Array.from(siteLabels.workcell).slice(0, 48).join(""), kind: "edge" })}>
             <span className="cp-add-mark"><Icon name="plus" size={20} /></span>
-            <span><b>Add the Onboard Computer</b><span className="label">The Jetson joins as an edge device and reports its GPU. You get a join command to run on it. It is never given training work.</span></span></button>
-          : <div className="card cp-hint"><Icon name="info" size={16} /><span>The Onboard Computer reports its GPU once the agent runs on it. A platform administrator adds it as an edge device; it is never given training work.</span></div>)}
+            <span><b>Add {siteLabels.workcell}</b><span className="label">Run the join command on this edge device to report its GPU. It never receives training jobs.</span></span></button>
+          : <div className="card cp-hint"><Icon name="info" size={16} /><span>{siteLabels.workcell} reports its GPU once the agent runs on it. A platform administrator adds it as an edge device. It never receives training jobs.</span></div>)}
         {data.can_manage && <button type="button" className="card cp-add" onClick={() => onAdd({})}>
           <span className="cp-add-mark"><Icon name="plus" size={20} /></span>
-          <span><b>Add a machine</b><span className="label">A GPU server or workstation, a cloud pod, or a Jetson. The agent reports GPUs, processes, memory and disk every few seconds.</span></span></button>}
+          <span><b>Add a machine</b><span className="label">A GPU server or workstation, a cloud pod, or an edge device. The agent reports GPUs, processes, memory and disk every few seconds.</span></span></button>}
       </section>
     </>
   );
@@ -267,7 +268,7 @@ function QueueView({ data, pending }: { data: ComputeState | null; pending: Pend
       </div>
       <section className="card cp-rules">
         {[["filter", "One queue per kind of work", "Training, studies, VLA runs and simulations keep their own queues and rules. This page shows them together with the machine each one holds."],
-          ["lock", "Simulations hold the GPU alone", "An Isaac Sim preview or a sealed trial takes an exclusive lease on the Simulation Computer's GPU and waits until it is free."],
+          ["lock", "Simulations hold the GPU alone", `An Isaac Sim preview or a sealed trial waits for a free GPU on ${siteLabels.research} and takes an exclusive lease.`],
           ["flow", "Studies keep their own allowance", "One active run per study and workspace. A CPU study runs with the GPU hidden, beside GPU work."],
           ["chip", "Registered machines take study runs", "DOZO places study phases on a registered machine that has room under its rules. Other jobs you start there yourself appear as processes."]].map(([ic, t, d]) =>
           <div key={t}><Icon name={ic as "lock"} size={18} /><b>{t}</b><span className="label">{d}</span></div>)}
@@ -848,7 +849,7 @@ function AddMachine({ data, preset, onClose }: { data: ComputeState; preset: Pre
             <span className="mono"> SHA256 Fingerprint={data.ca_fingerprint}</span>. Stop if it differs.</span>}
           <div className="cp-row"><button type="button" className="btn sm" onClick={() => void navigator.clipboard?.writeText(command)}><Icon name="copy" size={14} />Copy</button>
             <span className="label">{left ? `The join code works once and expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}.` : "The join code expired. Close and create a new one."}</span></div>
-          <span className="label">A machine that cannot reach this address, such as a cloud pod, can use an SSH tunnel from the Simulation Computer and pass its local end as <span className="mono">--server</span>.</span>
+          <span className="label">A machine that cannot reach this address, such as a cloud pod, can use an SSH tunnel from {siteLabels.research} and pass its local end as <span className="mono">--server</span>.</span>
           {joined && <Banner tone="success">{joined.name} reports {joined.sample?.gpus.length ?? 0} GPU{joined.sample?.gpus.length === 1 ? "" : "s"}. <a href={href({ machine: joined.id })}>Open it</a></Banner>}
         </>}
       </div>

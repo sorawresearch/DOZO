@@ -227,9 +227,9 @@ function StudioNote({ run }: { run: Run }) {
     <details className="run-details">
       <summary>MuJoCo Studio · latest trajectory</summary>
       <p>Studio shows only the latest published MuJoCo trajectory. Use the replay for this selected run.</p>
-      <p>On your computer, keep this SSH tunnel open while using Studio.</p>
+      <p>Keep this SSH tunnel open while using Studio. If the host uses a different login, prefix its address with your SSH username and @.</p>
       <code>
-        ssh -N -L {studioAddress}:{studioAddress} ubuntu@{site.research.host}
+        ssh -N -L {studioAddress}:{studioAddress} {site.research.host}
       </code>
       <a className="btn sm" href={`http://${studioAddress}/`} target="_blank" rel="noreferrer">
         <Icon name="external" size={13} />

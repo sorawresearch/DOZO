@@ -10,7 +10,7 @@
 
 若缺少运行时文件，请把配方 ID 和卡片上的提示交给研究主机管理员。管理员可以按照 [OpenVLA 环境准备说明](../dozo/robot_learning/policies/vla/openvla/openvla-finetune.zh-CN.md)，检查 `vla-monitor.json` 指定的 Python 解释器是否可执行，恢复缺失的内置训练模块，并使用对应的 `finetune.json` 运行 `openvla_prepare`，准备基础权重和清单。只有 LIBERO 配方还会检查配置中指定的示范文件。Scene Studio 和世界迁移配方使用各自的示范。配方目录检查文件是否存在，训练进程在加载时核验固定版本的文件。满足条件后，工作区编辑者即可提交。
 
-1. 使用对目标工作区有编辑权限的账户登录研究工作台。进入 **Training → Manage runs → Fine-tune OpenVLA**，选择训练配方。使用 Scene Studio 配方时，选择该场景下已完成的一次示范录制。
+1. 使用对目标工作区有编辑权限的账户登录研究工作台。进入 **Training → Manage runs → New training job**，在 **Recipe** 中选择 GPU 配方。表单可能已预选兼容的数值模型配方，切换到 GPU 配方后会显示相应的训练数据和计算资源选项。使用 Scene Studio 配方时，选择该场景下已完成的一次示范录制。
 2. 在 **Training parameters → Compute allocation** 设置 **Execution mode**、**GPU device** 或多张参与训练的卡，以及 **Wall time limit (seconds)**。卡号和名称来自研究主机。Scene Studio 和评测弹窗也会按作业类型显示适用的选卡控件。
 3. 点击 **Start fine-tuning**。服务器受理后会打开新作业，记下地址或运行 ID。在 **Run details** 核对 **Requested GPUs** 和 **Wall time limit**。运行记录保存物理 GPU 的 UUID、配置版本，以及工作进程启动后确定的 UTC 截止时间。
 4. 在 **Training curves** 查看逐步写入的优化指标。关闭网页后，可在 **Manage runs** 重新打开同一作业，查看曲线和结果。训练成功后，**Checkpoints** 里可以找到对应权重。需要主动停止时，点击 **Cancel run → Confirm cancellation**，等待作业进入终止状态。
@@ -53,7 +53,7 @@
 
 ## 快速跑通
 
-1. 点击 **Manage runs → Fine-tune OpenVLA**，检查配方并启动。默认配置从公开的 OpenVLA 7B 权重训练 LoRA 适配器。输入为逐步对齐的 LIBERO 彩色图像、语言指令和七维末端动作。四段训练示范提供 24 帧，两段独立的保留示范提供 6 帧。
+1. 打开 **Manage runs → New training job**，选择 **OpenVLA 7B · LoRA**（`openvla-lora`）并点击 **Start fine-tuning**。本示例从公开的 OpenVLA 7B 权重训练 LoRA 适配器。输入为逐步对齐的 LIBERO 彩色图像、语言指令和七维末端动作。四段训练示范提供 24 帧，两段独立的保留示范提供 6 帧。
 2. 在运行列表选中作业，查看每次优化器更新。训练结束后，在同一组保留帧上比较基础和微调后的策略。检查点包括适配器权重、适配器配置和动作归一化参数，复用时需要对应的基础模型。
 3. 点击 **Run benchmark**，选已完成的检查点和双任务快速测试。仿真器在每一步把相机画面交给模型，执行预测动作，再判断 LIBERO 定义的任务目标是否达成。点开任务查看终止原因、动作数、回放和记录。
 4. 单独运行 **held-out action** 套件，可在相同的保留帧上重做动作评测。十任务覆盖套件会为每条空间指令运行一个初始状态。第一次安装建议先跑双任务套件，便于快速核对链路。

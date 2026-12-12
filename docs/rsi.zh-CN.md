@@ -20,7 +20,7 @@ RSI 是需要显式启用的研究组件。它不包含在 `full` 中，只有�
 ## 启动 line
 
 1. 选择工作区，打开 [RSI](/workbench/#rsi)。**Lines in this workspace** 列出所有 line，包括已结束的 line。
-2. 选择 **New line**。对话框分为四个编号部分。在 **What to improve** 中选择 **Plug-in**，每张卡片显示其说明。填写最多 120 个字符的 **Title**。
+2. 选择 **New line**。在 **What to improve** 中选择插件后才会显示相应设置，默认不预选插件。填写最多 120 个字符的 **Title**。
 3. 检查 **Plug-in parameters**。每个参数都显示范围或选项、单位、默认值和说明。内置的 **Example rule table** 只有一个参数 `difficulty`。
 4. 在 **How each generation improves it** 中，从 plug-in 提供的卡片里选择 **Credit rule**、**Proposer** 和 **Gate**。每个 gate 值都标出默认值，或标为 **Required: no default**。
    - Credit 规则。`outcome` 把一个案例中查询过的每条规则都记一次，部署的纠正未成功时记为一次失败。`forecast_miss` 在某个读数落在查询过该规则的决策所承诺的预测区间之外时记该规则一次。`random` 随机选择一条可修改的规则。分数相同时按 artifact 的审查优先级决定。
@@ -172,7 +172,7 @@ any but completed or cancelled --cancel-----------> cancelled
 
 ## 编写 plug-in
 
-plug-in 让 RSI 支持一种新的 artifact。它在配置中声明，而不是被自动发现：`configs/robot_learning/rsi.json` 的 `plugins` 中的一个条目指明 improver 模块，并声明其 credit 规则、proposer、gate、predictor、GPU 需求和参数（见 [RSI 配置](research-config.zh-CN.md#rsi)）。网关只读取该条目，只有该代的研究进程才会导入模块。请把 plug-in 放在 `dozo/robot_learning/` 下其所属方向的目录中。内置的[示例 plug-in](../dozo/robot_learning/rsi/example) 是完整示例。
+plug-in 让 RSI 支持一种新的 artifact。站点插件目录中的条目指明 improver 模块，并声明其 credit 规则、proposer、gate、predictor、GPU 需求和参数（见 [RSI 配置](research-config.zh-CN.md#rsi)）。网关只读取该条目，只有该代的研究进程才会导入模块。请把 plug-in 放在 `dozo/robot_learning/` 下其所属方向的目录中。内置的[示例 plug-in](../dozo/robot_learning/rsi/example) 是完整示例。
 
 **improver 模块**即条目中的 `module`。
 
@@ -228,7 +228,7 @@ plug-in 让 RSI 支持一种新的 artifact。它在配置中声明，而不是�
 **添加 plug-in。**
 
 1. 在 `dozo/robot_learning/` 下所属方向的目录中编写 improver 和 evaluator 模块。
-2. 在 `configs/robot_learning/rsi.json` 的 `plugins` 中添加条目，参数采用 Studies 的参数格式。
+2. 在安装主机的 `configs/robot_learning/rsi.local.json` 中将 `schema_version` 设为 `1`，在 `plugins` 列出所有要提供的插件。参数采用 Studies 的参数格式。
 3. 运行 `PYTHONPATH=. python3 -m unittest tests.test_rsi_plugins tests.test_rsi_profile`。边界测试覆盖每个已注册的条目。
 4. 与代码一起部署。发布会改变代码版本，因此运行中的 line 会在下一代以 `code_changed` 暂停。
 
@@ -240,7 +240,7 @@ plug-in 让 RSI 支持一种新的 artifact。它在配置中声明，而不是�
 - 循环只依据开发检查做决定。若要在密封数据上评测某个修订版本，请把它作为 `rsi_revision` 输入，单独运行一项研究。
 - 代运行在研究主机上执行，不会放到已注册的机器上。
 - proposer 只有 `single_rule` 和 `search`。plug-in 不能添加自己的 proposer，目前也没有语言模型 proposer。
-- 配置没有操作员覆盖文件。限制和默认值都是随版本发布的值。
+- 站点可替换插件列表。限制和默认值由发布版本提供。
 - line 表单不提供案例数量设置；请通过 HTTP 设置。
 - line 没有归档操作。已结束的 line 仍会列出，且不计入 `limits.max_lines_per_workspace`。
 - 目前还不能在 **Simulation** 页面上把修订版本选作策略。

@@ -7,6 +7,8 @@ A launch with an unacknowledged response can be retried using the same `request_
 The code revision hashes the executed project sources and configuration. Installed runs also identify the active release receipt when available. The local recipe guard records the interpreter and installed runtime versions. If its supervisor disappears, it stops the owned recipe group before releasing the run and device leases. Historical UI-bundle revisions remain labeled in the run details.
 
 
+A new workspace starts without experiments. Install your recipe on the host and select **Register a study** in [Studies](/workbench/#studies). The editor starts with one blank phase and no parameters. Define your own phases and add a seed only when your recipe uses one. On a later visit the page prefers a workspace study. A direct link opens the requested study or run.
+
 ## Run a phase and read its report
 
 1. Choose your workspace and open [Studies](/workbench/#studies). With several registered studies, pick one in the header. The card states whether the study uses the research GPU. A CPU study runs with the GPU hidden from its process, so it can run beside a GPU job.
@@ -68,9 +70,11 @@ A run that is still **Waiting** has not started; it has no outcome yet. A failed
 
 Before a phase starts, the platform rehashes every pinned file of each parent run. If a file is missing or changed, the phase is refused with a conflict and the parent run reports the same integrity error on download. Restore the file from a verified backup, or run the parent phase again.
 
-## Ship a study with the release
+## Prepare a workspace study definition
 
-A release study is listed in `configs/robot_learning/studies.json`. The [configuration reference](research-config.en.md#registered-studies) describes every field. A minimal entry looks like this.
+In a blank registration form, select **Load study JSON** and open a local JSON file up to 4 MiB with a single definition or a collection containing `{"studies":[...]}`. Choose one entry and select **Use draft**. Review the module and parameters before selecting **Save revision 1**. The file stays in the browser. Saving registers the chosen definition in the current workspace. Keep personal studies out of the release catalog. **Runs from unlisted studies** links to previous reports even after an upgrade removes a definition.
+
+The [configuration reference](research-config.en.md#registered-studies) describes each field. This example requires your own installed recipe module.
 
 ```json
 {

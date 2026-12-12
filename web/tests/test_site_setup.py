@@ -26,6 +26,43 @@ class SiteSetupTests(unittest.TestCase):
         return subprocess.run([sys.executable, ROOT / "scripts/setup_site.py", "--output", self.private, *arguments],
                               text=True, capture_output=True)
 
+    def test_custom_paths_stay_out_of_release_and_compute_bundles(self):
+        checkout = self.root / "checkout"
+        for relative in ("web/site_config.py", "scripts/setup_site.py", "scripts/deploy_project.py",
+                         "configs/project/site.json"):
+            target = checkout / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((ROOT / relative).read_bytes())
+        (checkout / "dozo").mkdir()
+        (self.root / "alias").symlink_to(checkout / "configs", target_is_directory=True)
+
+        def run(script, *args):
+            return subprocess.run([sys.executable, checkout / "scripts" / script, *args], cwd=checkout,
+                                  capture_output=True, text=True)
+
+        def check_deploy(path):
+            # A valid simulation-only profile stops at the station check, before SSH.
+            return run("deploy_project.py", "jetson", "--user", "operator", "--verify-only", "--site-profile", path)
+
+        for path, message in (("configs/project/lab.json", "*.local.json"), ("dozo/core/lab.local.json", "dozo/"),
+                              ("../alias/lab.json", "*.local.json"), ("CONFIGS/other.json", "*.local.json")):
+            with self.subTest(path=path):
+                self.assertIn(message, run("setup_site.py", "--output", path).stderr)
+                self.assertFalse((checkout / path).exists())
+                (checkout / path).parent.mkdir(parents=True, exist_ok=True)
+                (checkout / path).write_bytes(FILE.read_bytes())
+                self.assertIn(message, check_deploy(path).stderr)
+
+        template = "configs/project/site.json"
+        self.assertIn("*.local.json", run("setup_site.py", "--output", template, "--update").stderr)
+        self.assertEqual((checkout / template).read_bytes(), FILE.read_bytes())
+        self.assertIn("Configure an enabled workcell host", check_deploy(template).stderr)
+        for path in ("configs/project/lab.local.json", "../configs/lab.json"):
+            with self.subTest(path=path):
+                result = run("setup_site.py", "--output", path)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("Configure an enabled workcell host", check_deploy(path).stderr)
+
     def test_standalone_is_private_local_and_does_not_collect(self):
         self.assertEqual(self.setup_cli().returncode, 0)
         profile = read_site(self.template)

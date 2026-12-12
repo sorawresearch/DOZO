@@ -1,11 +1,11 @@
-import { choose } from "./controls.mjs";
+import { choices, choose } from "./controls.mjs";
 // Run via PYTHONPATH=. python3 workbench/tests/studies_fixture.py. The harness registers the coin-flip study.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
 
-const { origin } = JSON.parse(process.argv[2]);
+const { origin, registry, withCoin, receipt, components } = JSON.parse(process.argv[2]);
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -17,6 +17,85 @@ try {
   const phase = (id) => page.locator(`.study-pipeline [data-phase="${id}"]`);
   const form = (title) => page.getByRole("form", { name: "Run " + title });
   const finished = (state) => page.locator(`[aria-label="Study run"][data-state="${state}"]`);
+  const editor = page.getByRole("form", { name: "Register a study" });
+  const field = name => editor.getByRole("textbox", { name, exact: true });
+  const catalogURL = origin + "/api/studies/catalog";
+
+  // Open a new installation with its actual release registry and no component receipt.
+  await page.goto(origin + "/workbench/#studies");
+  await page.getByRole("heading", { name: "No study is registered" }).waitFor();
+  assert.deepEqual((await (await page.request.get(catalogURL)).json()).studies, []);
+  assert.equal(await page.locator(".study-pipeline, .study-launch").count(), 0);
+  await button("Register a study").click();
+  await editor.waitFor();
+  for (const name of ["Study ID", "Title", "Recipe module", "Description", "Phase 1 ID", "Phase 1 title", "Phase 1 description"]) {
+    assert.equal(await field(name).inputValue(), "", name + " starts blank");
+  }
+  assert.equal(await editor.getByRole("group", { name: /^Phase / }).count(), 1);
+  assert.equal(await editor.getByRole("group", { name: /^Parameter / }).count(), 0);
+  assert.ok(await button("Save revision 1", editor).isDisabled());
+  // A local file offers choices only. Even one definition needs a deliberate selection.
+  const local = {
+    id: "local-pilot", title: "Local pilot", description: "A local study.", module: "example.pilot", needs_gpu: false,
+    phases: [{ id: "pilot", title: "Pilot", description: "Run a pilot.", requires: [] }], parameters: [],
+  };
+  const variant = {
+    ...local, id: "local-compare", title: "Local comparison", needs_gpu: true, gpu_memory_gb: 4,
+    phases: [...local.phases, { id: "compare", title: "Compare", description: "Compare results.", requires: ["pilot"] }],
+    parameters: [{ name: "method", type: "choice", choices: ["first", "second"], default: "second", doc: "Which method?", phases: ["compare"] }],
+  };
+  const load = button("Load study JSON", editor);
+  const picker = editor.getByRole("combobox", { name: "Study from file" });
+  const useDraft = button("Use draft", editor);
+  async function loadFile(value) {
+    const opened = page.waitForEvent("filechooser");
+    await load.click();
+    await (await opened).setFiles({ name: "studies.json", mimeType: "application/json",
+      buffer: Buffer.from(typeof value === "string" ? value : JSON.stringify(value)) });
+  }
+  const writes = [];
+  const trackWrite = req => {
+    if (req.method() === "POST" && req.url().includes("/api/studies")) writes.push(req.url());
+  };
+  page.on("request", trackWrite);
+  await loadFile("{");
+  await editor.getByText(/Cannot load this study JSON/).waitFor();
+  await loadFile({ ...local, managed_by: "rsi" });
+  await editor.getByText(/no workspace studies/).waitFor();
+  await loadFile({ ...variant, parameters: [{ ...variant.parameters[0], choices: ["first, second", "second"] }] });
+  await editor.getByText(/Cannot load this study JSON/).waitFor();
+  await loadFile({...local, parameters: [{name: "revision", type: "rsi_revision", default: "", doc: "Input revision."}]});
+  await choose(picker, local.id);
+  await useDraft.click();
+  await editor.getByText(/This study requires the RSI component/).waitFor();
+  assert.ok(await button("Save revision 1", editor).isDisabled());
+  page.once("dialog", dialog => dialog.accept());
+  await button("Cancel", editor).click();
+  await button("Register a study").click();
+  await loadFile({ studies: [local, { ...local, id: "managed", managed_by: "rsi" }, variant] });
+  assert.deepEqual((await choices(picker)).map(o => o.value), ["", local.id, variant.id]);
+  assert.ok(await useDraft.isDisabled());
+  await choose(picker, variant.id);
+  assert.equal(await field("Study ID").inputValue(), "");
+  await useDraft.click();
+  assert.equal(await field("Study ID").inputValue(), variant.id);
+  assert.equal(await field("GPU memory needed").inputValue(), "4");
+  assert.equal(await field("Phase 2 requires").inputValue(), "pilot");
+  assert.equal(await field("Parameter 1 choices").inputValue(), "first, second");
+  assert.equal(await field("Parameter 1 phases").inputValue(), "compare");
+  await field("Title").fill("Edited locally");
+  assert.equal(await load.count(), 0);
+  assert.deepEqual(writes, []);
+  page.off("request", trackWrite);
+  page.once("dialog", dialog => dialog.accept());
+  await button("Cancel", editor).click();
+  await page.getByText("No study is currently registered.").waitFor();
+
+  // Add a launchable release recipe after the managed RSI entry. Only touch the disposable installation.
+  await page.goto("about:blank");
+  const originalRegistry = await readFile(registry);
+  await rename(withCoin, registry);
+  await writeFile(receipt, JSON.stringify({ schema_version: 1, enabled: components }));
 
   await page.goto(origin + "/workbench/#studies");
   await page.getByRole("heading", { name: "Studies", exact: true }).waitFor();
@@ -349,9 +428,24 @@ try {
   // An editor registers a workspace study, revises it, and archives it; runs keep the revision they used.
   await page.getByRole("group", { name: "Studies view" }).getByRole("button", { name: "Registry" }).click();
   await button("Register a study").click();
-  const editor = page.getByRole("form", { name: "Register a study" });
   assert.ok(await editor.getByRole("textbox", { name: "Phase 1 requires" }).isDisabled());
   assert.ok(await editor.getByRole("textbox", { name: "Recipe module" }).evaluate(el => el.required));
+  await loadFile(local);
+  assert.ok(await useDraft.isDisabled());
+  await choose(picker, local.id);
+  await useDraft.click();
+  assert.equal(await field("Study ID").inputValue(), local.id);
+  assert.equal(await field("Phase 1 ID").inputValue(), "pilot");
+  await field("Phase 1 title").fill("Pilot");
+  await field("Phase 1 description").fill("Flip both coins.");
+  await button("Add parameter", editor).click();
+  for (const [name, value] of Object.entries({
+    name: "seed", default: "31", minimum: "0", maximum: "1000000", description: "Seed for both coins.",
+  })) {
+    const input = field("Parameter 1 " + name);
+    assert.equal(await input.inputValue(), "");
+    await input.fill(value);
+  }
   const maximum = editor.getByRole("textbox", { name: "Parameter 1 maximum" });
   const release = page.locator("tr[data-study]").filter({hasText: "Two-arm coin flip"}).first();
   for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
@@ -374,9 +468,14 @@ try {
     assert.ok(await release.getByText("—", { exact: true }).isHidden());
   }
   const type = editor.getByRole("combobox", { name: "Parameter 1 type" });
+  await choose(type, "rsi_revision");
+  assert.ok(await field("Parameter 1 default").isDisabled());
+  assert.equal(await field("Parameter 1 default").inputValue(), "");
+  assert.ok(await field("Parameter 1 unit").isDisabled());
   await choose(type, "choice");
   await editor.getByRole("textbox", { name: "Parameter 1 choices" }).fill("one, two");
   await choose(type, "int");
+  await field("Parameter 1 default").fill("31");
   assert.equal(await maximum.inputValue(), "1000000");
   await page.getByRole("listbox").waitFor({ state: "hidden" });
   await maximum.click();
@@ -421,6 +520,7 @@ try {
   await page.setViewportSize({ width: 1280, height: 800 });
   await button("Edit", registered).click();
   const revise = page.getByRole("form", { name: "Edit Lab coin flip" });
+  assert.equal(await button("Load study JSON", revise).count(), 0);
   const revisedTitle = revise.getByRole("textbox", { name: "Title", exact: true });
   await revisedTitle.fill("Lab coin flip, revised");
   const views = page.getByRole("group", { name: "Studies view" });
@@ -439,6 +539,16 @@ try {
   await button("Save revision 2", revise).click();
   await page.getByText("Workspace study · r2").waitFor();
   await headingInView(page.getByRole("heading", { name: "Lab coin flip, revised" }));
+  // Unqualified visits prefer this workspace's recipe. An explicit managed-study link stays read-only.
+  await page.goto(origin + "/workbench/?study=rsi-generation#studies");
+  await page.getByRole("heading", { name: "RSI generation", exact: true }).waitFor();
+  assert.equal(await button("Run phase").count(), 0);
+  await page.goto(origin + "/workbench/#studies");
+  await page.getByRole("heading", { name: "Lab coin flip, revised" }).waitFor();
+  await page.waitForURL(url => url.searchParams.get("study") === "coin-lab");
+  await button("Run phase", phase("pilot")).click();
+  assert.equal(await form("Pilot").getByRole("textbox", { name: /^seed/ }).inputValue(), "31");
+  await button("Close", form("Pilot")).click();
   await page.getByRole("group", { name: "Studies view" }).getByRole("button", { name: "Registry" }).click();
   await button("Archive", registered).click();
   await registered.getByText("Archived").waitFor();
@@ -459,7 +569,6 @@ try {
   assert.equal(page.url(), missing);
 
   // Put the real release row at the bottom of a long phone registry.
-  const catalogURL = origin + "/api/studies/catalog";
   const catalog = await (await page.request.get(catalogURL)).json();
   const coin = catalog.studies.find(study => study.id === "coin-flip");
   catalog.studies.unshift(...Array.from({ length: 12 }, (_, i) => ({
@@ -547,8 +656,42 @@ try {
   assert.equal(await page.evaluate(() => window.scrollY), reading);
   assert.equal(page.url(), phasesURL);
   await page.unroute(catalogURL);
+
+  // Simulate an upgrade that retires the fixture recipe and disables RSI but preserves all workspace data.
+  await page.goto("about:blank");
+  await rm(receipt);
+  await writeFile(registry, originalRegistry);
+  await page.goto(origin + "/workbench/#studies");
+  await page.getByRole("heading", { name: "No study is registered" }).waitFor();
+  const historyTable = page.getByRole("table", { name: "Runs from unlisted studies" });
+  const previous = historyTable.locator(`tr[data-run="${first}"]`);
+  await previous.getByText("Two-arm coin flip").waitFor();
+  await previous.getByRole("link").click();
+  await page.locator(`[aria-label="Study run"][data-run="${first}"]`).waitFor();
+  await run.getByText(/The biased coin landed heads \d+ of 30 times\./).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("run"), first);
+  assert.equal(await page.locator(".study-pipeline, .study-launch").count(), 0);
+  assert.equal(await page.locator(".study-page").getByRole("button", { name: /^Run |^Cancel run$|^Edit$/ }).count(), 0);
+  const retired = await (await page.request.get(catalogURL)).json();
+  assert.equal((await page.request.post(origin + "/api/studies/runs", {
+    headers: { Origin: origin, "X-Workcell-Action": "study", "X-Dozo-Study-Config": retired.revision },
+    data: { study_id: "coin-flip", phase: "pilot" },
+  })).status(), 404);
+  await button("Registry", views).click();
+  await previous.waitFor();
+  assert.equal(await page.locator('tr[data-study="coin-flip"]').count(), 0);
+
+  // A retired recipe can still have admitted work. Only ordinary live runs can be cancelled here.
+  const liveURL = origin + "/api/studies/runs/" + first;
+  await page.route(liveURL, route => route.fulfill({json: {
+    ...detail, state: "running", needs_gpu: true, report: null, finished_at: null,
+  }}));
+  await previous.getByRole("link").click();
+  await run.getByRole("heading", {name: "Pilot", exact: true}).waitFor();
+  await run.getByText("Simulation Computer · GPU", {exact: true}).waitFor();
+  await button("Cancel run", run).waitFor();
   assert.deepEqual(errors, []);
-  console.log("Studies page: launch, reopen, parent phase, cancel, failure, queue, sweep, compare, notes, archive and registry verified.");
+  console.log("Verified empty registration, launch, parent phase, queue, sweep, compare, notes, archive, workspace priority and read-only history after upgrade.");
 } finally {
   await browser.close();
 }

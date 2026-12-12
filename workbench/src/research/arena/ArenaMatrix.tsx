@@ -4,18 +4,13 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { EmptyState, Icon, Segmented } from "../../ui";
 import type { ArenaProps } from "./ArenaPage";
 import type { MatrixPreferences } from "./arenaApi";
-import { arenaAttention, arenaHref, fitRow } from "./arenaModel";
+import { arenaAttention, arenaHref, budgetLabel, fitRow } from "./arenaModel";
 import ArenaNav, { setComparePicks, useCompareSelection, useUrlState } from "./ArenaNav";
 import ArenaColumns from "./ArenaColumns";
 import { BANDS, cellsFor, columnsFor, rowsFor, scaler, suggestMatches, tone, toneGradient, type Band, type Cell, type Column, type Row } from "./matrixData";
 import { FamilyMark } from "./parts";
 import "./matrix.css";
 
-const FITS = [
-  ["sim", "Runs on the Simulation Computer", (m: NonNullable<Row["model"]>) => fitRow(m).simulation[0]],
-  ["lora", "LoRA fine-tune on the Simulation Computer", (m: NonNullable<Row["model"]>) => fitRow(m).simulation[1]],
-  ["onboard", "Runs on the Onboard Computer", (m: NonNullable<Row["model"]>) => fitRow(m).onboard[0]],
-] as const;
 const ORDER: Band[] = ["official", "papers", "lab", "imported"];
 const ago = (at: number | null | undefined) => {
   if (!at) return "not yet";
@@ -67,12 +62,17 @@ export default function ArenaMatrix({ arena, refresh }: ArenaProps) {
     scaler(c, everyRow.flatMap(r => cells.get(r.key)?.get(c.id)?.entry.value ?? []), colour)])),
     [shown, everyRow, cells, colour]);
   const q = query.trim().toLocaleLowerCase().replaceAll("pi", "π");
-  const fit = FITS.find(f => f[0] === fitOn);
+  const fits = [
+    { id: "sim", mode: "Inference", budget: arena.computers.simulation, of: (m: NonNullable<Row["model"]>) => fitRow(m).simulation[0] },
+    { id: "lora", mode: "LoRA", budget: arena.computers.simulation, of: (m: NonNullable<Row["model"]>) => fitRow(m).simulation[1] },
+    { id: "onboard", mode: "Inference", budget: arena.computers.onboard, of: (m: NonNullable<Row["model"]>) => fitRow(m).onboard[0] },
+  ];
+  const fit = fits.find(f => f.id === fitOn);
   const keep = (row: Row, group: (typeof groups)[number]) =>
     (!q || row.search.toLocaleLowerCase().replaceAll("pi", "π").includes(q))
     && (!hasResult || shown.some(c => cells.get(row.key)?.has(c.id)))
     && (!publishers.length || (group.family && publishers.includes(group.family.id)) || (group.ours && publishers.includes("ours")))
-    && (!fit || (!!row.model && ["fits", "tight"].includes(fit[2](row.model))));
+    && (!fit || (!!row.model && ["fits", "tight"].includes(fit.of(row.model))));
   const visible = groups.map(g => ({ ...g, rows: g.rows.filter(r => keep(r, g)) })).filter(g => g.rows.length);
   const rowCount = visible.reduce((n, g) => n + g.rows.length, 0);
 
@@ -147,9 +147,10 @@ export default function ArenaMatrix({ arena, refresh }: ArenaProps) {
               <FamilyMark family={g.family} size={20} />{g.group}</label>; })}
             {publishers.length > 0 && <button type="button" className="btn sm" onClick={() => setPublishers([])}>Any publisher</button>}
           </div></details>
-        <details className="mx-menu"><summary className={"mx-chip" + (fit ? " on" : "")}>{fit ? "Fits · " + fit[1].replace(/ on the .*/, "") : "Fits"}<Icon name="down" size={14} /></summary>
+        <details className="mx-menu"><summary className={"mx-chip" + (fit ? " on" : "")}>{fit ? fit.mode + " · " + fit.budget.capacity_gib + " GiB" : "Fits"}<Icon name="down" size={14} /></summary>
           <div role="group" aria-label="Fits">
-            {[["", "Any computer"] as const, ...FITS].map(([id, label]) => <label key={id}><input type="radio" name="mx-fit" checked={fitOn === id} onChange={() => setFitOn(id)} />{label}</label>)}
+            <label><input type="radio" name="mx-fit" checked={!fit} onChange={() => setFitOn("")} />Any budget</label>
+            {fits.map(({id, mode, budget}) => <label key={id}><input type="radio" name="mx-fit" checked={fitOn === id} onChange={() => setFitOn(id)} />{mode} · {budgetLabel(budget)}</label>)}
           </div></details>
         <button type="button" className={"mx-chip" + (variantRows ? " on" : "")} aria-pressed={variantRows} onClick={() => setVariantRows(!variantRows)}>Variants as rows</button>
         <button type="button" className={"mx-chip" + (hasResult ? " on" : "")} aria-pressed={hasResult} onClick={() => setHasResult(!hasResult)}>Has a result{hasResult && <Icon name="check" size={14} />}</button>

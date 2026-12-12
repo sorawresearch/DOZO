@@ -133,6 +133,8 @@ export async function checkWorkspaceNavigation(context, hosts) {
   const feeds = preview.getByRole("group",{name:"Simulation feed",exact:true});
   const selected = feeds.getByRole("button",{pressed:true});
   await selected.waitFor();
+  assert.equal(await preview.title(), "DOZO · Simulation");
+  assert.match(await preview.locator("#subtitle").innerText(), /^(Isaac Sim|MuJoCo|RoboDojo cameras)/);
   assert.equal(await feeds.locator("select").count(),0);
   const previous = await selected.elementHandle();
   const next = feeds.getByRole("button",{pressed:false}).first();

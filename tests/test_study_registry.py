@@ -28,6 +28,15 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(set(limits), set(registry.LIMITS))
         self.assertRegex(revision, r"[a-f0-9]{64}")
 
+    def test_new_installation_has_no_experiments_and_registration_is_workspace_local(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.assertEqual(registry.catalog(root, "alpha")[0], {})
+            self.assertFalse((Path(root) / "var").exists())
+            row = coin.registry()["studies"][0]
+            registry.save_study(root, "alpha", "editor", row, None)
+            self.assertEqual(list(registry.catalog(root, "alpha")[0]), [row["id"]])
+            self.assertEqual(registry.catalog(root, "beta")[0], {})
+
     def test_a_changed_file_gets_a_new_revision(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "studies.json"

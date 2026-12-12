@@ -22,7 +22,7 @@
 
 ## 添加机器
 
-平台管理员可以添加机器。尚未注册边缘设备时，**Machines** 显示 **Add the Onboard Computer**。它会打开 **Add a machine**，并预先填好名称 **Onboard Computer**、选中 **Jetson or edge device**；在 Jetson 上运行加入命令即可。普通成员只看到一条说明。
+平台管理员通过 **Add a machine** 添加机器。Compute 使用站点配置中的研究主机和工作站名称。仅当站点已启用工作站且尚未注册边缘设备时，**Machines** 才提供以该工作站命名的快捷入口。它会预填配置名称的前 48 个字符，并选中 **Jetson or edge device**。确认名称后，在目标设备上运行加入命令。普通成员会看到相应说明。独立安装不显示此入口和说明。
 
 1. 点击 **Add a machine**，填写名称，选择 **GPU server or workstation**、**Cloud GPU pod** 或 **Jetson or edge device**，并选择它用于哪些工作。DOZO 会把 **Studies** 分配到已注册机器；其他工作类型只做规划记录，需要你自行启动。边缘设备只用于监控和边缘推理，不会接到训练任务。
 2. 点击 **Create join command**，在新机器上运行这条命令。它从网关下载 agent，并用一次性加入码加入；加入码 15 分钟后失效。网关使用自己的证书颁发机构（CA）时，命令共四行：先获取 CA 并打印其 SHA-256 指纹，再信任该 CA 下载 agent 并加入。请把打印出的指纹与对话框中的指纹核对，不一致时停止。agent 把机器密钥保存在 `~/.config/dozo-agent/key.json`，权限为 600。

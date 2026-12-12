@@ -3,8 +3,8 @@ import { readJson, type Directory } from "../access/api";
 import { useSettings } from "../assistant/raApi";
 import { useAuth } from "../auth";
 import { useMachines } from "../compute/computeApi";
-import { workcellConfigured } from "../site";
-import { remaining, setupItems, type SetupItem } from "./checklist";
+import { site, workcellConfigured } from "../site";
+import { setupItems, type SetupItem } from "./checklist";
 import "./start.css";
 
 function useDirectory(enabled: boolean) {
@@ -23,24 +23,23 @@ export function useSetupItems(): SetupItem[] {
   const auth = useAuth();
   const signedIn = auth.status === "signed-in";
   const compute = useMachines();
-  const ra = useSettings();
+  const assistant = site.research_components?.assistant !== false;
+  const ra = useSettings(assistant);
   const directory = useDirectory(auth.admin);
   return setupItems({
-    signedIn, admin: auth.admin, mfa: auth.mfa_enabled, workcell: workcellConfigured,
+    signedIn, admin: auth.admin, mfa: auth.mfa_enabled, workcell: workcellConfigured, assistant,
     compute: compute.data ?? (compute.error ? null : undefined),
     ra: ra.data ?? (ra.error ? null : undefined),
     directory,
   });
 }
 
-/** One line on Home and Monitoring while a required setup step is left. Installation setup is an administrator's job. */
+/** Only the account check is required. Optional services are read on Getting started. */
 export function SetupBanner() {
-  const { admin, status } = useAuth();
-  const left = remaining(useSetupItems());
-  if (left === 0 || !(admin || status === "open")) return null;
-  if (left === undefined) return <div className="setup-banner" role="status">Checking setup…</div>;
+  const auth = useAuth();
+  if (auth.status !== "signed-in" || !auth.admin || auth.mfa_enabled) return null;
   return <div className="setup-banner" role="status">
-    <span>{left} setup step{left === 1 ? "" : "s"} left</span>
+    <span>1 setup step left</span>
     <a href="#start">Open Getting started</a>
   </div>;
 }

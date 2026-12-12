@@ -1,8 +1,8 @@
 // Shared arena parts. Source: design/prototype/ArenaParts.dc.html and ArenaMark.dc.html.
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Icon, Mark } from "../../ui";
-import type { Family, Model, SourceState } from "./arenaApi";
-import { fitLabel, fitRow, gapTone, scoreColor, type Fit } from "./arenaModel";
+import type { Computers, Family, Model, SourceState } from "./arenaApi";
+import { budgetLabel, fitLabel, fitRow, gapTone, scoreColor, type Fit } from "./arenaModel";
 import "./arena.css";
 
 /** The family's mark: a monogram in its colors. Ours uses the DOZO mark. */
@@ -56,13 +56,13 @@ export function ScoreCell({ value, marks = {}, empty = "—" }: { value: number 
 }
 
 const fitWord: Record<Fit, string> = { fits: "fits", tight: "tight", unclear: "unclear", estimated_over: "estimate exceeds memory", no: "does not fit", unknown: "unknown" };
-/** Two small groups: Simulation Computer inference · LoRA · full, then Onboard Computer bf16 · 4-bit. */
-export function FitGlyph({ model }: { model: Model }) {
+/** Group the three GPU modes and the two edge modes by reference budget. */
+export function FitGlyph({ model, computers }: { model: Model; computers: Computers }) {
   const row = fitRow(model);
   const sim = ["inference", "LoRA", "full fine-tune"], onb = ["bf16", "4-bit"];
   const title =
-    "Simulation Computer: " + row.simulation.map((f, i) => sim[i] + " " + fitWord[f]).join(", ") +
-    " · Onboard Computer: " + row.onboard.map((f, i) => onb[i] + " " + fitWord[f]).join(", ");
+    budgetLabel(computers.simulation) + " · " + row.simulation.map((f, i) => sim[i] + " " + fitWord[f]).join(", ") +
+    " · " + budgetLabel(computers.onboard) + " · " + row.onboard.map((f, i) => onb[i] + " " + fitWord[f]).join(", ");
   return (
     <span className="ar-fit" title={title} aria-label={title}>
       {row.simulation.map((f, i) => <i key={"s" + i} className={f} />)}

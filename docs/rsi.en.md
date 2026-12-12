@@ -20,7 +20,7 @@ Records under `var/dozo/rsi/` stay on disk and in the research backup. They reap
 ## Start a line
 
 1. Choose your workspace and open [RSI](/workbench/#rsi). **Lines in this workspace** lists every line, including those that have ended.
-2. Select **New line**. The dialog has four numbered parts. Under **What to improve**, choose the **Plug-in**; each card shows its description. Enter a **Title** of up to 120 characters.
+2. Select **New line**. Under **What to improve**, choose a plug-in to reveal its settings. No plug-in is selected by default. Enter a **Title** of up to 120 characters.
 3. Review the **Plug-in parameters**. Each shows its range or choices, unit, default and description. The built-in **Example rule table** has one parameter, `difficulty`.
 4. Under **How each generation improves it**, choose the **Credit rule**, **Proposer** and **Gate** among the cards the plug-in offers. Each gate value is marked with its default or **Required: no default**.
    - Credit rules. `outcome` charges every rule a case consulted and counts a failure when the deployed correction did not succeed. `forecast_miss` charges a rule for every readout that fell outside the forecast committed by a decision that consulted it. `random` picks an open rule at random. Ties go to the artifact's review priority.
@@ -172,7 +172,7 @@ Example: `python -m dozo.robot_learning.rsi.cli --root /srv/dozo list --workspac
 
 ## Write a plug-in
 
-A plug-in teaches RSI a new kind of artifact. It is declared in the profile, never discovered: an entry in `plugins` of `configs/robot_learning/rsi.json` names the improver module and states its credit rules, proposers, gates, predictor, GPU need and parameters ([RSI configuration](research-config.en.md#rsi)). The gateway reads only the entry. Only the generation's study process imports the module. Put a plug-in in its track under `dozo/robot_learning/`. The built-in [example plug-in](../dozo/robot_learning/rsi/example) is the worked example.
+A plug-in teaches RSI a new kind of artifact. Each entry in the site plug-in catalog names the improver module and states its credit rules, proposers, gates, predictor, GPU need and parameters ([RSI configuration](research-config.en.md#rsi)). The gateway reads only the entry. Only the generation's study process imports the module. Put a plug-in in its track under `dozo/robot_learning/`. The built-in [example plug-in](../dozo/robot_learning/rsi/example) is the worked example.
 
 **The improver module** is the entry's `module`.
 
@@ -228,7 +228,7 @@ A case follows `dozo.rsi.case.v1`. `consulted` is required. `pivotal`, `chosen` 
 **Add a plug-in.**
 
 1. Write the improver and evaluator modules in your track under `dozo/robot_learning/`.
-2. Add the entry to `plugins` in `configs/robot_learning/rsi.json`, with its parameters in the Studies parameter schema.
+2. On the installation host, add the entry to `plugins` in `configs/robot_learning/rsi.local.json` with `schema_version` set to `1`. Include every plug-in you intend to offer. Parameters use the Studies schema.
 3. Run `PYTHONPATH=. python3 -m unittest tests.test_rsi_plugins tests.test_rsi_profile`. The boundary test covers every registered entry.
 4. Deploy with the code. The release changes the code revision, so running lines pause with `code_changed` at their next generation.
 
@@ -240,7 +240,7 @@ A case follows `dozo.rsi.case.v1`. `consulted` is required. `pivotal`, `chosen` 
 - The loop decides on development checks only. Evaluate a revision on sealed data as a separate study that takes it as an `rsi_revision` input.
 - Generation runs execute on the research host; they are not placed on registered machines.
 - The proposers are `single_rule` and `search`. A plug-in cannot add its own proposer, and there is no language-model proposer yet.
-- The profile has no operator override file. Limits and defaults are release values.
+- Sites can replace the plug-in list. Limits and defaults remain release values.
 - The line form does not offer the case counts; set them over HTTP.
 - Lines have no archive action. Ended lines stay listed and do not count toward `limits.max_lines_per_workspace`.
 - A revision cannot yet be chosen as a policy on the **Simulation** page.

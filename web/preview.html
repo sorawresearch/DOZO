@@ -30,7 +30,7 @@ body{margin:0;background:#101820;color:#eaf0f5;font:16px system-ui,sans-serif}ma
 <div class="media"><figure id="camera" hidden><figcaption id="caption">MuJoCo camera</figcaption><img id="frame" alt="RoArm-M3 and tabletop blocks from the simulation overview camera"></figure>
 <figure id="recording" hidden><figcaption>Run replay</figcaption><video id="video" controls playsinline muted loop preload="metadata"></video></figure></div>
 <p id="result"></p>
-<details id="studio-help" hidden><summary>MuJoCo Studio · latest trajectory</summary><p>Studio follows the latest published MuJoCo trajectory. Keep this SSH tunnel open on your computer, then open the viewer.</p><code id="studio-tunnel"></code><p><a id="studio" target="_blank" rel="noopener">Open MuJoCo Studio ↗</a></p></details>
+<details id="studio-help" hidden><summary>MuJoCo Studio · latest trajectory</summary><p>Studio follows the latest published MuJoCo trajectory. Keep this SSH tunnel open on your computer, then open the viewer. If the host uses a different login, prefix its address with your SSH username and @.</p><code id="studio-tunnel"></code><p><a id="studio" target="_blank" rel="noopener">Open MuJoCo Studio ↗</a></p></details>
 <p id="scene-note"></p><p class="muted">Open the run in the Simulation workspace to inspect its recorded grasp result, contact measurements and available artifacts.</p>
 </section>
 <section id="observations"><p id="error"></p><div id="stats"></div><section id="views"></section><section id="replay" hidden><h2>Recording Replay</h2><video controls muted loop preload="metadata"></video></section><p class="sub">Updates every 0.5 seconds. Images come from physical or simulated cameras. </p></section></main>
@@ -77,7 +77,7 @@ async function loadStudio(){
   if(site?.role!=='research'||!site.research?.host||!Number.isInteger(site.studio_port))return;
   const address='127.0.0.1:'+site.studio_port;
   $('studio').href='http://'+address+'/';
-  $('studio-tunnel').textContent='ssh -N -L '+address+':'+address+' ubuntu@'+site.research.host;
+  $('studio-tunnel').textContent='ssh -N -L '+address+':'+address+' '+site.research.host;
   $('studio-help').hidden=activeFeed!=='mujoco';
 }
 function selection(){
@@ -93,7 +93,7 @@ function selection(){
   $('observations').hidden=yellow||measured;
   if(measured)$('replay').querySelector('video').pause();
   $('badge').hidden=yellow||measured;
-  $('subtitle').textContent=isaacGrasp?'RTX 3090 · Isaac Sim 5.1 · Live grasp':yellow?'RTX 3090 · MuJoCo':measured?'RTX 3090 · Isaac Sim 5.1':'RTX 3090 · RoboDojo cameras';
+  $('subtitle').textContent=isaacGrasp?'Isaac Sim · Live grasp':yellow?'MuJoCo':measured?'Isaac Sim · Workcell':'RoboDojo cameras';
   if(yellow&&!grasp){
     $('replay').querySelector('video').pause();
     grasp=mountGrasp(activeFeed);
@@ -133,7 +133,7 @@ async function jobStatus(){
         activeFeed=[deepLink,isActive(job.run)?job.run.preset:null,feedButtons.keys().next().value].find(option)||'';
         selection();
       }
-      document.title='DOZO · Simulation · RTX 3090';
+      document.title='DOZO · Simulation';
       $('title').textContent='Simulation';
       displayJob();
     }
@@ -252,7 +252,7 @@ jobStatus();
 function stat(value,label){const el=document.createElement('div');el.className='stat';const b=document.createElement('b');b.textContent=value;const s=document.createElement('span');s.textContent=label;el.append(b,s);return el}
 async function update(){try{if($('observations').hidden)return;const r=await fetch('/status.json?t='+Date.now(),{signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('The control program has not published a frame status yet');const s=await r.json();if($('observations').hidden)return;const simulation=s.kind==='simulation';const k=simulation?'simulation':'camera';if(k!==kind){kind=k;$('views').replaceChildren();for(const [file,label] of simulation?[['cam_high','Overhead Camera'],['cam_left_wrist','Left Wrist Camera'],['cam_right_wrist','Right Wrist Camera']]:[['rgb','RGB Image'],['depth','Aligned Depth Colormap']]){const f=document.createElement('figure'),c=document.createElement('figcaption'),i=document.createElement('img');c.textContent=label;i.id='img-'+file;i.alt=label;f.append(c,i);$('views').append(f)}}
 const frame=simulation?s.native_step:s.frames;if(frame!==lastFrame){lastChange=Date.now();lastFrame=frame}const stale=Date.now()-lastChange>5000;
-$('title').textContent=simulation?'Simulation':'Jetson · RealSense D455';$('subtitle').textContent=simulation?'RTX 3090 · RoboDojo cameras':'USB 3 · 848 × 480 · RGB and Aligned Depth';$('badge').textContent=s.error?'Failed':s.state==='complete'?'Run Complete':s.state==='starting'?'Initializing Simulation':stale?'Frames Stale':'Live Observations';
+$('title').textContent=simulation?'Simulation':'Depth camera';$('subtitle').textContent=simulation?'RoboDojo cameras':'RGB and aligned depth';$('badge').textContent=s.error?'Failed':s.state==='complete'?'Run Complete':s.state==='starting'?'Initializing Simulation':stale?'Frames Stale':'Live Observations';
 const stats=simulation?[[s.task,'Task'],[frame??0,'Native Control Steps'],[s.elapsed_s?.toFixed(1)??'—','Elapsed Seconds']]:[[s.delivered_fps?.toFixed(1)??'—','Delivered FPS'],[((s.valid_depth_fraction??0)*100).toFixed(1)+'%','Valid Depth Pixels'],[s.center_40x40_median_m>=0?s.center_40x40_median_m.toFixed(3)+' m':'No Valid Value','Center Depth Median'],[s.frames??0,'Delivered Frames']];$('stats').replaceChildren(...stats.map(x=>stat(...x)));$('views').hidden=simulation&&s.state==='starting';const imageKey=[kind,s.task,s.state,frame].join('/');
 if(!$('views').hidden && lastImage!==imageKey){
   for(const i of $('views').querySelectorAll('img'))i.src='/'+i.id.slice(4)+'.jpg?t='+Date.now();

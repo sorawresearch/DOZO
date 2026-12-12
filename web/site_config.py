@@ -7,7 +7,8 @@ import math
 from pathlib import Path
 import re
 
-FILE = Path(__file__).resolve().parents[1] / "configs/project/site.json"
+ROOT = Path(__file__).resolve().parents[1]
+FILE = ROOT / "configs/project/site.json"
 _OPERATOR_NETWORKS = tuple(map(ip_network, ("100.64.0.0/10", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 _DNS_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 _BROWSER_ORIGIN = re.compile(
@@ -61,6 +62,22 @@ def normalize_browser_origin(value):
     if not 1 <= number <= 65535:
         raise ValueError("The browser origin port must be between 1 and 65535.")
     return f"{scheme}://{host}" + (f":{number}" if number != default_port else "")
+
+
+def check_site_profile_path(path, *, allow_template=False):
+    """Keep private profiles out of the release and remote compute archives."""
+    path = Path(path).resolve()
+    if allow_template and path == FILE:
+        return
+    # On case-insensitive filesystems resolve() can keep the caller's directory spelling.
+    for folder in path.parents:
+        name = folder.name.casefold()
+        if name not in {"configs", "dozo"} or not folder.parent.exists() or not folder.parent.samefile(ROOT):
+            continue
+        if name == "dozo":
+            raise ValueError("Keep private site profiles outside the dozo/ package.")
+        if not path.name.endswith(".local.json"):
+            raise ValueError("Use a *.local.json filename for private site profiles under configs/.")
 
 
 def profile_path(path=FILE):

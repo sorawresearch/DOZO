@@ -1,5 +1,6 @@
 """Stage first-party Python modules and profiles in the addressed host layout."""
 
+import json
 import os
 import re
 from pathlib import Path
@@ -21,6 +22,23 @@ STATION_MODULES = {
     "dozo/hardware/deployment": ("__init__", "physical_trial", "transfer", "station_protocol"),
     "dozo/scenes": ("__init__", "action_schema", "base_registration", "world_camera", "world_geometry"),
 }
+
+
+def operator_profile(relative):
+    return (relative.as_posix() in OPERATOR_PROFILES or relative.name.endswith(".local.json")
+            or relative.is_relative_to("configs/robot_learning/extensions"))
+
+
+def check_research_catalogs(root):
+    """Stop workspace registrations from becoming defaults for every installation."""
+    folder = root / "configs/robot_learning"
+    studies = json.loads((folder / "studies.json").read_bytes())["studies"]
+    if [(s["id"], s.get("managed_by"), s["module"]) for s in studies] != [
+            ("rsi-generation", "rsi", "dozo.robot_learning.rsi.recipe")]:
+        raise ValueError("Register experiments in a workspace. Only the managed RSI study ships with DOZO.")
+    plugins = json.loads((folder / "rsi.json").read_bytes())["plugins"]
+    if [(p["id"], p["module"]) for p in plugins] != [("example", "dozo.robot_learning.rsi.example.improver")]:
+        raise ValueError("Configure site plug-ins in rsi.local.json. Only the RSI example ships with DOZO.")
 
 
 def stage(root, target, station=False):
@@ -49,6 +67,7 @@ def stage(root, target, station=False):
             copy(root / "configs/project" / name, target / "configs/project" / name)
         return
 
+    check_research_catalogs(root)
     python_root = target / "runtime"
     for directory, children, files in os.walk(root / "dozo"):
         # The assistant worker is built and shipped independently of Python modules.
@@ -70,14 +89,14 @@ def stage(root, target, station=False):
 
     for source in (root / "configs").rglob("*.json"):
         relative = source.relative_to(root)
-        if relative.as_posix() not in OPERATOR_PROFILES and not source.name.endswith(".local.json"):
+        if not operator_profile(relative):
             # Preserve links to curated sample inputs without bundling unrelated recordings.
             if source.is_symlink():
                 canonical = source.resolve(strict=True)
                 destination = canonical.relative_to(root.resolve())
                 if destination.parts[0] == "examples" and canonical.suffix == ".json":
                     copy(canonical, target / destination)
-                elif destination.parts[0] != "configs" or canonical.suffix != ".json" or destination.as_posix() in OPERATOR_PROFILES or canonical.name.endswith(".local.json"):
+                elif destination.parts[0] != "configs" or canonical.suffix != ".json" or operator_profile(destination):
                     raise ValueError(f"Profile points outside the shipped configuration and examples: {source}")
             copy(source, target / relative)
 

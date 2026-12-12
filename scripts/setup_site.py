@@ -9,7 +9,7 @@ from tempfile import NamedTemporaryFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "web"))
-from site_config import FILE, eligible_operator_address, validate_site
+from site_config import FILE, check_site_profile_path, eligible_operator_address, validate_site
 
 
 def assignments(values, settings, allowed, name):
@@ -54,8 +54,10 @@ def main():
     cli.add_argument("--output", type=Path, default=FILE.with_name("site.local.json"), help="Private profile destination.")
     cli.add_argument("--update", action="store_true", help="Update selected fields in an existing private profile.")
     args = cli.parse_args()
-    if args.output.resolve() == FILE.resolve():
-        cli.error("Choose a private output file. The distributed site.json is a portable template.")
+    try:
+        check_site_profile_path(args.output)
+    except (OSError, ValueError) as error:
+        cli.error(str(error))
     if args.output.is_symlink():
         cli.error("Choose a regular private output file.")
     if args.output.exists() and not args.update:

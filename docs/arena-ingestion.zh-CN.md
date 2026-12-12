@@ -8,7 +8,9 @@
 
 在 **Overview** 选择两到四个模型，打开 **Compare**。分组行优先采用基础模型自己的汇总分。缺少汇总分时，采用得分最高的变体。卡片会链接到实际参评的变体，所有子任务成绩均取自同一检查点。规格和硬件估算对应所选模型。要精确比较单个检查点，可开启 **Variants as rows** 或从 **Leaderboards** 选择。
 
-在 **Suite by suite** 中从 **Points** 切换到 **Heatmap**，可对比 0 到 100 范围内已核验的参考协议成绩。百分比与分值分图展示，短横线表示缺失或不可比。点击数值可查看来源。进入 **Leaderboards** 后，在 **What fits our computers** 中可按对数刻度查看显存与成绩的关系。展开 **View chart data** 可查看精确数值和证据。
+在 **Suite by suite** 中从 **Points** 切换到 **Heatmap**，可对比 0 到 100 范围内已核验的参考协议成绩。百分比与分值分图展示，短横线表示缺失或不可比。点击数值可查看来源。进入 **Leaderboards** 后，在 **Scores by memory budget** 中可按对数刻度查看内存需求与成绩的关系。展开 **View chart data** 可查看精确数值和证据。
+
+**Hardware fit** 将模型的内存需求与两档参考预算进行比较。[Arena 配置](../configs/model_arena/registry.json) 中的 `computers.simulation.capacity_gib` 默认为 24 GiB 独立显存，`computers.onboard.capacity_gib` 默认为 64 GiB 共享内存。两者均应为正数。例如，将显存预算改为 48 GiB 后，重启网关即可更新适配标记和筛选结果。已发布成绩、训练要求和历史运行记录保持不变。站点实际设备和当前用量可在 **Compute** 查看。
 
 Compare 默认选择所选模型中已核验且符合参考协议的成绩最多的基准。数量相同时，依次按已有成绩的覆盖数和列顺序选择。手动指定的基准或链接中的基准优先。查看来源后点击 **Compare** 标签，可回到原先选定的模型和基准。**Copy link** 也会保留这两项选择。
 

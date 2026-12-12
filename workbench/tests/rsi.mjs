@@ -69,6 +69,9 @@ try {
   await button("New line").click();
   const dialog = page.getByRole("dialog", { name: "New line" });
   await dialog.getByRole("textbox", { name: "Title" }).fill(TITLE);
+  assert.equal(await dialog.locator('input[name="plugin"]:checked').count(), 0);
+  assert.ok(await button("Start line", dialog).isDisabled());
+  await dialog.getByText("Example rule table", { exact: true }).click();
   // Credit rule, proposer, gate and approval are option cards backed by native radios.
   const options = (name) => dialog.getByRole("radiogroup", { name: new RegExp("^" + name) });
   await options("Credit rule").getByText(CREDIT, { exact: true }).click();

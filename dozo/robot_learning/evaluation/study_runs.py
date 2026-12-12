@@ -84,7 +84,7 @@ def _read(folder):
         return json.load(stream)
 
 
-def _phase_title(job):
+def phase_title(job):
     phases = (job.get("study_entry") or {}).get("phases") or []
     return next((p.get("title") for p in phases if p.get("id") == job.get("phase")), None) or job.get("phase") or "study"
 
@@ -114,7 +114,7 @@ def _save(folder, job):
               else f"{job.get('message') or job.get('reason') or state} · {title}")
     notifications.emit(folder.parents[4], "study-run:" + job["id"], "finished" if state == "completed" else "failed",
                        {"completed": "success", "failed": "danger"}.get(state, "neutral"),
-                       f"Run {state} · {_phase_title(job)}", detail, job.get("workspace"), f"?run={job['id']}#studies",
+                       f"Run {state} · {phase_title(job)}", detail, job.get("workspace"), f"?run={job['id']}#studies",
                        {"type": "study-run", "id": job["id"]}, job.get("finished_at"))
 
 
@@ -138,7 +138,7 @@ def _save_sweep(root, path, sweep):
             continue
     states = [job["state"] for job in jobs]
     done, failed = states.count("completed"), states.count("failed")
-    phase = _phase_title(jobs[0]) if jobs else sweep["phase"]
+    phase = phase_title(jobs[0]) if jobs else sweep["phase"]
     title = {"completed": "Sweep finished", "stopped": "Sweep stopped", "cancelled": "Sweep cancelled"}[sweep["state"]]
     tone = ("success" if not failed else "warn") if sweep["state"] == "completed" else "danger" if sweep["state"] == "stopped" else "neutral"
     detail = f"{done} completed, {failed} failed · {sweep['title']}" + (f" · {sweep['message']}" if sweep.get("message") else "")

@@ -80,11 +80,16 @@ class RemoteStudyTest(unittest.TestCase):
         (configs / "workbench.overrides.json").write_text("{}")
         (configs / "site.local.json").write_text("{}")
         (configs / "other.json").symlink_to("site.local.json")
+        extensions = configs / "robot_learning/extensions"
+        extensions.mkdir(parents=True)
+        (extensions / "private.json").write_text("{}")
+        (extensions.parent / "rsi.local.json").write_text("{}")
         with patch.object(compute_api, "_bundles", {}):
             bundle = compute_api.bundle(self.root, "dozo")
         with tarfile.open(self.root / "var/dozo/compute/code" / (bundle["sha256"] + ".tar.gz")) as archive:
             self.assertEqual(archive.extractfile("configs/sample.json").read(), example.read_bytes())
-            for name in ("site.local.json", "workbench.overrides.json", "other.json"):
+            for name in ("site.local.json", "workbench.overrides.json", "other.json",
+                         "robot_learning/rsi.local.json", "robot_learning/extensions/private.json"):
                 self.assertNotIn("configs/" + name, archive.getnames())
 
     def test_machine_assignments_recover_old_records_and_recheck_native_ownership(self):

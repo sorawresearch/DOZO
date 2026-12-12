@@ -251,7 +251,7 @@ export function TrainingOperations({
           ) : (
             <button type="button" className="btn primary lg" disabled={!gpuReady}
               title={!experiments?.operator ? "Workspace editor access is required." : !gpuReady ? experiments.readiness.message : undefined} onClick={() => onLaunch()}>
-              <Icon name="plus" size={16} stroke={2} /> Fine-tune OpenVLA
+              <Icon name="plus" size={16} stroke={2} /> New training job
             </button>
           )}
         </>,

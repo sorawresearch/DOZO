@@ -28,6 +28,13 @@ try {
   const matrix = main.getByRole("table",{name:"Benchmark matrix"});
   const columnNames = () => matrix.locator("thead tr:last-child th a").allTextContents();
   await matrix.waitFor();
+  const budgetLabel = budget => budget.label + " · " + budget.capacity_gib + " GiB";
+  const fitMenu = main.locator(".mx-menu:has(input[name=mx-fit])");
+  await fitMenu.locator("summary").click();
+  for (const budget of Object.values(data.computers)) {
+    await fitMenu.getByRole("radio", {name:"Inference · " + budgetLabel(budget), exact:true}).waitFor();
+  }
+  await fitMenu.locator("summary").click();
   assert.deepEqual(await columnNames(), ["RoboDojo Sim", "RoboDojo Real", "LIBERO", "RoboCasa"]);
   // Rows are base models with a result. Variants and RoboDojo entrants are not rows by default.
   const bases = data.models.filter(m => !m.parent_model && m.family !== "robodojo-entries");
@@ -60,6 +67,9 @@ try {
   const trackedLink = await openLibero.getAttribute("href");
   assert.equal(new URL(trackedLink, origin).searchParams.get("list"), "tracked");
   await openLibero.click();
+  await main.getByRole("heading", {name:"Scores by memory budget"}).waitFor();
+  const budgetHint = await main.locator(".ab-published .ar-fit").first().getAttribute("aria-label");
+  for (const budget of Object.values(data.computers)) assert.ok(budgetHint.includes(budgetLabel(budget)));
   const openRank = main.locator(".ab-table tr").filter({has:page.getByText("OpenVLA",{exact:true})}).locator(".ar-rank");
   assert.equal(await openRank.innerText(),expectedRank.replace("Arena ",""));
   assert.equal(await reference.getAttribute("aria-pressed"),"true");
@@ -99,6 +109,7 @@ try {
   const cards = main.locator(".arc-card");
   for (const [i, score] of scores.entries()) {
     const card = cards.nth(i);
+    await card.getByText(budgetLabel(data.computers.simulation), {exact:true}).waitFor();
     const variantName = data.models.find(m => m.id === score.model).name;
     const link = new URL(await card.getByRole("link",{name:variantName,exact:true}).getAttribute("href"),origin);
     assert.equal(link.searchParams.get("model"),score.model);
@@ -468,6 +479,10 @@ try {
   assert.equal(new URL(page.url()).searchParams.get("benchmark"),"molmospace");
   await go("?view=model&model=pi05");
   await main.getByRole("heading",{name:"π0.5",exact:true}).waitFor();
+  for (const budget of Object.values(data.computers)) {
+    const group = main.locator(".arp-hw-group").filter({hasText:budget.label});
+    await group.getByText(budget.card + " · " + budget.capacity_gib + " GiB", {exact:true}).waitFor();
+  }
   assert.ok((await main.getByRole("link",{name:"Fine-tune in the lab",exact:true}).first().getAttribute("href")).includes("model=pi05"));
   await main.getByRole("heading",{name:"Training and model files"}).waitFor();
   await main.getByText("Does not fit",{exact:true}).first().waitFor();

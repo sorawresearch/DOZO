@@ -93,7 +93,7 @@ export function NewLineDialog({ catalog, lines, writable, onClose, onReload, cre
   onReload: () => void;
   created: (line: RsiLine) => void;
 }) {
-  const [pluginId, setPluginId] = useState(catalog.plugins[0]?.id ?? "");
+  const [pluginId, setPluginId] = useState("");
   const [title, setTitle] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
   const [credit, setCredit] = useState("");
@@ -113,7 +113,7 @@ export function NewLineDialog({ catalog, lines, writable, onClose, onReload, cre
   const dirty = touched;
   useDraftNavigationGuard(dirty && !busy, DISCARD, staysInDialog);
 
-  const plugin = catalog.plugins.find((p) => p.id === pluginId) ?? catalog.plugins[0];
+  const plugin = catalog.plugins.find((p) => p.id === pluginId);
   // A choice the plug-in does not list falls back to its first entry.
   const pick = <T extends string>(chosen: string, allowed: T[]) => (allowed.includes(chosen as T) ? (chosen as T) : allowed[0]);
   const creditRule = plugin ? pick(credit, plugin.credit) : "";
@@ -160,6 +160,11 @@ export function NewLineDialog({ catalog, lines, writable, onClose, onReload, cre
   const change = <T,>(set: (value: T) => void) => (value: T) => { set(value); setTouched(true); };
   function choosePlugin(id: string) {
     setPluginId(id);
+    setCredit("");
+    setProposer("");
+    setGate("");
+    setGateValues({});
+    setEdited(new Set());
     setValues({});
     setTouched(true);
   }
@@ -205,7 +210,7 @@ export function NewLineDialog({ catalog, lines, writable, onClose, onReload, cre
       <div className="rsi-create">
         <form id={FORM} className="rsi-form" onSubmit={(e) => void submit(e)}>
           {!writable && <Banner tone="warn">The RSI catalog could not be read again. A line can be started once it is current.</Banner>}
-          {catalog.plugins.length === 0 ? <Banner tone="warn">No RSI plug-in is registered on this host.</Banner> : <>
+          {catalog.plugins.length === 0 ? <Banner tone="warn">No plug-ins are available. Ask the site operator to register one in configs/robot_learning/rsi.local.json.</Banner> : <>
             <Part n={1} title="What to improve">
               <div className="rsi-option-row column" role="radiogroup" aria-label="Plug-in">
                 {catalog.plugins.map((p) => (
@@ -250,6 +255,7 @@ export function NewLineDialog({ catalog, lines, writable, onClose, onReload, cre
               })}
             </Part>
 
+            {plugin && <>
             <Part n={2} title="How each generation improves it">
               <Options name="credit" label="Credit rule · which rules take the blame" value={creditRule} onChange={change(setCredit)}
                 options={(plugin?.credit ?? []).map((name) => [name, name, CREDIT[name] ?? "A credit rule supplied by the plug-in."])} />
@@ -312,6 +318,7 @@ export function NewLineDialog({ catalog, lines, writable, onClose, onReload, cre
               <span className="rsi-note label"><Icon name="sliders" size={14} />Case counts from the profile: ledger {defaults.ledger_cases} · promotion {defaults.promotion_cases} ·
                 library {defaults.library_cases} · shortlist {defaults.shortlist} of {defaults.shortlist_cases} · minimum forecast gain {defaults.min_predicted_gain}</span>
             </Part>
+            </>}
           </>}
           {problem && (
             <Banner tone="danger" action={problem.reload
@@ -325,6 +332,9 @@ export function NewLineDialog({ catalog, lines, writable, onClose, onReload, cre
           <span className="rsi-sec">This line</span>
           <div className="rsi-cell"><b>{title.trim() || "Untitled line"}</b>
             <span className="label">{plugin?.title}{parsed.length ? " · " + parsed.map((p) => `${p.spec.name} ${values[p.spec.name] ?? p.spec.default}`).join(" · ") : ""}</span></div>
+          {!plugin ? <span className="label">{catalog.plugins.length
+            ? "Choose a plug-in to configure the line and review its settings."
+            : "A registered plug-in is required to start a line."}</span> : <>
           <ol className="rsi-flow">
             <li><b>Handle {defaults.ledger_cases} development failures</b><span className="label">with the current revision</span></li>
             <li><b>Blame by <span className="mono">{creditRule}</span></b><span className="label">which rules caused the misses</span></li>
@@ -343,6 +353,7 @@ export function NewLineDialog({ catalog, lines, writable, onClose, onReload, cre
           {!invalid && writable && <span className={"rsi-note label" + (room ? "" : " tone-warn")}><Icon name="info" size={14} />{room
             ? `${running} of ${catalog.limits.max_active_lines_per_workspace} generation runs are in use in this workspace, so generation 0 starts right away.`
             : `All ${catalog.limits.max_active_lines_per_workspace} generation runs of this workspace are in use. Generation 0 waits for one to end.`}</span>}
+          </>}
         </aside>
       </div>
     </Dialog>

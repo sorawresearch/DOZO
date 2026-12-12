@@ -28,6 +28,30 @@ class ProfileTest(unittest.TestCase):
         with self.assertRaises(KeyError):
             profile.plugin("missing")
 
+    def test_local_plugins_replace_the_example_and_are_revisioned(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "rsi.json"
+            source.write_bytes(profile.SOURCE.read_bytes())
+            local = source.with_name("rsi.local.json")
+            with patch.object(profile, "SOURCE", source):
+                initial = profile.revision()
+                entry = {**profile.plugin("example"), "id": "lab"}
+                local.write_text(json.dumps({"schema_version": 1, "plugins": [entry]}))
+                document, revision = profile.snapshot()
+                self.assertEqual(document["plugins"], [entry])
+                self.assertEqual(revision, profile.digest_json(document))
+                self.assertNotEqual(initial, revision)
+                with self.assertRaises(KeyError):
+                    profile.plugin("example")
+                local.write_text('{"schema_version":1,"plugins":[]}')
+                self.assertEqual(profile.load()["plugins"], [])
+                for changes in ({"schema_version": 2}, {"limits": {}}, {"plugins": [entry, entry]}):
+                    local.write_text(json.dumps({"schema_version": 1, "plugins": [], **changes}))
+                    with self.assertRaises(ValueError):
+                        profile.load()
+                local.unlink()
+                self.assertEqual(initial, profile.revision())
+
     def test_load_returns_a_copy(self):
         profile.load()["limits"]["max_generations"] = 1
         self.assertEqual(profile.load()["limits"]["max_generations"], 64)

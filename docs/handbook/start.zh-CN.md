@@ -116,21 +116,21 @@ Simulation Computer 负责网页、研究任务和记录。Onboard Computer 上�
 
 ## 完成基本设置
 
-基本设置完成之前，Home 和 Monitoring 标题旁显示 **N setup steps left**。点击它，或点击侧边栏底部带对勾图标的 **Getting started**，即可打开清单。每一项都直接检查当前安装，并链接到完成该项的页面。
+点击侧边栏底部的 **Getting started**，检查账户和可选功能。如果管理员尚未启用双重验证，Home 和 Monitoring 会显示 **1 setup step left**。个人工作区无需本地 GPU、助手提供商或其他成员就能运行 CPU 任务。
 
 | 步骤 | 完成条件 | 位置 |
 | --- | --- | --- |
 | **Turn on two-step verification** | 登录时账户要求输入验证器应用中的验证码。 | [Account & access](/workbench/#access) |
-| **Simulation Computer reports its GPUs** | Simulation Computer 至少列出一块 GPU。 | [Compute](/workbench/#compute) |
-| **Turn on a research assistant provider** | 工作区至少开启了一个已验证的提供商。 | [Research assistant](/workbench/?view=settings#assistant) |
-| **Create a workspace and invite a member** | 某个工作区直接或通过团队授权给一个已启用的非管理员账户。只有管理员看到这一项。 | [Account & access](/workbench/#access) |
-| **Connect an Onboard Computer (optional)** | 站点配置中已配置 Onboard Computer。该项列出需要在 Simulation Computer 上运行的两条命令。 | [空间视图、相机与标定](workcell.zh-CN.md) |
+| **Simulation Computer reports its GPUs (optional)** | Simulation Computer 至少列出一块 GPU。 | [Compute](/workbench/#compute) |
+| **Turn on a research assistant provider (optional)** | 工作区至少开启了一个已验证的提供商。只有安装了助手才会检查这一项。 | [Research assistant](/workbench/?view=settings#assistant) |
+| **Create a workspace and invite a member (optional)** | 某个工作区直接或通过团队授权给一个已启用的非管理员账户。只有管理员看到这一项。 | [Account & access](/workbench/#access) |
+| **Connect an Onboard Computer (optional)** | 站点配置中已配置 Onboard Computer。 | [空间视图、相机与标定](workcell.zh-CN.md) |
 
-某项检查暂时无法给出结果时（例如服务正在重启），该项显示 **Unavailable**。可选项不计入剩余步骤。
+某项检查暂时无法给出结果时（例如服务正在重启），该项显示 **Unavailable**。只有打开清单时才检查这些可选项。
 
 ## 没有 Onboard Computer 时的监控
 
-安装可以不连接 Onboard Computer。此时侧边栏把 **Monitoring** 和 **Hardware** 放在同一个 **Monitoring** 分组中。Monitoring 默认显示 Simulation Computer 的 CPU、GPU 利用率与显存、网络和磁盘曲线。设备列表和 Health 面板只显示 Simulation Computer 和已配置的设备，不会出现状态为 **Unknown** 的相机或机械臂。Device participation 说明如何连接 Onboard Computer，工作台也不会向它发送请求。在站点配置中加入 Onboard Computer 并重新部署后，它的遥测、相机和机械臂随即出现，之前保存的设备选择也会恢复。
+安装可以不连接 Onboard Computer。此时侧边栏把 **Monitoring** 和 **Hardware** 放在同一个 **Monitoring** 分组中。Monitoring 默认显示 Simulation Computer 的 CPU、GPU 利用率与显存、网络和磁盘曲线。设备列表和 Health 面板只显示 Simulation Computer 和已配置的设备，不会出现状态为 **Unknown** 的相机或机械臂。Device participation 说明如何连接 Onboard Computer，工作台也不会向它发送请求。接入工作站时，将 `STATION_IPV4` 设为工作站的 IPv4 地址，在源码目录中运行清单所示的设置命令，并按需绑定相机和机械臂。将更新后的私有配置 `configs/project/site.local.json` 安装到各相关主机，验证配置并重启相关服务。升级时会保留主机上已有的配置。
 
 ## 开启助手提供商
 

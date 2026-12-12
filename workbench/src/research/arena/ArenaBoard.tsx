@@ -1,4 +1,4 @@
-// Model arena leaderboard: published results by benchmark, our lab results by suite, and what fits our computers.
+// Model arena leaderboard: published results by benchmark, lab results by suite and reference memory budgets.
 // Source: design/prototype/Arena.dc.html. Every filter, tab, sort and pick lives in the URL so Copy link reproduces the view.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Select } from "../../ui/Select";
@@ -11,7 +11,7 @@ import type { ArenaProps } from "./ArenaPage";
 import ArenaNav, { setComparePicks, useUrlState } from "./ArenaNav";
 import type { Computers, Family, Model, Published, Suite } from "./arenaApi";
 import {
-  arenaHref, arenaAttention, boardFilters, aggregateSuite, eligible, needsReview, familyById, fit, fitRow, nativeStageHref, memoryText, paramsText,
+  arenaHref, arenaAttention, boardFilters, aggregateSuite, budgetLabel, eligible, needsReview, familyById, fit, fitRow, nativeStageHref, memoryText, paramsText,
   publishedIndex, rankWithTies, scaleGradient, sourceById, type Fit,
   plural, metricLabel, labMagnitude, labValue, sourceScore, suiteUnit,
 } from "./arenaModel";
@@ -20,11 +20,11 @@ import "./board.css";
 
 const MAX_PICK = 4;
 function fitOptions(computers: Computers): { id: string; label: string; of: (m: Model) => Fit }[] { return [
-  { id: "sim-inference", label: computers.simulation.label + " · inference", of: (m) => fitRow(m).simulation[0] },
-  { id: "sim-lora", label: computers.simulation.label + " · LoRA", of: (m) => fitRow(m).simulation[1] },
-  { id: "sim-full", label: computers.simulation.label + " · full fine-tune", of: (m) => fitRow(m).simulation[2] },
-  { id: "onb-bf16", label: computers.onboard.label + " · bf16", of: (m) => fitRow(m).onboard[0] },
-  { id: "onb-int4", label: computers.onboard.label + " · 4-bit", of: (m) => fitRow(m).onboard[1] },
+  { id: "sim-inference", label: budgetLabel(computers.simulation) + " · inference", of: (m) => fitRow(m).simulation[0] },
+  { id: "sim-lora", label: budgetLabel(computers.simulation) + " · LoRA", of: (m) => fitRow(m).simulation[1] },
+  { id: "sim-full", label: budgetLabel(computers.simulation) + " · full fine-tune", of: (m) => fitRow(m).simulation[2] },
+  { id: "onb-bf16", label: budgetLabel(computers.onboard) + " · bf16", of: (m) => fitRow(m).onboard[0] },
+  { id: "onb-int4", label: budgetLabel(computers.onboard) + " · 4-bit", of: (m) => fitRow(m).onboard[1] },
 ]; }
 const SIZES: { id: string; label: string; test: (b: number) => boolean }[] = [
   { id: "lt1", label: "Under 1B", test: (b) => b < 1 },
@@ -242,7 +242,7 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
       sub: refAvgs[1] ? "Next: " + refAvgs[1].m.name + " " + sourceScore(refAvgs[1].e.value, suiteUnit(avg)) : "", accent: "var(--warn)",
     },
     {
-      label: "LoRA within GPU memory", go: "Filter", href: boardHref({ fit: "sim-lora", strict: null, tab: protoIds[0] ?? null }),
+      label: "LoRA within reference budget", go: "Filter", href: boardHref({ fit: "sim-lora", strict: null, tab: protoIds[0] ?? null }),
       value: String(loraFits.filter((f) => f === "fits" || f === "tight").length), color: "var(--success)",
       unit: "of " + models.length + " · LoRA in " + computers.simulation.capacity_gib + " GiB",
       sub: loraFits.filter((f) => f === "tight").length + " tight · " + loraFits.filter((f) => f === "unclear").length + " unclear (lower bound only)",
@@ -327,8 +327,8 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
           <>
             <div className="ab-filters">
               <Popover label={fitSel ? "Fits · " + fitSel.label : "Fits"} on={!!fitSel}>
-                <span className="label ab-pop-title">Fits on</span>
-                <Check type="radio" checked={!fitSel} onChange={() => set({ fit: null })} count={models.length}>Any computer</Check>
+                <span className="label ab-pop-title">Reference memory budgets</span>
+                <Check type="radio" checked={!fitSel} onChange={() => set({ fit: null })} count={models.length}>Any budget</Check>
                 {options.map((o) => (
                   <Check key={o.id} type="radio" checked={fitSel?.id === o.id} onChange={() => set({ fit: o.id })} count={models.filter((m) => fitOk(o.of(m), strict)).length}>{o.label}</Check>
                 ))}
@@ -551,7 +551,7 @@ function PublishedTable(props: {
           </a>
         </td>
         <td className="num mono" data-label="Params">{paramsText(m.params.value)}</td>
-        <td data-label="Fits · Sim / Onb"><FitGlyph model={m} /></td>
+        <td data-label="Reference fit · GPU / edge"><FitGlyph model={m} computers={arena.computers} /></td>
         <td data-label="Inputs"><InputIcons inputs={m.inputs} /></td>
         {suites.map((s) => {
           const e = own?.get(s.id);
@@ -599,7 +599,7 @@ function PublishedTable(props: {
             <th><span className="visually-hidden">Compare</span></th>
             <th>Model</th>
             {sortHead("params", "Params", "num")}
-            <th><span className="ab-th2">Fits<small>Sim · Onb</small></span></th>
+            <th><span className="ab-th2">Reference fit<small>GPU · edge</small></span></th>
             <th>Inputs</th>
             {suites.map((s) => sortHead(s.id, <span className="ab-th2">{s.label}<small>{suiteUnit(s)}</small></span>, "sc"))}
             <th>In the lab</th>
@@ -658,8 +658,8 @@ function DeployTable({ computers, models, fams, pick, picks, sort: sortParam, as
         <thead>
           <tr className="ab-groups">
             <th colSpan={3} />
-            <th colSpan={3}>{computers.simulation.label} · {computers.simulation.capacity_gib} GiB</th>
-            <th colSpan={2}>{computers.onboard.label} · {computers.onboard.capacity_gib} GiB</th>
+            <th colSpan={3}>{budgetLabel(computers.simulation)}</th>
+            <th colSpan={2}>{budgetLabel(computers.onboard)}</th>
             <th colSpan={3} />
           </tr>
           <tr>
@@ -810,7 +810,7 @@ function FitScatter({ computers, models, idx, avgId, unit, benchmark, fams, sour
   return (
     <div className="card ab-chart">
       <div className="ab-chart-head">
-        <h2 className="h2">What fits our computers</h2>
+        <h2 className="h2">Scores by memory budget</h2>
         <Segmented label="Memory for" value={mode} onChange={setMode} options={memoryModes} />
       </div>
       <span className="label">{label} ({unit}) against memory needed (GB, log scale). The dashed line shows the best verified score within each memory budget. Hollow dots fall outside the verified reference set.</span>
@@ -819,8 +819,8 @@ function FitScatter({ computers, models, idx, avgId, unit, benchmark, fams, sour
         {withoutMemory.length === 1 ? " has" : " have"} a published score but no {modeLabel} memory estimate.
       </span>}
       <div className="ab-budgets label">
-        <span>{simulation.label} · {simulation.capacity_gib} GiB</span>
-        <span>{onboard.label} · {onboard.capacity_gib} GiB</span>
+        <span>{budgetLabel(simulation)}</span>
+        <span>{budgetLabel(onboard)}</span>
       </div>
       {points.length ? <>
         <ResearchPlot className="ab-plot" height={300} label={label + " (" + unit + ") against " + modeLabel + " memory (GB)"}

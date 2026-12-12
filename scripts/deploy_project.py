@@ -536,8 +536,12 @@ def main():
         args.error("--sudo-interactive requires --deploy")
     repo = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(repo / "web"))
-    from site_config import profile_path, read_site, require_workcell
-    private_site = profile_path(options.site_profile or repo / "configs/project/site.local.json")
+    from site_config import check_site_profile_path, profile_path, read_site, require_workcell
+    private_site = profile_path(options.site_profile or repo / SITE_PROFILE)
+    try:
+        check_site_profile_path(private_site, allow_template=True)
+    except (OSError, ValueError) as error:
+        args.error(str(error))
     if not private_site.is_file():
         args.error("Run python3 scripts/setup_site.py before selecting a remote installation.")
     profile = read_site(private_site)

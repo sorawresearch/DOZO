@@ -42,15 +42,15 @@
 
 顶层 `container_cleanup` 管理执行器异常时的 Isaac 容器清理。`command_timeout_s: 20` 表示每次清理命令最长等待 20 秒，`retry_delay_s: 2` 表示 Docker 暂时不可用时，间隔 2 秒重试。管理进程保留 GPU 租约，直到确认该次运行的容器已经停止。
 
-在 `configs/project/site.json` 的 `spatial_reference` 中，`base_spacing_m: 0.285` 表示可选参考布局的两底座间距为 28.5 厘米。`base_center_y_m: -0.4` 将中点摆在桌面坐标系 Y 负方向 40 厘米处，X 与 Z 为零。这些是估计图层的显示参数，已标定的叠加模型使用实测刚体变换。
+在 `configs/project/site.json` 的 `spatial_reference` 中，`base_spacing_m: 0.3` 表示可选参考布局的两底座间距为 30 厘米。`base_center_y_m: 0.0` 将中点放在桌面坐标系原点。两项参数均以米为单位。间距须为正数，中点偏移可取任意有限数值。例如，`base_center_y_m: -0.1` 将中点沿 Y 轴负方向平移 10 厘米。这些是估计图层的显示参数，已标定的叠加模型使用实测刚体变换。
 
 ## 查看历史主机指标
 
-Spatial 页面读取 Jetson 的归档。Simulation Computer 面板读取研究主机的归档，可切换利用率、网络吞吐、磁盘吞吐和剩余空间。点击图上的 **History**，输入本地日期与时间，点击 **Show** 即可查看以该时刻结束的时间段。左右箭头按配置中的图表时间跨度翻页。刷新浏览器会自动加载近期样本，缺失的读数与采集服务停机时段在曲线中显示为空缺。
+遥测响应的 `host` 字段显示站点当前配置的主机名。可将 `labels.research` 或 `labels.workcell` 设为包含 1–80 个可打印字符的单行名称，例如 `Training server`。更改名称会保留历史样本和设备 ID。研究主机面板可切换利用率、网络吞吐、磁盘吞吐和剩余空间。配置工作站后，工作站图表读取该设备自己的归档。点击图上的 **History**，输入本地日期与时间，点击 **Show** 即可查看以该时刻结束的时间段。左右箭头按配置中的图表时间跨度翻页。刷新浏览器会自动加载近期样本，缺失的读数与采集服务停机时段在曲线中显示为空缺。
 
 侧边栏 **Device connections** 与现场 **Status** 面板均展示最后一次有效反馈时间。**State since** 表示连续观测到当前状态的起点。采集停顿后显示 **Stale** 和上一次记录时间；恢复采集时重新计算连续状态。显示短横线代表尚未记录该设备的时间。点击设备旁的时钟图标可翻页查看每次状态变化。**Collection resumed** 表示中断后首次重新取得观测，并列出中断前最后一次观测时间。状态日志和主机样本采用相同的保留期。
 
-两台机器分别将数据库保存在本机运行目录下的 `/opt/dozo/current/var/telemetry/observations.sqlite3`。Jetson 升级时，将随软件提供的 `environment/dozo-task-feed.service` 安装到 `/etc/systemd/system/`，执行 `sudo systemctl daemon-reload` 并重启 `dozo-task-feed`，使服务能在受保护的文件系统中写入归档目录。Jetson 任务服务与研究主机实验网页服务各自启动后台采集，关闭所有浏览器后仍会运行。归档从首次安装此功能开始。SQLite 在同一事务中保存一次测量及其设备状态。即使早期原始样本已按保留期清理，每台设备最后一次已知的反馈时间仍会保留。
+每台机器将数据库保存在本机运行目录下的 `var/telemetry/observations.sqlite3`。Jetson 升级时，将随软件提供的 `environment/dozo-task-feed.service` 安装到 `/etc/systemd/system/`，执行 `sudo systemctl daemon-reload` 并重启 `dozo-task-feed`，使服务能在受保护的文件系统中写入归档目录。Jetson 任务服务与研究主机实验网页服务各自启动后台采集，关闭所有浏览器后仍会运行。归档从首次安装此功能开始。SQLite 在同一事务中保存一次测量及其设备状态。即使早期原始样本已按保留期清理，每台设备最后一次已知的反馈时间仍会保留。
 
 登录研究主机后，通过 `GET /api/telemetry` 读取 Jetson 遥测，通过 `GET /api/sim/telemetry` 读取研究主机遥测。例如，`?seconds=3600&before=1795600000` 查询该 Unix 时间戳之前的一小时。若返回 `has_more: true`，保留 `before` 和 `seconds`，再加上 `after=<last-sample-time-on-previous-page>` 读取下一页。`?status_only=1` 仅读取当前设备状态。使用 `?device=arm_B&limit=8`（Jetson）或 `?device=research&limit=8`（研究主机）可查询近期状态变化；加上 `before=<earliest-event-time-on-page>` 继续往前翻页。未采集时段没有样本，无法读取的数值保留为 JSON `null`。
 

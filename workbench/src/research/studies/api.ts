@@ -161,6 +161,7 @@ export type RunDetail = Run & {
   files: { name: string; sha256: string; bytes: number | null }[];
   notes: Notes;
   study_entry?: Study;
+  needs_gpu?: boolean;
 };
 
 export const active = (run: Pick<Run, "state">) => run.state === "queued" || run.state === "running";

@@ -164,7 +164,7 @@ def _resolve(document, entry, body):
     return title, settings, request_id
 
 
-def create(root, workspace, actor, settings):
+def create(root, workspace, actor, settings, *, expected_revision=None):
     """Create a running line from the body, with every default resolved and pinned.
 
     A repeated ``request_id`` with the same body returns the existing line; with a different body it
@@ -174,11 +174,12 @@ def create(root, workspace, actor, settings):
     if not isinstance(actor, str) or not actor:
         raise ValueError("A line needs the actor that created it.")
     base = _workspace_dir(root, workspace)
-    document = profile.load()
-    revision = profile.revision()
+    document, revision = profile.snapshot()
+    if expected_revision is not None and revision != expected_revision:
+        raise ConfigChanged("Reload the RSI catalog and review the current settings.")
     plugin_id = settings.get("plugin") if isinstance(settings, dict) else None
     try:
-        entry = profile.plugin(plugin_id)
+        entry = profile.plugin(plugin_id, document=document)
     except KeyError:
         raise ValueError("Choose a registered RSI plug-in.") from None
     title, resolved, request_id = _resolve(document, entry, settings)

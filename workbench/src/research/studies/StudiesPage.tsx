@@ -383,13 +383,17 @@ export default function StudiesPage() {
   useEffect(() => setFast(busyRuns), [busyRuns]);
   const studies = catalog.data?.studies ?? [];
   const linked = runs?.find((r) => r.id === runParam);
-  // Only an unqualified visit may select the first study. A removed study or a
-  // mismatched run link must never offer the controls of a different recipe.
+  // Prefer the workspace's own recipes on first visit. Explicit links never fall back to a different recipe.
+  const defaultStudy = studies.find(s => s.source === "workspace") ?? studies.find(s => !s.managed_by) ?? studies[0];
   const requested = studyParam || linked?.study_id;
   const mismatch = !!linked && linked.study_id !== requested;
   const study = mismatch ? null : requested ? studies.find((s) => s.id === requested)
-    : runParam ? null : studies[0];
+    : runParam ? null : defaultStudy;
   const orphan = !!catalog.data && !!linked && !mismatch && !study;
+  // The workspace run list outlives an archived registration or a removed release recipe.
+  const showHistory = !!catalog.data && !catalog.accessDenied && !listing.accessDenied && (view === "registry" || !study);
+  const listedIds = new Set(studies.map(s => s.id));
+  const unlistedRuns = showHistory ? runs?.filter(r => !listedIds.has(r.study_id)) : undefined;
   const mine = (runs ?? []).filter((r) => r.study_id === study?.id);
   // A sweep has its own allowance; the study's limit counts the runs started one at a time.
   const activeRun = mine.find((r) => active(r) && !r.sweep);
@@ -528,16 +532,40 @@ export default function StudiesPage() {
           <div className="study-work-main" tabIndex={-1}>
             <Banner tone="info">This run belongs to the study {linked.study_id}, which this installation does not list. It stays readable here.</Banner>
             <StudyRun key={selected} id={selected} revision={catalog.data.revision} writable={false} phaseTitle={(id) => id}
-              needsGpu={false} machineName={machineName} open={openRun} refresh={refresh} setNoteDirty={setNoteDirty} changed={() => bump((n) => n + 1)} />
+              canCancel={writable} machineName={machineName} open={id => navigateInApp(studyUrl({ study: linked.study_id, run: id, compare: "" }))}
+              refresh={refresh} setNoteDirty={setNoteDirty} changed={() => bump((n) => n + 1)} />
           </div>
         </div>
       )}
       {catalog.data && view === "phases" && !studyParam && !runParam && studies.length === 0 && (
         <EmptyState icon="flow" title="No study is registered">
-          A study is a Python recipe run in phases. {catalog.data.can_edit
+          A study runs a Python recipe in one or more phases. {catalog.data.can_edit
             ? <button className="btn sm primary" onClick={() => switchView("registry", true)}>Register a study</button>
             : "Ask an editor of this workspace to register one."}
         </EmptyState>
+      )}
+      {showHistory && !runs && !runParam && view === "phases" && (
+        <PanelPending label="Reading workspace runs…" error={listing.error} retry={() => bump(n => n + 1)} />
+      )}
+      {unlistedRuns && unlistedRuns.length > 0 && (
+        <section className="card study-runs">
+          <header className="card-head"><h2>Runs from unlisted studies</h2></header>
+          <p className="label study-registry-note">Open a run to read its report and files. These recipes are unavailable for new runs.</p>
+          {(listing.error || listing.delayed) && <Banner tone="warn">Showing the last verified run list. {listing.error}</Banner>}
+          <div className="table-scroll">
+            <table className="data-table" aria-label="Runs from unlisted studies">
+              <thead><tr><th>Run</th><th>Study</th><th>Phase</th><th>State</th><th>Created</th></tr></thead>
+              <tbody>{unlistedRuns.map(r => (
+                <tr key={r.id} data-run={r.id} aria-selected={r.id === runParam}>
+                  <td><a className="btn sm mono" href={studyUrl({ study: r.study_id, run: r.id, view: "", compare: "", hasRuns: "" }).href}>
+                    {short(r.id)}</a></td>
+                  <td>{r.title || r.study_id}</td><td>{r.phase}</td>
+                  <td><StatusBadge status={r.state} /></td><td>{timestamp(r.created_at)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </section>
       )}
       {catalog.data && view === "phases" && study && (
         <>
@@ -588,7 +616,7 @@ export default function StudiesPage() {
                   available={study.phases.filter(p => !blockedBy(p).length)} />
               ) : selected ? (
                 <StudyRun key={selected} id={selected} revision={catalog.data.revision} writable={writable} phaseTitle={phaseTitle}
-                  needsGpu={study.needs_gpu} machineName={machineName} open={openRun} refresh={refresh} setNoteDirty={setNoteDirty} changed={() => bump((n) => n + 1)} />
+                  machineName={machineName} open={openRun} refresh={refresh} setNoteDirty={setNoteDirty} changed={() => bump((n) => n + 1)} />
               ) : !formPhase && (
                 <div className="card study-rules">
                   {([["lock", "Required phases first", "A phase stays locked until each phase it requires has a completed run in this workspace."],

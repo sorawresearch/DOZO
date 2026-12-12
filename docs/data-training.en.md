@@ -38,7 +38,9 @@ API clients can extend a particular same-workspace dataset version with `split_f
 
 ## Train, fine-tune and interpret results
 
-When GPU fine-tuning is unavailable and a compatible numerical recipe is available, **Manage runs** offers **New numerical job**. Review the selected dataset version and recipe before queuing. Leaving an edited training form prompts for confirmation. An **Archive unavailable** warning means the original settings could not be verified. Other jobs can proceed. Restore the exact recorded settings before retrying or using those weights.
+In **Manage runs**, open **New numerical job**. The form selects the workspace’s default numerical recipe when it is available and matches the selected dataset channel. Otherwise choose a recipe before submitting. For example, with **Measured-state dynamics** as the default, a joint-control version needs an explicit choice of **Action-conditioned joint dynamics**. Opening **Fine-tune** from a checkpoint keeps its recipe.
+
+Review the selected dataset version and recipe before queuing. Leaving an edited training form prompts for confirmation. An **Archive unavailable** warning means the original settings could not be verified. Other jobs can proceed. Restore the exact recorded settings before retrying or using those weights.
 
 If you open training from a dataset version, **Cancel** or **Back to dataset version** returns to that version and tab, including **Sources**. On a new source row, **On save** means the transition count is computed when the version is saved. **Unversioned** means this run is not yet part of a version. After a numerical run, **Log → Download log (JSON)** saves its events and metric history. Use **Run details → Download checkpoint** for the weights.
 

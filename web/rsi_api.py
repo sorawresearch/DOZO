@@ -324,14 +324,14 @@ def serve_rsi(handler, path, writing=False):
             if path == BASE + "/lines":
                 body = read_body(handler, MAX_LINE_BYTES)
                 with ownership_write(handler):
-                    created = store.create(root, workspace, user, body)
+                    created = store.create(root, workspace, user, body, expected_revision=sent)
                 return _changed(handler, 202, _row(root, workspace, created))
             if line and line[2]:
                 return _act(handler, root, workspace, user, line[1], line[2])
             return handler.json_reply(404, {"error": "Unknown RSI operation."})
         if path == BASE + "/catalog":
-            document = profile.load()
-            return handler.json_reply(200, {"revision": profile.revision(), "workspace": workspace, "can_edit": editor,
+            document, revision = profile.snapshot()
+            return handler.json_reply(200, {"revision": revision, "workspace": workspace, "can_edit": editor,
                                             "plugins": document["plugins"], "gate_defaults": document["gate_defaults"],
                                             "line_defaults": document["line_defaults"], "limits": document["limits"]})
         if path == BASE + "/lines":

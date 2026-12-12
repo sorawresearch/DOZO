@@ -93,6 +93,13 @@ def main():
     # scripts. Gitlinks keep separately maintained upstream code out of scope.
     names = git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '.', ':(exclude)third_party')
     entries = [ROOT / name for name in names.split('\0') if name]
+    for path in entries:
+        relative = path.relative_to(ROOT)
+        if (relative.is_relative_to("configs") and ".local." in path.name
+                or relative.is_relative_to("configs/robot_learning/extensions")
+                or relative.is_relative_to("var/dozo")
+                or relative.as_posix() == "configs/research/workbench.overrides.json"):
+            raise ValueError(f"Site settings and workspace records must remain local: {relative}")
     files = []
     for path in entries:
         if path.is_symlink():

@@ -62,7 +62,7 @@ export function statusText(p: Published, by = true) {
   if (p.status === "confirmed") return "Confirmed" + (by && p.confirmed_by ? " by " + p.confirmed_by : "") + (p.confirmed_at ? " · " + when(p.confirmed_at) : "");
   return p.status === "changed" ? "Source update awaiting review" : p.verification === "publisher_snapshot" ? "Verified publisher snapshot" : "Awaiting evidence review";
 }
-/** Simulation Computer: inference · LoRA · full; Onboard Computer: bf16 · 4-bit. */
+/** The two reference budgets cover different modes. */
 export const HW_ROWS: { computer: keyof Arena["computers"]; key: keyof Model["memory"]; label: string }[] = [
   { computer: "simulation", key: "inference", label: "Inference · bf16" },
   { computer: "simulation", key: "lora", label: "LoRA fine-tune" },
@@ -198,10 +198,10 @@ export default function ArenaModelPage({ arena, refresh }: ArenaProps) {
         </div>
 
         <div className="card arp-card arp-hw">
-          <div className="arp-head"><h2 className="h2">Hardware fit</h2><span className="label">Memory to run and fine-tune on the lab's two computers</span></div>
+          <div className="arp-head"><h2 className="h2">Hardware fit</h2><span className="label">Reference memory budgets for inference and training</span></div>
           {(Object.keys(arena.computers) as (keyof Arena["computers"])[]).map((c) => (
             <div key={c} className="arp-hw-group">
-              <div className="arp-hw-name"><Icon name={c === "simulation" ? "chip" : "memory"} size={16} /><b>{arena.computers[c].label}</b><span className="mono label">{arena.computers[c].card}</span></div>
+              <div className="arp-hw-name"><Icon name={c === "simulation" ? "chip" : "memory"} size={16} /><b>{arena.computers[c].label}</b><span className="mono label">{arena.computers[c].card} · {arena.computers[c].capacity_gib} GiB</span></div>
               {HW_ROWS.filter((r) => r.computer === c).map((r) => {
                 const mem = model.memory[r.key];
                 return (

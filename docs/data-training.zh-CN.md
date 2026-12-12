@@ -38,7 +38,9 @@ API 可用 `split_from` 指定同工作区的父版本，用 `split_groups` 按�
 
 ## 训练、微调与判断结果
 
-GPU 微调不可用且有兼容的数值模型配方时，**Manage runs** 会优先显示 **New numerical job**。提交前请核对数据版本和配方。带着修改离开训练表单时会要求确认。**Archive unavailable** 表示原始配置无法验证，其他任务仍可继续。恢复该次运行记录的准确配置后，再重试或使用相应权重。
+在 **Manage runs** 中打开 **New numerical job**。工作区默认数值配方可用且与所选数据集的通道匹配时，表单会预选该配方。其他情况下，提交前需手动选择。例如，默认配方为 **Measured-state dynamics** 时，使用关节控制数据版本需要手动选择 **Action-conditioned joint dynamics**。从检查点打开 **Fine-tune** 会沿用原配方。
+
+提交前请核对数据版本和配方。带着修改离开训练表单时会要求确认。**Archive unavailable** 表示原始配置无法验证，其他任务仍可继续。恢复该次运行记录的准确配置后，再重试或使用相应权重。
 
 从数据版本打开训练后，点击 **Cancel** 或 **Back to dataset version** 可返回原版本及原标签页（包括 **Sources**）。新来源行上的 **On save** 表示保存版本时统计转移数量，**Unversioned** 表示此运行尚未纳入版本。数值训练结束后，使用 **Log → Download log (JSON)** 保存事件和逐轮指标，使用 **Run details → Download checkpoint** 下载权重。
 

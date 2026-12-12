@@ -122,7 +122,7 @@ class TelemetryArchive:
             if not 0 <= now - device["observed_at"] <= self.stale_s:
                 device.update(last_observed_state=device["state"], last_observed_state_since=device["state_since"],
                               state="stale", state_since=None)
-        return dict(host="RTX 3090" if self.role == "research" else "Jetson", interval_s=cfg["interval_s"],
+        return dict(host=site()["labels"][self.role], interval_s=cfg["interval_s"],
                     retention_s=cfg["retention_s"], stale_s=self.stale_s, devices=devices, now=now,
                     has_more=len(rows) > cfg["page_size"],
                     samples=[json.loads(r[0]) for r in rows[:cfg["page_size"]]])

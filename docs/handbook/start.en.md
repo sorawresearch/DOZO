@@ -116,21 +116,21 @@ The Simulation Computer serves the workbench and records research jobs. An Onboa
 
 ## Finish the basic setup
 
-Until the basic setup is complete, the Home and Monitoring headings show **N setup steps left**. Select it, or the **Getting started** check mark at the bottom of the sidebar, to open the checklist. Each step checks the installation itself and links to the page that completes it.
+Open **Getting started** at the bottom of the sidebar to check your account and optional features. Administrators who have yet to enable two-step verification see **1 setup step left** on Home and Monitoring. A solo workspace can run CPU jobs without a local GPU, an assistant provider or another member.
 
 | Step | Done when | Where |
 | --- | --- | --- |
 | **Turn on two-step verification** | Your account asks for an authenticator code at sign-in. | [Account & access](/workbench/#access) |
-| **Simulation Computer reports its GPUs** | The Simulation Computer lists at least one GPU. | [Compute](/workbench/#compute) |
-| **Turn on a research assistant provider** | The workspace has at least one verified provider turned on. | [Research assistant](/workbench/?view=settings#assistant) |
-| **Create a workspace and invite a member** | A workspace grants an enabled account other than an administrator, directly or through a team. Administrators see this step. | [Account & access](/workbench/#access) |
-| **Connect an Onboard Computer (optional)** | The site profile configures an Onboard Computer. The step lists the two commands to run on the Simulation Computer. | [Spatial, camera and calibration](workcell.en.md) |
+| **Simulation Computer reports its GPUs (optional)** | The Simulation Computer lists at least one GPU. | [Compute](/workbench/#compute) |
+| **Turn on a research assistant provider (optional)** | The workspace has a verified provider turned on. This check appears only when the assistant is installed. | [Research assistant](/workbench/?view=settings#assistant) |
+| **Create a workspace and invite a member (optional)** | A workspace grants an enabled account other than an administrator, directly or through a team. Administrators see this step. | [Account & access](/workbench/#access) |
+| **Connect an Onboard Computer (optional)** | The site profile configures an Onboard Computer. | [Spatial, camera and calibration](workcell.en.md) |
 
-A step reads **Unavailable** when its check cannot answer, for example while a service restarts. The optional step never counts toward the steps left.
+A step reads **Unavailable** when its check cannot answer, for example while a service restarts. Optional checks run only when you open this checklist.
 
 ## Monitoring without an Onboard Computer
 
-An installation can run without an Onboard Computer. The sidebar then lists **Monitoring** and **Hardware** under one **Monitoring** group. Monitoring opens on Simulation Computer charts: CPU, GPU utilisation and memory, network and disk. The device list and the Health panel show only the Simulation Computer and configured devices, so no camera or arm appears as **Unknown**. Device participation explains how to connect an Onboard Computer, and the workbench sends no request to one. When you add an Onboard Computer to the site profile and deploy again, its telemetry, camera and arms appear and saved device choices return.
+An installation can run without an Onboard Computer. The sidebar then lists **Monitoring** and **Hardware** under one **Monitoring** group. Monitoring opens on Simulation Computer charts: CPU, GPU utilisation and memory, network and disk. The device list and the Health panel show only the Simulation Computer and configured devices, so no camera or arm appears as **Unknown**. Device participation explains how to connect an Onboard Computer, and the workbench sends no request to one. To connect a workcell, set `STATION_IPV4` to its IPv4 address and run the setup command shown in the checklist from the source checkout. Add the camera and arm bindings you need. Install the updated private `configs/project/site.local.json` on each affected host, validate it and restart the affected services. A release upgrade preserves the installed profile.
 
 ## Turn on an assistant provider
 
