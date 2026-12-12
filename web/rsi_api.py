@@ -151,8 +151,9 @@ def _listing(root, workspace):
             line = store.read(root, workspace, line_id)
         except KeyError:
             continue  # the folder was made, but creation stopped before line.json
-        except IntegrityError as exc:
-            rows.append({**dict.fromkeys(ROW + EXTRA), "id": line_id, "revisions": [], "integrity_error": str(exc)})
+        except (IntegrityError, OSError) as exc:
+            message = str(exc) if isinstance(exc, IntegrityError) else f"The record of line {line_id} is unreadable."
+            rows.append({**dict.fromkeys(ROW + EXTRA), "id": line_id, "revisions": [], "integrity_error": message})
             continue
         try:
             fields = _fields(line)
@@ -162,7 +163,7 @@ def _listing(root, workspace):
             continue
         try:
             listed = [{key: row[key] for key in LISTED} for row in _revisions(root, workspace, line)]
-        except (IntegrityError, ValueError, KeyError, TypeError) as exc:
+        except (IntegrityError, OSError, ValueError, KeyError, TypeError) as exc:
             message = str(exc) if isinstance(exc, IntegrityError) else f"A revision record of line {line_id} is unreadable."
             rows.append({**fields, "revisions": [], "integrity_error": message})
             continue
@@ -292,7 +293,7 @@ def _changed(handler, status, value):
     return handler.json_reply(status, value)
 
 
-def _act(handler, root, workspace, user, line_id, action):
+def _act(handler, root, workspace, user, line_id, action, expected_revision):
     store.read(root, workspace, line_id)  # a line of another workspace is unknown before the body is read
     body = read_body(handler, MAX_ACTION_BYTES)
     allowed = {"base_revision", "revision"} if action == "rollback" else {"base_revision"}
@@ -301,7 +302,8 @@ def _act(handler, root, workspace, user, line_id, action):
         raise ValueError(f"{action} takes only {' and '.join(sorted(allowed))}, not {', '.join(unknown)}.")
     if "base_revision" not in body:
         return handler.json_reply(428, {"error": "Reload the line and send its n as base_revision."})
-    saved = lines.act(root, workspace, line_id, user, action, body, ownership=ownership_write(handler))
+    saved = lines.act(root, workspace, line_id, user, action, body, expected_revision=expected_revision,
+                      ownership=ownership_write(handler))
     return _changed(handler, 200, _row(root, workspace, saved))
 
 
@@ -327,7 +329,7 @@ def serve_rsi(handler, path, writing=False):
                     created = store.create(root, workspace, user, body, expected_revision=sent)
                 return _changed(handler, 202, _row(root, workspace, created))
             if line and line[2]:
-                return _act(handler, root, workspace, user, line[1], line[2])
+                return _act(handler, root, workspace, user, line[1], line[2], sent)
             return handler.json_reply(404, {"error": "Unknown RSI operation."})
         if path == BASE + "/catalog":
             document, revision = profile.snapshot()

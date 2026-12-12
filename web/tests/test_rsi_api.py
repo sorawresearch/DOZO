@@ -309,6 +309,31 @@ class RsiApiTests(Fixture):
         self.assertEqual(self.request(self.viewer, f"{BASE}/lines/{healthy['id']}").status, 200)
         self.assertEqual(self.request(self.viewer, f"{BASE}/lines/{healthy['id']}/revisions/{kept['id']}.json").status, 200)
 
+    def test_file_read_errors_are_local_to_one_row_but_workspace_errors_still_fail_the_list(self):
+        good = self.create()
+        broken = self.create()
+        partial = self.create(title="Partial")
+        damaged, _, _ = self.seed(partial["id"])
+        base = self.root / store.STORE / "alpha"
+        for path in (base / broken["id"] / "line.json",
+                     base / partial["id"] / "revisions" / (damaged["id"] + ".json")):
+            path.unlink()
+            path.mkdir()  # IsADirectoryError even when running as a privileged user
+        listed = self.request(self.viewer, BASE + "/lines")
+        self.assertEqual(listed.status, 200, listed.body)
+        rows = {row["id"]: row for row in listed.body["lines"]}
+        self.assertEqual(rows[good["id"]], good)
+        self.assertIsNone(rows[broken["id"]]["state"])
+        self.assertEqual(rows[partial["id"]]["title"], "Partial")
+        for line in (broken, partial):
+            row = rows[line["id"]]
+            self.assertEqual(row["revisions"], [])
+            self.assertIn(line["id"], row["integrity_error"])
+            self.assertNotIn(str(base), row["integrity_error"])
+        for error, status in ((PermissionError(), 403), (OSError(), 503)):
+            with patch.object(store, "line_ids", side_effect=error):
+                self.assertEqual(self.request(self.viewer, BASE + "/lines").status, status)
+
     def test_each_completed_generation_states_the_verdict_that_settled_it(self):
         line_id = self.create(approval="editor")["id"]
 
@@ -496,6 +521,30 @@ class RsiApiTests(Fixture):
         restored = [row for row in self.request(self.alice, f"{BASE}/lines/{line_id}").body["revisions"]
                     if row["kind"] == "rollback"]
         self.assertEqual([(row["restored"], row["superseded"]) for row in restored], [(initial["id"], False)])
+
+    def test_actions_reject_a_catalog_change_while_reading_the_body(self):
+        line_id = self.create()["id"]
+        wake = threading.Event()
+        read_body = rsi_api.read_body
+
+        def change_catalog(handler, limit):
+            write_json(profile.SOURCE.with_name("rsi.local.json"), {"schema_version": 1, "plugins": [replacement]})
+            return read_body(handler, limit)
+
+        for action in ("pause", "resume"):
+            if action == "resume":
+                self.set(line_id, state="paused", reason="code_changed")
+            before = self.read(line_id)
+            replacement = {**profile.plugin("example"), "title": f"Changed during {action}"}
+            with patch.object(rsi_api, "read_body", change_catalog):
+                refused = self.act(self.alice, line_id, action, wake)
+            self.assertEqual(refused.status, 409, refused.body)
+            self.assertIn("catalog", refused.body["error"])
+            self.assertEqual(self.read(line_id), before)
+            self.assertFalse(wake.is_set())
+        self.assertEqual(self.act(self.alice, line_id, "resume", wake).status, 200)
+        self.assertEqual(self.read(line_id)["plugin_digest"], records.digest(replacement))
+        self.assertTrue(wake.is_set())
 
     def test_a_write_on_a_line_needs_its_current_base_revision(self):
         line = self.create()

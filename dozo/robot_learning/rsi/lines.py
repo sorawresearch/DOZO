@@ -45,14 +45,14 @@ def _revision_id(line, generation, kind):
     return "rsi-rev-" + hashlib.sha256(seed.encode()).hexdigest()[:32]
 
 
-def _revalidate(line):
-    """Check the line's pinned settings against today's plug-in entry; return the entry."""
+def _revalidate(line, document):
+    """Check the line's pinned settings against the plug-in entry in the accepted catalog."""
     try:
-        entry = profile.plugin(line["plugin"])
+        entry = profile.plugin(line["plugin"], document=document)
     except KeyError:
         raise ValueError("The plug-in of this line is no longer registered, so it cannot resume.") from None
     body = {**line["settings"], "plugin": line["plugin"], "title": line["title"]}
-    store._resolve(profile.load(), entry, body)  # raises ValueError when the settings no longer fit
+    store._resolve(document, entry, body)  # raises ValueError when the settings no longer fit
     return entry
 
 
@@ -106,7 +106,7 @@ def _set_current(line, record):
     line["current_sha256"] = record["sha256"]
 
 
-def _apply(root, workspace, line, actor, action, body, stop):
+def _apply(root, workspace, line, actor, action, body, stop, document):
     state = line["state"]
     if state not in ALLOWED[action]:
         raise ValueError(f"A line that is {state} cannot {action}.")
@@ -114,7 +114,7 @@ def _apply(root, workspace, line, actor, action, body, stop):
         line["state"] = "paused"
     elif action == "resume":
         if line.get("reason") == "code_changed":
-            entry = _revalidate(line)
+            entry = _revalidate(line, document if document is not None else profile.load())
             line["plugin_digest"] = records.digest(entry)
             line["code_revision"] = study_runs.code_revision(recipe.__name__)
             line["reason"] = None
@@ -184,11 +184,11 @@ def _apply(root, workspace, line, actor, action, body, stop):
             line["state"] = "paused"  # nothing is left to approve; the editor resumes explicitly
 
 
-def act(root, workspace, line_id, actor, action, body, *, ownership=nullcontext()):
+def act(root, workspace, line_id, actor, action, body, *, expected_revision=None, ownership=nullcontext()):
     """Apply one editor action to a line and return the saved line.
 
-    ``body["base_revision"]`` is the ``n`` the editor saw; a stale one raises ``ConfigChanged`` and changes
-    nothing. A transition the state does not allow raises ``ValueError`` naming the state.
+    ``body["base_revision"]`` is the line's ``n``. HTTP callers also pass the catalog revision the editor saw
+    as ``expected_revision``. A stale revision raises ``ConfigChanged`` before any side effects.
     """
     if action not in ACTIONS:
         raise ValueError(f"An action is one of {', '.join(ACTIONS)}.")
@@ -203,7 +203,12 @@ def act(root, workspace, line_id, actor, action, body, *, ownership=nullcontext(
         raise ValueError("A rollback names the revision to restore.")
 
     def change(line):
-        _apply(root, workspace, line, actor, action, body, stop)
+        document = None
+        if expected_revision is not None:
+            document, revision = profile.snapshot()
+            if revision != expected_revision:
+                raise ConfigChanged("Reload the RSI catalog and review the current settings.")
+        _apply(root, workspace, line, actor, action, body, stop, document)
         line["history"].append({"state": line["state"], "action": action, "actor": actor, "at": store._now()})
         return line
 
