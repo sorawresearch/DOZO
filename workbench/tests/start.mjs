@@ -80,7 +80,8 @@ try {
       job_silence_s: 600, max_upload_bytes: 1, max_machines: 8, usage_retention_days: 30 },
   });
   const noGpu = computeState({ gpus: [] }), withGpu = computeState({ gpus: [gpu0] });
-  await page.route("**/api/compute/state?part=jobs", r => r.fulfill({ json: { jobs: [] } }));
+  let studyJobsUnavailable = false;
+  await page.route("**/api/compute/state?part=jobs", r => r.fulfill({ json: { jobs: [], study_jobs_unavailable: studyJobsUnavailable } }));
   let assistantReads = 0, directoryReads = 0;
   await page.route("**/api/ra/settings", r => {
     assistantReads++;
@@ -107,6 +108,11 @@ try {
     /\?studio=scene&sceneMode=demonstrate#simulation$/);
   assert.ok((await running.boundingBox()).height <= 125, "An empty queue fits one Home row");
   assert.equal(assistantReads, 0, "Home does not read optional assistant settings for its banner");
+  studyJobsUnavailable = true;
+  await running.getByText("Study jobs unavailable.").waitFor();
+  assert.equal(await running.getByText("No jobs running or queued.").count(), 0);
+  studyJobsUnavailable = false;
+  await running.getByText("No jobs running or queued.").waitFor();
 
   const admin = { required: true, user: "admin", admin: true, workspace: "solo", expires: now + 3600,
     workspaces: [{ id: "solo", name: "Solo", role: "editor" }], mfa_enabled: false };

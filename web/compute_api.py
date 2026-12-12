@@ -129,9 +129,10 @@ def account_jobs(reg, root):
     reg.account(jobs(root, config, numerical=attempts), numerical_cursor=(before, cursor))
 
 
-def _scan_jobs(root, hours, numerical=None):
+def _scan_jobs(root, hours, numerical=None, *, dashboard=False):
     """Collect native records without applying any account or workspace permissions."""
     root, out = Path(root), []
+    study_jobs_unavailable = False
     try:
         from dozo.robot_learning.evaluation import study_runs
         for folder, row in study_runs.run_records(root, include_linked_root=True):
@@ -148,6 +149,11 @@ def _scan_jobs(root, hours, numerical=None):
                         "href": f"?run={row['id']}#studies"})
     except ImportError:
         pass  # Studies are not installed in this release.
+    except OSError:
+        if not dashboard:
+            raise  # Placement and accounting need a complete occupancy scan.
+        out.clear()  # Discard any partial Study listing.
+        study_jobs_unavailable = True
     vla = root / "var/dozo/vla/runs"
     if vla.is_dir():
         from dozo.training import vla_runs
@@ -192,12 +198,13 @@ def _scan_jobs(root, hours, numerical=None):
                         "requests": {"gpus": 1, "note": "exclusive GPU lease"}, "machine": LOCAL, "gpu_index": None, "href": "#runs"})
     except (OSError, ValueError, KeyError, ImportError):
         pass
-    return out
+    return out, study_jobs_unavailable
 
 
 def jobs(root, config, *, numerical=None):
     """Accounting and placement always need a new scan."""
-    return _assign_jobs(root, _scan_jobs(root, config["recent_jobs_h"], numerical))
+    rows, _ = _scan_jobs(root, config["recent_jobs_h"], numerical)
+    return _assign_jobs(root, rows)
 
 
 def dashboard_jobs(server, config):
@@ -215,14 +222,15 @@ def dashboard_jobs(server, config):
             owner = False
     if owner:
         try:
-            scan.set_result(_scan_jobs(server.launch_root, hours))
+            scan.set_result(_scan_jobs(server.launch_root, hours, dashboard=True))
         except BaseException as error:
             scan.set_exception(error)
             raise
         finally:
             with _lock:
                 del pending[hours]
-    return _assign_jobs(server.launch_root, [row.copy() for row in scan.result()])
+    rows, study_jobs_unavailable = scan.result()
+    return _assign_jobs(server.launch_root, [row.copy() for row in rows]), study_jobs_unavailable
 
 
 def _assign_jobs(root, out):
@@ -532,7 +540,8 @@ def serve(h, path, actor):
             rows = machines(reg, admin, config, workspace=current.get("workspace"))
             body = {"can_manage": admin, "now": time.time()}
             if part != "machines":
-                job_rows = redact(dashboard_jobs(h.server, config), current)
+                jobs_found, body["study_jobs_unavailable"] = dashboard_jobs(h.server, config)
+                job_rows = redact(jobs_found, current)
                 owners = process_jobs(rows, job_rows)
                 body["jobs"] = job_rows
                 if part == "jobs":

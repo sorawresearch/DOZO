@@ -3,6 +3,7 @@
 import fcntl
 from http.client import HTTPConnection
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -238,6 +239,44 @@ class ComputeTest(unittest.TestCase):
             self.assertEqual(visible, {ids[0]} if token in (lab, editor) else {ids[1]} if token == other else visible)
         self.assertEqual(self.call(self.research, "/api/compute/state?part=queue", token=lab)[0], 400)
         self.assertEqual(self.call(self.research, "/api/compute/state?part=jobs")[0], 401)
+
+    def test_unreadable_study_volume_does_not_hide_training_or_allow_placement(self):
+        import compute_api
+        from dozo.robot_learning.evaluation import study_runs
+        from dozo.training.queue import TrainingQueue
+        storage = self.root / "volume"
+        storage.mkdir()
+        runs = study_runs.directory(self.root)
+        runs.parent.mkdir(parents=True, exist_ok=True)
+        runs.symlink_to(storage, target_is_directory=True)
+        job = "train-" + "a" * 32
+        now = time.time()
+        with TrainingQueue(self.root)._db(True) as db:
+            db.execute("INSERT INTO jobs(id,version_id,dataset_digest,recipe,epochs,learning_rate,state,created_at,updated_at) "
+                       "VALUES(?,'v','d','linear',1,.1,'running',?,?)", (job, now, now))
+
+        scan = os.scandir
+
+        def unavailable(folder):
+            if folder == runs:
+                raise PermissionError("Private study storage path")
+            return scan(folder)
+
+        with patch.object(os, "scandir", unavailable):
+            for suffix in ("?part=jobs", ""):
+                status, _, body = self.call(self.research, "/api/compute/state" + suffix, token=self.admin)
+                self.assertEqual(status, 200)
+                state = json.loads(body)
+                self.assertTrue(state["study_jobs_unavailable"])
+                self.assertIn(job, [row["id"] for row in state["jobs"]])
+                self.assertNotIn(b"Private study storage path", body)
+            with self.assertRaises(PermissionError):
+                compute_api.placement_snapshot(self.research)
+        self.assertFalse(self.state()[1].get("study_jobs_unavailable"))
+        storage.rmdir()  # An unmounted volume must not count as an empty queue.
+        self.assertTrue(self.state()[1]["study_jobs_unavailable"])
+        with self.assertRaises(FileNotFoundError):
+            compute_api.placement_snapshot(self.research)
 
     def test_agent_script_and_history(self):
         conn = HTTPConnection(*self.research.server_address, timeout=4)

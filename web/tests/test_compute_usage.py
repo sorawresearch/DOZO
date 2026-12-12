@@ -50,7 +50,9 @@ class LedgerTest(unittest.TestCase):
         }))
         self.assertEqual(list(study_runs.run_records(self.root)), [])
         server = SimpleNamespace(launch_root=self.root)
-        for rows in (compute_api.jobs(self.root, self.reg.config), compute_api.dashboard_jobs(server, self.reg.config)):
+        visible, unavailable = compute_api.dashboard_jobs(server, self.reg.config)
+        self.assertFalse(unavailable)
+        for rows in (compute_api.jobs(self.root, self.reg.config), visible):
             self.assertEqual([row["id"] for row in rows], [folder.name])
 
     def test_overlapping_dashboard_scans_recheck_grants_and_release_failed_reads(self):
@@ -64,9 +66,10 @@ class LedgerTest(unittest.TestCase):
                     waiting.set()
                 return super().result(timeout)
 
-        def scan(*args):
+        def scan(*args, dashboard):
+            self.assertTrue(dashboard)
             self.assertTrue(waiting.wait(3))
-            return [run("native", "running")]
+            return [run("native", "running")], True
 
         with patch.object(compute_api, "Future", ObservedFuture), \
                 patch.object(compute_api, "_scan_jobs", side_effect=scan) as scans, \
@@ -74,12 +77,13 @@ class LedgerTest(unittest.TestCase):
                     {("vla", "native"): {"workspace": "lab"}}, {}]) as grants, ThreadPoolExecutor(2) as pool:
             results = list(pool.map(lambda _: compute_api.dashboard_jobs(server, config), range(2)))
         self.assertEqual((scans.call_count, grants.call_count), (1, 2))
-        self.assertCountEqual([compute_api.redact(rows, {"workspace": "lab"})[0]["id"] for rows in results],
+        self.assertTrue(all(unavailable for _, unavailable in results))
+        self.assertCountEqual([compute_api.redact(rows, {"workspace": "lab"})[0]["id"] for rows, _ in results],
                               ["native", None])
-        with patch.object(compute_api, "_scan_jobs", side_effect=[OSError("interrupted"), []]):
+        with patch.object(compute_api, "_scan_jobs", side_effect=[OSError("interrupted"), ([], False)]):
             with self.assertRaises(OSError):
                 compute_api.dashboard_jobs(server, config)
-            self.assertEqual(compute_api.dashboard_jobs(server, config), [])
+            self.assertEqual(compute_api.dashboard_jobs(server, config), ([], False))
 
     def test_lifecycle_and_telemetry_are_accounted_once_and_survive_a_restart(self):
         # Ten closed minutes on GPU 0: six at 80 % and four at 2 %, which counts as held but idle.

@@ -99,22 +99,25 @@ function RunningWork({ size, reads }: BodyProps) {
     const jobs = all.filter(j => j.workspace === current && j.title !== "Job in another workspace");
     const others = all.length - jobs.length;
     const machine = (j: Job) => reads.machines.data?.machines.find(m => m.id === j.machine)?.name ?? (j.machine || "Not placed yet");
+    const warning = data.study_jobs_unavailable ? "Study jobs unavailable." : "";
+    if (!jobs.length && warning) return <Empty text={warning}>{button("View queue", "?view=queue#compute")}</Empty>;
     if (!jobs.length && !(size === "S" && others)) return <Empty text="No jobs running or queued.">
       {canRecord ? button("Set up a demonstration", demonstrationHref()) : button("View runs", routeHref("jobs"))}
     </Empty>;
     if (size === "S") {
       const gpu = jobs.find(j => j.state !== "queued" && j.gpu_index != null);
-      return <Tile value={jobs.length} note={[gpu ? `GPU ${gpu.gpu_index} on ${machine(gpu)}` : jobs.length ? "No GPU in use" : "",
+      return <Tile value={jobs.length} note={[warning, gpu ? `GPU ${gpu.gpu_index} on ${machine(gpu)}` : jobs.length ? "No GPU in use" : "",
         others ? `${others} more in other workspaces` : ""].filter(Boolean).join(" · ")} />;
     }
-    if (size === "M") return <Rows rows={jobs.map((j, i) => ({ key: (j.id ?? "") + i, title: j.title, href: j.href,
-      meta: progressText(j), chip: <StatusBadge status={j.state} />, bar: progress(j) }))} />;
-    return <Table head={head} rows={jobs.map((j, i) => [(j.id ?? "") + i, [
+    const notice = warning && <span className="home-failed" role="status">{warning}</span>;
+    if (size === "M") return <>{notice}<Rows rows={jobs.map((j, i) => ({ key: (j.id ?? "") + i, title: j.title, href: j.href,
+      meta: progressText(j), chip: <StatusBadge status={j.state} />, bar: progress(j) }))} /></>;
+    return <>{notice}<Table head={head} rows={jobs.map((j, i) => [(j.id ?? "") + i, [
       j.href ? <a href={j.href}>{j.title}</a> : j.title, j.kind, <StatusBadge status={j.state} />,
       progress(j) != null ? <span className="home-cell-bar"><span className="home-bar"><i style={{ width: progress(j) + "%" }} /></span><span className="mono label">{progressText(j)}</span></span>
         : <span className="mono label">{progressText(j) || "—"}</span>,
       machine(j) + (j.gpu_index != null ? ` · GPU ${j.gpu_index}` : ""),
-      j.started_at ? ago(data.now - j.started_at) : "not yet"]])} />;
+      j.started_at ? ago(data.now - j.started_at) : "not yet"]])} /></>;
   }}</Loaded>;
 }
 
@@ -433,7 +436,7 @@ function Machines({ size, reads }: BodyProps) {
     if (size === "M") return <Rows rows={list.map(m => ({ key: m.id, title: m.name, meta: gpu(m), chip: machineBadge(m) }))} />;
     return <Table head={head} rows={list.map(m => [m.id, [
       m.name, kindLabel[m.kind], machineBadge(m), String(m.sample?.gpus.length ?? 0),
-      reads.jobs.data ? String(reads.jobs.data.jobs.filter(j => j.machine === m.id && (j.state === "running" || j.state === "starting")).length) : "—",
+      reads.jobs.data && !reads.jobs.data.study_jobs_unavailable ? String(reads.jobs.data.jobs.filter(j => j.machine === m.id && (j.state === "running" || j.state === "starting")).length) : "—",
       m.last_seen ? ago(data.now - m.last_seen) : "never"]])} />;
   }}</Loaded>;
 }

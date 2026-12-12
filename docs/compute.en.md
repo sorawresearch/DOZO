@@ -14,6 +14,8 @@ History is kept in the gateway's memory. After a gateway restart the charts star
 
 ## Read the queue
 
+If the gateway cannot list Study runs, **Compute** and **Running work** on Home still show the other queues. Counts and timelines exclude Study jobs until the storage is readable again. Use **Retry** in Compute to refresh immediately. New placement decisions still require a complete check of occupied slots.
+
 **Queue** draws the last 12 hours of each machine: blocks are DOZO jobs, the shaded line is average GPU utilization. The jobs list shows what each job needs (GPUs, or CPU only), the machine and GPU it runs on, its state and position in line, and its time. Select a job for its progress and the GPU memory its processes hold. Cancel or retry a job from its own page, where its rules apply: **Open study run** or **Open training run**.
 
 Each queue keeps its own rules. An Isaac Sim preview or a sealed trial holds the Simulation Computer's GPU alone. A study has one active run per workspace, and a CPU study runs with the GPU hidden beside GPU work. A job of another workspace shows its kind, state and machine without its name or owner.

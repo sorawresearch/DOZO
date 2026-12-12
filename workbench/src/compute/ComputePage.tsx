@@ -67,6 +67,9 @@ export default function ComputePage() {
         {data?.can_manage && !machineId && (view === "machines" || view === "queue") && <button type="button" className="btn primary" onClick={() => setAdding({})}><Icon name="plus" size={16} />Add a machine</button>}
       </header>
       {read.error && data && <Banner tone="warn">Showing the last reading. {read.error}</Banner>}
+      {read.jobs.data?.study_jobs_unavailable && <Banner tone="warn" action={<button type="button" className="btn sm" onClick={retry}>Retry</button>}>
+        Study jobs are unavailable. Counts and timelines cover the other queues only.
+      </Banner>}
       {read.jobs.error && (read.jobs.data || machineId || view !== "queue") && (
         <Banner tone={read.jobs.data ? "warn" : "danger"} action={<button type="button" className="btn sm" onClick={retry}>Retry</button>}>
           {read.jobs.data ? "Showing the last queue reading." : "Jobs unavailable."} {read.jobs.error}
@@ -136,7 +139,8 @@ function MachinesView({ data, onAdd, pending }: { data: ComputeState | null; onA
   const total = gpus.reduce((a, { g }) => a + (g.shared_memory ? 0 : g.memory_total ?? 0), 0);
   const running = data.jobs.filter(j => j.state === "running");
   const waiting = data.jobs.filter(j => j.state === "queued");
-  const jobsStatus = data.jobs_pending ? (data.jobs_error ? "Jobs unavailable" : "Reading jobs…") : null;
+  const jobsStatus = data.jobs_pending ? (data.jobs_error ? "Jobs unavailable" : "Reading jobs…")
+    : data.study_jobs_unavailable ? "Excludes study jobs" : null;
   const offline = data.machines.filter(m => m.status === "offline");
   const edge = data.machines.some(m => m.kind === "edge");
   return (
@@ -252,7 +256,7 @@ function QueueView({ read, pending }: { read: ReturnType<typeof useCompute>; pen
         <section className="card cp-jobs">
           <div className="cp-sec-head"><b>Jobs</b><span className="mono label">{data && `${data.jobs.length} in the last day`}</span><span className="spacer" />
             <Segmented label="Show" value={filter} onChange={v => { setFilter(v); setSelected(0); }} options={[["all", "All"], ["running", "Running"], ["waiting", "Waiting"]] as const} /></div>
-          {data && !rows.length ? <EmptyState icon="queue" title="No jobs">Training runs, studies and simulations appear here while they run or wait, and for a day after they end.</EmptyState> : (
+          {data && !rows.length ? <EmptyState icon="queue" title={data.study_jobs_unavailable ? "No jobs in the other queues" : "No jobs"}>Training runs, studies and simulations appear here while they run or wait, and for a day after they end.</EmptyState> : (
             <div role="table" aria-label="Jobs" className="cp-table">
               <div role="row" className="cp-tr head"><span role="columnheader">Job</span><span role="columnheader">Needs</span><span role="columnheader">Runs on</span><span role="columnheader">State</span><span role="columnheader">Time</span></div>
               {!data && <div role="row" className="cp-tr-pending"><span role="cell">{pending("Reading jobs…", error)}</span></div>}

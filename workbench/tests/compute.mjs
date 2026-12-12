@@ -33,7 +33,7 @@ try {
     await jobsGate.promise;
     if (jobsMode === "failure") return route.fulfill({status:503, json:{error:"Queue fixture outage"}});
     const jobs = jobsMode === "empty" ? [] : [{id:"fixture", kind:"Training", title:"Fixture training", state:"queued", requests:{gpus:1}}];
-    await route.fulfill({json:{jobs, processes:{}, can_manage:true, now:Date.now() / 1000}});
+    await route.fulfill({json:{jobs, study_jobs_unavailable:jobsMode === "partial", processes:{}, can_manage:true, now:Date.now() / 1000}});
   });
   await page.goto(origin + "/workbench/#compute");
   await page.getByRole("heading", {name:"Compute", exact:true}).waitFor();
@@ -51,14 +51,22 @@ try {
   const queueError = page.locator(".banner").filter({hasText:"Queue fixture outage"});
   await queueError.waitFor();
   assert.equal(await stats.getByText("Jobs unavailable", {exact:true}).count(), 2);
-  const retryJobs = async mode => {
+  const retryJobs = async (mode, banner = queueError) => {
     // Hold background polls too, so recovery cannot remove the button before the click.
     jobsGate = Promise.withResolvers();
-    await queueError.getByRole("button", {name:"Retry"}).click();
+    await banner.getByRole("button", {name:"Retry"}).click();
     jobsMode = mode;
     jobsGate.resolve();
   };
   await retryJobs("queued");
+  await stats.getByText("next: Fixture training").waitFor();
+  jobsMode = "partial";
+  const partial = page.locator(".banner").filter({hasText:"Study jobs are unavailable"});
+  await partial.waitFor();
+  assert.equal(await stats.getByText("Excludes study jobs").count(), 2);
+  await page.getByRole("tab", {name:/Queue .*1 waiting/}).waitFor();
+  await retryJobs("queued", partial);
+  await partial.waitFor({state:"detached"});
   await stats.getByText("next: Fixture training").waitFor();
   jobsMode = "failure";
   await queueError.getByText(/Showing the last queue reading/).waitFor();

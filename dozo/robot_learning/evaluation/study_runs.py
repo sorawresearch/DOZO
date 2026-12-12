@@ -169,9 +169,15 @@ def status(folder):
 def run_records(root, *, include_linked_root=False, owner_kind=None, poll=True):
     """Compute also counts jobs on a linked storage volume. Never follow a linked run."""
     folder = directory(root)
-    if not (folder.is_dir() if include_linked_root else plain_directory(folder)):
+    if not include_linked_root and not plain_directory(folder):
         return
-    with os.scandir(folder) as entries:
+    try:
+        entries = os.scandir(folder)
+    except FileNotFoundError:
+        if folder.is_symlink():
+            raise  # Missing linked storage is not an empty installation.
+        return
+    with entries:
         for entry in entries:
             if not RUN_ID.fullmatch(entry.name):
                 continue

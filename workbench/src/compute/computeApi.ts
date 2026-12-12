@@ -34,7 +34,7 @@ export type ComputeState = { machines: Machine[]; jobs: Job[]; can_manage: boole
     scheduled: string[]; night_window: NightWindow; revision: string; placed: string[]; history_minutes: number; job_silence_s: number;
     max_upload_bytes: number; max_machines: number; usage_retention_days: number };
   /** The jobs part has not answered yet, or its last read failed with this message. */
-  jobs_pending?: boolean; jobs_error?: string };
+  jobs_pending?: boolean; jobs_error?: string; study_jobs_unavailable?: boolean };
 export type NightWindow = { start_hour: number; end_hour: number; weekends: boolean };
 /** GPU-hours of a window of local days. Workspace "" is work without a workspace, such as the lab training queue. */
 export type Usage = { window_days: number; from: number; until: number; retention_days: number; all_workspaces: boolean; workspaces: string[];
@@ -44,7 +44,8 @@ export type Usage = { window_days: number; from: number; until: number; retentio
 export type Point = { t: number; cpu: number | null; mem: number | null; gpus: Record<string, { util: number | null; mem: number | null; temp: number | null; power: number | null }> };
 
 export type MachinesPart = Omit<ComputeState, "jobs">;
-export type JobsPart = { jobs: Job[]; processes: Record<string, string>; process_sample_time: number | null; can_manage: boolean; now: number };
+export type JobsPart = Pick<ComputeState, "jobs" | "study_jobs_unavailable" | "can_manage" | "now"> & {
+  processes: Record<string, string>; process_sample_time: number | null };
 const LOCAL = "simulation";
 
 /** The machines alone, for a reader that never shows a job, such as the setup checklist. */
@@ -63,6 +64,7 @@ export function useCompute(revision = 0) {
     const attribution = jobs.error || jobs.delayed ? null : jobs.data;
     return {
       ...machines.data, jobs: jobs.data?.jobs ?? [], jobs_pending: !jobs.data, jobs_error: jobs.error,
+      study_jobs_unavailable: jobs.data?.study_jobs_unavailable,
       machines: machines.data.machines.map(m => m.id !== LOCAL || !m.sample || attribution?.process_sample_time == null
         || attribution.process_sample_time !== m.sample.time ? m : {
         ...m, sample: { ...m.sample, processes: m.sample.processes.map(p => ({ ...p, job: p.job ?? attribution.processes[String(p.pid)] ?? null })) },
