@@ -80,8 +80,11 @@ def _public_settings(root, user, workspace, editor, admin):
             "agent": runner.status(), "spent_today_usd": round(store.spent_today(root, user, workspace), 4)}
 
 
-def _sources(root, user, workspace):
+def _sources(root, user, workspace, kind=None):
     """What this account can run beyond hosted keys: its plans and the approved local servers.
+
+    A filtered request probes only the named group and returns just that field. In particular, checking
+    a saved Local model never starts or waits on a subscription tool.
 
     Returns:
         dict: ``{"plans": {engine: {"allowed": bool, "installed": bool, "version": str|None,
@@ -90,7 +93,16 @@ def _sources(root, user, workspace):
         when the tool is installed and signed in. ``local`` is ``local_servers.scan`` of
         ``worker.local_endpoints`` with the workspace's local key sent only to the server it was saved for.
     """
-    team = store.settings(root, user, workspace)["workspace"]["values"]
+    if kind not in (None, "local", "plans"):
+        raise ValueError("Choose local or plans.")
+    result = {}
+    if kind != "plans":
+        team = store.settings(root, user, workspace)["workspace"]["values"]
+        default = team["providers"]["local"]["base_url"]
+        endpoints = store.profile()["worker"]["local_endpoints"]
+        result["local"] = local_servers.scan(endpoints, lambda endpoint: store.local_key(root, workspace, endpoint, default))
+    if kind == "local":
+        return result
     out = {}
     for engine in plans.ENGINES:
         entry = {"allowed": store.plan_allowed(root, engine, user), "installed": False, "version": None,
@@ -103,10 +115,8 @@ def _sources(root, user, workspace):
                 except plans.PlanError as exc:
                     entry["error"] = str(exc)
         out[engine] = entry
-    default = team["providers"]["local"]["base_url"]
-    endpoints = store.profile()["worker"]["local_endpoints"]
-    local = local_servers.scan(endpoints, lambda endpoint: store.local_key(root, workspace, endpoint, default))
-    return {"plans": out, "local": local}
+    result["plans"] = out
+    return result
 
 
 def _events(root, user, workspace, sid, after):
@@ -134,7 +144,8 @@ def serve(handler, url):
         if url == PREFIX + "settings":
             return handler.json_reply(200, _public_settings(root, user, workspace, editor, _admin(handler)))
         if url == PREFIX + "sources":
-            return handler.json_reply(200, _sources(root, user, workspace))
+            kind = parse_qs(urlsplit(handler.path).query, keep_blank_values=True).get("kind", [None])[0]
+            return handler.json_reply(200, _sources(root, user, workspace, kind))
         if url == PREFIX + "sessions":
             retention = store.settings(root, user, workspace)["personal"]["values"]["retention_days"]
             running = {t.sid for t in runner.running(workspace, user)}

@@ -13,7 +13,7 @@ export type MenuGroup = { id: "plan" | "hosted" | "local"; title: "Subscription 
 
 /** A plan's models: what its tool reports, else the registry's known models. */
 export function planModels(settings: Pick<Settings, "registry">, sources: SourcesRead, provider: string): PlanModel[] {
-  return sources?.plans[provider]?.models.length ? sources.plans[provider].models
+  return sources.plans.data?.[provider]?.models.length ? sources.plans.data[provider].models
     : (settings.registry.providers[provider]?.known ?? []).map(m => ({ ...m, default: false }));
 }
 
@@ -39,31 +39,33 @@ export function providerReason(settings: Settings, sources: SourcesRead, provide
   }
   if (info.kind === "plan") {
     if (!settings.plans[provider]?.allowed) return "Not open to your account";
-    if (!sources) return sources === null ? "Status unavailable" : null;
-    const status = sources.plans[provider];
+    if (!sources.plans.data) return sources.plans.data === null ? "Status unavailable" : null;
+    const status = sources.plans.data[provider];
     if (status?.allowed === false) return "Not open to your account";
     if (!status?.installed) return "Not installed";
     if (!status.sign_in || status.sign_in === "signed-out") return "Not signed in";
     return planModels(settings, sources, provider).length ? null : "No models enabled";
   }
-  if (!sources) return sources === null ? "Status unavailable" : null;
-  return sources.local.some(server => server.running) ? null : "No server found";
+  if (!sources.local.data) return sources.local.data === null ? "Status unavailable" : null;
+  return sources.local.data.some(server => server.running) ? null : "No server found";
 }
 
 /** Local servers can accept completions without supporting model discovery. */
 export function localServer(settings: Settings, sources: SourcesRead, choice: ModelChoice) {
   const endpoint = choice.endpoint ?? settings.workspace.values.providers.local?.base_url;
-  return sources?.local.find(server => server.endpoint === endpoint);
+  return sources.local.data?.find(server => server.endpoint === endpoint);
 }
 
 /** Why a saved choice would be refused now, or null. */
-export function choiceReason(settings: Settings, sources: SourcesRead, choice: ModelChoice, sourceError = "", checking = false): string | null {
+export function choiceReason(settings: Settings, sources: SourcesRead, choice: ModelChoice): string | null {
   const reason = providerReason(settings, sources, choice.provider);
   if (reason && reason !== "No server found") return reason;
   const kind = settings.providers[choice.provider].kind;
-  if (kind !== "hosted" && checking) return "Checking model status";
-  if (kind !== "hosted" && sourceError) return "Status unavailable";
-  if (kind !== "hosted" && !sources) return "Checking model status";
+  if (kind !== "hosted") {
+    const status = kind === "local" ? sources.local : sources.plans;
+    if (status.checking || status.data === undefined) return "Checking model status";
+    if (status.error) return "Status unavailable";
+  }
   if (kind === "local" && !localServer(settings, sources, choice)) return "Saved server unavailable";
   if (kind === "hosted" &&
       !availableModels(settings, settings.workspace.values.enabled_models, sources, choice.provider).includes(choice.model))
@@ -73,15 +75,15 @@ export function choiceReason(settings: Settings, sources: SourcesRead, choice: M
 
 /** A model's display name: the plan tool's, else the registry's (by ID or alias), else the ID. */
 export function modelName(settings: Pick<Settings, "registry"> | null, sources: SourcesRead, choice: ModelChoice): string {
-  return sources?.plans[choice.provider]?.models.find(m => m.id === choice.model)?.name
+  return sources.plans.data?.[choice.provider]?.models.find(m => m.id === choice.model)?.name
     ?? settings?.registry.providers[choice.provider]?.known.find(m => m.id === choice.model || m.aliases?.includes(choice.model))?.name
     ?? choice.model;
 }
 
-function localRows(settings: Settings, sources: NonNullable<SourcesRead>, current: ModelChoice): ModelRow[] {
+function localRows(settings: Settings, sources: SourcesRead, current: ModelChoice): ModelRow[] {
   const base = settings.workspace.values.providers.local?.base_url;
   const order = (endpoint: string) => { const at = settings.local_endpoints.indexOf(endpoint); return at < 0 ? Infinity : at; };
-  const running = sources.local.filter(server => server.running).sort((a, b) => order(a.endpoint) - order(b.endpoint));
+  const running = (sources.local.data ?? []).filter(server => server.running).sort((a, b) => order(a.endpoint) - order(b.endpoint));
   const mine = current.provider === "local" ? current.endpoint ?? base : null;
   const rows: ModelRow[] = running.flatMap(server => server.models.map(model => ({
     choice: { provider: "local", model: model.id, ...(server.endpoint === base ? {} : { endpoint: server.endpoint }) },
@@ -97,14 +99,15 @@ function localRows(settings: Settings, sources: NonNullable<SourcesRead>, curren
 
 /** The model menu: plans, hosted providers, local servers. A group the profile has no provider for is left out. */
 export function menuGroups(settings: Settings, sources: SourcesRead, current: ModelChoice): MenuGroup[] {
-  const pending = sources === undefined ? "checking" : sources === null ? "unavailable" : null;
   const group = (id: MenuGroup["id"], title: MenuGroup["title"]): MenuGroup | null => {
     const names = Object.keys(settings.providers).filter(p => settings.providers[p].kind === id);
     if (!names.length) return null;
-    if (id !== "hosted" && !sources) return { id, title, pending, providers: [] };
+    const status = id === "local" ? sources.local : sources.plans;
+    if (id !== "hosted" && !status.data) return { id, title, providers: [],
+      pending: status.checking || status.data === undefined ? "checking" : "unavailable" };
     return { id, title, pending: null, providers: names.map(provider => {
       const ready = providerReason(settings, sources, provider);
-      const rows: ModelRow[] = ready ? [] : id === "local" ? localRows(settings, sources!, current)
+      const rows: ModelRow[] = ready ? [] : id === "local" ? localRows(settings, sources, current)
         : availableModels(settings, settings.workspace.values.enabled_models, sources, provider).map(model => ({
           choice: { provider, model }, label: modelName(settings, sources, { provider, model }),
           current: current.provider === provider && current.model === model }));

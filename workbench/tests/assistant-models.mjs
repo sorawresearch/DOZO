@@ -37,7 +37,7 @@ try {
     plans: { "claude-code": { allowed: true }, codex: { allowed: false } },
   };
   const served = ids => ids.map(id => ({ id, window: null, efforts: [], effort_default: null }));
-  const sources = {
+  const catalog = {
     plans: { "claude-code": { allowed: true, installed: true, version: "1", sign_in: "claude", error: null,
       models: [{ id: "opus", name: "Opus", default: true, window: null, efforts: [], effort_default: null }] } },
     local: [
@@ -45,10 +45,15 @@ try {
       { endpoint: "http://127.0.0.1:11434/v1", kind: "ollama", running: true, models: served(["a", "b"]), error: null, checked_at: 1 },
     ],
   };
-  const plan = overrides => ({ ...sources, plans: { "claude-code": { ...sources.plans["claude-code"], ...overrides } } });
+  const read = (data, checking = false, error = "") => ({ data, checking, error });
+  const sources = { local: read(catalog.local), plans: read(catalog.plans) };
+  const checking = { local: read(undefined, true), plans: read(undefined, true) };
+  const unavailable = { local: read(null, false, "Unavailable"), plans: read(null, false, "Unavailable") };
+  const plan = overrides => ({ ...sources, plans: read({ "claude-code": { ...catalog.plans["claude-code"], ...overrides } }) });
+  const local = rows => ({ ...sources, local: read(rows) });
   const noKnownPlanModels = { ...settings, registry: { ...settings.registry,
     providers: { ...settings.registry.providers, "claude-code": { kind: "plan", known: [] } } } };
-  const oneEndpoint = { ...sources, local: sources.local.map((e, i) => ({ ...e, running: i === 0 })) };
+  const oneEndpoint = local(catalog.local.map((e, i) => ({ ...e, running: i === 0 })));
   const { "claude-code": _c, codex: _x, ...noPlanProviders } = settings.providers;
   const withoutPlans = { ...settings, providers: noPlanProviders };
 
@@ -56,7 +61,7 @@ try {
   assert.deepEqual(m.availableModels(settings, team.enabled_models, sources, "anthropic"), ["claude-sonnet-4-6"]);
   assert.deepEqual(m.availableModels(settings, {}, sources, "anthropic"), ["claude-haiku-4-5"]);            // preselected
   assert.deepEqual(m.availableModels(settings, {}, sources, "claude-code"), ["opus"]);
-  assert.deepEqual(m.availableModels(settings, {}, undefined, "claude-code"), ["claude-opus-5-5"]);        // registry
+  assert.deepEqual(m.availableModels(settings, {}, checking, "claude-code"), ["claude-opus-5-5"]);        // registry
   assert.deepEqual(m.availableModels(settings, {}, sources, "codex"), []);
   assert.deepEqual(m.availableModels(settings, {}, sources, "local"), []);                                 // the profile's list
   const why = (provider, s = settings, src = sources) => m.providerReason(s, src, provider);
@@ -69,9 +74,9 @@ try {
   assert.equal(why("claude-code", settings, plan({ sign_in: "signed-out" })), "Not signed in");
   assert.equal(why("claude-code", settings, plan({ sign_in: null })), "Not signed in");
   assert.equal(why("claude-code", noKnownPlanModels, plan({ models: [] })), "No models enabled");
-  assert.equal(why("local", settings, { ...sources, local: sources.local.map(e => ({ ...e, running: false })) }), "No server found");
-  assert.equal(why("claude-code", settings, undefined), null);                    // facts that need sources wait for them
-  assert.equal(why("codex", settings, undefined), "Not open to your account");
+  assert.equal(why("local", settings, local(catalog.local.map(e => ({ ...e, running: false })))), "No server found");
+  assert.equal(why("claude-code", settings, checking), null);                    // facts that need sources wait for them
+  assert.equal(why("codex", settings, checking), "Not open to your account");
   const groups = m.menuGroups(settings, sources, chat);
   assert.deepEqual(groups.map(g => [g.id, g.title, g.pending]),
     [["plan", "Subscription plans", null], ["hosted", "API providers", null], ["local", "Local", null]]);
@@ -88,31 +93,38 @@ try {
   assert.deepEqual([custom.label, custom.note, custom.current], ["typed-by-hand", "custom", true]);
   assert.equal(m.menuGroups(settings, oneEndpoint, chat)[2].providers[0].rows[0].under, undefined);       // one answering endpoint: no headings
   // A server that answers with nothing loaded still shows, with the reason.
-  const emptyServers = m.menuGroups(settings, { ...sources, local: sources.local.map(e => ({ ...e, models: [] })) }, chat)[2].providers[0];
+  const emptyServers = m.menuGroups(settings, local(catalog.local.map(e => ({ ...e, models: [] }))), chat)[2].providers[0];
   assert.deepEqual([emptyServers.reason, emptyServers.rows.length], ["No models on the server", 0]);
-  assert.deepEqual(m.menuGroups(settings, undefined, chat).map(g => [g.pending, g.providers.length > 0]),
+  assert.deepEqual(m.menuGroups(settings, checking, chat).map(g => [g.pending, g.providers.length > 0]),
     [["checking", false], [null, true], ["checking", false]]);
-  assert.deepEqual(m.menuGroups(settings, null, chat).map(g => g.pending), ["unavailable", null, "unavailable"]);
+  assert.deepEqual(m.menuGroups(settings, unavailable, chat).map(g => g.pending), ["unavailable", null, "unavailable"]);
   assert.deepEqual(m.menuGroups(withoutPlans, sources, chat).map(g => g.id), ["hosted", "local"]);        // a group with no provider is omitted
   assert.equal(m.choiceReason(settings, sources, chat), null);
   assert.equal(m.choiceReason(settings, sources, { provider: "anthropic", model: "claude-haiku-4-5" }), "Model not enabled for this workspace");
   assert.equal(m.choiceReason(settings, sources, { provider: "flock", model: "x" }), "Turned off for this workspace");
   assert.equal(m.choiceReason(settings, sources, { provider: "local", model: "typed-by-hand" }), null);
-  const offlineChoice = { provider: "local", model: "b", endpoint: sources.local[1].endpoint };
+  const offlineChoice = { provider: "local", model: "b", endpoint: catalog.local[1].endpoint };
   assert.equal(m.choiceReason(settings, oneEndpoint, offlineChoice), null, "a failed model listing does not preclude completion");
-  assert.equal(m.choiceReason(settings, {...sources, local: [sources.local[0]]}, offlineChoice), "Saved server unavailable");
-  assert.equal(m.choiceReason(settings, {...sources, local: sources.local.map(e => ({...e, running:false}))}, offlineChoice), null);
-  assert.equal(m.choiceReason(settings, null, offlineChoice), "Status unavailable");
+  assert.equal(m.choiceReason(settings, local([catalog.local[0]]), offlineChoice), "Saved server unavailable");
+  assert.equal(m.choiceReason(settings, local(catalog.local.map(e => ({...e, running:false}))), offlineChoice), null);
+  assert.equal(m.choiceReason(settings, unavailable, offlineChoice), "Status unavailable");
   assert.deepEqual(m.menuGroups(settings, oneEndpoint, offlineChoice)[2].providers[0].rows.map(row => row.choice.model), ["a"]);
-  assert.equal(m.choiceReason(settings, null, { provider: "claude-code", model: "opus" }), "Status unavailable");
-  assert.equal(m.choiceReason(settings, sources, offlineChoice, "Refresh failed"), "Status unavailable");
-  assert.equal(m.choiceReason(settings, sources, offlineChoice, "", true), "Checking model status");
-  assert.equal(m.choiceReason(settings, sources, { provider: "claude-code", model: "opus" }, "", true), "Checking model status");
-  assert.equal(m.choiceReason(settings, sources, chat, "", true), null);
-  assert.equal(m.choiceReason(settings, null, chat, "Refresh failed"), null, "hosted models do not depend on a local scan");
+  const opus = { provider: "claude-code", model: "opus" };
+  assert.equal(m.choiceReason(settings, unavailable, opus), "Status unavailable");
+  assert.equal(m.choiceReason(settings, { ...sources, local: read(catalog.local, false, "Refresh failed") }, offlineChoice), "Status unavailable");
+  assert.equal(m.choiceReason(settings, { ...sources, local: read(catalog.local, true) }, offlineChoice), "Checking model status");
+  assert.equal(m.choiceReason(settings, checking, chat), null);
+  assert.equal(m.choiceReason(settings, unavailable, chat), null, "hosted models do not depend on a local scan");
+  for (const plans of [checking.plans, unavailable.plans, read(catalog.plans, true), read(catalog.plans, false, "Timeout")]) {
+    const partial = { ...sources, plans };
+    assert.equal(m.choiceReason(settings, partial, offlineChoice), null, "only the local scan gates a Local choice");
+    assert.equal(m.choiceReason(settings, partial, opus), plans.checking ? "Checking model status" : "Status unavailable");
+    assert.equal(m.menuGroups(settings, partial, offlineChoice)[2].pending, null);
+  }
+  assert.equal(m.choiceReason(settings, { ...sources, local: unavailable.local }, opus), null);
   assert.equal(m.modelName(settings, sources, { provider: "anthropic", model: "claude-haiku-4-5" }), "Claude Haiku 4.5");   // alias
   assert.equal(m.modelName(settings, sources, { provider: "claude-code", model: "opus" }), "Opus");
-  assert.equal(m.modelName(null, undefined, chat), "claude-sonnet-4-6");
+  assert.equal(m.modelName(null, checking, chat), "claude-sonnet-4-6");
   assert.deepEqual([m.sourcesStale(null, 5), m.sourcesStale(1000, 61000), m.sourcesStale(1000, 61001)], [true, false, true]);
   console.log("Assistant model rules passed.");
 } finally {

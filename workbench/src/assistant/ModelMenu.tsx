@@ -4,6 +4,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon, useToast } from "../ui";
 import { submissionScope } from "../auth";
+import { site } from "../site";
 import { ProviderMark } from "./ProviderMark";
 import { choiceReason, localServer, menuGroups, modelName, type MenuGroup, type ModelRow } from "./models";
 import { go } from "./Rail";
@@ -21,8 +22,9 @@ type SourcesState = ReturnType<typeof useSources>;
 export async function saveChoice(host: ModelHost, choice: ModelChoice, signal: AbortSignal): Promise<Settings> {
   const post = async (doc: Settings) => {
     try {
+      const attempt = AbortSignal.any([signal, AbortSignal.timeout(site.ui.action_timeout_ms)]);
       return await ra.saveBatch({ account: { revision: doc.personal.revision,
-        values: { ...doc.personal.values, models: { ...doc.personal.values.models, [host.place]: choice } } } }, signal);
+        values: { ...doc.personal.values, models: { ...doc.personal.values.models, [host.place]: choice } } } }, attempt);
     } catch (cause) {
       // A lost reply can follow a committed write. The host blocks turns on a failed read until Retry succeeds.
       const status = (cause as { httpStatus?: number } | null)?.httpStatus;
@@ -57,7 +59,7 @@ function optionsOf(settings: Settings, sources: SourcesRead, choice: ModelChoice
   if (kind === "local") {
     return modelOptions(settings, choice, localServer(settings, sources, choice)?.models.find(m => m.id === choice.model));
   }
-  if (kind === "plan") return modelOptions(settings, choice, sources?.plans[choice.provider]?.models.find(m => m.id === choice.model));
+  if (kind === "plan") return modelOptions(settings, choice, sources.plans.data?.[choice.provider]?.models.find(m => m.id === choice.model));
   return modelOptions(settings, choice);
 }
 const effortLabel = (settings: Settings | null, id: string) => settings?.registry.efforts.find(e => e.id === id)?.label ?? EFFORT_LABELS[id] ?? id;
@@ -74,7 +76,7 @@ function setUp(provider: string, close?: () => void) {
 /** Report discovery problems separately from a blocked choice. */
 export function ModelNotice({ host, sources }: { host: ModelHost; sources: SourcesState }): ReactNode {
   const choice = host.personal.values.models[host.place];
-  const reason = host.settings ? choiceReason(host.settings, sources.sources, choice, sources.error, sources.checking) : null;
+  const reason = host.settings ? choiceReason(host.settings, sources.sources, choice) : null;
   if (!reason && host.settings && choice.provider === "local" && localServer(host.settings, sources.sources, choice)?.running === false)
     return <p className="ra-model-notice"><Icon name="warn" size={14} />Local model list unavailable. You can still try the saved model.</p>;
   if (!reason) return null;
@@ -99,7 +101,7 @@ export function ModelButton({ host, sources }: { host: ModelHost; sources: Sourc
   const button = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
 
-  const unavailable = (candidate: ModelChoice) => settings && choiceReason(settings, sources.sources, candidate, sources.error, sources.checking);
+  const unavailable = (candidate: ModelChoice) => settings && choiceReason(settings, sources.sources, candidate);
   const reason = unavailable(choice);
   const opts = settings && !reason ? optionsOf(settings, sources.sources, choice) : null;
   const effort = choice.effort && opts?.efforts.includes(choice.effort) && choice.effort !== opts.effort_default ? choice.effort : null;
@@ -209,7 +211,7 @@ export function ModelButton({ host, sources }: { host: ModelHost; sources: Sourc
         {!settings && <div className="ra-model-pending" role="status">{loadError
           ? <>{loadError} <button type="button" className="btn sm" onClick={() => { readSettings(); search.current?.focus(); }}>Retry</button></> : "Loading models…"}</div>}
         {groups.map(g => {
-          const waiting = g.pending === "checking" || (g.pending && sources.checking);
+          const waiting = g.pending === "checking";
           const shown = g.providers.filter(p => p.reason ? !needle : p.rows.some(matches));
           if (!g.pending && !shown.length) return null;
           return <div key={g.id} role="group" aria-label={g.title} className="ra-model-group">
@@ -242,7 +244,7 @@ export function ModelButton({ host, sources }: { host: ModelHost; sources: Sourc
           </div>;
         })}
         {!!settings && !!needle && !rows.length && <div className="ra-model-pending">No model matches.</div>}
-        {sources.sources && <div className="ra-model-pending" role="status">
+        {sources.sources.local.data && sources.sources.plans.data && <div className="ra-model-pending" role="status">
           {sources.checking ? "Checking the Simulation Computer…" : <>
             {sources.error && "Status refresh failed."}
             <button type="button" className="btn sm" onClick={() => { sources.load(); search.current?.focus(); }}>Check again</button>

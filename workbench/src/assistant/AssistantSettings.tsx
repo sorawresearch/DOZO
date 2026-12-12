@@ -9,7 +9,7 @@ import { Select } from "../ui/Select";
 import { Banner, Icon, Segmented, type IconName } from "../ui";
 import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
 import { availableModels, planModels as planModelsOf } from "./models";
-import { modelOptions, ra, useSources, type ModelChoice, type ModelOptions, type PersonalValues, type Permission, type Settings, type Sources,
+import { modelOptions, ra, useSources, type ModelChoice, type ModelOptions, type PersonalValues, type Permission, type Settings, type SourcesRead,
   type WorkspaceValues } from "./raApi";
 
 type State = { data: Settings | null; error: string; reload: () => Promise<Settings | undefined>; set: (s: Settings) => void };
@@ -57,12 +57,12 @@ const SIGN_IN: Record<string, string> = { claude: "Signed in with a Claude plan"
   "api-key": "Signed in with an API key" };
 
 // What the Simulation Computer reports about a plan, in one sentence for its provider card.
-function PlanStatus({ engine, allowed, admin, sources }: { engine: string; allowed: boolean; admin: boolean; sources: Sources | null | undefined }) {
+function PlanStatus({ engine, allowed, admin, sources }: { engine: string; allowed: boolean; admin: boolean; sources: SourcesRead }) {
   const app = APPS[engine]?.app ?? engine;
   if (!allowed) return <small className="ras-provider-note">{app} isn't open to your account. {admin
     ? "Choose the accounts that may use it." : "A site administrator can open it to you."}</small>;
-  const plan = sources?.plans[engine];
-  if (sources === undefined) return <small className="ras-provider-note" role="status">Checking the Simulation Computer…</small>;
+  const plan = sources.plans.data?.[engine];
+  if (sources.plans.data === undefined) return <small className="ras-provider-note" role="status">Checking the Simulation Computer…</small>;
   if (!plan) return <small className="ras-provider-note">Plan status is unavailable. Check again shortly.</small>;
   if (!plan.installed) return <small className="ras-provider-note">{app} isn't installed on the Simulation Computer.</small>;
   if (plan.sign_in === "signed-out" || plan.sign_in === null)
@@ -216,9 +216,9 @@ export default function AssistantSettings({ state }: { state: State }) {
   const options = (choice: ModelChoice): ModelOptions => {
     if (kind(choice.provider) === "local") {
       const endpoint = choice.endpoint ?? team.providers[choice.provider]?.base_url;
-      return modelOptions(data, choice, sources?.local.find(server => server.endpoint === endpoint)?.models.find(m => m.id === choice.model));
+      return modelOptions(data, choice, sources.local.data?.find(server => server.endpoint === endpoint)?.models.find(m => m.id === choice.model));
     }
-    if (kind(choice.provider) === "plan") return modelOptions(data, choice, sources?.plans[choice.provider]?.models.find(m => m.id === choice.model));
+    if (kind(choice.provider) === "plan") return modelOptions(data, choice, sources.plans.data?.[choice.provider]?.models.find(m => m.id === choice.model));
     return modelOptions(data, choice);
   };
   const label = (effort: string) => data.registry.efforts.find(e => e.id === effort)?.label ?? effort;
@@ -231,7 +231,7 @@ export default function AssistantSettings({ state }: { state: State }) {
       setMine({ ...mine, models: { ...mine.models, [place]: { provider, model: id, ...extra } } });
     const opts = options(choice);
     const defaultServer = team.providers.local?.base_url;
-    const server = local ? sources?.local.find(entry => entry.endpoint === (choice.endpoint ?? defaultServer)) : undefined;
+    const server = local ? sources.local.data?.find(entry => entry.endpoint === (choice.endpoint ?? defaultServer)) : undefined;
     const names = kind(choice.provider) === "plan" ? Object.fromEntries(planModels(choice.provider).map(m => [m.id, m.name])) : {};
     return <Row label={title} note={note}>
       <Select className="input" aria-label={title + " provider"} value={providerAvailable ? choice.provider : ""}
@@ -286,11 +286,12 @@ export default function AssistantSettings({ state }: { state: State }) {
   // A provider turns on only once it works: a key that listed models, a model server that answers, or a plan opened
   // to this account and signed in on the Simulation Computer. Turning one off is always allowed.
   const verified = (p: string, info: Settings["providers"][string]) => info.kind === "hosted" ? !!data.keys[p]?.set && info.fetched_at !== null
-    : info.kind === "local" ? !!sources?.local.find(e => e.endpoint === team.providers.local.base_url)?.running
-    : !!data.plans[p]?.allowed && !!sources?.plans[p]?.installed && ![null, "signed-out"].includes(sources.plans[p].sign_in);
+    : info.kind === "local" ? !!sources.local.data?.find(e => e.endpoint === team.providers.local.base_url)?.running
+    : !!data.plans[p]?.allowed && !!sources.plans.data?.[p]?.installed && ![null, "signed-out"].includes(sources.plans.data[p].sign_in);
   const providerCard = (p: string, info: Settings["providers"][string]) => {
           const k = data.keys[p], local = info.kind === "local", plan = info.kind === "plan", on = team.providers[p].enabled;
-          const ready = (info.kind === "hosted" || (!checking && !sourceError)) && verified(p, info);
+          const status = local ? sources.local : sources.plans;
+          const ready = (info.kind === "hosted" || (!status.checking && !status.error)) && verified(p, info);
           const keyEndpoint = local && k?.set ? k.endpoint ?? data.workspace.values.providers[p].base_url : null;
           return <div key={p} id={"ras-provider-" + p} className={"ras-provider" + (on ? " on" : "")}>
             <header><span className={"ras-logo " + p}><ProviderMark provider={p} /></span><div><b>{info.label}</b><small>{info.api}</small></div>
@@ -310,9 +311,9 @@ export default function AssistantSettings({ state }: { state: State }) {
               {data.local_endpoints.map(endpoint => <option key={endpoint} value={endpoint}>{endpoint}</option>)}</Select></label> : null}
             {local && <ul className="ras-servers" aria-label="Approved local servers">
               {data.local_endpoints.map(endpoint => {
-                const found = sources?.local.find(entry => entry.endpoint === endpoint);
+                const found = sources.local.data?.find(entry => entry.endpoint === endpoint);
                 const kindName = found?.kind === "ollama" ? "Ollama" : found?.kind === "lmstudio" ? "LM Studio" : "OpenAI-compatible";
-                return <li key={endpoint}><code>{endpoint}</code> <small>{sources === undefined ? "Checking…" : !found ? "Unavailable"
+                return <li key={endpoint}><code>{endpoint}</code> <small>{sources.local.data === undefined ? "Checking…" : !found ? "Unavailable"
                   : found.running ? `${kindName} · ${found.models.length} ${found.models.length === 1 ? "model" : "models"}` : found.error ?? "Not reachable."}</small></li>;
               })}
               <li><button type="button" className="btn sm" onClick={loadSources} disabled={checking}>{checking ? "Checking…" : "Check again"}</button></li>
@@ -341,7 +342,7 @@ export default function AssistantSettings({ state }: { state: State }) {
         <a key={id} href={"#ras-" + id} onClick={e => { e.preventDefault(); document.getElementById("ras-" + id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}><Icon name={icon} size={16} />{label}</a>)}
       <p className="label">{editor ? "You can change workspace settings." : "Workspace settings are read-only for viewers."}</p>
       {error && <Banner tone="warn" action={<button className="btn sm" onClick={reload}>Retry</button>}>Showing the last verified assistant settings. {error}</Banner>}
-      {sources && sourceError && <Banner tone="warn" action={<button type="button" className="btn sm" disabled={checking} onClick={loadSources}>Retry</button>}>
+      {sourceError && <Banner tone="warn" action={<button type="button" className="btn sm" disabled={checking} onClick={loadSources}>Retry</button>}>
         Provider status could not be refreshed. {sourceError}
       </Banner>}
       {!data.agent.ready && <Banner tone="warn">{data.agent.message}</Banner>}

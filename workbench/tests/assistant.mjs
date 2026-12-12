@@ -61,7 +61,7 @@ try {
   assert.equal(sourcesSeen.length, 0, "sources wait for a model menu");
   await modelButton.click();
   await group("Local").locator(".ra-model-off").getByText("Turned off for this workspace").waitFor();
-  assert.equal(sourcesSeen.length, 1);
+  assert.deepEqual(sourcesSeen.map(url => new URL(url).searchParams.get("kind")).sort(), ["local", "plans"]);
   assert.deepEqual(await menu.getByRole("group").evaluateAll(n => n.map(e => e.getAttribute("aria-label"))), ["Subscription plans", "API providers", "Local"]);
   assert.equal(await menu.getByRole("option").count(), 0, "nothing can be chosen on a new install");
   await menu.locator(".ra-model-off", { hasText: "Anthropic" }).getByRole("link", { name: "Set up" }).waitFor();
@@ -162,7 +162,7 @@ try {
   // The model menu, starting with the sources read failing.
   let failing = true, release;
   const held = new Promise(resolve => { release = resolve; });
-  await page.route("**/api/ra/sources", async route => {
+  await page.route("**/api/ra/sources?kind=*", async route => {
     if (failing) return route.fulfill({ status: 503, json: { error: "down" } });
     await held;
     await route.continue();
@@ -193,7 +193,7 @@ try {
   assert.equal(await activeRow(), reached, "new rows keep the keyboard position");
   assert.deepEqual(await group("Local").locator(".ra-model-under").allInnerTexts(), ["127.0.0.1:8000", "127.0.0.1:11434", "127.0.0.1:1234"]);
   await group("Subscription plans").locator(".ra-model-off", { hasText: "Claude Code" }).getByText("Turned off for this workspace").waitFor();
-  await page.unroute("**/api/ra/sources");
+  await page.unroute("**/api/ra/sources?kind=*");
   const reads = sourcesSeen.length;
   // Keyboard only: every enabled row is reachable and nothing else; Escape closes and focus returns.
   const search = menu.getByLabel("Search models");
@@ -311,6 +311,30 @@ try {
   await page.locator(".toast").getByText("Choose a model enabled in the workspace's assistant settings.").waitFor();
   await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor();
   await page.unroute("**/api/ra/settings");
+  // A hanging retry after a revision conflict must time out and reread settings before unblocking sends.
+  const deadline = await page.evaluate(() => {
+    const ui = window.dozoSite.ui, previous = ui.action_timeout_ms;
+    ui.action_timeout_ms = 200;
+    return previous;
+  });
+  const attempts = [];
+  await page.route("**/api/ra/settings", route => {
+    const method = route.request().method();
+    attempts.push(method);
+    if (method === "GET") return route.continue();
+    if (attempts.length === 1) return route.fulfill({status:409, json:{error:"Stale revision."}});
+    // Hold the retry until the browser aborts it.
+  });
+  try {
+    await modelButton.click();
+    await menu.getByRole("option", { name: /Claude Sonnet 4\.6/ }).click();
+    await page.waitForFunction(() => !document.querySelector("main .ra-model")?.hasAttribute("aria-busy"), null, {timeout:3000});
+    assert.deepEqual(attempts, ["POST", "GET", "POST", "GET"]);
+    await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor();
+  } finally {
+    await page.unroute("**/api/ra/settings");
+    await page.evaluate(ms => { window.dozoSite.ui.action_timeout_ms = ms; }, deadline);
+  }
   // A committed choice with an unreadable reply needs a successful reconciliation before sending.
   await page.route("**/api/ra/settings", async route => {
     if (route.request().method() === "GET") return route.fulfill({status:503, json:{error:"Reconciliation interrupted."}});
@@ -349,7 +373,7 @@ try {
   const localDraft = main.getByLabel("Message");
   let releaseCheck;
   const heldCheck = new Promise(resolve => { releaseCheck = resolve; });
-  await page.route("**/api/ra/sources", async route => {
+  await page.route("**/api/ra/sources?kind=local", async route => {
     await heldCheck;
     await route.fulfill({status:503, json:{error:"Status unavailable."}});
   }, {times:1});
@@ -366,7 +390,7 @@ try {
   assert.ok(await custom.isDisabled());
   assert.ok(await group("API providers").getByRole("option", {name:/Claude Haiku/}).isEnabled());
   await localDraft.fill("");
-  await page.route("**/api/ra/sources", route => route.fulfill({status:403, json:{error:"Access denied."}}), {times:1});
+  await page.route("**/api/ra/sources?kind=local", route => route.fulfill({status:403, json:{error:"Access denied."}}), {times:1});
   await menu.getByRole("button", {name:"Check again"}).click();
   await group("Local").getByText("Status unavailable").waitFor();
   assert.equal(await custom.count(), 0, "a denied source read clears retained server details");
@@ -375,7 +399,7 @@ try {
   assert.equal(await localDraft.inputValue(), "Keep this while offline");
   await localDraft.fill("");
   // The gateway still approves the saved endpoint even if it cannot list the server's models.
-  await page.route("**/api/ra/sources", async route => {
+  await page.route("**/api/ra/sources?kind=local", async route => {
     const response = await route.fetch();
     const sources = await response.json();
     await route.fulfill({json:{...sources, local:sources.local.map(server =>
@@ -486,9 +510,29 @@ try {
   await page.waitForFunction(() => document.querySelectorAll("main .ra-usage").length === 2);   // one line per finished turn
   assert.equal(await transcript.locator(".ra-tool.muted").count(), 1, "the denied tool never ran");
 
+  // A saved Local choice is usable during a stalled subscription check and after its timeout.
+  await modelButton.click();
+  await group("Local").getByRole("option", {name:/lab-local/}).first().click();
+  await main.getByRole("button", {name:"Model: lab-local", exact:true}).waitFor();
+  await page.route("**/api/ra/sources?kind=plans", () => {}, {times:1});
   await page.reload();
   await main.getByText("The refresh was not started.").waitFor();
   assert.equal(await main.locator(".ra-approval.denied").count(), 1, "a conversation reopens from the server");
+
+  await main.getByRole("button", {name:"Model: lab-local", exact:true}).click();
+  await group("Subscription plans").getByText("Checking the Simulation Computer…").waitFor();
+  await message.fill("Local route available");
+  const canUseLocal = async () => {
+    assert.ok(await main.getByRole("button", {name:"Send", exact:true}).isEnabled());
+    assert.equal(await transcript.locator(".ra-fork").count(), 2);
+  };
+  await canUseLocal();
+  await group("Subscription plans").getByText("Status unavailable").waitFor();
+  await canUseLocal();
+  await group("Subscription plans").getByRole("button", {name:"Check again"}).click();
+  await group("Subscription plans").getByText("Turned off for this workspace").first().waitFor();
+  await menu.getByRole("option", {name:/Claude Sonnet 4\.6/}).click();
+  await main.getByRole("button", {name:"Model: Claude Sonnet 4.6", exact:true}).waitFor();
 
   await message.fill("Please write my lab note");
   await message.press("Enter");
@@ -775,11 +819,11 @@ try {
   const servers = main.getByRole("list", { name: "Approved local servers" });
   const checkServers = servers.getByRole("button", { name: "Check again", exact: true });
   await servers.getByText(/· 1 model/).first().waitFor();
-  await page.route("**/api/ra/sources", route => route.fulfill({ status: 403, json: { error: "Access denied" } }));
+  await page.route("**/api/ra/sources?kind=local", route => route.fulfill({ status: 403, json: { error: "Access denied" } }));
   await checkServers.click();
   await servers.getByText("Unavailable", { exact: true }).first().waitFor();
   assert.equal(await servers.getByText(/· 1 model/).count(), 0);
-  await page.unroute("**/api/ra/sources");
+  await page.unroute("**/api/ra/sources?kind=local");
   await checkServers.click();
   await servers.getByText(/· 1 model/).first().waitFor();
   // Every provider card shows its brand mark, not a letter. Local is many servers, so it keeps a neutral icon.

@@ -62,7 +62,7 @@ export function Conversation({ id, place, settings, context, onCreated, onChange
   const scroller = useRef<HTMLDivElement>(null);
   const locked = readOnly || !settings || !!convo.error || (!!id && !convo.session);
   const canSend = !locked && !!model?.settings && !model.saving &&
-    !choiceReason(model.settings, sources.sources, model.personal.values.models[place], sources.error, sources.checking);
+    !choiceReason(model.settings, sources.sources, model.personal.values.models[place]);
   const running = convo.state === "running" || busy;
   const lastSeq = convo.events.length ? convo.events[convo.events.length - 1].seq : 0;
   useEffect(() => {

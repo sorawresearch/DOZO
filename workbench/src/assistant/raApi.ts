@@ -67,8 +67,10 @@ export type Sources = {
   local: { endpoint: string; kind: "ollama" | "lmstudio" | "openai" | null; running: boolean;
     models: (ModelOptions & { id: string })[]; error: string | null; checked_at: number }[];
 };
-// undefined: not read yet; null: no read has succeeded.
-export type SourcesRead = Sources | null | undefined;
+// Each group can answer independently. Undefined means not read yet, null means no usable answer.
+export type SourcesRead = { [K in keyof Sources]: {
+  data: Sources[K] | null | undefined; checking: boolean; error: string;
+} };
 export type SessionSummary = {
   id: string; title: string; origin: "page" | "window"; created_at: number; updated_at: number;
   state: TurnState | "idle"; model: string | null; pinned: boolean; messages: number;
@@ -119,7 +121,7 @@ export const ra = {
   saveBatch: (changes: Partial<Record<"workspace" | "account", { values: object; revision: number }>>, signal?: AbortSignal) =>
     call<Settings>("settings", { changes }, signal),
   setKey: (provider: string, key: string | null) => call<Settings>("keys", { provider, key }),
-  sources: (signal?: AbortSignal) => call<Sources>("sources", undefined, signal),
+  sources: <K extends keyof Sources>(kind: K, signal: AbortSignal) => call<Pick<Sources, K>>("sources?kind=" + kind, undefined, signal),
   refreshModels: (provider: string) => call<Settings>("models/refresh", { provider }),
   planAccess: (engine: string, accounts: string[], revision: string) => call<Settings>("plan-access", { engine, accounts, revision }),
   sessions: () => call<{ sessions: SessionSummary[]; running: string[] }>("sessions"),
@@ -271,34 +273,41 @@ export function useSettings(enabled = true) {
   return { data, error, reload: load, set, scope };
 }
 
-/** Plan status and local servers for this account and workspace. A later check keeps the last answer on screen; a
- *  failed first read leaves null; a late answer from an earlier request or session is dropped. With auto the hook
- *  reads on mount and again when the session changes; without it the hook only drops its answer then. */
+const unread = { data: undefined, checking: false, error: "" };
+const initialSources: SourcesRead = { plans: unread, local: unread };
+
+/** Independent plan and Local checks share the session lifetime. Access loss retires both replies. */
 export function useSources(auto = false) {
-  const [sources, setSources] = useState<SourcesRead>(undefined);
-  const [checking, setChecking] = useState(false);
-  const [error, setError] = useState("");
+  const [sources, setSources] = useState(initialSources);
   const pending = useRef<AbortController | null>(null);
   const answeredAt = useRef<number | null>(null);
   const load = useCallback(() => {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
-    setChecking(true);
-    ra.sources(controller.signal).then(next => {
-      if (controller.signal.aborted) return;
-      answeredAt.current = Date.now();
-      setError("");
-      setSources(next);
-    }, cause => {
-      if (controller.signal.aborted) return;
-      answeredAt.current = null;
-      setError(cause instanceof Error ? cause.message : "Status unavailable.");
-      if (unavailableRead(cause)) {
-        setSources(null);
-      } else setSources(last => last ?? null);
-    }).finally(() => {
-      if (pending.current === controller) { pending.current = null; setChecking(false); }
+    setSources(last => ({ local: { ...last.local, checking: true }, plans: { ...last.plans, checking: true } }));
+    const check = async (kind: keyof Sources) => {
+      try {
+        const next = await ra.sources(kind, controller.signal);
+        if (controller.signal.aborted) return;
+        setSources(last => ({ ...last, [kind]: { data: next[kind], checking: false, error: "" } }));
+        return true;
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        const error = cause instanceof Error ? cause.message : "Status unavailable.";
+        if (unavailableRead(cause)) {
+          controller.abort();
+          const denied = { data: null, checking: false, error };
+          setSources({ plans: denied, local: denied });
+        } else {
+          setSources(last => ({ ...last, [kind]: { data: last[kind].data ?? null, checking: false, error } }));
+        }
+      }
+    };
+    void Promise.all([check("local"), check("plans")]).then(ok => {
+      if (pending.current !== controller) return;
+      pending.current = null;
+      answeredAt.current = ok.every(Boolean) ? Date.now() : null;
     });
   }, []);
   const loadIfStale = useCallback(() => { if (!pending.current && sourcesStale(answeredAt.current, Date.now())) load(); }, [load]);
@@ -308,12 +317,13 @@ export function useSources(auto = false) {
       pending.current?.abort();
       pending.current = null;
       answeredAt.current = null;
-      setSources(undefined); setChecking(false); setError("");
+      setSources(initialSources);
       if (auto) load();
     };
     window.addEventListener("dozo:session-changed", changed);
     return () => window.removeEventListener("dozo:session-changed", changed);
   }, [auto, load]);
   useEffect(() => () => { pending.current?.abort(); pending.current = null; }, []);
-  return { sources, checking, error, load, loadIfStale };
+  return { sources, checking: sources.local.checking || sources.plans.checking,
+    error: sources.local.error || sources.plans.error, load, loadIfStale };
 }

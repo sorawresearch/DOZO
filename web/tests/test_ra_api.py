@@ -123,6 +123,36 @@ class AssistantGatewayTest(unittest.TestCase):
         self.assertEqual(self.request("sessions/" + session["id"] + "/turns", reader, {"text": "", "place": "chat"})[0], 400)
         self.assertEqual(self.request("sessions", reader, {"title": "Elsewhere"}, workspace="other")[0], 409)
 
+    def test_local_and_plan_discovery_are_independent(self):
+        auth = self.research.accounts
+        auth.manage("admin", {"action": "create_workspace", "id": "bench", "name": "Benchmark lab"})
+        auth.select_workspace(self.admin, "bench")
+        settings = self.request("settings", self.admin)[1]
+        self.assertEqual(self.request("plan-access", self.admin, {
+            "engine": "codex", "accounts": ["admin"], "revision": settings["plan_access"]["revision"]})[0], 200)
+        endpoints = settings["local_endpoints"]
+        self.assertEqual(self.request("keys", self.admin, {
+            "provider": "local", "key": "test-endpoint-key", "endpoint": endpoints[1]})[0], 200)
+
+        def scan(approved, key_for):
+            self.assertEqual(approved, endpoints)
+            for endpoint in approved:
+                self.assertEqual(key_for(endpoint), "test-endpoint-key" if endpoint == endpoints[1] else None)
+            return [{"endpoint": endpoint} for endpoint in approved]
+
+        with patch("ra_api.local_servers.scan", side_effect=scan) as local, \
+                patch("ra_api.plans.status", return_value={"installed": False}) as status:
+            self.assertEqual(self.request("sources?kind=other", self.admin)[0], 400)
+            self.assertEqual(self.request("sources?kind=local", self.admin),
+                             (200, {"local": [{"endpoint": endpoint} for endpoint in endpoints]}))
+            status.assert_not_called()
+            code, answer = self.request("sources?kind=plans", self.admin)
+            self.assertEqual((code, set(answer)), (200, {"plans"}))
+            self.assertFalse(answer["plans"]["claude-code"]["allowed"])
+            self.assertTrue(answer["plans"]["codex"]["allowed"])
+            status.assert_called_once_with("codex")
+            local.assert_called_once()
+
     def test_site_administrator_opens_plans_to_accounts(self):
         auth = self.research.accounts
         for workspace in ("bench", "other"):
