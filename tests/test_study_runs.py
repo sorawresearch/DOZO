@@ -192,11 +192,14 @@ class StudyRunTests(unittest.TestCase):
         with patch.object(study_runs, "_create", side_effect=interrupt), self.assertRaises(OSError):
             study_runs.create_sweep(self.root, "alpha", "alice", body)
         sweep, = study_runs.sweeps(self.root, "alpha")
+        with self.assertRaisesRegex(ConfigChanged, "interrupted"):
+            study_runs.create_sweep(self.root, "alpha", "alice", body)
         with self.assertRaises(ConfigChanged):
             study_runs.control_sweep(self.root, "alpha", sweep["id"], "resume")
         self.assertEqual(study_runs.dispatch(self.root), [])
-        replay = study_runs.create_sweep(self.root, "alpha", "alice", body)
-        self.assertEqual((replay["id"], replay["state"], replay["counts"]), (sweep["id"], "cancelled", {"cancelled": 1}))
+        with self.assertRaisesRegex(ConfigChanged, "interrupted"):
+            study_runs.create_sweep(self.root, "alpha", "alice", body)
+        self.assertEqual(study_runs.sweep_detail(self.root, "alpha", sweep["id"])["counts"], {"cancelled": 1})
 
     def test_sweep_limit_is_checked_before_expanding_parameter_combinations(self):
         class SinglePass(list):

@@ -170,7 +170,7 @@ def _apply(root, workspace, line, actor, action, body, stop, document):
             source, _ = store.revision(root, workspace, line["id"], chosen)
         except KeyError:
             raise ValueError("Choose a revision of this line.") from None
-        if source["id"] not in store.chain(store.revisions(root, workspace, line["id"]), line["current"]):
+        if source["id"] not in store.ancestry(root, workspace, line):
             raise ValueError("That revision is not on this line.")  # a superseded run wrote it
         record = store.add_revision(
             root, workspace, line["id"], source["artifact"], parent=line["current"], generation=line["generation"],

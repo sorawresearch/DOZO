@@ -185,6 +185,7 @@ class VlaRunTests(unittest.TestCase):
             entry, = checkpoints.index(self.root, self.config)
             benchmark, = entry["benchmarks"]
             self.assertEqual({key: benchmark[key] for key in report}, report)
+            self.assertIsNone(benchmark["protocol_id"])
 
     def test_persisted_projections_preserve_scope_files_and_seals(self):
         from dozo.training import checkpoints

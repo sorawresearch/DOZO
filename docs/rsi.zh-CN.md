@@ -25,7 +25,7 @@ RSI 是需要显式启用的研究组件。它不包含在 `full` 中，只有�
 4. 在 **How each generation improves it** 中，从 plug-in 提供的卡片里选择 **Credit rule**、**Proposer** 和 **Gate**。每个 gate 值都标出默认值，或标为 **Required: no default**。
    - Credit 规则。`outcome` 把一个案例中查询过的每条规则都记一次，部署的纠正未成功时记为一次失败。`forecast_miss` 在某个读数落在查询过该规则的决策所承诺的预测区间之外时记该规则一次。`random` 随机选择一条可修改的规则。分数相同时按 artifact 的审查优先级决定。
    - Proposer。`single_rule` 修改 credit 选出的那条规则。在 `paired_sequential` 下，它选择 plug-in 的 predictor 在已存案例上评分最高的选项；否则随机抽取选项。`search` 用 predictor 为语法能到达的每个 artifact 评分，当最佳候选的预测增益达到 `min_predicted_gain` 时提交它。搜索最多允许 65,535 种组合。每条规则都有保持不变的选项，全部不变的组合不计入上限。超出上限会在评分前停止，请缩小语法范围或改用 `single_rule`。只对排名前 `shortlist` 的候选做全库评分，同分时优先保留先枚举的修改。
-   - Gate。`paired_fixed` 运行 `promotion_cases` 次成对开发检查，当候选版本的验证通过率比 incumbent 高出至少 `gain_margin`，且从通过变为失败的健康起始不超过 `healthy_loss_tolerance` 时提升候选版本。这两个值没有默认值，必须填写。`paired_sequential` 需要 predictor。它逐个加入成对检查，在 `accept` 处提升、在 `reject` 处拒绝；检查用完时按 `final_accept` 提升。提前停止的提升是临时的（provisional），下一代若发现它优于父版本的概率降到 `rollback` 或更低，就会回滚。预测增益低于 `min_signal` 个先验标准差的候选版本会被跳过，不做检查。
+   - Gate。`paired_fixed` 运行 `promotion_cases` 次成对开发检查，当候选版本的验证通过率比 incumbent 高出至少 `gain_margin`，且从通过变为失败的健康起始不超过 `healthy_loss_tolerance` 时提升候选版本。这两个值没有默认值，必须填写。`paired_sequential` 需要 predictor。它逐个加入成对检查，在 `accept` 处提升、在 `reject` 处拒绝；检查用完时按 `final_accept` 提升。最后一代会用完整评估集按 `final_accept` 判定。在此前各代中，提前停止的提升是临时的（provisional），下一代若发现它优于父版本的概率降到 `rollback` 或更低，就会回滚。若调整改变了 incumbent，后续测量属于新的版本，原版本尚未执行的临时回滚检查随即结束。预测增益低于 `min_signal` 个先验标准差的候选版本会被跳过，不做检查。
 5. 在 **Who keeps the result** 中选择 **Approval** 模式。选择 **An editor approves** 时，提升或自动回滚在改变当前修订版本之前要等待编辑者批准。选择 **Automatic** 时，gate 的决定立即生效。
 6. 在 **Length and replay** 中填写 **Generations**（1 到 `limits.max_generations`，表单默认 8）、**Seed** 和 **Stream key**（默认 `line_defaults.stream_key`）。同样的种子和 stream key 会重放同一条 line。
 7. 查看表单旁的 **This line** 面板。它按一代的执行顺序复述各项选择，并列出仍为空的必填 gate 值。选择 **Start line**。页面打开新的 line，并把其 ID 保留在地址中（`?line=<id>#rsi`），因此刷新或重新登录后，该链接仍能打开它。
@@ -93,7 +93,7 @@ any but completed or cancelled --cancel-----------> cancelled
 
 记录待审批决定时，驱动程序会固定已评分候选版本或回滚目标的 SHA-256。**Approve** 会核对即将应用的文件内容。若文件已变更，审批不会写入答复，也不会改变当前修订版本。请从已核验的备份恢复原文件后重试。对于 line 中缺少摘要的旧记录，审批会核验原始 Studies 运行。若无法取得这些证据，可选择 **Decline** 或回滚到已有的修订版本。
 
-若 `decision.json` 缺失或无法读取，已获取 line 最新状态的编辑者仍可选择 **Decline**，保留当前修订版本。继续下一代前，请先恢复原始决策文件。若审批中断后由其他人重试，历史记录仍会保留原始回执中的审批人。
+若 `decision.json` 缺失或无法读取，已获取 line 最新状态的编辑者仍可对尚未答复的提案选择 **Decline**。继续下一代前，请先恢复原始决策文件。若中断前审批已写入回执，重试时仍会保留原始审批人。若已批准的文件无法核验，可选择 **Keep current revision and pause**，将当前版本记为一次回滚，暂停该 line 并保留原始回执。
 
 **自动模式。** 记录一代时，提升立即生效。回滚检查未通过时恢复父版本，并在同一代中提出并检查新的候选版本。
 

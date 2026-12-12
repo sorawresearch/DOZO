@@ -234,14 +234,16 @@ function Benchmarks({ size, reads }: BodyProps) {
       return <Empty text="No compatible suite.">{button("View checkpoints", routeHref("checkpoints"))}</Empty>;
     if (!results.length) return <Empty text="No benchmark result yet.">{button(catalog.operator ? "Evaluate a checkpoint" : "Open Benchmarks", routeHref("benchmarks"))}</Empty>;
     const newest = results[0];
-    const { suite, config_revision } = newest.result;
+    const { suite, protocol_id } = newest.result;
     const key = metric(newest.result);
     const lower = key === "translation_rmse";
     const unit = rmseUnit(newest.result);
     const heading = lower ? `Translation RMSE ↓ · ${unit} · ${suite}` : `Top checkpoints in ${suite}`;
     if (size === "S") return <Tile value={lower ? numberLabel(newest.score, 4) : fractionLabel(newest.score)}
       note={`${lower ? heading : suite} · ${newest.checkpoint.label}`} />;
-    const inSuite = results.filter(r => r.result.suite === suite && r.result.config_revision === config_revision &&
+    if (!protocol_id && size === "M") return <Tile value={scoreText(newest.result, newest.score)}
+      note={`${newest.checkpoint.label} · Evaluation conditions unverified. No ranking.`} />;
+    const inSuite = results.filter(r => protocol_id && r.result.suite === suite && r.result.protocol_id === protocol_id &&
       metric(r.result) === key && r.score != null);
     const better = lower ? Math.min : Math.max;
     if (size === "M") {
@@ -265,10 +267,10 @@ function Benchmarks({ size, reads }: BodyProps) {
       <Table head={head} rows={results.map(r => [r.checkpoint.id + r.result.id, [
         <a href={checkpointHref(r.checkpoint.id)}>{r.checkpoint.label}</a>, r.result.suite, <span title={resultText(r.result)}>{scoreText(r.result, r.score)}</span>,
         r.result.episodes ?? "—", since(r.result.saved_at)]])} />
-      <figure className="home-figure">
+      {protocol_id ? <figure className="home-figure">
         <figcaption className="label home-clip" title={caption}>{caption}</figcaption>
         <Spark series={[evenly(bestSoFar)]} max={lower ? bestSoFar[0] || 1 : 1} label={`Best score in ${suite} over time`} />
-      </figure>
+      </figure> : <p className="label">Evaluation conditions unverified. No ranking.</p>}
     </div>;
   }}</Loaded>;
 }

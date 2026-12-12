@@ -49,6 +49,7 @@ export type Checkpoint = {
     kind: string;
     headline_metric?: "translation_rmse" | "token_accuracy" | "success_rate";
     config_revision?: string;
+    protocol_id?: string | null;
     saved_at: number;
     metrics: Scores;
     episodes: number | null;

@@ -247,6 +247,11 @@ class HardwareLibraryTest(unittest.TestCase):
         self.assertEqual(packages.picture(["ur5e.xml", "ur5e.png", "assets/tex.png", "a.jpg"], "ur5e.xml"), "ur5e.png")
         self.assertEqual(packages.picture(["scene.xml", "assets/tex.png"], "scene.xml"), None)
 
+    def test_malformed_license_uses_the_preview_folder(self):
+        preview = '<a href="?model=github:org/repo/main/arm/robot.xml">'
+        rows = sources.parse_catalog("## Menagerie Models\n### Arms\n| " + preview + " | Arm | 6 | " + "[" * 50000 + " |")
+        self.assertEqual([(r["folder"], r["license"]) for r in rows], [("arm", None)])
+
     def test_catalog_ignores_broken_previews_without_losing_models(self):
         rows = sources.parse_catalog("""## Menagerie Models
 ### Arms

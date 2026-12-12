@@ -53,7 +53,7 @@ export function EntryDialog({ library, entry, imported, onClose, onSaved }: {
     setManifest(chosen.package); setSource(chosen.source); setPackageChanged(true); setError("");
     setForm(f => {
       const next = { ...f, name: chosen.package.robot?.name ?? f.name, ...prefill,
-        category: prefill?.category ?? f.category, kind: prefill?.kind ?? "" };
+        category: prefill ? prefill.category ?? "" : f.category, kind: prefill?.kind ?? "" };
       if (optional(next)) setDetails(true);
       return next;
     });
@@ -91,7 +91,7 @@ export function EntryDialog({ library, entry, imported, onClose, onSaved }: {
           : <button type="button" className="btn danger-outline" disabled={!!busy} onClick={() => setConfirmRemove(true)}>Remove from library</button>)}
         <span className="spacer" />
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn primary" disabled={!!busy || (tab === "catalog" && !manifest) || !form.name.trim() || !id} onClick={save}>
+        <button type="button" className="btn primary" disabled={!!busy || (tab === "catalog" && !manifest) || !form.name.trim() || !form.category || !id} onClick={save}>
           {busy === "save" ? "Saving…" : entry ? "Save" : "Add to library"}</button>
       </>}>
       <div className="hw-dialog">
@@ -139,6 +139,7 @@ export function EntryDialog({ library, entry, imported, onClose, onSaved }: {
             <input className="input mono" value={id} disabled={!!entry} onChange={set("id")} pattern="[a-z0-9][a-z0-9_-]{0,47}" /></label>
           <label className="field"><span>Category<span className="hw-required" aria-hidden="true">Required</span></span>
             <Select className="input" aria-label="Category" aria-required value={form.category} onValueChange={category => setForm(f => ({ ...f, category, kind: "" }))}>
+              {!form.category && <option value="" disabled>Choose a category</option>}
               {library.categories.map(c => <option key={c}>{c}</option>)}
             </Select></label>
         </div>

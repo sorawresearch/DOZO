@@ -230,7 +230,8 @@ class ComputeTest(unittest.TestCase):
             self.assertNotIn("jobs", machines)
             self.assertEqual({k: machines[k] for k in machine_keys if k != "machines"}, {k: whole[k] for k in machine_keys if k != "machines"})
             self.assertEqual([m["id"] for m in machines["machines"]], [m["id"] for m in whole["machines"]])
-            status, _, body = self.call(self.research, "/api/compute/state?part=jobs", token=token)
+            with patch("compute_api.machines", side_effect=OSError("machine registry offline")):
+                status, _, body = self.call(self.research, "/api/compute/state?part=jobs", token=token)
             jobs = json.loads(body)
             self.assertEqual(status, 200)
             self.assertEqual((jobs["jobs"], jobs["processes"], jobs["can_manage"]), (whole["jobs"], {}, whole["can_manage"]))
@@ -302,6 +303,14 @@ class ComputeTest(unittest.TestCase):
             sample = dict(SAMPLE, memory_used=value, gpus=[dict(SAMPLE["gpus"][0], memory_used=value)])
             point = fold([sample], 1)
             self.assertEqual((point["mem"], point["gpus"]["0"]["mem"]), (value, value))
+
+    def test_burst_cannot_grow_chart_history_without_bound(self):
+        history = History(60)
+        for i in range(500):
+            history.add(dict(SAMPLE, time=6000 + i / 100))
+        self.assertEqual(len(history.recent), 301)
+        self.assertEqual(history.recent[-1]["t"], 6004.99)
+        self.assertEqual(len(history.acc), 60)
 
     def test_recent_readings_at_report_resolution(self):
         history = History(60)

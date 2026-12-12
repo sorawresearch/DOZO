@@ -249,12 +249,13 @@ try {
   // Only the same sealed metric and protocol can compete. Lower RMSE wins, including a measured zero.
   const heldout = (saved_at, translation_rmse, extra = {}) => ({
     id: "b" + saved_at, saved_at, suite: "pi05-libero-heldout-actions", kind: "offline",
-    config_revision: "v2", headline_metric: "translation_rmse", metrics: { translation_rmse, token_accuracy: 1 }, ...extra,
+    config_revision: "v2", protocol_id: "panel-a", headline_metric: "translation_rmse", metrics: { translation_rmse, token_accuracy: 1 }, ...extra,
   });
   const checkpoint = (label, ...benchmarks) => ({ id: label, label, card: { trashed: false }, saved_at: now, benchmarks });
   checkpoints.push(checkpoint("Recent", heldout(7, 0.35), heldout(6, 0.13)), checkpoint("Zero", heldout(5, 0)),
     checkpoint("Missing", heldout(4, null)), checkpoint("Legacy", heldout(3, 0, { headline_metric: undefined })),
-    checkpoint("Earlier", heldout(2, 0, { config_revision: "v1" })), checkpoint("Other", heldout(1, 0, { suite: "other" })));
+    checkpoint("Other dataset", heldout(3, 0, { protocol_id: "panel-b" })), checkpoint("Unverified", heldout(2, 0, { protocol_id: null })),
+    checkpoint("Earlier", heldout(2, 0, { config_revision: "v1", protocol_id: "old" })), checkpoint("Other", heldout(1, 0, { suite: "other" })));
   await page.reload();
   const ranking = page.getByRole("region", { name: "Benchmark results", exact: true });
   await ranking.getByText(/Translation RMSE ↓ · native controller units/).waitFor();

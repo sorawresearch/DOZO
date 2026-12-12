@@ -76,6 +76,22 @@ class ArenaLabTest(unittest.TestCase):
         self.write(folder / "job.json", {**job, "artifact_digest": digest_json(manifest)})
         return key, folder
 
+    def test_checkpoint_projection_uses_arena_protocol_and_invalidates_changed_evidence(self):
+        from dozo.training import checkpoints, registry_index
+        parent = self.parent()
+        child, folder = self.measured(parent)
+        job = json.loads((folder / "job.json").read_bytes())
+        source = json.loads((self.runs / parent[0] / "job.json").read_bytes())
+        scored, = arena_lab.overview(self.root, [])["lab"]
+        self.assertEqual(scored["run_id"], child)
+        self.assertTrue(scored["protocol_id"])
+        with registry_index.open_index(self.root) as project:
+            def projection():
+                return checkpoints._evidence(project, folder, job, "benchmark.json", source)
+            self.assertEqual(projection()["protocol_id"], scored["protocol_id"])
+            (folder / "actions.jsonl").unlink()
+            self.assertIsNone(projection()["protocol_id"])
+
     def test_scoped_sources_metrics_protocol_identity_and_coverage(self):
         a, b = self.parent(), self.parent(data_hash="e" * 64)
         a1, _ = self.measured(a)

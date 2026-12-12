@@ -272,7 +272,7 @@ def parse_catalog(text):
         if section is None or not line.startswith("|") or len(cells) < 4 or not cells[0].startswith("<"):
             continue  # Header, divider and prose.
         preview, name, dofs, license_cell = cells[:4]
-        licensed = re.search(r"\[([^\]]+)\]\(([^)]+?)/LICENSE\)", license_cell)
+        licensed = re.search(r"\[([^\[\]]+)\]\(([^()\[\]]+)/LICENSE\)", license_cell)
         live = re.search(r"model=github:[^/]+/[^/]+/[^/]+/([^/'\"]+)/", preview)
         folder = licensed[2] if licensed else live[1] if live else ""
         if not FOLDER.match(folder):

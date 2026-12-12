@@ -117,8 +117,14 @@ def installed(root):
 
 # ---- reading lines --------------------------------------------------------------------------------
 
-def _revisions(root, workspace, line):
-    rows = store.revisions(root, workspace, line["id"])
+def _revisions(root, workspace, line, *, require_all=False):
+    try:
+        rows = store.revisions(root, workspace, line["id"])
+    except IntegrityError:
+        # Flag the damaged history in the directory. Detail and action responses still need the verified chain.
+        if require_all:
+            raise
+        rows = sorted(store.ancestry(root, workspace, line).values(), key=lambda row: (row["generation"], row["at"], row["id"]))
     reachable = store.chain(rows, line["current"])
     return [{**{key: row.get(key) for key in REVISION}, "superseded": row["id"] not in reachable} for row in rows]
 
@@ -162,7 +168,7 @@ def _listing(root, workspace):
             rows.append({**dict.fromkeys(ROW + EXTRA), "id": line_id, "revisions": [], "integrity_error": message})
             continue
         try:
-            listed = [{key: row[key] for key in LISTED} for row in _revisions(root, workspace, line)]
+            listed = [{key: row[key] for key in LISTED} for row in _revisions(root, workspace, line, require_all=True)]
         except (IntegrityError, OSError, ValueError, KeyError, TypeError) as exc:
             message = str(exc) if isinstance(exc, IntegrityError) else f"A revision record of line {line_id} is unreadable."
             rows.append({**fields, "revisions": [], "integrity_error": message})

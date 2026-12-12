@@ -91,6 +91,8 @@ def inputs(*, line, workspace, generation, seed, stream_key, plugin, settings, i
             "decision_sha256": None if previous.decision is None else pin("previous-decision.json", previous.decision),
             "verdict": previous.verdict},
     }
+    if settings.get("generations") == generation + 1 and chosen["gate"] == "paired_sequential":
+        document["terminal"] = True
     files["input.json"] = records.canonical(document)
     return files
 
@@ -105,7 +107,8 @@ def _input(folder, params):
     if actual != expected:
         raise SystemExit(f"input.json: the input does not match input_sha256 {expected!r} (its SHA-256 is {actual}).")
     document = json.loads(data)
-    if not isinstance(document, dict) or set(document) != KEYS:
+    if (not isinstance(document, dict) or set(document) - {"terminal"} != KEYS
+            or type(document.get("terminal", False)) is not bool):
         raise SystemExit("input.json needs exactly the fields " + ", ".join(sorted(KEYS)) + ".")
     if document["schema"] != INPUT or document["replay"] != records.REPLAY:
         raise SystemExit(f"input.json is not {INPUT} under {records.REPLAY}.")
@@ -222,7 +225,8 @@ def run(phase, folder, request):
 
     output = loop.run_generation(plugin=plugin, evaluator=evaluator, settings=settings, seed=document["seed"],
                                  stream_key=document["stream_key"], generation=document["generation"],
-                                 incumbent=incumbent, carried=carried, previous=previous, progress=progress)
+                                 incumbent=incumbent, carried=carried, previous=previous, progress=progress,
+                                 terminal=document.get("terminal", False))
     decision_sha256 = records.write_once(folder / "decision.json", output.decision)
     records.write_once(folder / "next-carried.json", output.carried.to_json())
     records.write_once(folder / "cases.jsonl", b"".join(records.canonical(case) + b"\n" for case in output.cases))

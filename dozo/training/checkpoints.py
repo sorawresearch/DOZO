@@ -207,13 +207,17 @@ def _scalar_metrics(values):
     return {k: v for k, v in (values or {}).items() if type(v) in (int, float) or v is None}
 
 
-def _evidence(project, folder, job, name):
+def _evidence(project, folder, job, name, parent=None):
     from . import vla_runs
     revision = (job["artifact_digest"], registry_index.stamp(folder / "artifacts.json"),
                 registry_index.stamp(folder / name))
 
     if name == "benchmark.json":
-        revision += ("headline-v2",)
+        # The same suite can use different validation data or normalization.
+        source = folder.parent / parent["id"]
+        revision += ("protocol-v1", job.get("config_digest"), job.get("suite"), parent["artifact_digest"],
+                     registry_index.stamp(folder / "config.json"), registry_index.stamp(folder / "actions.jsonl"),
+                     registry_index.stamp(source / "artifacts.json"), registry_index.stamp(source / "dataset.json"))
 
     def build():
         manifest = vla_runs.artifact_manifest(folder, job)
@@ -223,7 +227,13 @@ def _evidence(project, folder, job, name):
             raise IntegrityError("VLA artifact failed verification")
         report = json.loads(raw)
         if name == "benchmark.json":
-            return {"kind": report.get("kind"), "episodes": report.get("episodes"), "samples": report.get("samples"),
+            from dozo.model_arena import lab
+            try:
+                protocol, _ = lab.protocol_identity(folder, job, parent, report, manifest[name])
+            except lab.READ_ERRORS:
+                # A readable score can still be shown without claiming it is comparable.
+                protocol = None
+            return {"protocol_id": protocol, "kind": report.get("kind"), "episodes": report.get("episodes"), "samples": report.get("samples"),
                     **{key: report[key] for key in ("headline_metric", "config_revision") if isinstance(report.get(key), str)},
                     "metrics": _scalar_metrics(report.get("metrics"))}
         return {"base_model": report.get("model", job.get("policy_id")), "dataset": report.get("dataset_id", report.get("dataset_sha256")),
@@ -301,7 +311,7 @@ def _vla_rows(root, project, visible):
                 raise IntegrityError("A benchmark refers to a different checkpoint digest.")
             archive = vla_runs.run_path(root, child["id"])
             evaluations.append({"id": child["id"], "suite": child["suite"], "label": child["label"],
-                                "saved_at": child["updated_at"], **_evidence(project, archive, child, "benchmark.json")})
+                                "saved_at": child["updated_at"], **_evidence(project, archive, child, "benchmark.json", job)})
         foundation = job["kind"] == "foundation"
         rows.append({"id": identity, "kind": "foundation" if foundation else "adapter", "recipe": job["recipe"], "label": job["label"],
                      "state": job["state"], "created_at": job["created_at"], "saved_at": job["updated_at"],

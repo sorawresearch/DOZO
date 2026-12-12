@@ -59,7 +59,7 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
     kind === "user"
       ? accounts.filter((a) => a.enabled && !a.admin && !workspace?.users[a.user]).map((a) => a.user)
       : teams.filter((t) => !workspace?.teams[t.id]).map((t) => t.id);
-  const target = dialog?.subject || (subject && !principals.includes(subject) ? "" : subject || principals[0]);
+  const target = dialog?.subject || (principals.includes(subject) ? subject : "");
   const availableMembers = accounts.filter((a) => a.enabled && !team?.members.includes(a.user));
   const memberId = member && !availableMembers.some(a => a.user === member) ? "" : member || availableMembers[0]?.user;
   const close = () => open(null);

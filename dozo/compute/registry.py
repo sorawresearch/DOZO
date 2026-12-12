@@ -213,14 +213,15 @@ class History:
 
     def __init__(self, minutes):
         self.points = deque(maxlen=minutes)
-        self.recent = deque()
-        self.minute, self.acc = None, []
+        # The shortest supported reporting interval is one second.
+        self.recent = deque(maxlen=RECENT_S + 1)
+        self.minute, self.acc = None, deque(maxlen=60)
 
     def add(self, sample):
         minute = int(sample["time"] // 60)
         if self.minute is not None and minute != self.minute:
             self.points.append(fold(self.acc, self.minute * 60))
-            self.acc = []
+            self.acc.clear()
         self.minute = minute
         self.acc.append(sample)
         self.recent.append(fold([sample], sample["time"]))

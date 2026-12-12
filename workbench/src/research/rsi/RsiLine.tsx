@@ -118,7 +118,8 @@ function Approval({ detail, rules, writable, busy, send }: {
   const decision = detail.generations.find((row) => row.generation === pending.generation)?.decision ?? null;
   const proposal = decision?.proposal, gate = decision?.gate;
   const measured = detail.gains.find((row) => row.generation === pending.generation)?.measured_gain ?? null;
-  const accept = line.settings.gate_params.accept, margin = line.settings.gate_params.gain_margin;
+  const { accept, final_accept, gain_margin: margin } = line.settings.gate_params;
+  const threshold = gate?.stopped_early ? accept : final_accept;
   const rollbackAt = line.settings.gate_params.rollback;
   return (
     <section className="card rsi-approval" aria-label="Pending approval" data-kind={pending.kind}>
@@ -158,8 +159,8 @@ function Approval({ detail, rules, writable, busy, send }: {
               <span className="label">promotes at {signed(margin)} or more · {gate.stopped_early ? "stopped early" : "all checks run"}</span>
             </> : <>
               <b className="mono">{gate?.probability == null ? "—" : formatNumber(gate.probability)}</b>
-              {gate?.probability != null && <Threshold value={gate.probability} mark={accept} />}
-              <span className="label">accepts at {accept ?? "—"} · rejects at {line.settings.gate_params.reject ?? "—"}{gate?.provisional ? " · provisional" : ""}</span>
+              {gate?.probability != null && <Threshold value={gate.probability} mark={threshold} />}
+              <span className="label">accepts at {threshold ?? "—"} · {gate?.provisional ? "provisional" : "full panel"}</span>
             </>}</div>
         </> : <>
           <div className="rsi-evidence"><span className="label">Probability it beats its parent</span>
@@ -480,6 +481,8 @@ export function RsiLineView({ id, catalog, catalogFresh, reloadCatalog }: {
   const awaiting = writable && line.state === "awaiting_approval" && !!detail.pending && Number.isSafeInteger(line.n);
   const rowsFresh = !!matched && !rows.error && !rows.delayed && rows.readRevision === refresh;
   const canDecide = awaiting && rowsFresh && decisionMatches;
+  const interrupted = awaiting && rowsFresh && pendingRow?.approval?.verdict === "approve"
+    && (!detail.pending?.sha256 || !pendingDecision);
   // Decline keeps the current revision. A missing file yields a null decision or no row.
   // An unreadable record reports an error, while a temporary outage only delays this poll.
   const canRecover = awaiting && !outOfSync && (!!rows.error ||
@@ -567,7 +570,16 @@ export function RsiLineView({ id, catalog, catalogFresh, reloadCatalog }: {
       </section>
 
       <div className="rsi-split">
-        {detail.pending ? decisionMatches && !rows.error ? <Approval detail={detail} rules={ruleMap} writable={canDecide} busy={busy} send={(action) => void send(action)} />
+        {interrupted && line.current ? (
+          <section className="card rsi-approval" aria-label="Pending approval">
+            <h3>Approval was interrupted</h3>
+            <p>The approval is recorded, but the evidence is unavailable. Restore it and retry, or keep the current artifact as a new revision and pause this line.</p>
+            <button type="button" className="btn" disabled={!!busy} onClick={() => {
+              if (line.current && window.confirm("Record a rollback to the current revision and pause this line? The original approval receipt will be kept."))
+                void send("rollback", line.current);
+            }}>Keep current revision and pause</button>
+          </section>
+        ) : detail.pending ? decisionMatches && !rows.error ? <Approval detail={detail} rules={ruleMap} writable={canDecide} busy={busy} send={(action) => void send(action)} />
           : <section className="card rsi-approval" aria-label="Pending approval"><h3>Generation {detail.pending.generation} waits for an editor</h3>
             {later(<PanelPending label="Reading decision…" error="The decision for this generation is unavailable." retry={() => bump((n) => n + 1)} />)}
             {canRecover && <div className="rsi-actions">

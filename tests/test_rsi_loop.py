@@ -83,13 +83,13 @@ WITHOUT_ATTACH = wrapped(WithoutAttach)
 
 
 def run(seed=7, generation=0, incumbent=None, carried=None, previous=None, settings=SETTINGS, approval=None,
-        plugin=PLUGIN, evaluator=EVALUATOR, progress=None):
+        plugin=PLUGIN, evaluator=EVALUATOR, progress=None, terminal=False):
     if approval is not None:
         settings = replace(settings, approval=approval)
     return loop.run_generation(plugin=plugin, evaluator=evaluator, settings=settings, seed=seed, stream_key=0,
                                generation=generation, incumbent=incumbent,
                                carried=loop.Carried() if carried is None else carried, previous=previous,
-                               progress=progress)
+                               progress=progress, terminal=terminal)
 
 
 def run_constructed_to_reject(seed=7, approval="auto"):
@@ -367,6 +367,16 @@ class PreviousTest(unittest.TestCase):
             run(seed=7, generation=1, incumbent=first.candidate, carried=first.carried,
                 previous=loop.Previous(other, "auto"))
 
+    def test_adjustment_invalidates_only_the_replaced_provisional_artifact(self):
+        custom = wrapped(Delegating)
+        carried = provisional_carried()
+        custom.improver.after_reject = lambda incumbent, candidate: incumbent
+        self.assertIsNone(loop._after_reject(custom, PROVISIONAL, INITIAL, carried))
+        self.assertIsNotNone(carried.provisional)
+        custom.improver.after_reject = lambda incumbent, candidate: {}
+        self.assertEqual(loop._after_reject(custom, PROVISIONAL, INITIAL, carried), {})
+        self.assertIsNone(carried.provisional)
+
     def test_reject_with_after_reject_records_adjusted(self):
         out = run_constructed_to_reject(seed=7)
         self.assertEqual(out.decision["outcome"], "reject")
@@ -497,6 +507,13 @@ class RollbackTest(unittest.TestCase):
         if out.decision["proposal"] is not None:
             self.assertEqual(out.decision["proposal"]["base_sha256"], records.digest(INITIAL))
             self.assertNotEqual(edit_key(out.decision), proposers.edit_key(EDIT))
+
+    def test_terminal_generation_finishes_the_panel(self):
+        result = run(seed=7, settings=SEQUENTIAL_SETTINGS, terminal=True)
+        self.assertFalse(result.decision["provisional"])
+        self.assertFalse(result.decision["gate"]["stopped_early"])
+        self.assertEqual(result.decision["outcome"] == "promote",
+                         result.decision["gate"]["probability"] >= SEQUENTIAL["final_accept"])
 
     def test_provisional_promotion_is_checked_next_generation(self):
         first = run(seed=7, settings=SEQUENTIAL_SETTINGS)

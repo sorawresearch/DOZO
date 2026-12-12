@@ -530,7 +530,8 @@ def serve(h, path, actor):
             if part not in ("", "machines", "jobs"):
                 raise ValueError("Read part=machines, part=jobs or the whole state.")
             config = reg.config
-            rows = machines(reg, admin, config, workspace=current.get("workspace"))
+            rows = ([{"id": LOCAL, "sample": reg.latest(LOCAL)}] if part == "jobs" else
+                    machines(reg, admin, config, workspace=current.get("workspace")))
             body = {"can_manage": admin, "now": time.time()}
             if part != "machines":
                 jobs_found, body["study_jobs_unavailable"] = dashboard_jobs(h.server, config)
@@ -538,7 +539,7 @@ def serve(h, path, actor):
                 owners = process_jobs(rows, job_rows)
                 body["jobs"] = job_rows
                 if part == "jobs":
-                    local = next((m["sample"] for m in rows if m["id"] == LOCAL), None)
+                    local = rows[0]["sample"]
                     return h.json_reply(200, {**body, "processes": owners,
                                               "process_sample_time": local["time"] if local else None})
             attach_processes(rows, [] if part else job_rows, admin, {} if part else owners)

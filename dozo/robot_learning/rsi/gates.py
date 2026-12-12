@@ -71,7 +71,7 @@ def posterior(prior_mean, prior_variance, differences, outcome_variance_floor) -
 
 
 def paired_sequential(rows: Iterable[Optional[PairedRow]], *, cases: int, prior_mean, prior_variance, accept, reject,
-                      final_accept, healthy_loss_tolerance, outcome_variance_floor) -> dict:
+                      final_accept, healthy_loss_tolerance, outcome_variance_floor, terminal=False) -> dict:
     """Sequential gate. Rows are read one at a time; stop when the posterior probability of a positive gain
     is >= ``accept`` (promote) or <= ``reject``. ``cases`` is the panel size. The stop test runs only before
     a row is read, while fewer than ``cases`` rows (``None`` rows included) have been consumed, so a strong
@@ -87,7 +87,8 @@ def paired_sequential(rows: Iterable[Optional[PairedRow]], *, cases: int, prior_
     source = iter(rows)
     consumed = 0
     while consumed < cases:
-        if probability >= accept or probability <= reject:
+        # A terminal generation has no successor to verify a provisional promotion.
+        if not terminal and (probability >= accept or probability <= reject):
             stopped = True
             break
         consumed += 1

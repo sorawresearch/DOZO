@@ -765,8 +765,15 @@ def create_sweep(root, workspace, actor, body, place=None, *, request_revision=N
         raise ValueError("Send a sweep request object.")
     body = dict(body)
     key = body.pop("request_id", None)
+
+    def replay(path):
+        sweep = sweep_detail(root, workspace, path.stem)
+        if sweep["state"] == "preparing" or sweep.get("admission_interrupted"):
+            raise ConfigChanged("Sweep admission was interrupted. Start a new sweep.")
+        return sweep
+
     return submit(root, "study-sweep-", workspace, actor, key, [body, request_revision],
-                  lambda i: _sweep_path(root, i), lambda path: sweep_detail(root, workspace, path.stem),
+                  lambda i: _sweep_path(root, i), replay,
                   lambda i: _create_sweep(root, workspace, actor, body, place, i, ownership, request_revision), record_name="")
 
 
@@ -987,6 +994,7 @@ def _live_sweeps(root, reconcile, stop):
             continue
         # Admission and dispatch share launch.lock. A preparing sweep here lost its writer.
         if sweep.get("state") == "preparing":
+            sweep["admission_interrupted"] = True
             _end_sweep(root, sweep, "cancelled", "Sweep admission was interrupted before any run started.")
             _save_sweep(root, _sweep_path(root, identity), sweep)
         elif sweep.get("state") in ("running", "paused"):

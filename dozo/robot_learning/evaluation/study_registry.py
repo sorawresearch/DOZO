@@ -217,9 +217,13 @@ def workspace_studies(root, workspace):
 
 def listed(root, entry):
     """A study a research component launches, or one that takes an RSI revision, is listed only while RSI is installed."""
-    if any(p["type"] == REVISION_TYPE for p in entry["parameters"]) and not research_components.enabled(root, "rsi"):
+    try:
+        if any(p["type"] == REVISION_TYPE for p in entry["parameters"]) and not research_components.enabled(root, "rsi"):
+            return False
+        return "managed_by" not in entry or research_components.enabled(root, entry["managed_by"])
+    except (OSError, ValueError):
+        # An unreadable component receipt must not hide unrelated Studies history.
         return False
-    return "managed_by" not in entry or research_components.enabled(root, entry["managed_by"])
 
 
 def catalog(root, workspace, *, expected_revision=None):

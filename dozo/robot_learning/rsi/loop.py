@@ -234,10 +234,16 @@ def _roll_back(carried, record):
     carried.outcomes, carried.ledger, carried.provisional = list(record["outcomes"]), {}, None
 
 
-def _after_reject(plugin, incumbent, candidate):
+def _after_reject(plugin, incumbent, candidate, carried):
     hook = getattr(plugin.improver, "after_reject", None)
     adjusted = hook(incumbent, candidate) if hook is not None else None
-    return None if adjusted is None or records.digest(adjusted) == records.digest(incumbent) else adjusted
+    if adjusted is None or records.digest(adjusted) == records.digest(incumbent):
+        return None
+    # Later deployments no longer measure the provisionally promoted artifact.
+    if carried.provisional is not None:
+        carried.provisional = None
+        carried.outcomes = []
+    return adjusted
 
 
 def _apply_previous(plugin, incumbent, carried, previous, generation):
@@ -273,7 +279,7 @@ def _apply_previous(plugin, incumbent, carried, previous, generation):
     elif outcome in ("promote", "reject"):
         _reject(carried, pending["changed"])
         if outcome == "promote":
-            adjusted = _after_reject(plugin, incumbent, pending["candidate"])
+            adjusted = _after_reject(plugin, incumbent, pending["candidate"], carried)
     record = {"generation": pending["generation"], "outcome": outcome, "verdict": previous.verdict}
     return incumbent if adjusted is None else adjusted, adjusted, record
 
@@ -335,7 +341,7 @@ def _rows(evaluator, incumbent, candidate, streams, generation, settings, progre
             "executions": old["executions"] + new["executions"]}
 
 
-def _gate(settings, rows, chosen, predictor, residuals):
+def _gate(settings, rows, chosen, predictor, residuals, terminal):
     params, extra = settings.gate_params, {}
     if settings.gate == "paired_fixed":
         record = gates.paired_fixed(rows, gain_margin=params["gain_margin"],
@@ -354,7 +360,7 @@ def _gate(settings, rows, chosen, predictor, residuals):
                 rows, cases=settings.promotion_cases, prior_mean=gain, prior_variance=variance,
                 accept=params["accept"], reject=params["reject"], final_accept=params["final_accept"],
                 healthy_loss_tolerance=params["healthy_loss_tolerance"],
-                outcome_variance_floor=params["outcome_variance_floor"])
+                outcome_variance_floor=params["outcome_variance_floor"], terminal=terminal)
         else:
             record = {"decision": "skip", "assigned": 0, "incumbent": 0, "candidate": 0, "healthy_flipped": 0.0,
                       "probability": None, "executions": 0, "provisional": False, "stopped_early": False}
@@ -374,7 +380,7 @@ def _pending(generation, outcome, settings, kept, changed=None, candidate=None, 
 
 
 def run_generation(*, plugin, evaluator, settings, seed, stream_key, generation, incumbent, carried, previous,
-                   progress=None):
+                   progress=None, terminal=False):
     """Run generation ``generation`` of a line and return its :class:`Output`.
 
     ``incumbent`` None builds ``initial(settings.params)`` (a line's first generation only). ``carried`` is
@@ -450,11 +456,11 @@ def run_generation(*, plugin, evaluator, settings, seed, stream_key, generation,
                         "predicted_gain": gain, "standard_error": error, "interval": interval,
                         "proposer": settings.proposer, "credit": settings.credit}
             rows = _rows(evaluator, base, chosen.artifact, streams, generation, settings, progress)
-            gate = _gate(settings, rows, chosen, predictor, carried.residuals)
+            gate = _gate(settings, rows, chosen, predictor, carried.residuals, terminal)
             outcome = ("promote" if gate["decision"] == "promote"
                        else "skip" if gate.get("worth_testing") is False else "reject")
             if outcome == "reject":
-                adjustment = _after_reject(plugin, base, chosen.artifact)
+                adjustment = _after_reject(plugin, base, chosen.artifact, carried)
                 if adjustment is not None:
                     kept = adjusted = adjustment
         if outcome == "promote":

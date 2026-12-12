@@ -187,6 +187,8 @@ class RevisionParameterTests(unittest.TestCase):
             self.assertFalse(registry.listed(root, entry))
             self.enable(root, ["rsi"])
             self.assertTrue(registry.listed(root, entry))
+            (Path(root) / registry.research_components.RECEIPT).write_text("{")
+            self.assertFalse(registry.listed(root, entry))
             self.assertTrue(registry.listed(root, coin.registry()["studies"][0]))
 
     def test_the_catalog_hides_the_entry_while_rsi_is_off(self):

@@ -186,6 +186,9 @@ try {
   const initialWorkspace = await scopePicker.innerText();
   await card("Trial lab").getByRole("button", { name: "Grant access", exact: true }).click();
   await select("Principal type", "Team", dialog());
+  await dialog().getByRole("button", { name: "Save access" }).click();
+  await dialog().getByText("Select an account or team.").waitFor();
+  await select("Principal", "researchers", dialog());
   await select("Permission", "Editor · read and write", dialog());
   const checkedDirectory = studio.waitForResponse(r => r.url().endsWith("/api/auth/session") && r.ok());
   await dialog().getByRole("button", { name: "Save access" }).click();

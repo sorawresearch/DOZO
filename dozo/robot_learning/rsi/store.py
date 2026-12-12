@@ -384,6 +384,16 @@ def _revision_file(folder, revision_id):
     return path
 
 
+def _check_metadata(record, revision_id):
+    if (type(record.get("generation")) is not int or record["generation"] < 0
+            or not isinstance(record.get("at"), str) or not record["at"] or "parent" not in record):
+        raise IntegrityError(f"Revision {revision_id} has invalid history metadata.")
+    for field in ("parent", "restored"):
+        link = record.get(field)
+        if link is not None and (not isinstance(link, str) or not records.REVISION_ID.fullmatch(link)):
+            raise IntegrityError(f"Revision {revision_id} has an invalid {field}.")
+
+
 def _verified(path, line_id, revision_id):
     try:
         record = json.loads(path.read_bytes())
@@ -394,6 +404,7 @@ def _verified(path, line_id, revision_id):
         raise IntegrityError(f"Revision {revision_id} is unreadable.") from exc
     if not valid:
         raise IntegrityError(f"Revision {revision_id} does not match its recorded SHA-256.")
+    _check_metadata(record, revision_id)
     return record, content
 
 
@@ -422,6 +433,7 @@ def revisions(root, workspace, line_id):
             raise IntegrityError(f"Revision {path.stem} is unreadable.") from exc
         if not isinstance(record, dict) or record.get("id") != path.stem or record.get("line") != line_id:
             raise IntegrityError(f"Revision {path.stem} names another revision or line.")
+        _check_metadata(record, path.stem)
         rows.append(record)
     return sorted(rows, key=lambda row: (row["generation"], row["at"], row["id"]))
 
@@ -447,6 +459,22 @@ def restored(root, workspace, line_id, revision_id, sha256):
             return cursor
         cursor = parent
     return None
+
+
+def ancestry(root, workspace, line):
+    """Read only reachable revisions so a damaged superseded record cannot block rollback."""
+    rows, todo = {}, [line["current"]]
+    while todo:
+        key = todo.pop()
+        if key is None or key in rows:
+            continue
+        try:
+            record, _ = revision(root, workspace, line["id"], key)
+        except KeyError as exc:
+            raise IntegrityError(f"Revision {key} is missing from the line's history.") from exc
+        rows[key] = record
+        todo.extend((record["parent"], record.get("restored")))
+    return rows
 
 
 def chain(rows, current):

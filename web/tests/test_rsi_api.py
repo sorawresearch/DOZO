@@ -565,6 +565,18 @@ class RsiApiTests(Fixture):
         self.assertEqual(self.request(self.alice, url, {"base_revision": 1}).status, 200)
         self.assertEqual(self.request(self.alice, url.replace("pause", "resume"), {"base_revision": 1}).status, 409)
 
+    def test_malformed_superseded_record_keeps_current_history_and_rollback_available(self):
+        key = self.create()["id"]
+        initial, promoted, orphan = self.seed(key)
+        path = store._line_dir(self.root, "alpha", key) / "revisions" / (orphan["id"] + ".json")
+        path.chmod(0o644)
+        del orphan["at"]
+        path.write_text(json.dumps(orphan))
+        response = self.request(self.viewer, f"{BASE}/lines/{key}?part=line")
+        self.assertEqual(response.status, 200)
+        self.assertEqual([r["id"] for r in response.body["revisions"]], [initial["id"], promoted["id"]])
+        self.assertEqual(self.act(self.alice, key, "rollback", revision=initial["id"]).status, 200)
+
     def test_generations_are_listed_by_folder_number_and_a_superseded_revision_is_not_restored(self):
         line = self.create()
         line_id = line["id"]

@@ -234,6 +234,18 @@ class LinesTest(unittest.TestCase):
         self.assertEqual(len(list((store._line_dir(self.root, "lab", line["id"]) / "revisions").iterdir())), 2)
         self.assertEqual((line["state"], line["current_sha256"]), ("running", records.digest(B)))
 
+    def test_interrupted_approval_can_keep_the_current_artifact_without_rewriting_the_receipt(self):
+        current = self.pending()["current"]
+        folder = store._line_dir(self.root, "lab", self.line["id"])
+        with mock.patch.object(store, "_replace_line", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+            self.act("approve")
+        receipt = folder / "approvals" / "1.json"
+        original = receipt.read_bytes()
+        (folder / "generations" / "1" / "candidate.json").unlink()
+        line = self.act("rollback", revision=current)
+        self.assertEqual((line["state"], line["pending"], line["current_sha256"]), ("paused", None, records.digest(A)))
+        self.assertEqual(receipt.read_bytes(), original)
+
     def test_decline_records_and_sets_next_verdict(self):
         initial = self.pending()["current"]
         self.act("decline")
@@ -271,6 +283,24 @@ class LinesTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.act("resume")
         self.assertEqual(self.read(), before)
+
+    def test_unrelated_bad_revision_cannot_block_rollback(self):
+        first = self.pending()["current"]
+        extra = store.add_revision(self.root, "lab", self.line["id"], B, parent=first, generation=1,
+                                   kind="promote", decision="promote")
+        path = store._line_dir(self.root, "lab", self.line["id"]) / "revisions" / (extra["id"] + ".json")
+        path.chmod(0o644)
+        for key in ("at", "parent", "restored"):
+            broken = dict(extra)
+            if key == "at":
+                del broken[key]
+            else:
+                broken[key] = []
+            path.write_text(json.dumps(broken))
+            with self.assertRaises(IntegrityError):
+                store.revisions(self.root, "lab", self.line["id"])
+        self.act("rollback", revision=first)
+        self.assertEqual(self.read()["current_sha256"], records.digest(A))
 
     def test_rollback_restores_an_earlier_artifact(self):
         first = self.pending()["current"]

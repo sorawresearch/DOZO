@@ -260,6 +260,16 @@ class DriverTests(unittest.TestCase):
 
     # ---- full lines -------------------------------------------------------------------------------
 
+    def test_one_generation_line_never_finishes_on_a_provisional_promotion(self):
+        from tests.test_rsi_loop import SEQUENTIAL
+        line = self.create(generations=1, seed=7, stream_key=0, proposer="search", gate="paired_sequential",
+                           gate_params=SEQUENTIAL, ledger_cases=24, promotion_cases=24, library_cases=48,
+                           shortlist_cases=12, shortlist=8)
+        self.drive(line, lambda current: current["state"] == "completed")
+        decision = json.loads(self.generation_file(line, 0, "decision.json"))
+        self.assertFalse(decision["gate"]["stopped_early"])
+        self.assertFalse(decision["provisional"])
+
     def test_an_auto_line_of_three_generations_runs_to_completed(self):
         before = study_runs.code_revision(recipe.__name__)["revision"]
         line = self.create()

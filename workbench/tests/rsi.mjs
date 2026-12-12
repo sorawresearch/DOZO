@@ -128,6 +128,10 @@ try {
     if (new URL(route.request().url()).searchParams.get("part") !== "generations") return route.continue();
     if (evidence === "outage") return route.fulfill({ status: 503, json: { error: "Temporarily unavailable" } });
     if (evidence === "unreadable" || evidence === "staleHead") return route.fulfill({ status: 409, json: { error: "0/decision.json of this line is unreadable." } });
+    if (evidence === "interrupted") return route.fulfill({ json: {
+      ...snapshot, generations: [{ ...snapshot.generations[0], decision: null,
+        approval: { generation: 0, actor: "editor", verdict: "approve", at: new Date().toISOString() } }],
+    } });
     if (evidence === "missing") return route.fulfill({ json: {
       ...snapshot, generations: [{ ...snapshot.generations[0], decision: null }], credit: null, gains: [],
     } });
@@ -150,6 +154,9 @@ try {
   await revisions.locator("li[data-current]").waitFor();
   await noVerdict();
   // An editor may decline if the decision file is missing or unreadable. The line still pins the verdict.
+  await refreshEvidence("interrupted");
+  await button("Keep current revision and pause", approval).waitFor();
+  await noVerdict();
   await refreshEvidence("missing");
   await approval.getByText(/decision for this generation is unavailable/).waitFor();
   const decline = button("Decline", approval);

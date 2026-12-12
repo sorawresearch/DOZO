@@ -41,6 +41,9 @@ export default function ComputePage() {
   const data = read.data;
   const refreshing = read.readRevision !== revision;
   const editing = view === "rules" && !machineId && !!data?.can_manage;
+  useEffect(() => {
+    if (!saving && !refreshing && data) setDraft(current => current && reconcileRules(data, current));
+  }, [data, saving, refreshing]);
   const conflict = draft && data && !saving ? rulesConflict(data, draft) : "";
   useDraftNavigationGuard(!!draft && editing, "Discard the unsaved placement rules?",
     next => next.hash === "#compute" && next.searchParams.get("view") === "rules" && !next.searchParams.has("machine"));
@@ -622,6 +625,19 @@ function saveMachine({base, rules}: MachineEdit) {
 function pendingRules(draft: RulesDraft) {
   return draft.settings || Object.keys(draft.machines).length ? draft : null;
 }
+// A committed save can lose its response. Keep only edits the refreshed state did not confirm.
+function reconcileRules(data: ComputeState, draft: RulesDraft) {
+  const { settings, machines } = draft;
+  const saved = settings && data.config.revision !== settings.base.revision &&
+    same(settings.night, data.config.night_window) && same([...settings.scheduled].sort(), [...data.config.scheduled].sort());
+  const pending = Object.entries(machines).filter(([id, edit]) => {
+    const current = data.machines.find(m => m.id === id);
+    return !current || current.revision === edit.base.revision || !same(current.rules, edit.rules);
+  });
+  if (!saved && pending.length === Object.keys(machines).length) return draft;
+  return pendingRules({ ...draft, settings: saved ? undefined : settings, machines: Object.fromEntries(pending) });
+}
+
 function rulesConflict(data: ComputeState, draft: RulesDraft) {
   if (draft.settings && draft.settings.base.revision !== data.config.revision) return "The global placement rules changed.";
   for (const {base} of Object.values(draft.machines)) {

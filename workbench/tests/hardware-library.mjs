@@ -25,7 +25,18 @@ try {
   await page.route("**/api/hardware/library/sources/*/catalog",
     route => route.fulfill({status:503, json:{error:"Catalog unavailable."}}), {times:1});
   await dialog.getByRole("button", {name:"Link MuJoCo Menagerie"}).click();
+  await dialog.getByRole("button", {name:"Retry"}).waitFor();
+  await page.route("**/api/hardware/library/sources/*/catalog", async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    for (const entry of payload.entries) entry.category = entry.kind = null;
+    await route.fulfill({response, json:payload});
+  }, {times:1});
   await dialog.getByRole("button", {name:"Retry"}).click();
+  await dialog.getByRole("button", {name:/UR5e/}).click();
+  await dialog.getByText("Choose a category", {exact:true}).waitFor();
+  assert.ok(await dialog.getByRole("button", {name:"Add to library", exact:true}).isDisabled());
+  await dialog.getByRole("button", {name:"Choose another model"}).click();
   await dialog.getByRole("searchbox", {name:"Search models"}).fill("ur5e");
   assert.equal(await dialog.getByRole("button", {name:/Unitree Go2/}).count(), 0, "the search narrows the catalog");
   await dialog.getByRole("button", {name:/UR5e/}).click();

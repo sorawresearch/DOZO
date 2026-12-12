@@ -188,7 +188,12 @@ try {
     if (r.method() === "POST" && r.url().startsWith(origin + "/api/compute/")) writes.push(new URL(r.url()).pathname);
   });
   await keep.fill("5");
+  // The global save committed but its response was lost. Reconcile it without dropping the machine edit.
+  await starts.click();
+  await page.getByRole("option", {name:"18:00"}).click();
+  const nextPoll = page.waitForResponse(r => r.url().includes("/api/compute/state?part=machines") && r.ok());
   await writeRules("settings",{revision:saved.config.revision, night_window:{...saved.config.night_window,start_hour:18}});
+  await nextPoll;
   await starts.getByText("18:00").waitFor();
   assert.equal(await keep.inputValue(),"5");
   await saveRules.click();
