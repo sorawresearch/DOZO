@@ -367,6 +367,8 @@ Anthropic does not allow third-party products to offer claude.ai login or Claude
 
 The deployment operator approves model servers on the Simulation Computer in `worker.local_endpoints`. The defaults are `http://127.0.0.1:8000/v1` for vLLM or SGLang, `http://127.0.0.1:11434/v1` for Ollama and `http://127.0.0.1:1234/v1` for LM Studio. The **Local** card lists each approved server, the kind of server found and how many models it serves. Click **Check again** after starting a server. An editor chooses the workspace's default server URL. A member can choose another approved server for each place. Use HTTPS for a server outside the loopback interface if it needs an API key. Plain HTTP still works for keyless discovery and for servers on localhost, 127.0.0.1 or ::1. Existing keys stay saved, but probes and model requests refuse to send them over remote HTTP.
 
+If an approved server cannot list its models, you can still send a message with the saved model. The composer shows a warning. If the gateway cannot verify the list of approved servers, sending stays disabled.
+
 A local key is optional. It is stored for the server selected when it was saved and is sent only to that server. Ollama reports the window a model is loaded with and the thinking levels it documents. LM Studio reports the loaded or maximum context length. Other OpenAI-compatible servers report neither, so their window is unknown and they have no effort menu.
 
 Tools follow their workspace permission. By default, reading a workspace file or fetching a web page asks for approval. Arena comparisons use the same workspace-filtered snapshot as the arena page when available.

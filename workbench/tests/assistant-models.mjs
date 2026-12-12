@@ -99,7 +99,10 @@ try {
   assert.equal(m.choiceReason(settings, sources, { provider: "flock", model: "x" }), "Turned off for this workspace");
   assert.equal(m.choiceReason(settings, sources, { provider: "local", model: "typed-by-hand" }), null);
   const offlineChoice = { provider: "local", model: "b", endpoint: sources.local[1].endpoint };
-  assert.equal(m.choiceReason(settings, oneEndpoint, offlineChoice), "Saved server unavailable");
+  assert.equal(m.choiceReason(settings, oneEndpoint, offlineChoice), null, "a failed model listing does not preclude completion");
+  assert.equal(m.choiceReason(settings, {...sources, local: [sources.local[0]]}, offlineChoice), "Saved server unavailable");
+  assert.equal(m.choiceReason(settings, {...sources, local: sources.local.map(e => ({...e, running:false}))}, offlineChoice), null);
+  assert.equal(m.choiceReason(settings, null, offlineChoice), "Status unavailable");
   assert.deepEqual(m.menuGroups(settings, oneEndpoint, offlineChoice)[2].providers[0].rows.map(row => row.choice.model), ["a"]);
   assert.equal(m.choiceReason(settings, null, { provider: "claude-code", model: "opus" }), "Status unavailable");
   assert.equal(m.choiceReason(settings, sources, offlineChoice, "Refresh failed"), "Status unavailable");

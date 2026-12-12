@@ -374,7 +374,19 @@ try {
   await localDraft.press("Enter");
   assert.equal(await localDraft.inputValue(), "Keep this while offline");
   await localDraft.fill("");
+  // The gateway still approves the saved endpoint even if it cannot list the server's models.
+  await page.route("**/api/ra/sources", async route => {
+    const response = await route.fetch();
+    const sources = await response.json();
+    await route.fulfill({json:{...sources, local:sources.local.map(server =>
+      ({...server, running:false, models:[], error:"Model list unavailable"}))}});
+  }, {times:1});
   await group("Local").getByRole("button", {name:"Check again"}).click();
+  await main.getByText(/Local model list unavailable/).waitFor();
+  await localDraft.fill("Try the saved model");
+  assert.ok(await main.getByRole("button", {name:"Send", exact:true}).isEnabled());
+  await localDraft.fill("");
+  await menu.getByRole("button", {name:"Check again"}).click();
   await custom.waitFor();
   await group("API providers").getByRole("option", { name: /Claude Haiku 4\.5/ }).click();
   await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor();

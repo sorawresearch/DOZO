@@ -50,19 +50,22 @@ export function providerReason(settings: Settings, sources: SourcesRead, provide
   return sources.local.some(server => server.running) ? null : "No server found";
 }
 
-/** Why a saved choice would be refused now, or null. A local model ID typed by hand is accepted. */
+/** Local servers can accept completions without supporting model discovery. */
+export function localServer(settings: Settings, sources: SourcesRead, choice: ModelChoice) {
+  const endpoint = choice.endpoint ?? settings.workspace.values.providers.local?.base_url;
+  return sources?.local.find(server => server.endpoint === endpoint);
+}
+
+/** Why a saved choice would be refused now, or null. */
 export function choiceReason(settings: Settings, sources: SourcesRead, choice: ModelChoice, sourceError = "", checking = false): string | null {
   const reason = providerReason(settings, sources, choice.provider);
-  if (reason) return reason;
+  if (reason && reason !== "No server found") return reason;
   const kind = settings.providers[choice.provider].kind;
   if (kind !== "hosted" && checking) return "Checking model status";
   if (kind !== "hosted" && sourceError) return "Status unavailable";
   if (kind !== "hosted" && !sources) return "Checking model status";
-  if (kind === "local") {
-    const endpoint = choice.endpoint ?? settings.workspace.values.providers.local?.base_url;
-    if (!sources?.local.some(server => server.running && server.endpoint === endpoint)) return "Saved server unavailable";
-  }
-  if (settings.providers[choice.provider].kind === "hosted" &&
+  if (kind === "local" && !localServer(settings, sources, choice)) return "Saved server unavailable";
+  if (kind === "hosted" &&
       !availableModels(settings, settings.workspace.values.enabled_models, sources, choice.provider).includes(choice.model))
     return "Model not enabled for this workspace";
   return null;

@@ -5,7 +5,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Icon, useToast } from "../ui";
 import { submissionScope } from "../auth";
 import { ProviderMark } from "./ProviderMark";
-import { choiceReason, menuGroups, modelName, type MenuGroup, type ModelRow } from "./models";
+import { choiceReason, localServer, menuGroups, modelName, type MenuGroup, type ModelRow } from "./models";
 import { go } from "./Rail";
 import { EFFORT_LABELS, modelOptions, ra, type ModelChoice, type ModelOptions, type PersonalValues, type Scoped, type Settings,
   type SourcesRead, type useSources } from "./raApi";
@@ -55,8 +55,7 @@ export async function saveChoice(host: ModelHost, choice: ModelChoice, signal: A
 function optionsOf(settings: Settings, sources: SourcesRead, choice: ModelChoice): ModelOptions {
   const kind = settings.providers[choice.provider]?.kind;
   if (kind === "local") {
-    const endpoint = choice.endpoint ?? settings.workspace.values.providers.local?.base_url;
-    return modelOptions(settings, choice, sources?.local.find(server => server.endpoint === endpoint)?.models.find(m => m.id === choice.model));
+    return modelOptions(settings, choice, localServer(settings, sources, choice)?.models.find(m => m.id === choice.model));
   }
   if (kind === "plan") return modelOptions(settings, choice, sources?.plans[choice.provider]?.models.find(m => m.id === choice.model));
   return modelOptions(settings, choice);
@@ -72,10 +71,12 @@ function setUp(provider: string, close?: () => void) {
   }}>Set up</a>;
 }
 
-/** The line under the composer when the saved choice would be refused now. */
+/** Report discovery problems separately from a blocked choice. */
 export function ModelNotice({ host, sources }: { host: ModelHost; sources: SourcesState }): ReactNode {
   const choice = host.personal.values.models[host.place];
   const reason = host.settings ? choiceReason(host.settings, sources.sources, choice, sources.error, sources.checking) : null;
+  if (!reason && host.settings && choice.provider === "local" && localServer(host.settings, sources.sources, choice)?.running === false)
+    return <p className="ra-model-notice"><Icon name="warn" size={14} />Local model list unavailable. You can still try the saved model.</p>;
   if (!reason) return null;
   const label = host.settings!.providers[choice.provider]?.label ?? choice.provider;
   return <p className="ra-model-notice"><Icon name="warn" size={14} />{label}: {reason}.{host.settings!.editor && <> {setUp(choice.provider)}</>}</p>;
