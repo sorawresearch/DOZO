@@ -247,6 +247,16 @@ class HardwareLibraryTest(unittest.TestCase):
         self.assertEqual(packages.picture(["ur5e.xml", "ur5e.png", "assets/tex.png", "a.jpg"], "ur5e.xml"), "ur5e.png")
         self.assertEqual(packages.picture(["scene.xml", "assets/tex.png"], "scene.xml"), None)
 
+    def test_catalog_ignores_broken_previews_without_losing_models(self):
+        rows = sources.parse_catalog("""## Menagerie Models
+### Arms
+| <img src='unfinished.png' | First | 6 | [BSD](first/LICENSE) |
+| <img <a src='not-an-image.png'> | Second | 7 | [MIT](second/LICENSE) |
+| <img <img alt="arm" src="arm.png"> | Third | 5 | [MIT](third/LICENSE) |
+""")
+        self.assertEqual([(r["folder"], r["preview"]) for r in rows],
+                         [("first", None), ("second", None), ("third", "arm.png")])
+
     def test_github_source_link_browse_import_and_provenance(self):
         fake = FakeGitHub()
         fake.files = {**FakeGitHub.files, "README.md": README.encode(), "arm/arm.png": PNG,

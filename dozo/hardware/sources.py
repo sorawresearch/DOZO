@@ -277,9 +277,14 @@ def parse_catalog(text):
         folder = licensed[2] if licensed else live[1] if live else ""
         if not FOLDER.match(folder):
             continue
-        image = re.search(r"<img[^>]*\ssrc=['\"]([^'\"]+)['\"]", preview)
+        # A broken preview must not consume the next tag or invalidate the model.
+        image = None
+        for tag in re.finditer(r"<img\s[^<>]*>", preview):
+            image = re.search(r"""\ssrc=(['"])([^'"]+)\1""", tag[0])
+            if image:
+                break
         rows.append({"folder": folder, "name": name, "section": section, "dofs": int(dofs) if dofs.isdigit() else None,
-                     "license": licensed[1] if licensed else None, "preview": image[1] if image else None})
+                     "license": licensed[1] if licensed else None, "preview": image[2] if image else None})
     return rows
 
 
