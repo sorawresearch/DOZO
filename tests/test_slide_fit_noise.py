@@ -44,6 +44,28 @@ class SlideFitNoiseTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "deceleration"):
                 fit_sliding(observations, self.settings)
 
+    def test_holdout_stopping_distance_alone_cannot_validate_friction(self):
+        observations = releases(np.random.default_rng(7), 0.4, 0.4, 0.0)
+        rows = observations["trajectories"]
+        holdout = rows[-1]
+        observations["trajectories"] = [rows[0], holdout]
+
+        def sample(dt, mu):
+            t = np.arange(7) * dt
+            moving = np.minimum(t, 0.9 / (mu * G))
+            x = 0.9 * moving - 0.5 * mu * G * moving**2
+            holdout.update(time_s=t.tolist(), position_m=x.tolist())
+
+        sample(0.2, 0.4)
+        self.assertTrue(fit_sliding(observations, self.settings)["accepted"])
+        # At 0.14 s the frozen model still predicts movement despite the observed plateau.
+        for dt, jitter in ((0.2, 0.0), (0.2, 1e-5), (0.14, 0.0)):
+            with self.subTest(dt=dt, jitter=jitter):
+                sample(dt, 0.8)
+                holdout["position_m"][2] += jitter
+                with self.assertRaisesRegex(ValueError, "deceleration"):
+                    fit_sliding(observations, self.settings)
+
     def test_holdout_suffix_cannot_change_initial_state(self):
         observations = releases(np.random.default_rng(7), 0.4, 0.4, 0.0)
         baseline = fit_sliding(observations, self.settings)
