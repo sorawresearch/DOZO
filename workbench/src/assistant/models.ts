@@ -5,7 +5,7 @@ import type { ModelChoice, PlanModel, Settings, SourcesRead, WorkspaceValues } f
 
 // In the order they are tested: the first that applies is the one shown.
 export type Reason = "Turned off for this workspace" | "Add a key" | "Not open to your account" | "Not installed" | "No models on the server"
-  | "Not signed in" | "No models enabled" | "No server found";
+  | "Not signed in" | "No models enabled" | "No server found" | "Status unavailable";
 export type ModelRow = { choice: ModelChoice; label: string; current: boolean; under?: string; note?: "custom" };
 export type MenuProvider = { provider: string; label: string; reason: Reason | null; rows: ModelRow[] };
 export type MenuGroup = { id: "plan" | "hosted" | "local"; title: "Subscription plans" | "API providers" | "Local";
@@ -39,20 +39,28 @@ export function providerReason(settings: Settings, sources: SourcesRead, provide
   }
   if (info.kind === "plan") {
     if (!settings.plans[provider]?.allowed) return "Not open to your account";
-    if (!sources) return null;
+    if (!sources) return sources === null ? "Status unavailable" : null;
     const status = sources.plans[provider];
+    if (status?.allowed === false) return "Not open to your account";
     if (!status?.installed) return "Not installed";
     if (!status.sign_in || status.sign_in === "signed-out") return "Not signed in";
     return planModels(settings, sources, provider).length ? null : "No models enabled";
   }
-  if (!sources) return null;
+  if (!sources) return sources === null ? "Status unavailable" : null;
   return sources.local.some(server => server.running) ? null : "No server found";
 }
 
 /** Why a saved choice would be refused now, or null. A local model ID typed by hand is accepted. */
-export function choiceReason(settings: Settings, sources: SourcesRead, choice: ModelChoice): string | null {
+export function choiceReason(settings: Settings, sources: SourcesRead, choice: ModelChoice, sourceError = ""): string | null {
   const reason = providerReason(settings, sources, choice.provider);
   if (reason) return reason;
+  const kind = settings.providers[choice.provider].kind;
+  if (kind !== "hosted" && sourceError) return "Status unavailable";
+  if (kind !== "hosted" && !sources) return "Checking model status";
+  if (kind === "local") {
+    const endpoint = choice.endpoint ?? settings.workspace.values.providers.local?.base_url;
+    if (!sources?.local.some(server => server.running && server.endpoint === endpoint)) return "Saved server unavailable";
+  }
   if (settings.providers[choice.provider].kind === "hosted" &&
       !availableModels(settings, settings.workspace.values.enabled_models, sources, choice.provider).includes(choice.model))
     return "Model not enabled for this workspace";
@@ -76,7 +84,7 @@ function localRows(settings: Settings, sources: NonNullable<SourcesRead>, curren
     label: model.id, current: mine === server.endpoint && current.model === model.id,
     ...(running.length > 1 ? { under: new URL(server.endpoint).host } : {}),
   })));
-  if (mine != null && !rows.some(row => row.current)) {
+  if (running.some(server => server.endpoint === mine) && !rows.some(row => row.current)) {
     const { effort: _effort, ...choice } = current;
     rows.push({ choice, label: current.model, current: true, note: "custom" });
   }

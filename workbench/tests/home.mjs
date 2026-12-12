@@ -72,6 +72,15 @@ try {
     if (launcher) assert.ok(edges.every(right => right < launcher.x), "tool actions clear the launcher at " + width);
   }
   await admin.setViewportSize({width:1440, height:900});
+  // Cancel via keyboard while the pointer is still down. Escape must not restore the abandoned draft.
+  await button(admin, "Customize").click();
+  await button(admin, "Move Running work").hover();
+  await admin.mouse.down();
+  await button(admin, "Cancel").press("Enter");
+  await admin.keyboard.press("Escape");
+  await admin.mouse.move(20, 20);
+  await admin.mouse.up();
+  await button(admin, "Customize").waitFor();
 
   // An editor's default has neither.
   const a = await signIn("member");
@@ -128,10 +137,20 @@ try {
   await dialog.waitFor({ state: "hidden" });
 
   // A failed save keeps the draft in edit mode; the next Done saves it.
-  const refuse = (route) => route.request().method() === "POST"
-    ? route.fulfill({ status: 503, json: { error: "Home layouts are unavailable." } }) : route.fallback();
+  const saving = Promise.withResolvers();
+  const refuse = async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await saving.promise;
+    await route.fulfill({ status: 503, json: { error: "Home layouts are unavailable." } });
+  };
   await a.route("**/api/home/layout", refuse);
   await button(a, "Done").click();
+  try {
+    a.once("dialog", dialog => dialog.dismiss());
+    assert.equal(await a.evaluate(() => window.dispatchEvent(new CustomEvent("dozo:before-route", {
+      cancelable:true, detail:new URL("#compute", location.href).href,
+    }))), false, "navigation still asks about a pending save");
+  } finally { saving.resolve(); }
   await a.getByRole("alert").filter({ hasText: "Home layouts are unavailable." }).waitFor();
   await button(a, "Done").waitFor();
   await a.unroute("**/api/home/layout", refuse);
@@ -164,6 +183,20 @@ try {
   await settled(a);
   assert.deepEqual(await arrangement(a), memberHome);
   assert.deepEqual(await stored(a), { layout: null, revision: 2 });
+
+  // A failed conflict reload keeps the last saved layout until the read recovers.
+  await button(b, "Customize").click();
+  await button(b, "Add section").click();
+  await button(b, "Done").click();
+  await button(b, "Reload").waitFor();
+  await b.route("**/api/home/layout", route => route.fulfill({status:503, json:{error:"Unavailable"}}), {times:1});
+  await button(b, "Reload").click();
+  await button(b, "Retry").waitFor();
+  assert.deepEqual(await arrangement(b), saved);
+  await button(b, "Retry").click();
+  await button(b, "Customize").waitFor();
+  await settled(b);
+  assert.deepEqual(await arrangement(b), memberHome);
 
   // The administrator's Home is untouched.
   await home(admin);

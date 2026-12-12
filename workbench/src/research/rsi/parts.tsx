@@ -139,8 +139,8 @@ function generationAxes({ color, scale }: PlotTheme, labels: string[], readings:
 /** Measured paired gain per generation, with the proposer's forecast and its 95% interval. */
 export function GainChart({ detail }: { detail: RsiLineDetail }) {
   const gains = new Map(detail.gains.map((row) => [row.generation, row.measured_gain]));
-  const rows = [...detail.generations].sort((a, b) => a.generation - b.generation).flatMap(({ generation, decision, verdict }) => {
-    if (!decision) return [];
+  const rows = [...detail.generations].sort((a, b) => a.generation - b.generation).flatMap(({ generation, decision, verdict, completed }) => {
+    if (!completed || !decision) return [];
     const slot = detail.pending?.generation === generation ? "waiting" : verdict === "decline" ? "reject" : fromOutcome[decision.outcome];
     const status = slot === "waiting" ? "Awaiting approval" : verdict === "decline" ? "Declined" : outcomeLabel[decision.outcome];
     return [{ label: "g" + generation, slot, status, gain: gains.get(generation), forecast: decision.proposal?.predicted_gain,

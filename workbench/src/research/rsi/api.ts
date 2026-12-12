@@ -260,7 +260,8 @@ function write<T>(path: string, revision: string, body: object) {
 
 /** Create and start a line. A retried submission reuses its request ID, so it cannot create a second line. */
 export function createLine(body: NewLine, revision: string) {
-  return submitRun("rsiLine", revision, body, (key) => write<RsiLine>(linesPath, revision, { ...body, request_id: key }));
+  // The catalog revision authorizes this attempt. The server deduplicates by actor, request ID and body.
+  return submitRun("rsiLine", null, body, (key) => write<RsiLine>(linesPath, revision, { ...body, request_id: key }));
 }
 
 /** One editor action on a line. `base_revision` is the line's `n` as last read. */

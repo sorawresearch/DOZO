@@ -208,7 +208,12 @@ try {
   // The choice is committed before the next turn can use it, including keyboard submission.
   let finishSave;
   const savingChoice = new Promise(resolve => { finishSave = resolve; });
+  let redundantReads = 0;
   await page.route("**/api/ra/settings", async route => {
+    if (route.request().method() === "GET") {
+      redundantReads++;
+      return route.fulfill({ status: 503, json: { error: "Unexpected refresh." } });
+    }
     if (route.request().method() === "POST") await savingChoice;
     await route.continue();
   });
@@ -226,6 +231,7 @@ try {
     await draft.fill("");
   } finally { finishSave(); }
   await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor();
+  assert.equal(redundantReads, 0, "the confirmed model save is sufficient");
   await page.unroute("**/api/ra/settings");
   assert.deepEqual((await settingsNow()).personal.values.models.chat, { provider: "anthropic", model: "claude-haiku-4-5" });
   // Settings shows the same choice.
@@ -301,6 +307,21 @@ try {
   assert.equal(await custom.getAttribute("aria-selected"), "true");
   await custom.getByText("custom", { exact: true }).waitFor();
   assert.equal(await group("Local").getByRole("option").count(), 4);
+  const localDraft = main.getByLabel("Message");
+  await page.route("**/api/ra/sources", route => route.fulfill({status:503, json:{error:"Status unavailable."}}), {times:1});
+  await menu.getByRole("button", {name:"Check again"}).click();
+  await menu.getByText("Status refresh failed.").waitFor();
+  await custom.waitFor();
+  await page.route("**/api/ra/sources", route => route.fulfill({status:403, json:{error:"Access denied."}}), {times:1});
+  await menu.getByRole("button", {name:"Check again"}).click();
+  await group("Local").getByText("Status unavailable").waitFor();
+  assert.equal(await custom.count(), 0, "a denied source read clears retained server details");
+  await localDraft.fill("Keep this while offline");
+  await localDraft.press("Enter");
+  assert.equal(await localDraft.inputValue(), "Keep this while offline");
+  await localDraft.fill("");
+  await group("Local").getByRole("button", {name:"Check again"}).click();
+  await custom.waitFor();
   await group("API providers").getByRole("option", { name: /Claude Haiku 4\.5/ }).click();
   await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor();
 
@@ -507,13 +528,23 @@ try {
     data.state = "interrupted";
     if (Array.isArray(data.events)) {
       const at = data.events.findLastIndex(e => e.type === "tool");
-      if (at >= 0) { data.events = data.events.slice(0, at + 1); data.events[at] = { ...data.events[at], state: "running", ms: undefined, summary: undefined }; }
+      if (at >= 0) {
+        data.events = data.events.slice(0, at + 1);
+        data.events[at] = { ...data.events[at], state: "running", ms: undefined, summary: undefined };
+        // Each tool request can have usage of its own. Control the whole interrupted turn's total.
+        const start = data.events.findLastIndex(e => e.type === "user");
+        const replies = data.events.slice(start + 1).filter(e => e.type === "assistant");
+        for (const reply of replies) delete reply.usage;
+        replies[0].usage = {input:750, output:26, usd:null};
+        replies.at(-1).usage = {input:3, output:1, usd:null};
+      }
     }
     await route.fulfill({ response, json: data });
   });
   await page.reload();
   const cut = transcript.locator(".ra-activity").last();
   await cut.waitFor();
+  await transcript.locator(".ra-usage").filter({hasText:/753 in · 27 out/}).waitFor();
   assert.match(await cut.locator(":scope > summary").innerText(), /interrupted/, "a tool left running by a dead turn does not spin");
   assert.equal(await transcript.locator(".ra-activity.run").count(), 0);
   await details.click();
@@ -629,12 +660,26 @@ try {
   assert.equal(await armBot.getAttribute("aria-checked"), "true");
   await antennaBot.click();
   assert.equal((await (await ctx.request.get(origin + "/api/ra/launcher")).json()).values.launcher.mark, "arm", "drafts never change the enrolled figure");
+  await page.setViewportSize({width:390, height:844});
+  const openDrawer = main.getByRole("button", {name:"Conversations", exact:true});
+  const hideDrawer = main.getByRole("button", {name:"Hide conversations", exact:true});
+  await openDrawer.press("Enter");
+  await hideDrawer.waitFor();
+  assert.ok(await hideDrawer.evaluate(el => el === document.activeElement));
+  assert.ok(await main.locator(".ra-settings").evaluate(el => el.inert));
   page.once("dialog", dialog => dialog.dismiss());
   await main.locator(".ra-rail").getByRole("link", { name: "Back to conversations", exact: true }).click();
   assert.equal(new URL(page.url()).searchParams.get("view"), "settings", "a refused discard keeps the draft");
+  assert.ok(await hideDrawer.isVisible());
   page.once("dialog", dialog => dialog.dismiss());
   await main.locator(".ra-rail").getByRole("button", { name: "New conversation" }).click();
   assert.equal(new URL(page.url()).searchParams.get("view"), "settings");
+  await hideDrawer.click();
+  assert.ok(await openDrawer.evaluate(el => el === document.activeElement));
+  await openDrawer.click();
+  await page.keyboard.press("Escape");
+  assert.ok(await openDrawer.evaluate(el => el === document.activeElement));
+  await page.setViewportSize({width:1440, height:960});
   assert.equal(await antennaBot.getAttribute("aria-checked"), "true");
   await main.getByRole("region",{name:"Unsaved settings"}).getByRole("button",{name:"Discard"}).click();
   assert.equal(await armBot.getAttribute("aria-checked"), "true");

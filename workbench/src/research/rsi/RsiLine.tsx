@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { errorText } from "../../access/api";
 import { usePoll } from "../../data";
+import { relatedWrite } from "../../catalogReads";
 import { routeHref } from "../../routes";
 import { site } from "../../site";
 import { Banner, PanelPending, Icon, StatusBadge } from "../../ui";
@@ -69,17 +70,11 @@ export function reasonText(reason: string | null) {
 
 /** The current revision's artifact, read once per revision. A rule table shows its rules; other kinds their keys. */
 export function useArtifact(line: string, revision: string | null) {
-  const [artifact, setArtifact] = useState<{ id: string; value: Record<string, unknown> } | null>(null);
-  useEffect(() => {
-    if (!revision) return;
-    const abort = new AbortController();
-    fetch(revisionHref(line, revision), { signal: abort.signal, credentials: "same-origin" })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((value) => { if (value && typeof value === "object") setArtifact({ id: revision, value }); })
-      .catch(() => undefined);
-    return () => abort.abort();
-  }, [line, revision]);
-  return artifact?.id === revision ? artifact.value : null;
+  const [refresh, bump] = useState(0);
+  const { data, error } = usePoll<Record<string, unknown>>(
+    revision ? revisionHref(line, revision) : null, site.ui.library_poll_ms, refresh, false,
+  );
+  return { data, error, retry: () => bump(n => n + 1) };
 }
 export function ruleTable(artifact: Record<string, unknown> | null): [string, unknown][] | null {
   const rules = artifact?.rules;
@@ -176,9 +171,10 @@ function Approval({ detail, rules, writable, busy, send }: {
             <span className="label">the parent of the provisional promotion</span></div>
         </>}
       </div>
+      {!pending.sha256 && <Banner tone="warn">The scored artifact could not be verified. Restore it before approving, or decline to keep the current revision.</Banner>}
       {writable && line.state === "awaiting_approval" && (
         <div className="rsi-actions">
-          <button type="button" className="btn primary" disabled={!!busy} onClick={() => send("approve")}>
+          <button type="button" className="btn primary" disabled={!!busy || !pending.sha256} onClick={() => send("approve")}>
             <Icon name="check" size={15} />{busy === "approve" ? "Approving…" : promote ? "Approve promotion" : "Approve rollback"}</button>
           <button type="button" className="btn" disabled={!!busy} onClick={() => send("decline")}>{busy === "decline" ? "Declining…" : "Decline"}</button>
           <span className="spacer" />
@@ -245,7 +241,8 @@ function Status({ detail, lastMessage }: { detail: RsiLineDetail; lastMessage?: 
   );
 }
 
-function CurrentRevision({ detail, artifact, pendingRule }: { detail: RsiLineDetail; artifact: Record<string, unknown> | null; pendingRule: Map<string, unknown> }) {
+function CurrentRevision({ detail, reading, pendingRule }: { detail: RsiLineDetail; reading: ReturnType<typeof useArtifact>; pendingRule: Map<string, unknown> }) {
+  const artifact = reading.data;
   const line = detail.line, current = detail.revisions.find((r) => r.id === line.current);
   const rows = ruleTable(artifact);
   return (
@@ -266,7 +263,7 @@ function CurrentRevision({ detail, artifact, pendingRule }: { detail: RsiLineDet
                 <td className="mono">{option(value)}{pendingRule.has(rule) && <b className="rsi-next"> → {option(pendingRule.get(rule))}</b>}</td></tr>
             ))}</tbody>
           </table>
-        ) : artifact ? <span className="label">{Object.keys(artifact).length} top-level fields · {String(artifact.kind ?? "artifact")}</span> : <LoadingState label="Reading the artifact…" />}
+        ) : artifact ? <span className="label">{Object.keys(artifact).length} top-level fields · {String(artifact.kind ?? "artifact")}</span> : <PanelPending label="Reading the artifact…" error={reading.error} retry={reading.retry} />}
         {rows && <span className="label">Listed in review priority. A study can pin this revision as an input on Studies.</span>}
       </>}
     </section>
@@ -276,7 +273,7 @@ function CurrentRevision({ detail, artifact, pendingRule }: { detail: RsiLineDet
 function Breakdown({ detail }: { detail: RsiLineDetail }) {
   const counts = new Map<string, number>();
   for (const row of detail.generations) {
-    if (!row.decision) continue;
+    if (!row.completed || !row.decision) continue;
     const key = detail.pending?.generation === row.generation ? "waiting" : row.verdict === "decline" ? "declined" : row.decision.outcome;
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
@@ -319,7 +316,7 @@ function GenerationRows({ group, rules, pending, selected }: { group: Generation
 }
 
 function GenerationRow({ row, rules, waiting, selected }: { row: RsiGeneration; rules: Map<string, unknown> | null; waiting: boolean; selected: boolean }) {
-  const decision = row.decision, proposal = decision?.proposal, gate = decision?.gate;
+  const decision = row.completed ? row.decision : null, proposal = decision?.proposal, gate = decision?.gate;
   const measured = gate && gate.assigned > 0 ? (gate.candidate - gate.incumbent) / gate.assigned : null;
   const run = row.run ? <a className="mono" href={runHref(row.run)}>{short(row.run)}</a> : null;
   let change: ReactNode = <span className="label">No candidate</span>;
@@ -414,16 +411,31 @@ export function RsiLineView({ id, catalog, catalogFresh, reloadCatalog }: {
   const interval = live ? site.ui.run_poll_ms : site.ui.library_poll_ms;
   const { data, error, delayed, unavailable, readRevision } = usePoll<RsiLineHead>(linePath(id) + "?part=line", interval, refresh);
   const rows = usePoll<RsiLineGenerations>(linePath(id) + "?part=generations", interval, refresh);
+  // Invalidate both action gates immediately, including writes reported by another tab.
+  useEffect(() => {
+    const written = (event: Event) => {
+      if (relatedWrite(linePath(id), (event as CustomEvent).detail)) bump(n => n + 1);
+    };
+    window.addEventListener("dozo:catalog-write", written);
+    return () => window.removeEventListener("dozo:catalog-write", written);
+  }, [id]);
   const head = data?.line?.id === id ? data : null;
   // Independent polls can straddle a write, even when both responses name the same line.
-  const gens = head && Number.isSafeInteger(head.line.n) && rows.data?.line_id === id && rows.data.n === head.line.n
+  const matched = head && Number.isSafeInteger(head.line.n) && rows.data?.line_id === id && rows.data.n === head.line.n
     ? rows.data : null;
-  const outOfSync = !!rows.data && !gens;
+  const outOfSync = !!rows.data && !matched;
   // Until the generations answer, the panels drawn from them wait in their own bodies and the rest of the line is shown.
   const detail = useMemo<RsiLineDetail | null>(() => head && {
-    ...head, generations: gens?.generations ?? [], credit: gens?.credit ?? null, gains: gens?.gains ?? [],
-    calibration: gens?.calibration ?? { generations: [], residuals: [] },
-  }, [head, gens]);
+    ...head, generations: matched?.generations ?? [], credit: matched?.credit ?? null, gains: matched?.gains ?? [],
+    calibration: matched?.calibration ?? { generations: [], residuals: [] },
+  }, [head, matched]);
+  // Keep the previous matched pair for historical panels only. The live head governs actions and lineage.
+  const [snapshot, setSnapshot] = useState<RsiLineDetail | null>(null);
+  useEffect(() => {
+    if (unavailable || rows.unavailable) setSnapshot(null);
+    else if (matched) setSnapshot(detail);
+  }, [detail, matched, unavailable, rows.unavailable]);
+  const gens = matched ? detail : snapshot?.line.id === id ? snapshot : null;
   const later = (node: ReactNode) => gens ? node
     : <PanelPending label={outOfSync ? "Waiting for matching generation records…" : "Reading generations…"} error={rows.error} retry={() => bump((n) => n + 1)} />;
   const moving = !!detail && (outOfSync || detail.line.state === "running" || !!detail.active_run);
@@ -461,16 +473,17 @@ export function RsiLineView({ id, catalog, catalogFresh, reloadCatalog }: {
   const canEdit = !!catalog?.can_edit;
   // Only a current reading of both the catalog and the line can authorize a write.
   const writable = canEdit && catalogFresh && !error && !delayed && readRevision === refresh;
-  const pendingDecision = detail.pending ? detail.generations.find((row) => row.generation === detail.pending!.generation)?.decision : null;
+  const pendingDecision = detail.pending ? detail.generations.find((row) => row.completed && row.generation === detail.pending!.generation)?.decision : null;
   const decisionMatches = !!detail.pending && pendingDecision?.generation === detail.pending.generation
     && pendingDecision.outcome === detail.pending.kind;
-  const canDecide = writable && !!gens && !rows.error && !rows.delayed && rows.readRevision === refresh && decisionMatches;
+  const canDecide = writable && !!matched && !rows.error && !rows.delayed && rows.readRevision === refresh && decisionMatches;
   function reload() {
     setProblem(null);
     reloadCatalog();
     bump((n) => n + 1);
   }
   async function send(action: RsiAction, revision?: string) {
+    if (action === "approve" && !detail?.pending?.sha256) return;
     if (!catalog || busy || !writable || ((action === "approve" || action === "decline") && !canDecide)) return;
     setBusy(action + (revision ?? ""));
     setProblem(null);
@@ -492,13 +505,14 @@ export function RsiLineView({ id, catalog, catalogFresh, reloadCatalog }: {
     void send("rollback", revision.id);
   }
 
-  const rules = ruleTable(artifact);
+  const rules = ruleTable(artifact.data);
   const ruleMap = rules ? new Map(rules) : null;
   const pendingRule = new Map<string, unknown>(decisionMatches && detail.pending?.kind === "promote" ? pendingDecision?.proposal?.changed ?? [] : []);
   const canRollBack = writable && ROLLBACK.includes(line.state);
   const lastMessage = [...line.history].reverse().find((entry) => entry.message)?.message;
-  const recorded = detail.generations.filter((row) => row.completed).length;
-  const executions = detail.generations.reduce((sum, row) => sum + (row.decision?.executions ?? 0), 0);
+  const displayed = gens ?? detail;
+  const recorded = displayed.generations.filter((row) => row.completed).length;
+  const executions = displayed.generations.reduce((sum, row) => sum + (row.completed ? row.decision?.executions ?? 0 : 0), 0);
   const history = [...line.history].reverse();
 
   return (
@@ -524,7 +538,7 @@ export function RsiLineView({ id, catalog, catalogFresh, reloadCatalog }: {
       </header>
 
       {(error || delayed) && <Banner tone="warn">Showing the last verified reading of this line. Changes are disabled until it is read again. {error}</Banner>}
-      {outOfSync && <Banner tone="warn">The line and generation records have different revisions. Refreshing both before review.</Banner>}
+      {outOfSync && <Banner tone="warn">The line and generation records have different revisions. Refreshing both before review.{gens && " Showing generation records from revision " + gens.line.n + "."}</Banner>}
       {gens && (rows.error || rows.delayed) && <Banner tone="warn">Showing the last verified generation records. Approval and decline are disabled until the records refresh. {rows.error}</Banner>}
       {!canEdit && catalog && <Banner tone="info">You can read this line and download its revisions. Changing it needs editor access.</Banner>}
       {canEdit && !catalogFresh && <Banner tone="warn">The RSI catalog could not be read again. Changes are disabled until it is current.</Banner>}
@@ -541,7 +555,7 @@ export function RsiLineView({ id, catalog, catalogFresh, reloadCatalog }: {
           <span className="spacer" />
           <span className="mono label">{gens ? executions.toLocaleString() : "—"} target executions</span>
         </div>
-        {later(<EvolutionTree detail={detail} selected={selected} onSelect={setSelected} />)}
+        {later(<EvolutionTree detail={displayed} selected={selected} onSelect={setSelected} />)}
       </section>
 
       <div className="rsi-split">
@@ -549,21 +563,21 @@ export function RsiLineView({ id, catalog, catalogFresh, reloadCatalog }: {
           : <section className="card rsi-approval" aria-label="Pending approval"><h3>Generation {detail.pending.generation} waits for an editor</h3>
             {later(<PanelPending label="Reading decision…" error="The decision for this generation is unavailable." retry={() => bump((n) => n + 1)} />)}</section>
           : <Status detail={detail} lastMessage={lastMessage} />}
-        <CurrentRevision detail={detail} artifact={artifact} pendingRule={pendingRule} />
+        <CurrentRevision detail={detail} reading={artifact} pendingRule={pendingRule} />
       </div>
 
       <section className="card rsi-block rsi-improvement" aria-label="Gain per generation">
         <div className="rsi-cell">
           <div className="rsi-row wrap"><h3>Gain per generation</h3>
             <span className="label">measured paired gain of each candidate, with the proposer's forecast and its 95% interval</span></div>
-          {later(<GainChart detail={detail} />)}
+          {later(<GainChart detail={displayed} />)}
           <TrackLegend slots={["promote", "reject", "rollback", "waiting"]}><span><i className="rsi-key-forecast" />Forecast and interval</span></TrackLegend>
         </div>
-        {gens && <Breakdown detail={detail} />}
+        {gens && <Breakdown detail={gens} />}
       </section>
 
       <section className="card rsi-block" aria-label="Generations">
-        <div className="rsi-row"><h3>Generations</h3><span className="mono label">{gens ? detail.generations.length : "—"}</span><span className="spacer" />
+        <div className="rsi-row"><h3>Generations</h3><span className="mono label">{gens ? gens.generations.length : "—"}</span><span className="spacer" />
           <span className="label">Each generation is one run of the study rsi-generation</span></div>
         <div className="table-scroll">
           <table className="data-table rsi-table" aria-label="Generations">
@@ -572,11 +586,11 @@ export function RsiLineView({ id, catalog, catalogFresh, reloadCatalog }: {
               <th className="num" style={{ width: "7%" }}>Gate p</th><th className="num" style={{ width: "8%" }}>Executions</th><th style={{ width: "13%" }}>Verdict</th></tr></thead>
             <tbody>
               {!gens && <tr><td colSpan={8}>{later(null)}</td></tr>}
-              {gens && detail.generations.length === 0 && (
+              {gens && gens.generations.length === 0 && (
                 <tr><td colSpan={8}>{detail.active_run ? "No generation has been recorded yet." : "No generation has started yet."}</td></tr>
               )}
-              {groupGenerations(detail.generations).map((group) => (
-                <GenerationRows key={group.kind === "one" ? group.row.generation : "q" + group.rows[0].generation} group={group} rules={ruleMap} pending={detail.pending?.generation ?? null} selected={selected} />
+              {groupGenerations(displayed.generations).map((group) => (
+                <GenerationRows key={group.kind === "one" ? group.row.generation : "q" + group.rows[0].generation} group={group} rules={ruleMap} pending={displayed.pending?.generation ?? null} selected={selected} />
               ))}
             </tbody>
           </table>
@@ -586,28 +600,28 @@ export function RsiLineView({ id, catalog, catalogFresh, reloadCatalog }: {
       <div className="rsi-three-up">
         <Lineage detail={detail} canRollBack={canRollBack} busy={busy} rollback={rollback} />
         <section className="card rsi-block" aria-label="Credit">
-          <div className="rsi-row"><h3>{detail.credit ? `Credit after generation ${detail.credit.generation}` : "Credit"}</h3><span className="spacer" /><span className="mono label">{line.settings.credit}</span></div>
-          {!gens ? later(null) : !detail.credit ? <p className="label">Credit appears once a generation has completed.</p>
-            : detail.credit.rows.length === 0 ? <p className="label">No rule was charged.</p> : (
+          <div className="rsi-row"><h3>{displayed.credit ? `Credit after generation ${displayed.credit.generation}` : "Credit"}</h3><span className="spacer" /><span className="mono label">{line.settings.credit}</span></div>
+          {!gens ? later(null) : !displayed.credit ? <p className="label">Credit appears once a generation has completed.</p>
+            : displayed.credit.rows.length === 0 ? <p className="label">No rule was charged.</p> : (
               <ol className="rsi-credit" aria-label="Credit by rule">
-                {detail.credit.rows.map((row, index) => (
+                {displayed.credit.rows.map((row, index) => (
                   <li key={row.rule} data-top={index === 0 || undefined}>
                     <span className="rsi-row"><span className="mono">{row.rule}</span><span className="spacer" /><span className="mono">{formatNumber(row.score)}</span></span>
-                    <span className="rsi-bar"><i style={{ width: (100 * row.score) / Math.max(1e-9, detail.credit!.rows[0].score) + "%" }} /></span>
+                    <span className="rsi-bar"><i style={{ width: (100 * row.score) / Math.max(1e-9, displayed.credit!.rows[0].score) + "%" }} /></span>
                   </li>
                 ))}
               </ol>
             )}
-          {detail.credit && detail.credit.rows.length > 0 && <span className="label">The proposer edits the rule with the highest score. Ties go to the review priority.</span>}
+          {displayed.credit && displayed.credit.rows.length > 0 && <span className="label">The proposer edits the rule with the highest score. Ties go to the review priority.</span>}
         </section>
         <section className="card rsi-block" aria-label="Calibration">
           <div className="rsi-row"><h3>Calibration</h3><span className="spacer" />
-            <span className="mono label">{gens ? detail.calibration.generations.reduce((sum, row) => sum + row.cases, 0) : "—"} cases</span></div>
-          {!gens ? later(null) : detail.calibration.generations.length === 0 ? <p className="label">{plugin && !plugin.predictor ? "This plug-in has no predictor." : "Calibration appears once a generation has completed."}</p> : <>
-            <CalibrationChart rows={detail.calibration.generations} />
+            <span className="mono label">{gens ? displayed.calibration.generations.reduce((sum, row) => sum + row.cases, 0) : "—"} cases</span></div>
+          {!gens ? later(null) : displayed.calibration.generations.length === 0 ? <p className="label">{plugin && !plugin.predictor ? "This plug-in has no predictor." : "Calibration appears once a generation has completed."}</p> : <>
+            <CalibrationChart rows={displayed.calibration.generations} />
             <div className="rsi-legend label"><span><i className="rsi-key line predicted" />Predicted</span><span><i className="rsi-key line observed" />Observed</span></div>
-            <Facts entries={[["Mean forecast minus observed", <span className="mono">{detail.calibration.residuals.length
-              ? signed(detail.calibration.residuals.reduce((a, b) => a + b, 0) / detail.calibration.residuals.length) : "—"}</span>]]} />
+            <Facts entries={[["Mean forecast minus observed", <span className="mono">{displayed.calibration.residuals.length
+              ? signed(displayed.calibration.residuals.reduce((a, b) => a + b, 0) / displayed.calibration.residuals.length) : "—"}</span>]]} />
             <span className="label">Deployment success of the submitted corrections, as the predictor forecast it and as it turned out.</span>
           </>}
         </section>

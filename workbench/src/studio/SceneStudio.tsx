@@ -738,6 +738,7 @@ export default function SceneStudio() {
         </>
       )}
       {transferOpen && <WorldTransferDialog scene={saved} catalog={catalog} clean={!dirty && !archived}
+        catalogError={catalogError} retryCatalog={() => refreshCatalog(n => n + 1)}
         openExample={(layout) => {
           if (saved || dirty || blocked) return;
           if (!layout.objects.every(o => assets.some(a => a.id === o.asset_id && a.installed) && allowed(o))) {

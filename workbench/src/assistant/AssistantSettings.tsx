@@ -99,7 +99,7 @@ export default function AssistantSettings({ state }: { state: State }) {
   const [message, setMessage] = useState<{ tone: "danger" | "success"; text: string } | null>(null);
   const [editingLocal, setEditingLocal] = useState<Partial<Record<"chat" | "window", boolean>>>({});
   const [keyDraft, setKeyDraft] = useState<Record<string, string>>({});
-  const { sources, checking, load: loadSources } = useSources(true);
+  const { sources, checking, error: sourceError, load: loadSources } = useSources(true);
   // The site's accounts, read only for a site administrator, who chooses who may use each plan.
   const admin = !!data?.plan_access;
   const [directory, setDirectory] = useState<Account[] | null | undefined>(undefined);
@@ -272,7 +272,7 @@ export default function AssistantSettings({ state }: { state: State }) {
     : !!data.plans[p]?.allowed && !!sources?.plans[p]?.installed && ![null, "signed-out"].includes(sources.plans[p].sign_in);
   const providerCard = (p: string, info: Settings["providers"][string]) => {
           const k = data.keys[p], local = info.kind === "local", plan = info.kind === "plan", on = team.providers[p].enabled;
-          const ready = verified(p, info);
+          const ready = (info.kind === "hosted" || !sourceError) && verified(p, info);
           const keyEndpoint = local && k?.set ? k.endpoint ?? data.workspace.values.providers[p].base_url : null;
           return <div key={p} id={"ras-provider-" + p} className={"ras-provider" + (on ? " on" : "")}>
             <header><span className={"ras-logo " + p}><ProviderMark provider={p} /></span><div><b>{info.label}</b><small>{info.api}</small></div>
@@ -323,6 +323,9 @@ export default function AssistantSettings({ state }: { state: State }) {
         <a key={id} href={"#ras-" + id} onClick={e => { e.preventDefault(); document.getElementById("ras-" + id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}><Icon name={icon} size={16} />{label}</a>)}
       <p className="label">{editor ? "You can change workspace settings." : "Workspace settings are read-only for viewers."}</p>
       {error && <Banner tone="warn" action={<button className="btn sm" onClick={reload}>Retry</button>}>Showing the last verified assistant settings. {error}</Banner>}
+      {sources && sourceError && <Banner tone="warn" action={<button type="button" className="btn sm" disabled={checking} onClick={loadSources}>Retry</button>}>
+        Provider status could not be refreshed. {sourceError}
+      </Banner>}
       {!data.agent.ready && <Banner tone="warn">{data.agent.message}</Banner>}
     </nav>
     <fieldset className="ras-body" disabled={!!error} style={{border:0, margin:0, padding:0, minWidth:0}}>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { unavailableRead } from "../access/api";
+import { submissionScope } from "../auth";
 import { usePoll } from "../data";
 import { site } from "../site";
 import { Banner, PanelPending } from "../ui";
@@ -13,7 +14,7 @@ type Snapshot = {revision:string; workspace_revision:string | null; overrides:Va
 
 export function useWorkspaceDefaults(active: boolean) {
   const [attempt, refresh] = useState(0);
-  const [draft, setDraft] = useState<{base:Snapshot; values:Values} | null>(null);
+  const [draft, setDraft] = useState<{base:Snapshot; values:Values; scope:string} | null>(null);
   const [saved, setSaved] = useState(false);
   const [conflict, setConflict] = useState(false);
   const read = usePoll<Snapshot>(path, site.ui.catalog_poll_ms, attempt, true, {enabled: active || !!draft});
@@ -32,13 +33,18 @@ export function useWorkspaceDefaults(active: boolean) {
     setSaved(false);
     const next = {...values, [key]:value};
     if (keys.every(k => String(next[k] ?? "") === String(base.overrides[k] ?? ""))) discard();
-    else setDraft({base, values:next});
+    else setDraft({base, values:next, scope:draft?.scope ?? JSON.stringify(submissionScope())});
   }
   function discard() {
     setDraft(null); setSaved(false); setConflict(false); refresh(n => n + 1);
   }
   async function save() {
     if (!draft || disabled || conflict) throw Error("Review workspace defaults before saving.");
+    // AuthEntry remounts on workspace changes. Guard a queued save before that render commits.
+    if (draft.scope !== JSON.stringify(submissionScope())) {
+      discard();
+      throw Error("The workspace changed. Review its defaults before saving.");
+    }
     const overrides = Object.fromEntries(Object.entries(draft.values).filter(([,v]) => v !== "")
       .map(([k,v]) => [k, k === "default_recipe" ? v : Number(v)]));
     const response = await fetch(path, {method:"PUT", headers:{"Content-Type":"application/json",

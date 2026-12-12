@@ -270,14 +270,20 @@ try {
     .getByRole("combobox", { name: "Source run", exact: true }), ids.mujoco);
   await choose(samples
     .getByRole("combobox", { name: "Signal", exact: true }), "2");
-  const trajectory = samples.getByRole("img", { name: /Page trajectory/ });
+  // Table contact is constant in this fixture. Lift rises by 0.5 mm at each sample.
+  await choose(samples.getByRole("combobox", { name: "Signal", exact: true }), "0");
+  const trajectory = samples.getByRole("img", { name: /Page trajectory of lift_mm/ });
   await trajectory.locator("svg").waitFor();
   const measuredState = samples.getByRole("button", { name: "Measured state", exact: true });
-  const finalReading = await measuredState.innerText();
+  const finalReading = String(settings.dataset.preview_page_size / 2);
+  const reading = measuredState.locator("b");
+  assert.equal(await reading.innerText(), finalReading);
   const stroke = await trajectory.evaluate(el => getComputedStyle(el).getPropertyValue("--series-1").trim());
-  const lastMarker = trajectory.locator('svg path[fill="' + stroke + '"]').last();
-  await lastMarker.hover();
-  assert.equal(await measuredState.innerText(), finalReading, "the default reading is the final measured state");
+  const markers = trajectory.locator('svg path[fill="' + stroke + '"]');
+  await markers.nth(1).hover();
+  await measuredState.getByText("0.5", { exact: true }).waitFor();
+  await markers.last().hover();
+  await measuredState.getByText(finalReading, { exact: true }).waitFor();
   await samples.getByText("Transition values", { exact: true }).click();
   await samples.getByRole("button", { name: "Next transitions" }).click();
   await samples

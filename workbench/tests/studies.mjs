@@ -316,6 +316,31 @@ try {
   await button("Close", form("Pilot")).click();
   await button("Close", compare).click();
 
+  // Replay nested conditions and colliding labels only in the browser. Object key order is immaterial.
+  const comparisonRoute = url => sweepRuns.slice(0, 2).some(id => url.pathname === "/api/studies/runs/" + id);
+  const replay = await Promise.all(sweepRuns.slice(0, 2).map(async id =>
+    (await page.request.get(origin + "/api/studies/runs/" + id)).json()));
+  for (const [i, record] of replay.entries()) {
+    record.report.pins.conditions = i ? { axes: [1, 2], calibration: true } : { calibration: true, axes: [1, 2] };
+    record.report.pins.calibrated = true;
+    const series = record.report.series[0];
+    series.lines = ["A", "A", "A (2)"].map(name => ({ ...series.lines[0], name }));
+  }
+  await page.route(comparisonRoute, route => route.fulfill({
+    json: replay.find(r => route.request().url().endsWith("/" + r.id)),
+  }));
+  await button("Compare 2").click();
+  await compare.getByRole("table", { name: "Across the runs" }).waitFor();
+  const labels = await compare.locator(".tc-name").allTextContents();
+  assert.ok(labels.length >= 6 && new Set(labels).size === labels.length);
+  await button("Close", compare).click();
+  replay[1].report.pins.calibrated = false;
+  await button("Compare 2").click();
+  await compare.getByText(/Runs differ in calibrated\./).waitFor();
+  assert.equal(await compare.getByRole("table", { name: "Across the runs" }).count(), 0);
+  await button("Close", compare).click();
+  await page.unroute(comparisonRoute);
+
   // An editor's note and tags stay with the run; its pinned files download as one verified archive.
   await page.locator(`tr[data-run="${sweepRuns[0]}"]`).getByRole("button").first().click();
   const notes = run.getByRole("region", { name: "Notes" });
@@ -332,8 +357,16 @@ try {
     await Promise.all([dismiss, target.click()]);
     assert.equal(await notes.getByRole("textbox", { name: "Note" }).inputValue(), "First sweep run.");
   }
+  // A late read still has revision 0. The reply to Save must be visible and editable immediately.
+  const runURL = origin + "/api/studies/runs/" + sweepRuns[0];
+  const beforeSave = await (await page.request.get(runURL)).json();
+  await page.route(runURL, route => route.fulfill({ json: beforeSave }));
   await button("Save note", notes).click();
   await notes.getByText("First sweep run.").waitFor();
+  await button("Edit", notes).click();
+  assert.equal(await notes.getByRole("textbox", { name: "Note" }).inputValue(), "First sweep run.");
+  await button("Cancel", notes).click();
+  await page.unroute(runURL);
   await page.locator(`tr[data-run="${sweepRuns[0]}"]`).getByText("baseline").waitFor();
   assert.equal((await page.request.get(origin + `/api/studies/runs/${sweepRuns[0]}/archive.zip`)).status(), 200);
 
@@ -422,7 +455,10 @@ try {
   assert.equal(await biasRow.getAttribute("data-differs"), null);
   const differences = await compare.getByText(/Runs differ in/).innerText();
   assert.doesNotMatch(differences, /bias/);
-  assert.match(differences, /phase, parent runs/);
+  // Check both independent conditions even if a concurrent backend edit also changed the pinned code.
+  const confirmation = await (await page.request.get(origin + "/api/studies/runs/" + second)).json();
+  const codeChanged = detail.code_revision?.revision !== confirmation.code_revision?.revision;
+  assert.ok(differences.includes(codeChanged ? "phase, code revision, parent runs" : "phase, parent runs"));
   await button("Close", compare).click();
 
   // An editor registers a workspace study, revises it, and archives it; runs keep the revision they used.
@@ -523,6 +559,19 @@ try {
   assert.equal(await button("Load study JSON", revise).count(), 0);
   const revisedTitle = revise.getByRole("textbox", { name: "Title", exact: true });
   await revisedTitle.fill("Lab coin flip, revised");
+  const refreshCatalog = () => page.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("dozo:catalog-write", { detail: "/api/studies/registry" })));
+  await page.route(catalogURL, route => route.fulfill({ status: 503, json: { error: "Catalog offline" } }));
+  await refreshCatalog();
+  const retained = page.getByText(/Showing the last verified study catalog/);
+  await retained.waitFor();
+  assert.equal(await revisedTitle.inputValue(), "Lab coin flip, revised");
+  assert.ok(await button("Save revision 2", revise).isDisabled());
+  await page.unroute(catalogURL);
+  await refreshCatalog();
+  await retained.waitFor({ state: "hidden" });
+  assert.equal(await revisedTitle.inputValue(), "Lab coin flip, revised");
+  assert.ok(await button("Save revision 2", revise).isEnabled());
   const views = page.getByRole("group", { name: "Studies view" });
   for (const target of [button("Open Two-arm coin flip", release), button("Phases", views)]) {
     const before = page.url();

@@ -12,6 +12,7 @@ import { timestamp } from "../api";
 import {
   archiveStudy,
   checkModule,
+  orderedJson,
   readParam,
   registryPath,
   studyUrl,
@@ -97,12 +98,6 @@ function toStudy(d: Draft): Study {
 
 // Compare the file with what the editor could actually save, ignoring JSON key order.
 // This catches unsupported fields and e.g. a single choice containing a comma.
-function orderedJson(value: unknown) {
-  return JSON.stringify(value, (_, item) => item && typeof item === "object" && !Array.isArray(item)
-    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
-    : item);
-}
-
 function studyDrafts(text: string) {
   const document = JSON.parse(text, (_, value) => {
     if (typeof value === "number" && (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))) {
@@ -172,8 +167,8 @@ function StudyImport({ apply }: { apply: (draft: Draft) => void }) {
   </>;
 }
 
-function Editor({ record, catalog, close, saved }: {
-  record: RegistryRecord | null; catalog: Catalog; close: () => void; saved: (id: string) => void;
+function Editor({ record, catalog, writable, close, saved }: {
+  record: RegistryRecord | null; catalog: Catalog; writable: boolean; close: () => void; saved: (id: string) => void;
 }) {
   const initial = toDraft(record?.entry);
   const [draft, setDraft] = useState<Draft>(initial);
@@ -185,7 +180,7 @@ function Editor({ record, catalog, close, saved }: {
   const scopes = draft.parameters.map(p => phaseReferences(p.phases, phaseIds));
   const rsiInstalled = catalog.studies.some(study => study.managed_by === "rsi");
   const missingRsi = !rsiInstalled && draft.parameters.some(p => p.type === "rsi_revision");
-  const canSave = !busy && !missingRsi && !issues.some(issue => issue.id || issue.requires) && !scopes.some(Boolean);
+  const canSave = writable && !busy && !missingRsi && !issues.some(issue => issue.id || issue.requires) && !scopes.some(Boolean);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   useDraftNavigationGuard(dirty && !busy, DISCARD);
   const editor = useRef<HTMLFormElement>(null);
@@ -229,7 +224,7 @@ function Editor({ record, catalog, close, saved }: {
       <label className="field"><span>Recipe module</span>
         <span className="study-row study-module"><input className="input mono" required aria-label="Recipe module" value={draft.module} placeholder="my_package.my_study"
           onChange={(e) => { set({ module: e.target.value }); setCheck(null); }} />
-          <button type="button" className="btn" disabled={busy || !draft.module.trim()} onClick={() => void verify()}><Icon name="check" size={14} />Check module</button></span></label>
+          <button type="button" className="btn" disabled={!writable || busy || !draft.module.trim()} onClick={() => void verify()}><Icon name="check" size={14} />Check module</button></span></label>
       {check && (
         <ul className="study-checks" aria-label="Module checks">
           {check.checks.map((c) => (
@@ -376,7 +371,7 @@ export function StudyRegistry({ catalog, runs, runsStale, writable, refresh, cha
     const n = counts.get(id) ?? 0;
     return <span className="label"> · {n} {n === 1 ? "run" : "runs"}</span>;
   }
-  useEffect(() => { if (catalog && !writable) setEditing(null); }, [catalog, writable]);
+  useEffect(() => { if (catalog?.can_edit === false || registry.unavailable) setEditing(null); }, [catalog?.can_edit, registry.unavailable]);
   async function toggle(record: RegistryRecord) {
     if (!catalog) return;
     setProblem("");
@@ -438,15 +433,15 @@ export function StudyRegistry({ catalog, runs, runsStale, writable, refresh, cha
             </tbody>
           </table>
         </div>
-        {editing && editing !== "new" && (
+        {catalog?.can_edit && !registry.unavailable && editing && editing !== "new" && (
           <details className="study-block"><summary>Revisions of {editing.entry.title}</summary>
             <ul className="study-files">{[...editing.revisions].reverse().map((v) => (
               <li key={v.n}><span className="mono">r{v.n}</span><span className="label">{v.author} · {timestamp(v.at)}</span></li>))}</ul>
           </details>
         )}
       </section>
-      {editing && writable && catalog && (
-        <Editor key={editing === "new" ? "new" : editing.id + editing.revision} record={editing === "new" ? null : editing} catalog={catalog}
+      {editing && catalog?.can_edit && !registry.unavailable && (
+        <Editor key={editing === "new" ? "new" : editing.id + editing.revision} record={editing === "new" ? null : editing} catalog={catalog} writable={writable}
           close={() => setEditing(null)} saved={(id) => { setEditing(null); changed(); openStudy(id); }} />
       )}
     </div>

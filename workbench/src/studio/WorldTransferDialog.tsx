@@ -5,7 +5,7 @@ import { usePoll } from "../data";
 import { libraryPath, type Library } from "../hardware/libraryApi";
 import { type VlaIndex, vlaPath } from "../research/vlaApi";
 import { site } from "../site";
-import { Banner, Dialog, Icon, Segmented, type IconName } from "../ui";
+import { Banner, Dialog, Icon, PanelPending, Segmented, type IconName } from "../ui";
 import { LoadingState } from "../ui/LoadingState";
 import { Select } from "../ui/Select";
 import { useWorkbenchPrompt } from "../ui/useWorkbenchPrompt";
@@ -63,6 +63,8 @@ export type OpenWorld = (
 export function WorldTransferDialog({
   scene,
   catalog,
+  catalogError,
+  retryCatalog,
   clean,
   close,
   openExample,
@@ -71,6 +73,8 @@ export function WorldTransferDialog({
   scene: SceneRecord | null;
   /** Null while the scene library loads: the dialog opens at once and every write waits for it. */
   catalog: Catalog | null;
+  catalogError: string;
+  retryCatalog: () => void;
   clean: boolean;
   close: () => void;
   openExample: (layout: ExampleLayout) => void;
@@ -362,7 +366,8 @@ export function WorldTransferDialog({
             {busy}…
           </p>
         )}
-        {!id && !catalog && !all.error && <LoadingState label="Loading transfer settings…" />}
+        {!catalog && (!id || catalogError) && <PanelPending label="Loading transfer settings…" error={catalogError} retry={retryCatalog} />}
+        {catalog && catalogError && <Banner tone="warn" action={<button className="btn sm" onClick={retryCatalog}>Retry</button>}>{catalogError}</Banner>}
         {!id && catalog &&
           (operator ? (
             !scene || !clean ? (

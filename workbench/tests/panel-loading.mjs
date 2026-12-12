@@ -20,6 +20,10 @@ async function hold(context, name, url, path, shell, loaded, {fail = false, stat
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const errors = [];
+  const reads = [];
+  page.on("request", request => {
+    if (request.method() === "GET") reads.push(new URL(request.url()));
+  });
   page.on("pageerror", e => errors.push(e.message));
   await page.route("**/workbench/site.js", async route => {
     const response = await route.fetch();
@@ -48,7 +52,7 @@ async function hold(context, name, url, path, shell, loaded, {fail = false, stat
     assert.ok(requests > 0, name + ": " + path + " was not requested while the shell was checked");
     assert.equal(await main.locator(".pending-page").count(), 0, name + ": the page is replaced by one loading card");
     release();
-    await loaded(main, page);
+    await loaded(main, page, reads);
     assert.deepEqual(errors, [], name);
     checked.push(name);
   } catch (error) {
@@ -158,16 +162,15 @@ async function settingsPages(context) {
   });
 
   // My devices and Sources read their own part of the library and never the whole of it, which reads every package.
-  const wholeLibrary = page => page.evaluate(() => performance.getEntriesByType("resource")
-    .some(e => new URL(e.name).pathname === "/api/hardware/library" && !new URL(e.name).search));
   for (const [tab, label, row] of [["devices", "Reading registered devices…", "Live state"], ["sources", "Reading linked sources…", "Lab uploads"]]) {
     await hold(context, "hardware " + tab + " part", "?view=" + tab + "#hardware", "/api/hardware/library?part=" + tab, async main => {
       await loading(main, label).waitFor();
       await main.getByText(row, {exact:true}).first().waitFor();
-    }, async (main, page) => {
+    }, async (main, page, reads) => {
       await loading(main, label).waitFor({state:"detached"});
       await main.getByRole("tab", {name:new RegExp("^Library \\d")}).waitFor();
-      assert.equal(await wholeLibrary(page), false, "the " + tab + " tab read the whole library");
+      assert.equal(reads.some(url => url.pathname === "/api/hardware/library" && !url.searchParams.get("part")), false,
+        "the " + tab + " tab read the whole library");
     });
     const dialog = main => main.getByRole("dialog", {name:"Add to the library"});
     await hold(context, "hardware " + tab + " add retry", "?view=" + tab + "#hardware",
@@ -214,6 +217,15 @@ async function settingsPages(context) {
   }, async (main, page) => {
     await loading(page.getByRole("dialog", {name:"World transfer"}), "Loading transfer settings…").waitFor({state:"detached"});
   });
+  await hold(context, "world transfer catalog retry", "?studio=scene&transfer=open#simulation", "/api/scenes/catalog", async (main, page) => {
+    await loading(page.getByRole("dialog", {name:"World transfer"}), "Loading transfer settings…").waitFor();
+  }, async (main, page) => {
+    const dialog = page.getByRole("dialog", {name:"World transfer"});
+    await dialog.getByText("Fixture outage").waitFor();
+    await dialog.getByRole("button", {name:"Retry"}).click();
+    await dialog.getByText("Fixture outage").waitFor({state:"detached"});
+    await loading(dialog, "Loading transfer settings…").waitFor({state:"detached"});
+  }, {fail:true, status:400});
   await hold(context, "world transfer steps", "?studio=scene&transfer=open&worldExperiment=wt-0000#simulation", "/api/scenes/worlds/wt-0000", async (main, page) => {
     const dialog = page.getByRole("dialog", {name:"World transfer"});
     const steps = dialog.getByRole("navigation", {name:"Transfer steps"});
@@ -255,11 +267,11 @@ async function settingsPages(context) {
   // Home: the Machines widget reads the machines alone, so it answers while the queues are held,
   // and no widget reads the whole compute state.
   await hold(context, "home machines beside held jobs", "#home", "/api/compute/state?part=jobs", async main => {
+    await main.getByRole("region", {name:"Running work", exact:true}).getByRole("columnheader", {name:"Job"}).waitFor();
     await main.getByRole("region", {name:"Machines", exact:true}).getByText("Simulation Computer").first().waitFor();
-  }, async (main, page) => {
+  }, async (main, page, reads) => {
     await main.getByRole("region", {name:"Running work", exact:true}).locator(".home-loading").waitFor({state:"detached"});
-    assert.equal(await page.evaluate(() => performance.getEntriesByType("resource")
-      .some(e => new URL(e.name).pathname === "/api/compute/state" && !new URL(e.name).search)), false, "Home read the whole compute state");
+    assert.equal(reads.some(url => url.pathname === "/api/compute/state" && !url.searchParams.get("part")), false, "Home read the whole compute state");
   });
 
   // Integrations: each list shows its own loading state while its read is held.
@@ -380,12 +392,10 @@ async function arenaPages(context) {
   await hold(context, "arena sources", "?view=sources#arena", "/api/arena", arenaShell("Sources", "Loading benchmark records…"), settled);
   // The Sources view reads its own part of the arena and never the whole of it, which reads every imported board.
   await hold(context, "arena sources part", "?view=sources#arena", "/api/arena?part=sources", arenaShell("Sources", "Loading benchmark records…"),
-    async (main, page) => {
+    async (main, page, reads) => {
       await settled(main);
-      assert.equal(await page.evaluate(() => performance.getEntriesByType("resource").some(e => {
-        const address = new URL(e.name);
-        return address.pathname === "/api/arena" && address.searchParams.get("part") !== "sources";
-      })), false, "the Sources view read the whole arena");
+      assert.equal(reads.some(url => url.pathname === "/api/arena" && url.searchParams.get("part") !== "sources"), false,
+        "the Sources view read the whole arena");
     });
 
   // Compare: the registry names the checkpoints. The four panels and their titles need none of it.

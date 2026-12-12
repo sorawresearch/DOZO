@@ -120,7 +120,9 @@ try {
   const endpoint = (address) => address.pathname === "/api/rsi/lines/" + lineId;
   const snapshot = await json(on + "/api/rsi/lines/" + lineId + "?part=generations");
   let evidence = "older";
+  const releaseReads = Promise.withResolvers();
   const replayEvidence = async (route) => {
+    if (evidence === "held") await releaseReads.promise;
     if (new URL(route.request().url()).searchParams.get("part") !== "generations") return route.continue();
     if (evidence === "outage") return route.fulfill({ status: 503, json: { error: "Temporarily unavailable" } });
     const n = snapshot.n + (evidence === "older" ? -1 : evidence === "newer" ? 1 : 0);
@@ -143,12 +145,27 @@ try {
   await noVerdict();
   await refreshEvidence("current");
   await button("Approve promotion", approval).waitFor();
-  await refreshEvidence("outage");
+  // Both requests are still pending. Historical evidence stays mounted but cannot authorize a verdict.
+  const pendingRead = part => page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return endpoint(url) && url.searchParams.get("part") === part;
+  });
+  try {
+    await Promise.all([pendingRead("line"), pendingRead("generations"), refreshEvidence("held")]);
+    await button("Approve promotion", approval).waitFor({ state: "detached" });
+    await noVerdict();
+    assert.ok(await line().locator("svg.rsi-evolution").isVisible());
+  } finally {
+    evidence = "outage";
+    releaseReads.resolve();
+  }
   await page.getByText(/Showing the last verified generation records/).waitFor();
   await promotionAwaits(0);
   await noVerdict();
   await refreshEvidence("newer");
   await mismatch.waitFor();
+  assert.ok(await line().locator("svg.rsi-evolution").isVisible());
+  assert.ok(await line().locator('tr[data-generation="0"]').isVisible());
   await noVerdict();
   await page.unroute(endpoint, replayEvidence);
   await refreshEvidence("current");
@@ -181,6 +198,9 @@ try {
   assert.ok(![initial, approved].includes(restored));
   await revisions.locator("li[data-current]").getByText(initial.slice(-8)).waitFor();
   await approval.waitFor({ state: "detached" });
+  await tree.getByRole("button", { name: /^Manual rollback/ }).waitFor();
+  assert.equal(await promoted.count(), 1);
+  assert.equal(await tree.locator('.node[data-kind="considered"][tabindex="-1"]').count(), 0);
   await page.getByText("History", { exact: true }).click();
   const latest = page.locator(".rsi-history li").first();
   assert.match(await latest.innerText(), /rollback[\s\S]*Paused[\s\S]*operator/);

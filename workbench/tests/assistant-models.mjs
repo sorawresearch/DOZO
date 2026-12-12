@@ -98,6 +98,12 @@ try {
   assert.equal(m.choiceReason(settings, sources, { provider: "anthropic", model: "claude-haiku-4-5" }), "Model not enabled for this workspace");
   assert.equal(m.choiceReason(settings, sources, { provider: "flock", model: "x" }), "Turned off for this workspace");
   assert.equal(m.choiceReason(settings, sources, { provider: "local", model: "typed-by-hand" }), null);
+  const offlineChoice = { provider: "local", model: "b", endpoint: sources.local[1].endpoint };
+  assert.equal(m.choiceReason(settings, oneEndpoint, offlineChoice), "Saved server unavailable");
+  assert.deepEqual(m.menuGroups(settings, oneEndpoint, offlineChoice)[2].providers[0].rows.map(row => row.choice.model), ["a"]);
+  assert.equal(m.choiceReason(settings, null, { provider: "claude-code", model: "opus" }), "Status unavailable");
+  assert.equal(m.choiceReason(settings, sources, offlineChoice, "Refresh failed"), "Status unavailable");
+  assert.equal(m.choiceReason(settings, null, chat, "Refresh failed"), null, "hosted models do not depend on a local scan");
   assert.equal(m.modelName(settings, sources, { provider: "anthropic", model: "claude-haiku-4-5" }), "Claude Haiku 4.5");   // alias
   assert.equal(m.modelName(settings, sources, { provider: "claude-code", model: "opus" }), "Opus");
   assert.equal(m.modelName(null, undefined, chat), "claude-sonnet-4-6");

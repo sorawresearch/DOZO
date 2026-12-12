@@ -1,4 +1,5 @@
 import { readJson } from "../access/api";
+import { site } from "../site";
 
 export type Size = "S" | "M" | "L";
 export type Placed = { id: string; size: Size };
@@ -81,6 +82,7 @@ export function readLayout() {
 export function saveLayout(layout: Layout | null, revision: number) {
   return readJson<Stored>(layoutPath, {
     method: "POST",
+    signal: AbortSignal.timeout(site.ui.action_timeout_ms),
     headers: { "Content-Type": "application/json", "X-Workcell-Action": "home" },
     body: JSON.stringify({ layout, revision }),
   });

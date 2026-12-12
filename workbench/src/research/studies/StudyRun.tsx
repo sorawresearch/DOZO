@@ -37,9 +37,12 @@ function bytes(size: number | null) {
 }
 
 /** An editor's note and tags on a run. They describe it; they are not part of its pinned files. */
-function RunNotes({ id, notes, revision, writable, changed, setDirty }: {
+function RunNotes({ id, notes: reading, revision, writable, changed, setDirty }: {
   id: string; notes: Notes; revision: string; writable: boolean; changed: () => void; setDirty: (dirty: boolean) => void;
 }) {
+  // A successful write can arrive before the next detail poll. Never reopen the previous revision.
+  const [saved, setSaved] = useState<Notes | null>(null);
+  const notes = saved && !reading.error && (saved.revision ?? 0) > (reading.revision ?? 0) ? saved : reading;
   const [editing, setEditing] = useState<Notes | null>(null);
   const [note, setNote] = useState(notes.note ?? "");
   const [tags, setTags] = useState((notes.tags ?? []).join(", "));
@@ -55,7 +58,7 @@ function RunNotes({ id, notes, revision, writable, changed, setDirty }: {
     setBusy(true);
     setProblem("");
     try {
-      await saveNotes(revision, id, { base_revision: editing.revision ?? 0, note, tags: tags.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean) });
+      setSaved(await saveNotes(revision, id, { base_revision: editing.revision ?? 0, note, tags: tags.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean) }));
       setEditing(null);
       changed();
     } catch (e) {
@@ -92,14 +95,26 @@ function RunNotes({ id, notes, revision, writable, changed, setDirty }: {
 }
 
 export function ReportChartView({ chart }: { chart: ReportChart }) {
-  const series = useMemo(() => chart.lines.map((line, index) => ({
-    label: chart.lines.some((other, i) => i !== index && other.name === line.name)
-      ? line.name + " (" + (index + 1) + ")" : line.name,
-    style: (["solid", "dashed", "dotted"] as const)[Math.floor(index / 6) % 3],
-    color: lineColor(index),
-    points: line.points.flatMap(([x, shown, low, high]) =>
-      x == null ? [] : [{ x, shown, low, high }]).sort((a, b) => a.x - b.x),
-  })), [chart]);
+  const series = useMemo(() => {
+    const used = new Set(chart.lines.map(line => line.name));
+    const next = new Map<string, number>();
+    for (const line of chart.lines) next.set(line.name, next.has(line.name) ? 1 : 0);
+    return chart.lines.map((line, index) => {
+      let label = line.name, suffix = next.get(label)!;
+      if (suffix) {
+        do { label = line.name + " (" + suffix++ + ")"; } while (used.has(label));
+        next.set(line.name, suffix);
+        used.add(label);
+      }
+      return {
+        label,
+        style: (["solid", "dashed", "dotted"] as const)[Math.floor(index / 6) % 3],
+        color: lineColor(index),
+        points: line.points.flatMap(([x, shown, low, high]) =>
+          x == null ? [] : [{ x, shown, low, high }]).sort((a, b) => a.x - b.x),
+      };
+    });
+  }, [chart]);
   const intervals = chart.lines.some((line) => line.points.some((point) => point.length === 4));
   return (
     <div className="study-chart">

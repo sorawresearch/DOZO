@@ -100,6 +100,7 @@ export function usageTotals(events: RAEvent[]) {
 }
 export type Poll = {
   session: SessionSummary; events: RAEvent[]; cursor: number; state: TurnState | "idle";
+  active_user_seq: number | null;
   partial: { text: string; thinking: string } | null;
   revision: number | null;
 };
@@ -163,6 +164,7 @@ export function fold(events: RAEvent[]) {
 export function useConversation(id: string | null) {
   const [events, setEvents] = useState<RAEvent[]>([]);
   const [state, setState] = useState<Poll["state"]>("idle");
+  const [activeUserSeq, setActiveUserSeq] = useState<number | null>(null);
   const [partial, setPartial] = useState<Poll["partial"]>(null);
   const [session, setSession] = useState<SessionSummary | null>(null);
   const [error, setError] = useState("");
@@ -171,7 +173,7 @@ export function useConversation(id: string | null) {
   const [currentId, selectId] = useState(id);
   if (currentId !== id) {
     selectId(id);
-    setEvents([]); setState("idle"); setPartial(null); setSession(null); setError(""); cursor.current = 0;
+    setEvents([]); setState("idle"); setActiveUserSeq(null); setPartial(null); setSession(null); setError(""); cursor.current = 0;
   }
   useEffect(() => {
     if (!id) return;
@@ -186,13 +188,14 @@ export function useConversation(id: string | null) {
           revision = data.revision;
           if (data.events.length) setEvents(prev => [...prev, ...data.events]);
           cursor.current = data.cursor;
+          setActiveUserSeq(data.active_user_seq);
           setState(data.state); setPartial(data.partial); setSession(data.session); setError("");
           if (data.state !== "running") return;
         } catch (cause) {
           if (stopped || abort.signal.aborted) return;
           setError(cause instanceof Error ? cause.message : "The conversation could not be read.");
           if (unavailableRead(cause)) {
-            setEvents([]); setState("idle"); setPartial(null); setSession(null); cursor.current = 0;
+            setEvents([]); setState("idle"); setActiveUserSeq(null); setPartial(null); setSession(null); cursor.current = 0;
             return;
           }
           await new Promise(r => setTimeout(r, 2000));
@@ -208,16 +211,17 @@ export function useConversation(id: string | null) {
   // Both the transcript and Details use the same turn boundary. Sending a new message
   // cannot restart an unfinished tool from a previous turn.
   const liveFrom = useMemo(() => {
-    if (state !== "running") return recorded.length;
-    for (let i = recorded.length - 1; i >= 0; i--) if (recorded[i].type === "user") return i + 1;
-    return 0;
-  }, [recorded, state]);
+    if (state !== "running" || activeUserSeq == null) return recorded.length;
+    const user = recorded.findIndex(e => e.type === "user" && e.seq === activeUserSeq);
+    return user < 0 ? recorded.length : user + 1;
+  }, [recorded, state, activeUserSeq]);
   return { events: recorded, liveFrom, state, partial, session, error, refresh };
 }
 
 export function useSettings(enabled = true) {
   const [data, setData] = useState<Settings | null>(null);
   const [error, setError] = useState("");
+  const reader = useRef(Symbol());
   const pending = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
     pending.current?.abort();
@@ -236,12 +240,15 @@ export function useSettings(enabled = true) {
   useEffect(() => {
     if (!enabled) { setData(null); setError(""); return; }
     void load();
-    window.addEventListener("dozo-ra-settings", load);
-    return () => { pending.current?.abort(); window.removeEventListener("dozo-ra-settings", load); };
+    const refresh = (event: Event) => {
+      if ((event as CustomEvent).detail !== reader.current) void load();
+    };
+    window.addEventListener("dozo-ra-settings", refresh);
+    return () => { pending.current?.abort(); window.removeEventListener("dozo-ra-settings", refresh); };
   }, [enabled, load]);
   const set = useCallback((next: Settings) => {
     pending.current?.abort(); setData(next); setError("");
-    window.dispatchEvent(new Event("dozo-ra-settings"));
+    window.dispatchEvent(new CustomEvent("dozo-ra-settings", { detail: reader.current }));
   }, []);
   return { data, error, reload: load, set };
 }
@@ -252,6 +259,7 @@ export function useSettings(enabled = true) {
 export function useSources(auto = false) {
   const [sources, setSources] = useState<SourcesRead>(undefined);
   const [checking, setChecking] = useState(false);
+  const [error, setError] = useState("");
   const pending = useRef<AbortController | null>(null);
   const answeredAt = useRef<number | null>(null);
   const load = useCallback(() => {
@@ -262,11 +270,13 @@ export function useSources(auto = false) {
     ra.sources(controller.signal).then(next => {
       if (controller.signal.aborted) return;
       answeredAt.current = Date.now();
+      setError("");
       setSources(next);
     }, cause => {
       if (controller.signal.aborted) return;
+      answeredAt.current = null;
+      setError(cause instanceof Error ? cause.message : "Status unavailable.");
       if (unavailableRead(cause)) {
-        answeredAt.current = null;
         setSources(null);
       } else setSources(last => last ?? null);
     }).finally(() => {
@@ -274,12 +284,18 @@ export function useSources(auto = false) {
     });
   }, []);
   const loadIfStale = useCallback(() => { if (!pending.current && sourcesStale(answeredAt.current, Date.now())) load(); }, [load]);
+  useEffect(() => { if (auto) loadIfStale(); }, [auto, loadIfStale]);
   useEffect(() => {
-    if (auto) load();
-    const cancel = () => { pending.current?.abort(); pending.current = null; };
-    const changed = () => { cancel(); answeredAt.current = null; setSources(undefined); setChecking(false); if (auto) load(); };
+    const changed = () => {
+      pending.current?.abort();
+      pending.current = null;
+      answeredAt.current = null;
+      setSources(undefined); setChecking(false); setError("");
+      if (auto) load();
+    };
     window.addEventListener("dozo:session-changed", changed);
-    return () => { cancel(); window.removeEventListener("dozo:session-changed", changed); };
+    return () => window.removeEventListener("dozo:session-changed", changed);
   }, [auto, load]);
-  return { sources, checking, load, loadIfStale };
+  useEffect(() => () => { pending.current?.abort(); pending.current = null; }, []);
+  return { sources, checking, error, load, loadIfStale };
 }

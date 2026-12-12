@@ -50,17 +50,25 @@ try {
   await page.getByRole("alertdialog").getByRole("button",{name:"Keep editing"}).click();
   // A pending workspace PUT blocks closing and editing across the whole settings dialog.
   const held = Promise.withResolvers();
-  const hold = route => route.request().method() === "PUT" ? held.resolve(route) : route.continue();
+  const hold = async route => {
+    if (route.request().method() === "PUT") await held.promise;
+    await route.continue();
+  };
   await page.route(defaultsUrl,hold);
-  await button(page,"Save changes").click();
-  const pending = await held.promise;
-  assert.ok(await button(page,"Close").last().isDisabled());
-  assert.ok(await workspaceEpochs.isDisabled());
-  await page.keyboard.press("Escape");
-  assert.ok(await dialog(page).isVisible());
-  await pending.continue();
-  await page.unroute(defaultsUrl,hold);
+  try {
+    await Promise.all([
+      page.waitForRequest(r => r.url() === defaultsUrl && r.method() === "PUT", { timeout: 10000 }),
+      button(page,"Save changes").click(),
+    ]);
+    assert.ok(await button(page,"Close").last().isDisabled());
+    assert.ok(await workspaceEpochs.isDisabled());
+    await page.keyboard.press("Escape");
+    assert.ok(await dialog(page).isVisible());
+  } finally {
+    held.resolve();
+  }
   await dialog(page).getByText("Workspace defaults saved.",{exact:true}).waitFor();
+  await page.unroute(defaultsUrl,hold);
   await dialog(page).getByText("All changes saved",{exact:true}).waitFor();
   const first = await (await page.request.get(defaultsUrl)).json();
   assert.equal(first.training.default_epochs,3);
@@ -102,6 +110,12 @@ try {
   });
   const fixed = await appearance();
   assert.equal(fixed[0], "dark");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForFunction(() => matchMedia("(prefers-color-scheme: dark)").matches);
+  assert.deepEqual(await appearance(), fixed);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForFunction(() => matchMedia("(prefers-color-scheme: light)").matches);
+  assert.deepEqual(await appearance(), fixed);
   await button(page,"Local").click();
   await page.keyboard.press("Escape");
   await page.getByRole("alertdialog").getByRole("button",{name:"Keep editing"}).click();

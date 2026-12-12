@@ -66,11 +66,20 @@ export default function ArenaPage() {
   const details = view === "board" ? "published" : view === "imports" ? params.get("board") : null;
   const population = params.get("list");
   // The Sources view reads only its own part; every other view reads the arena with its imports and matrix.
-  const { data, error } = useArena(revision, pulling, focus ?? "", details ?? "", population, view === "sources" ? "sources" : "");
+  const reading = useArena(revision, pulling, focus ?? "", details ?? "", population, view === "sources" ? "sources" : "");
+  const { error, unavailable } = reading;
+  // Adding the resolved list to a deep link changes the request URL, but the population is unchanged.
+  const scope = JSON.stringify([view, focus, details]);
+  const [pin, setPin] = useState<{ scope: string; list: string; data: Arena } | null>(null);
+  const retaining = pin && !unavailable && pin.scope === scope && pin.list === population;
+  const data = reading.data ?? (retaining ? pin.data : null);
   useEffect(() => {
-    if (data && !population && (view === "board" || view === "compare"))
-      setArenaParams({ list: data.full_list ? "full" : "tracked" });
-  }, [view, population, data?.full_list]);
+    if (reading.data && !population && (view === "board" || view === "compare")) {
+      const list = reading.data.full_list ? "full" : "tracked";
+      setArenaParams({ list });
+      setPin({ scope, list, data: { ...reading.data, operator: false } });
+    } else if (pin && (!retaining || reading.data)) setPin(null);
+  }, [view, population, scope, reading.data, pin, retaining]);
   useEffect(() => {
     const changed = () => setLocationKey(location.href);
     window.addEventListener("popstate", changed);

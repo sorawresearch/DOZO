@@ -69,7 +69,8 @@ export function DatasetBuilder({
   const channel = picked || channels[0] || "";
   const eligible = (data?.sources || []).filter((row) => row.channel === channel);
   const chosenSet = new Set(chosen);
-  const selectedIds = eligible.filter((row) => chosenSet.has(row.id)).map((row) => row.id);
+  const selected = eligible.filter(row => chosenSet.has(row.id));
+  const selectedIds = selected.map(row => row.id);
   const selectedSet = new Set(selectedIds);
   const missing = data ? chosen.filter((id) => !selectedSet.has(id)) : [];
   const simulators = Array.from(new Set(eligible.map((r) => r.simulator)));
@@ -404,7 +405,17 @@ export function DatasetBuilder({
               </span>
               {(() => {
                 // Whole groups go to one split, so a handful of groups cannot approach the target share.
-                const count = new Set(selectedIds.map(id => (newPlan ? groupLabel(id) : groups[id] ?? "").trim() || id)).size;
+                const identities = selected.map(({ id, capture_session_id }) => {
+                  const prior = before.get(id);
+                  const recorded = capture_session_id || (prior?.group_origin === "recorded_session" && prior.group_label);
+                  if (recorded) return "recorded:" + recorded;
+                  const label = groupLabel(id).trim();
+                  if (label) return "declared:" + label;
+                  return !newPlan && prior?.split_group || null;
+                });
+                if (identities.includes(null)) return <span className="label" role="note">
+                  The independent group count is unknown until the split plan is saved.</span>;
+                const count = new Set(identities).size;
                 return count > 0 && count < 5 && <span className="label t-warn" role="note">
                   With {count} independent group{count === 1 ? "" : "s"} the split moves whole groups, so the share can be far from
                   {" "}{Math.round(fraction * 100)}%. Add runs from more capture sessions for a representative validation split.</span>;

@@ -37,9 +37,10 @@ const componentsButton = (className = "btn sm") =>
 const Loading = () => <div className="home-loading"><span className="visually-hidden">Loading…</span><Skeleton width="40%" height={24} /><Skeleton width="70%" /><Skeleton width="55%" /></div>;
 
 /** The data of a read; a skeleton while it loads; "Could not be read." once it failed, never a zero. */
-function Loaded<T>({ read, children }: { read: Read<T>; children: (data: T) => ReactNode }) {
+function Loaded<T>({ read, head, children }: { read: Read<T>; head?: string[]; children: (data: T) => ReactNode }) {
   return <div className="home-body">
-    {read.data != null ? children(read.data) : failed(read) ? <p className="home-failed">Could not be read.</p> : <Loading />}
+    {read.data != null ? children(read.data) : failed(read) ? <p className="home-failed">Could not be read.</p>
+      : head ? <Table head={head} rows={[]} pending /> : <Loading />}
   </div>;
 }
 
@@ -65,10 +66,10 @@ function Rows({ rows, max = 4, wide = false }: { rows: Row[]; max?: number; wide
 }
 
 /** An L table, cut to the rows that fit two grid rows. */
-function Table({ head, rows }: { head: string[]; rows: [key: string, cells: ReactNode[]][] }) {
+function Table({ head, rows, pending }: { head: string[]; pending?: boolean; rows: [key: string, cells: ReactNode[]][] }) {
   return <table className="home-table">
     <thead><tr>{head.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
-    <tbody>{rows.slice(0, 5).map(([key, cells]) => <tr key={key}>{cells.map((cell, i) => <td key={i}>{cell}</td>)}</tr>)}</tbody>
+    <tbody>{pending && <tr><td colSpan={head.length}><Loading /></td></tr>}{rows.slice(0, 5).map(([key, cells]) => <tr key={key}>{cells.map((cell, i) => <td key={i}>{cell}</td>)}</tr>)}</tbody>
   </table>;
 }
 
@@ -91,7 +92,8 @@ const progressText = (j: Job) => j.position ? (j.position === 1 ? "next" : `#${j
 function RunningWork({ size, reads }: BodyProps) {
   const { workspace: current, status, access } = useAuth();
   const canRecord = studioInstalled() && (status === "open" || access?.workspace_edit);
-  return <Loaded read={reads.jobs}>{data => {
+  const head = ["Job", "Kind", "State", "Progress", "Machine", "Started"];
+  return <Loaded head={size === "L" ? head : undefined} read={reads.jobs}>{data => {
     const all = data.jobs.filter(active);
     // Compute redacts other workspaces' jobs for members; Home lists none of them and only counts them in S.
     const jobs = all.filter(j => j.workspace === current && j.title !== "Job in another workspace");
@@ -107,7 +109,7 @@ function RunningWork({ size, reads }: BodyProps) {
     }
     if (size === "M") return <Rows rows={jobs.map((j, i) => ({ key: (j.id ?? "") + i, title: j.title, href: j.href,
       meta: progressText(j), chip: <StatusBadge status={j.state} />, bar: progress(j) }))} />;
-    return <Table head={["Job", "Kind", "State", "Progress", "Machine", "Started"]} rows={jobs.map((j, i) => [(j.id ?? "") + i, [
+    return <Table head={head} rows={jobs.map((j, i) => [(j.id ?? "") + i, [
       j.href ? <a href={j.href}>{j.title}</a> : j.title, j.kind, <StatusBadge status={j.state} />,
       progress(j) != null ? <span className="home-cell-bar"><span className="home-bar"><i style={{ width: progress(j) + "%" }} /></span><span className="mono label">{progressText(j)}</span></span>
         : <span className="mono label">{progressText(j) || "—"}</span>,
@@ -123,7 +125,8 @@ const runTitle = (r: RunRow) => r.name || (r.task ? humanize(r.task) : r.id);
 function RecentRuns({ size, reads }: BodyProps) {
   if (!studioInstalled()) return <div className="home-body"><Empty text="Needs the MuJoCo Studio component.">{componentsButton()}</Empty></div>;
   const scenes = reads.sceneRuns.data?.runs.filter(r => r.state === "completed").length;
-  return <Loaded read={reads.runs}>{page => {
+  const head = ["Run", "Simulator", "State", "Outcome", "Updated"];
+  return <Loaded head={size === "L" ? head : undefined} read={reads.runs}>{page => {
     const runs = page.records;
     if (!runs.length) {
       // Scene recordings count as runs for the loop, so "No runs yet." waits for them.
@@ -136,7 +139,7 @@ function RecentRuns({ size, reads }: BodyProps) {
       return <Tile value={page.counts.runs.toLocaleString()} note={["Latest " + since(runs[0].updated_at), scenes ? plural(scenes, "scene recording") : ""].filter(Boolean).join(" · ")} />;
     }
     if (size === "M") return <Rows rows={runs.map(r => ({ key: r.id, title: runTitle(r), href: recordHref("simulation", { run: r.id }), meta: since(r.updated_at), chip: <StatusBadge status={r.state} /> }))} />;
-    return <Table head={["Run", "Simulator", "State", "Outcome", "Updated"]} rows={runs.map(r => [r.id, [
+    return <Table head={head} rows={runs.map(r => [r.id, [
       <a href={recordHref("simulation", { run: r.id })}>{runTitle(r)}</a>, r.simulator || "—", <StatusBadge status={r.state} />,
       r.outcome ? <span className="home-tone" data-tone={outcomeTone(r.outcome)}>{humanize(r.outcome)}</span> : "—",
       since(r.updated_at)]])} />;
@@ -161,14 +164,15 @@ function Activity({ size, reads }: BodyProps) {
 // --- Datasets --------------------------------------------------------------------------------------------
 
 function Datasets({ size, reads }: BodyProps) {
-  return <Loaded read={reads.versions}>{({ versions }) => {
+  const head = ["Name", "Version", "Runs", "Samples", "Train / validation", "Created"];
+  return <Loaded head={size === "L" ? head : undefined} read={reads.versions}>{({ versions }) => {
     const list = [...versions].sort((a, b) => b.created_at - a.created_at);
     if (!list.length) return <Empty text="No dataset yet.">{button("Build a dataset", routeHref("data"))}</Empty>;
     const href = (id: string) => recordHref("data", { version: id });
     if (size === "S") return <Tile value={list.length.toLocaleString()} note={`Newest ${list[0].name} v${list[0].version}`} />;
     if (size === "M") return <Rows rows={list.map(d => ({ key: d.id, title: d.name, href: href(d.id),
       meta: `${plural(d.run_count, "run")} · ${plural(d.sample_count, "sample")}`, chip: <span className="badge mono">v{d.version}</span> }))} />;
-    return <Table head={["Name", "Version", "Runs", "Samples", "Train / validation", "Created"]} rows={list.map(d => [d.id, [
+    return <Table head={head} rows={list.map(d => [d.id, [
       <a href={href(d.id)}>{d.name}</a>, "v" + d.version, d.run_count.toLocaleString(), d.sample_count.toLocaleString(),
       `${d.splits.train.toLocaleString()} / ${d.splits.validation.toLocaleString()}`, since(d.created_at)]])} />;
   }}</Loaded>;
@@ -198,7 +202,8 @@ const resultText = (b: Benchmark) => {
 const newestResult = (c: Checkpoint) => c.benchmarks.reduce<Benchmark | undefined>((n, b) => !n || b.saved_at > n.saved_at ? b : n, undefined);
 
 function Checkpoints({ size, reads }: BodyProps) {
-  return <Loaded read={reads.checkpoints}>{catalog => {
+  const head = ["Label", "Kind", "Dataset", "Newest result", "Saved"];
+  return <Loaded head={size === "L" ? head : undefined} read={reads.checkpoints}>{catalog => {
     const list = liveCheckpoints(catalog).sort((a, b) => b.saved_at - a.saved_at);
     if (!list.length) return <Empty text="No checkpoint yet.">{button("Manage runs", routeHref("jobs"))}</Empty>;
     if (size === "S") return <Tile value={list.length.toLocaleString()} note={"Newest " + list[0].label} />;
@@ -206,7 +211,7 @@ function Checkpoints({ size, reads }: BodyProps) {
       const result = newestResult(c);
       return { key: c.id, title: c.label, href: checkpointHref(c.id), meta: since(c.saved_at), chip: result && <span className="badge mono home-clip" title={resultText(result)} style={{ maxWidth: "55%" }}>{resultText(result)}</span> };
     })} />;
-    return <Table head={["Label", "Kind", "Dataset", "Newest result", "Saved"]} rows={list.map(c => {
+    return <Table head={head} rows={list.map(c => {
       const result = newestResult(c);
       return [c.id, [<a href={checkpointHref(c.id)}>{c.label}</a>, humanize(c.kind), c.dataset || "—", result ? resultText(result) : "—", since(c.saved_at)]];
     })} />;
@@ -214,7 +219,8 @@ function Checkpoints({ size, reads }: BodyProps) {
 }
 
 function Benchmarks({ size, reads }: BodyProps) {
-  return <Loaded read={reads.checkpoints}>{catalog => {
+  const head = ["Checkpoint", "Suite", "Score", "Episodes", "Saved"];
+  return <Loaded head={size === "L" ? head : undefined} read={reads.checkpoints}>{catalog => {
     const list = liveCheckpoints(catalog);
     if (!list.length) return <Empty text="No policy checkpoint yet.">{button("Foundation models", routeHref("foundation"))}</Empty>;
     if (list.every(c => c.kind === "dynamics"))
@@ -253,7 +259,7 @@ function Benchmarks({ size, reads }: BodyProps) {
     const caption = lower ? `Best translation RMSE ↓ · ${scoreText(newest.result, bestSoFar.at(-1))} · ${suite}`
       : `Best in ${suite} so far · ${fractionLabel(bestSoFar.at(-1))}`;
     return <div className="home-split">
-      <Table head={["Checkpoint", "Suite", "Score", "Episodes", "Saved"]} rows={results.map(r => [r.checkpoint.id + r.result.id, [
+      <Table head={head} rows={results.map(r => [r.checkpoint.id + r.result.id, [
         <a href={checkpointHref(r.checkpoint.id)}>{r.checkpoint.label}</a>, r.result.suite, <span title={resultText(r.result)}>{scoreText(r.result, r.score)}</span>,
         r.result.episodes ?? "—", since(r.result.saved_at)]])} />
       <figure className="home-figure">
@@ -388,9 +394,12 @@ function GpuWidget({ size, reads }: BodyProps) {
   return <Loaded read={reads.machines}>{data => {
     const gpus = machine?.sample?.gpus ?? [];
     if (!machine || !gpus.length) return <Empty text={machine ? "This machine reports no GPU." : "No machine reports to this gateway."}>{button("Open Compute", routeHref("compute"))}</Empty>;
+    const captured = machine.sample?.time ?? machine.last_seen;
+    const offline = machine.status === "offline" && <span className="label home-failed">Offline{captured != null &&
+      <> · <time dateTime={new Date(captured * 1000).toISOString()}>{new Date(captured * 1000).toLocaleString()}</time></>}</span>;
     if (size === "S") {
       const g = busiest(gpus)!;
-      return <Tile value={utilText(g)} note={`${gpuName(g, gpus.indexOf(g))} · ${memoryText(g)}`} />;
+      return <>{offline}<Tile value={utilText(g)} note={`${gpuName(g, gpus.indexOf(g))} · ${memoryText(g)}`} /></>;
     }
     const total = gpus.reduce((a, g) => a + (g.memory_total ?? 0), 0);
     const hour = (points ?? []).filter(p => p.t >= data.now - 3600);
@@ -403,16 +412,17 @@ function GpuWidget({ size, reads }: BodyProps) {
     });
     const rows = <Rows max={size === "L" ? 4 : 2} rows={gpus.map((g, i) => ({ key: String(g.index ?? i), title: gpuName(g, i),
       meta: `${utilText(g)} · ${memoryText(g)}`, bar: g.util }))} />;
-    if (size === "M") return <>{rows}<figure className="home-figure">
+    if (size === "M") return <>{offline}{rows}<figure className="home-figure">
       <figcaption className="label">Utilization, last hour</figcaption><Spark series={[util]} label="GPU utilization, last hour" /></figure></>;
-    return <div className="home-split">{rows}<figure className="home-figure">
+    return <>{offline}<div className="home-split">{rows}<figure className="home-figure">
       <figcaption className="label"><span className="home-key s0">Utilization</span> <span className="home-key s1">Memory</span> · % · last hour</figcaption>
-      <Spark series={[util, memory]} label="GPU utilization and memory, last hour" /></figure></div>;
+      <Spark series={[util, memory]} label="GPU utilization and memory, last hour" /></figure></div></>;
   }}</Loaded>;
 }
 
 function Machines({ size, reads }: BodyProps) {
-  return <Loaded read={reads.machines}>{data => {
+  const head = ["Machine", "Kind", "Status", "GPUs", "Jobs", "Last report"];
+  return <Loaded head={size === "L" ? head : undefined} read={reads.machines}>{data => {
     const list = data.machines;
     if (!list.length) return <Empty text="No machine is registered.">{button("Open Compute", routeHref("compute"))}</Empty>;
     if (size === "S") return <Tile value={list.filter(m => m.status === "online").length} note={`online of ${plural(list.length, "machine")}`} />;
@@ -421,7 +431,7 @@ function Machines({ size, reads }: BodyProps) {
       return g ? `${gpuName(g, gpus.indexOf(g))} · ${utilText(g)}` : "No GPU";
     };
     if (size === "M") return <Rows rows={list.map(m => ({ key: m.id, title: m.name, meta: gpu(m), chip: machineBadge(m) }))} />;
-    return <Table head={["Machine", "Kind", "Status", "GPUs", "Jobs", "Last report"]} rows={list.map(m => [m.id, [
+    return <Table head={head} rows={list.map(m => [m.id, [
       m.name, kindLabel[m.kind], machineBadge(m), String(m.sample?.gpus.length ?? 0),
       reads.jobs.data ? String(reads.jobs.data.jobs.filter(j => j.machine === m.id && (j.state === "running" || j.state === "starting")).length) : "—",
       m.last_seen ? ago(data.now - m.last_seen) : "never"]])} />;

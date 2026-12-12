@@ -176,7 +176,9 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
     if (seriesSel.length && !seriesSel.includes(m.series ?? "")) return false;
     if (inSel.length && !inSel.every((i) => m.inputs?.includes(i as "wrist" | "proprio"))) return false;
     if (armSel.length && !armSel.some((a) => m.arms?.includes(a))) return false;
-    if (comparable && !isDeploy && !eligible(idx.get(m.id)?.get(rankSuite?.id ?? ""))) return false;
+    // A matrix link can point at a measured score outside the ranked protocol. Keep its source inspectable.
+    const score = idx.get(m.id)?.get(rankSuite?.id ?? "");
+    if (comparable && !isDeploy && !eligible(score) && !(score && m.id === p.get("score_model"))) return false;
     if (openOnly && !m.open_weights) return false;
     if (confirmedOnly && !isDeploy) {
       const own = arena.published.filter((v) => v.model === m.id && v.benchmark === protoId);
@@ -201,7 +203,10 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
   // Compare picks.
   const picks = list("pick").filter((id) => models.some((m) => m.id === id)).slice(0, MAX_PICK);
   const compareHref = arenaHref("compare", { models: picks.join(","), exact: "1", ...(!isDeploy && !isLab ? {benchmark: protoId} : {}) });
-  const setPicks = (ids: string[]) => { set({ pick: ids.join(",") || null }); setComparePicks(ids); };
+  const setPicks = (ids: string[]) => {
+    set({ pick: ids.join(",") || null });
+    setComparePicks(ids, isDeploy || isLab ? null : protoId, true);
+  };
   const pick = (m: Model) => {
     const on = picks.includes(m.id), full = !on && picks.length >= MAX_PICK;
     return (
@@ -300,7 +305,7 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
               <span className="cap">{g.group}</span>
               <div>
                 {g.items.map((t) => (
-                  <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} onClick={() => set({ tab: t.id, checkpoint: null, ...(isLab !== t.id.startsWith("lab:") ? { q: null } : {}) })}>
+                  <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} onClick={() => set({ tab: t.id, checkpoint: null, score_model: null, ...(isLab !== t.id.startsWith("lab:") ? { q: null } : {}) })}>
                     {t.label}<span className="n">{t.n}</span>
                   </button>
                 ))}
@@ -367,7 +372,7 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
               </Popover>
               <Toggle on={openOnly} onChange={(on) => set({ open: on ? "1" : null })}>Open weights only</Toggle>
               {!isDeploy && <Toggle on={confirmedOnly} onChange={(on) => set({ confirmed: on ? "1" : null })}>Confirmed values only</Toggle>}
-              {!isDeploy && <Toggle on={comparable} onChange={(on) => set({ reference: on ? "1" : null })}>Same protocol only</Toggle>}
+              {!isDeploy && <Toggle on={comparable} onChange={(on) => set({ reference: on ? "1" : null, score_model: null })}>Same protocol only</Toggle>}
             </div>
             <div className="ab-active">
               <span className="mono">{visible.length} of {plural(models.length, "model")}</span>
@@ -466,7 +471,7 @@ function SortHead({ id, label, sort, asc, set, defaultAsc = false, className }: 
   return (
     <th className={className} aria-sort={on ? (asc ? "ascending" : "descending") : undefined}>
       <button type="button" className={"ab-sort" + (on ? " on" : "")}
-        onClick={() => set({ sort: id, dir: on ? (asc ? null : "asc") : defaultAsc ? "asc" : null })}>
+        onClick={() => set({ sort: id, score_model: null, dir: on ? (asc ? null : "asc") : defaultAsc ? "asc" : null })}>
         {label}
         {on && <Icon name={asc ? "up" : "down"} size={11} stroke={2} />}
       </button>
@@ -542,7 +547,7 @@ function PublishedTable(props: {
     const dev = a?.protocol === "deviation" ? a.deviation || "another protocol" : null;
     return (
       <tr key={m.id} className={picks.includes(m.id) ? "picked" : undefined}>
-        <td><RankBadge rank={a?.official_rank ?? r?.rank} official={a?.official_rank != null} total={a?.official_rank ? a.ranked_entries : ranks.size} tied={!a?.official_rank && r?.tied} deviation={dev} medal={flat} /></td>
+        <td><RankBadge partial={props.comparable && !eligible(a)} rank={a?.official_rank ?? r?.rank} official={a?.official_rank != null} total={a?.official_rank ? a.ranked_entries : ranks.size} tied={!a?.official_rank && r?.tied} deviation={dev} medal={flat} /></td>
         <td>{pick(m)}</td>
         <td className="ab-model">
           <a href={arenaHref("model", { model: m.id, benchmark: props.protoId })} title={m.name + " · " + m.summary}>
@@ -819,8 +824,8 @@ function FitScatter({ computers, models, idx, avgId, unit, benchmark, fams, sour
         {withoutMemory.length === 1 ? " has" : " have"} a published score but no {modeLabel} memory estimate.
       </span>}
       <div className="ab-budgets label">
-        <span>{budgetLabel(simulation)}</span>
-        <span>{budgetLabel(onboard)}</span>
+        <span>{simulation.label} · {Number(simulation.gb.toFixed(2))} GB</span>
+        <span>{onboard.label} · {Number(onboard.gb.toFixed(2))} GB</span>
       </div>
       {points.length ? <>
         <ResearchPlot className="ab-plot" height={300} label={label + " (" + unit + ") against " + modeLabel + " memory (GB)"}

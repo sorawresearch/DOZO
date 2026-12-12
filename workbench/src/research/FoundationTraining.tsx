@@ -67,7 +67,6 @@ function FoundationRecipe({ model, stage, index, onSaved }: {
   const toast = useToast();
   const [dataset, setDataset] = useState("");
   const [refresh, setRefresh] = useState(0);
-  const [rechecked, setRechecked] = useState<Date | null>(null);
   const [busy, setBusy] = useState(false);
   const [parameters, setParameters] = useState<TrainingParameters>({});
   const [failure, setFailure] = useState("");
@@ -103,7 +102,11 @@ function FoundationRecipe({ model, stage, index, onSaved }: {
   }, [only]);
   const allocationReady = !!index.execution && compute.valid;
   const preflightDelayed = check.delayed || catalogCheck.delayed;
-  const inputReady = !preflightDelayed && !!check.data?.ready && allocationReady;
+  const current = check.readRevision === refresh && catalogCheck.readRevision === refresh &&
+    !preflightDelayed && !check.error && !catalogCheck.error;
+  const rechecked = refresh && current && catalogCheck.lastRead && check.lastRead
+    ? new Date(Math.max(catalogCheck.lastRead, check.lastRead)) : null;
+  const inputReady = current && !!check.data?.ready && allocationReady;
   const canSubmit = !!(!catalogCheck.error && index.operator && index.execution && datasets.some(item => item.id === dataset)
     && inputReady && !check.error && !busy);
   const noGpu = !!index.execution && !index.execution.devices.length;
@@ -183,7 +186,7 @@ function FoundationRecipe({ model, stage, index, onSaved }: {
 
       <aside className="card tl-summary" aria-label="Foundation run readiness">
         <header className="tl-panel-head"><h2 className="h2">Run readiness</h2><span className="spacer" />
-          <button type="button" className="btn ghost sm" disabled={busy} onClick={() => { setRefresh(v => v + 1); setRechecked(new Date()); }}>
+          <button type="button" className="btn ghost sm" disabled={busy} onClick={() => setRefresh(v => v + 1)}>
             <Icon name="retry" size={14} /> Recheck
           </button>
         </header>

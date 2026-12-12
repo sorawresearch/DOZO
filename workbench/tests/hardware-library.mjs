@@ -22,7 +22,10 @@ try {
   await page.getByRole("button", {name:"Add to library"}).first().click();
   let dialog = page.getByRole("dialog", {name:"Add to the library"});
   await dialog.getByRole("tab", {name:"From a public library", selected:true}).waitFor();
+  await page.route("**/api/hardware/library/sources/*/catalog",
+    route => route.fulfill({status:503, json:{error:"Catalog unavailable."}}), {times:1});
   await dialog.getByRole("button", {name:"Link MuJoCo Menagerie"}).click();
+  await dialog.getByRole("button", {name:"Retry"}).click();
   await dialog.getByRole("searchbox", {name:"Search models"}).fill("ur5e");
   assert.equal(await dialog.getByRole("button", {name:/Unitree Go2/}).count(), 0, "the search narrows the catalog");
   await dialog.getByRole("button", {name:/UR5e/}).click();
@@ -38,8 +41,15 @@ try {
   await page.getByRole("button", {name:"Add to library"}).first().click();
   dialog = page.getByRole("dialog", {name:"Add to the library"});
   await dialog.getByRole("tab", {name:"Upload files"}).click();
+  const upload = Promise.withResolvers();
+  await page.route("**/api/hardware/library/packages", async route => { await upload.promise; await route.continue(); }, {times:1});
   await dialog.locator('input[type="file"]').setInputFiles(archive);
+  try {
+    await dialog.getByRole("button", {name:"Checking…"}).waitFor();
+    assert.ok(await dialog.getByRole("tab", {name:"From a public library"}).isDisabled());
+  } finally { upload.resolve(); }
   await dialog.getByText("Meshes resolve").waitFor();
+  await dialog.getByRole("tab", {name:"Upload files"}).click();
   assert.match(await dialog.getByText(/URDF · roarm\.urdf · 8 files/).textContent(), /8 files/);
   assert.equal(await dialog.getByLabel("Name").inputValue(), "roarm_m3");
   await dialog.getByLabel("Name").fill("RoArm-M3");

@@ -5,6 +5,7 @@ import { RAMark, type RAFigure, type RAState } from "./RAMark";
 import { LoadingState } from "../ui/LoadingState";
 import { Banner, Icon } from "../ui";
 import { loadSetting, saveSetting } from "../data";
+import { navigateInApp } from "../appNavigation";
 import type { SessionSummary } from "./raApi";
 
 /** Changes the page's address inside the assistant route and tells the page; an unsaved Settings draft may refuse it. */
@@ -12,8 +13,10 @@ export function go(update: Record<string, string | null>, replace = false) {
   const url = new URL(location.href);
   for (const [k, v] of Object.entries(update)) if (v) url.searchParams.set(k, v); else url.searchParams.delete(k);
   url.hash = "#assistant";
-  history[replace ? "replaceState" : "pushState"](history.state, "", url);
+  if (!replace) return navigateInApp(url);
+  history.replaceState(history.state, "", url);
   dispatchEvent(new PopStateEvent("popstate"));
+  return true;
 }
 
 function groupOf(at: number) {
@@ -36,7 +39,7 @@ export function Rail({ view, current, onOpen, list, listError, listDelayed, stat
   const settingsLink: { href: string; label: string; icon: "sliders" | "chat"; to: Record<string, string | null> } = view === "chat"
     ? { href: "?view=settings#assistant", label: "Assistant settings", icon: "sliders", to: { view: "settings", provider: null, c: null } }
     : { href: "?#assistant", label: "Back to conversations", icon: "chat", to: { view: null, provider: null } };
-  const follow = (e: { preventDefault: () => void }) => { e.preventDefault(); onDrawer(false); go(settingsLink.to); };
+  const follow = (e: { preventDefault: () => void }) => { e.preventDefault(); if (go(settingsLink.to)) onDrawer(false); };
   if (collapsed && !drawer) return <aside className="ra-rail collapsed" aria-label="Conversations">
     <div className="ra-head"><h1 className="visually-hidden">Research assistant</h1>
       <button type="button" className="icon-btn" title="Show conversations" aria-label="Show conversations" onClick={() => collapse(false)}><Icon name="panel" size={16} /></button></div>

@@ -2,7 +2,7 @@
 // On a short screen the sidebar is compact: the guide, account, sign-out and settings links become icon
 // buttons in its footer beside the device status, and keep their labels as accessible names and tooltips.
 // Source: design/prototype/Sidebar.dc.html, Mobile.dc.html and the walkthrough's compact sidebar.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { navRoute, phoneTabs, routeAvailable, routeHref, routes, type RouteId } from "../routes";
 import { site, workcellConfigured } from "../site";
 import { loadSetting, saveSetting } from "../data";
@@ -52,6 +52,11 @@ function Bell({ active, row }: { active: boolean; row?: boolean }) {
   );
 }
 
+function subscribeTransfer(change: () => void) {
+  window.addEventListener("dozo:world-transfer", change);
+  return () => window.removeEventListener("dozo:world-transfer", change);
+}
+
 export function AppNav({
   active: routed,
   footer,
@@ -65,14 +70,8 @@ export function AppNav({
 }) {
   const [menu, setMenu] = useState(false);
   // Opening or closing World transfer inside the scene editor replaces the address without navigating.
-  const [transfer, setTransfer] = useState<{ on: RouteId | null; open: boolean } | null>(null);
-  useEffect(() => {
-    const change = (event: Event) => setTransfer({ on: routed, open: (event as CustomEvent<boolean>).detail });
-    window.addEventListener("dozo:world-transfer", change);
-    return () => window.removeEventListener("dozo:world-transfer", change);
-  }, [routed]);
-  const active = transfer?.on === routed && (routed === "simulation" || routed === "transfer")
-    ? (transfer.open ? "transfer" : "simulation") : routed;
+  const transfer = useSyncExternalStore(subscribeTransfer, () => new URLSearchParams(location.search).get("transfer") === "open");
+  const active = routed === "simulation" || routed === "transfer" ? (transfer ? "transfer" : "simulation") : routed;
   const phone = usePhone();
   useEffect(() => {
     onFooterVisibility?.(!phone || menu);

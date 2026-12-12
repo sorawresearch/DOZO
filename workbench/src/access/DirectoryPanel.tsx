@@ -58,8 +58,9 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
     kind === "user"
       ? accounts.filter((a) => a.enabled && !a.admin && !workspace?.users[a.user]).map((a) => a.user)
       : teams.filter((t) => !workspace?.teams[t.id]).map((t) => t.id);
-  const target = subject || principals[0];
+  const target = dialog?.subject || (subject && !principals.includes(subject) ? "" : subject || principals[0]);
   const availableMembers = accounts.filter((a) => a.enabled && !team?.members.includes(a.user));
+  const memberId = member && !availableMembers.some(a => a.user === member) ? "" : member || availableMembers[0]?.user;
   const close = () => open(null);
   const editGrant = (w: WorkspaceRecord, k: "user" | "team" = "user", s = "") => {
     setKind(k);
@@ -387,10 +388,11 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
           close={close}
           submit={() => {
             if (!availableMembers.length) throw Error("All enabled accounts are already members.");
+            if (!memberId) throw Error("Select an account.");
             return save({
               action: "set_team_member",
               id: team.id,
-              user: member || availableMembers[0].user,
+              user: memberId,
               member: true,
             });
           }}
@@ -410,7 +412,8 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
             ))}
           </ul>
           <Field label="Account">
-            <Select value={member || availableMembers[0]?.user} onValueChange={setMember} aria-label="Account">
+            <Select value={memberId} onValueChange={setMember} aria-label="Account">
+              {!memberId && availableMembers.length > 0 && <option disabled value="">Choose an account</option>}
               {availableMembers.map((a) => (
                 <option key={a.user} value={a.user}>
                   {a.user}
@@ -468,6 +471,7 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
               disabled={!!dialog.subject}
               onValueChange={setSubject}
             >
+              {!target && principals.length > 0 && <option disabled value="">Choose a principal</option>}
               {Array.from(new Set([...(dialog.subject ? [dialog.subject] : []), ...principals])).map((v) => (
                 <option key={v} value={v}>
                   {v}

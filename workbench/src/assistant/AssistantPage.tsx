@@ -42,8 +42,9 @@ export default function AssistantPage() {
   const ready = data?.agent.ready ?? true;
   // The side panel belongs to one conversation: another conversation, or none, starts with it closed.
   const [panel, setPanel] = useState<{ of: string | null; target: PanelTarget } | null>(null);
-  const target = panel && panel.of === id && view === "chat" ? panel.target : null;
-  useEffect(() => { setPanel(null); }, [id, view]);   // and it stays closed on the way back
+  const unavailable = listDenied || (!!convo.error && !convo.session);
+  const target = panel && panel.of === id && view === "chat" && !unavailable ? panel.target : null;
+  useEffect(() => { setPanel(null); }, [id, view, unavailable]);   // and it stays closed on the way back
   const opener = useRef<{ of: string | null; element: HTMLElement | null } | null>(null);
   const openPanel = useCallback((next: PanelTarget) => {
     if (!target) opener.current = { of: id, element: document.activeElement instanceof HTMLElement ? document.activeElement : null };
@@ -54,11 +55,31 @@ export default function AssistantPage() {
   // On a phone the rail is a drawer. Escape closes it and returns to the button that opened it.
   const [drawer, setDrawer] = useState(false);
   const railButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!drawer) return;
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setDrawer(false); railButton.current?.focus(); } };
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (!drawer) {
+      if (wasOpen.current) railButton.current?.focus();
+      wasOpen.current = false;
+      return;
+    }
+    wasOpen.current = true;
+    const phone = matchMedia("(max-width: 760px)");
+    const resize = () => { if (!phone.matches) setDrawer(false); };
+    const rail = document.querySelector<HTMLElement>(".ra-page .ra-rail.open");
+    rail?.querySelector<HTMLElement>(".ra-rail-toggle")?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDrawer(false);
+      if (e.key !== "Tab" || !rail) return;
+      const controls = rail.querySelectorAll<HTMLElement>("button:enabled, input:enabled, a[href]");
+      const first = controls[0], last = controls[controls.length - 1];
+      if (document.activeElement === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      }
+    };
+    phone.addEventListener("change", resize);
     addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
+    return () => { removeEventListener("keydown", key); phone.removeEventListener("change", resize); };
   }, [drawer]);
   const openRail = <button ref={railButton} type="button" className="icon-btn ra-open-rail" title="Conversations" aria-label="Conversations" onClick={() => setDrawer(true)}><Icon name="menu" size={16} /></button>;
   // Opening the panel, or another result in it, moves focus to its Close button. Where the panel covers the
@@ -90,13 +111,13 @@ export default function AssistantPage() {
   }, [!!target, closePanel]);
 
   return <div className="page ra-page">
-    <Rail view={view} current={id} drawer={drawer} onDrawer={setDrawer} onOpen={sid => { setDrawer(false); go({ view: null, provider: null, c: sid }); }} list={list} listError={listError} listDelayed={listDelayed}
+    <Rail view={view} current={id} drawer={drawer} onDrawer={setDrawer} onOpen={sid => { if (go({ view: null, provider: null, c: sid })) setDrawer(false); }} list={list} listError={listError} listDelayed={listDelayed}
       status={status} figure={data?.personal.values.launcher.mark} mark={data && !data.agent.ready ? "offline" : conversationMark(convo.state, convo.events)} />
-    {view === "settings" ? <section className="ra-main ra-settings" aria-label="Assistant settings">
+    {view === "settings" ? <section className="ra-main ra-settings" aria-label="Assistant settings" inert={drawer}>
         <div className="ra-convo-head bare">{openRail}</div>
         <Suspense fallback={<Skeleton height={320} />}><AssistantSettings state={settings} /></Suspense>
       </section> : <>
-      <section className="ra-main" aria-label="Conversation" inert={!!target && covers}>
+      <section className="ra-main" aria-label="Conversation" inert={drawer || (!!target && covers)}>
         {current && (!convo.error || !!convo.session) ? <ConversationHead rail={openRail} readOnly={!!listError || listDelayed || !!convo.error} session={current} onChanged={loadList}
           details={target?.kind === "details"} onDetails={() => target?.kind === "details" ? closePanel() : openPanel({ kind: "details" })} />
           : <div className="ra-convo-head bare">{openRail}</div>}

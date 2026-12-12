@@ -10,6 +10,7 @@ export type Source = {
   state: string;
   outcome: string | boolean | null;
   updated_at: number;
+  capture_session_id?: string;
   /** In any saved version. Absent on hosts that predate the field. */
   versioned?: boolean;
 };
@@ -51,6 +52,7 @@ export type DatasetDetail = Dataset & {
     model?: string;
     sha256: string;
     channel_sha256: string;
+    split_group?: string;
     group_label?: string;
     group_origin?: string;
     result_sha256: string;

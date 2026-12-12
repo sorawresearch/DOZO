@@ -409,6 +409,17 @@ export function Transcript({ events, liveFrom, partial, running, onDecide, onFor
   let run: { at: number; tools: Tool[]; thoughts: { seq: number; text: string }[]; live: boolean } | null = null;
   const flush = () => { if (run) { blocks[run.at] = <Activity key={"t" + run.tools[0].seq} items={run.tools} thoughts={run.thoughts} live={run.live} />; run = null; } };
   let replies: RAEvent[] = [], asked: { provider: string; model: string } | undefined;
+  const finishUsage = () => {
+    if (nameOf && replies.length) {
+      const usage = usageTotals(replies);
+      let model = asked;
+      if (!model) for (const r of replies) if (r.type === "assistant" && r.model) model = { provider: r.provider ?? "", model: r.model };
+      if (usage.i + usage.o > 0) blocks.push(<p key={replies[0].seq + "u"} className="ra-usage mono">
+        {model ? nameOf(model.provider, model.model) + " · " : ""}{fmtTokens(usage.i)} in · {fmtTokens(usage.o)} out · {usage.cost}</p>);
+    }
+    replies = [];
+    asked = undefined;
+  };
   for (const [n, e] of events.entries()) {
     if (e.type === "tool") {
       if (!run) { run = { at: blocks.length, tools: [], thoughts: [], live: n >= liveFrom }; blocks.push(null); }
@@ -417,7 +428,7 @@ export function Transcript({ events, liveFrom, partial, running, onDecide, onFor
     }
     if (e.type === "assistant") replies.push(e);
     if (e.type === "user" || e.type === "approval" || e.type === "turn" || (e.type === "assistant" && e.text)) flush();
-    if (e.type === "user") replies = [];
+    if (e.type === "user") finishUsage();
     if (e.type === "turn" && e.model) asked = e.model;
     if (e.type === "user") blocks.push(<div key={e.seq} className="ra-user">
       {e.context && <span className="ra-context-chip"><Icon name="eye" size={13} />{e.context.label}</span>}
@@ -439,17 +450,10 @@ export function Transcript({ events, liveFrom, partial, running, onDecide, onFor
     </div>);
     else if (e.type === "turn" && e.state !== "running" && e.state !== "done") blocks.push(<div key={e.seq} className={"ra-notice " + (e.state === "failed" ? "bad" : "warn")}>
       <Icon name={e.state === "failed" ? "fail" : "warn"} size={16} />{e.error || (e.state === "stopped" ? "Stopped." : "The task ended early.")}</div>);
-    if (e.type === "turn" && e.state !== "running" && nameOf) {
-      const usage = usageTotals(replies);
-      // The model the turn was asked to use; a turn recorded before turns carried one falls back to its replies.
-      let model = asked;
-      if (!model) for (const r of replies) if (r.type === "assistant" && r.model) model = { provider: r.provider ?? "", model: r.model };
-      if (usage.i + usage.o > 0) blocks.push(<p key={e.seq + "u"} className="ra-usage mono">
-        {model ? nameOf(model.provider, model.model) + " · " : ""}{fmtTokens(usage.i)} in · {fmtTokens(usage.o)} out · {usage.cost}</p>);
-      replies = [];
-    }
+    if (e.type === "turn" && e.state !== "running") finishUsage();
   }
   flush();
+  if (!running) finishUsage();
   if (running && partial) {
     if (partial.thinking && !partial.text) blocks.push(<div key="pth" className="ra-thinking live"><span>Thinking…</span><p>{partial.thinking.slice(-600)}</p></div>);
     if (partial.text) blocks.push(<Reply key="ptx" figure={figure} text={partial.text} streaming />);

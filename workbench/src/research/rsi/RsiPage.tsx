@@ -77,7 +77,7 @@ function NeedsCard({ row, revision, onChanged }: { row: RsiLine; revision: strin
   const tone = failed ? "danger" : "warn";
   const detail = usePoll<RsiLineDetail>(awaiting ? linePath(row.id) : null, site.ui.library_poll_ms, row.n ?? 0);
   const artifact = useArtifact(row.id, awaiting ? row.current : null);
-  const rules = ruleTable(artifact);
+  const rules = ruleTable(artifact.data);
   const decision = detail.data?.generations.find((g) => g.generation === row.pending?.generation)?.decision ?? null;
   const gate = decision?.gate;
   const [busy, setBusy] = useState(false);

@@ -11,7 +11,7 @@ export type PanelTarget = { kind: "details" } | { kind: "part"; seq: number };
 export function ResultPanel({ target, events, liveFrom, onOpen, onClose }: {
   target: PanelTarget; events: RAEvent[]; liveFrom: number; onOpen: (target: PanelTarget) => void; onClose: () => void }): ReactNode {
   const part = target.kind === "part" ? events.find(e => e.type === "part" && e.seq === target.seq) : undefined;
-  if (part?.type === "part") return <aside className="ra-panel" aria-label="Result"><PartView part={part} panel={{ onClose }} /></aside>;
+  if (part?.type === "part") return <aside className="ra-panel" aria-label="Result"><PartView key={part.seq} part={part} panel={{ onClose }} /></aside>;
   const list = steps(events, liveFrom);
   const usage = usageTotals(events);
   const parts = events.filter(e => e.type === "part");

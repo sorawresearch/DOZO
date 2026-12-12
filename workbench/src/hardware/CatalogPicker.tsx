@@ -5,22 +5,28 @@ import { Banner, Icon } from "../ui";
 import { catalogPath, post, sourceImageUrl, type CatalogEntry, type Library, type Source } from "./libraryApi";
 import type { Imported } from "./HardwareSources";
 
-export function CatalogPicker({ library, onImported }: { library: Library; onImported: (imported: Imported) => void }) {
+export function CatalogPicker({ library, onImported, onImporting }: {
+  library: Library; onImported: (imported: Imported) => void; onImporting: (active: boolean) => void;
+}) {
   const [sources, setSources] = useState<Source[]>(library.sources);
   const [catalogs, setCatalogs] = useState<{ source: Source; entries: CatalogEntry[] }[] | null>(null);
   const [query, setQuery] = useState("");
   const [section, setSection] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const ids = sources.map(s => s.id).join(",");
+  const [unread, setUnread] = useState<string[]>([]);
+  const [attempt, retry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    setCatalogs(null);
-    Promise.all(sources.map(source => readJson<{ entries: CatalogEntry[] }>(catalogPath(source.id), { signal: controller.signal }, 120_000)
-      .then(r => ({ source, entries: r.entries })).catch(() => ({ source, entries: [] as CatalogEntry[] }))))
-      .then(all => { if (!controller.signal.aborted) setCatalogs(all.filter(c => c.entries.length)); });
+    Promise.allSettled(sources.map(source => readJson<{ entries: CatalogEntry[] }>(catalogPath(source.id), { signal: controller.signal }, 120_000)))
+      .then(all => {
+        if (controller.signal.aborted) return;
+        setUnread(all.flatMap((item, i) => item.status === "rejected" ? [sources[i].label] : []));
+        setCatalogs(all.flatMap((item, i) => item.status === "fulfilled" && item.value.entries.length
+          ? [{ source: sources[i], entries: item.value.entries }] : []));
+      });
     return () => controller.abort();
-  }, [ids]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sources, attempt]);
 
   const rows = useMemo(() => (catalogs ?? []).flatMap(c => c.entries.map(entry => ({ source: c.source, entry }))), [catalogs]);
   const sections = [...new Set(rows.map(r => r.entry.section))];
@@ -37,16 +43,20 @@ export function CatalogPicker({ library, onImported }: { library: Library; onImp
     finally { setBusy(""); }
   }
   async function take(source: Source, entry: CatalogEntry) {
+    onImporting(true);
     setBusy(source.id + "/" + entry.folder); setError("");
     try {
       const result = await post({ action: "import", source: source.id, path: entry.folder });
       onImported({ package: result.package!, source: { id: source.id, path: entry.folder }, prefill: {
         name: entry.name, manufacturer: entry.maker ?? "", category: entry.category ?? undefined, kind: entry.kind ?? "", license: entry.license ?? "" } });
     } catch (e) { setError(e instanceof Error ? e.message : "The model was not imported."); }
-    finally { setBusy(""); }
+    finally { setBusy(""); onImporting(false); }
   }
 
   if (catalogs === null) return <p className="label" role="status">Reading the linked libraries…</p>;
+  const readError = unread.length > 0 && <Banner tone="warn" action={<button type="button" className="btn sm"
+    disabled={!!busy} onClick={() => retry(n => n + 1)}>Retry</button>}>Could not read {unread.join(", ")}.</Banner>;
+  if (!catalogs.length && readError) return readError;
   if (!catalogs.length) return (
     <div className="hw-catalog-empty">
       {error && <Banner tone="danger">{error}</Banner>}
@@ -57,6 +67,7 @@ export function CatalogPicker({ library, onImported }: { library: Library; onImp
   );
   return (
     <div className="hw-catalog">
+      {readError}
       {error && <Banner tone="danger">{error}</Banner>}
       <div className="hw-catalog-bar">
         <input className="input" type="search" aria-label="Search models" placeholder="Search by model, maker or group"

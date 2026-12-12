@@ -3,7 +3,7 @@
 // Source: the Notifications step of the workspace walkthrough and design/prototype/Notifications.dc.html.
 import { useEffect, useState } from "react";
 import { useAuth } from "../auth";
-import { errorText } from "../access/api";
+import { errorText, unavailableRead } from "../access/api";
 import { navigateInApp } from "../appNavigation";
 import { Banner, EmptyState, Icon, PageHeader, PanelPending, Segmented, type IconName } from "../ui";
 import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
@@ -69,7 +69,11 @@ function AccountFeed() {
         setPrefs((prev) => (prev && prev.revision > next.revision ? prev : next));
         setPrefsError("");
       })
-      .catch((e) => { if (!controller.signal.aborted) setPrefsError(errorText(e)); });
+      .catch((e) => {
+        if (controller.signal.aborted) return;
+        if (unavailableRead(e)) setPrefs(null);
+        setPrefsError(errorText(e));
+      });
     return () => controller.abort();
   }, [summary.latest, prefsReload]);
 
@@ -147,7 +151,11 @@ function AccountFeed() {
             </div>)}
           </div>
         </section>
-        <aside className="nt-side">{prefs ? <PreferencesPanel listing={prefs} refresh={() => setPrefsReload((n) => n + 1)}
+        <aside className="nt-side">
+          {prefs && prefsError && <Banner tone="warn" action={<button className="btn sm" onClick={() => setPrefsReload(n => n + 1)}>Retry</button>}>
+            Showing the last saved preferences. {prefsError}
+          </Banner>}
+          {prefs ? <PreferencesPanel listing={prefs} refresh={() => setPrefsReload((n) => n + 1)}
           saved={(p, revision) => setPrefs((prev) => !prev || prev.revision <= revision ? { preferences: p, revision } : prev)} /> : ["Preferences", "Quiet hours"].map((title) =>
           <section className="card" aria-label={title} key={title}>
             <div className="card-head"><h2>{title}</h2></div>

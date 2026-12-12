@@ -43,7 +43,7 @@ export function setupItems(input: SetupInput): SetupItem[] {
   if (input.assistant) items.push({
     id: "assistant", title: "Turn on a research assistant provider", href: "#assistant", required: false,
     ...read(input.ra, ra => Object.values(ra.workspace.values.providers).some(p => p.enabled),
-      ["A verified provider is on for this workspace.",
+      ["A provider is turned on for this workspace.",
         "An editor can verify an API key, local server or subscription plan in Research assistant settings and turn it on."],
       "Research assistant settings could not be read."),
   });

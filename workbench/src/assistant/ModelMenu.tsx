@@ -3,6 +3,7 @@
 // The rules live in models.ts; a choice is saved as the account's setting for this place.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon, useToast } from "../ui";
+import { submissionScope } from "../auth";
 import { ProviderMark } from "./ProviderMark";
 import { choiceReason, menuGroups, modelName, type MenuGroup, type ModelRow } from "./models";
 import { go } from "./Rail";
@@ -65,7 +66,7 @@ function setUp(provider: string, close?: () => void) {
 /** The line under the composer when the saved choice would be refused now. */
 export function ModelNotice({ host, sources }: { host: ModelHost; sources: SourcesState }): ReactNode {
   const choice = host.personal.values.models[host.place];
-  const reason = host.settings ? choiceReason(host.settings, sources.sources, choice) : null;
+  const reason = host.settings ? choiceReason(host.settings, sources.sources, choice, sources.error) : null;
   if (!reason) return null;
   const label = host.settings!.providers[choice.provider]?.label ?? choice.provider;
   return <p className="ra-model-notice"><Icon name="warn" size={14} />{label}: {reason}.{host.settings!.editor && <> {setUp(choice.provider)}</>}</p>;
@@ -88,7 +89,7 @@ export function ModelButton({ host, sources }: { host: ModelHost; sources: Sourc
   const button = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
 
-  const reason = settings ? choiceReason(settings, sources.sources, choice) : null;
+  const reason = settings ? choiceReason(settings, sources.sources, choice, sources.error) : null;
   const opts = settings && !reason ? optionsOf(settings, sources.sources, choice) : null;
   const effort = choice.effort && opts?.efforts.includes(choice.effort) && choice.effort !== opts.effort_default ? choice.effort : null;
   const label = modelName(settings, sources.sources, choice) + (effort ? " · " + effortLabel(settings, effort) : "");
@@ -156,13 +157,15 @@ export function ModelButton({ host, sources }: { host: ModelHost; sources: Sourc
     if (saving) return;
     close();
     setSaving(true);
+    const scope = JSON.stringify(submissionScope());
     const controller = new AbortController();
     const cancel = () => controller.abort();
     window.addEventListener("dozo:session-changed", cancel);
     try { await saveChoice(host, next, controller.signal); }
     catch (cause) {
-      if (!controller.signal.aborted)
-        toast({ tone: "danger", title: cause instanceof Error ? cause.message : "The model could not be saved." });
+      if (controller.signal.aborted) {
+        if (scope === JSON.stringify(submissionScope())) await host.load();
+      } else toast({ tone: "danger", title: cause instanceof Error ? cause.message : "The model could not be saved." });
     } finally {
       window.removeEventListener("dozo:session-changed", cancel);
       setSaving(false);
@@ -226,6 +229,12 @@ export function ModelButton({ host, sources }: { host: ModelHost; sources: Sourc
           </div>;
         })}
         {!!settings && !!needle && !rows.length && <div className="ra-model-pending">No model matches.</div>}
+        {sources.sources && <div className="ra-model-pending" role="status">
+          {sources.checking ? "Checking the Simulation Computer…" : <>
+            {sources.error && "Status refresh failed."}
+            <button type="button" className="btn sm" onClick={() => { sources.load(); search.current?.focus(); }}>Check again</button>
+          </>}
+        </div>}
       </div>
       {opts && (opts.efforts.length > 0 || opts.window) && <div className="ra-model-foot">
         {opts.efforts.length > 0 && <div role="radiogroup" aria-label="Effort" className="ra-model-effort">

@@ -52,7 +52,9 @@ export function Conversation({ id, place, settings, context, onCreated, onChange
   shared?: ReturnType<typeof useConversation>;
 }) {
   const own = useConversation(shared ? null : id);
-  const sources = useSources();
+  const provider = model?.personal.values.models[place].provider;
+  const kind = provider && model?.settings?.providers[provider]?.kind;
+  const sources = useSources(!!provider && !!model?.settings?.workspace.values.providers[provider]?.enabled && (kind === "plan" || kind === "local"));
   const convo = shared ?? own;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -60,7 +62,7 @@ export function Conversation({ id, place, settings, context, onCreated, onChange
   const scroller = useRef<HTMLDivElement>(null);
   const locked = readOnly || !settings || !!convo.error || (!!id && !convo.session);
   const canSend = !locked && !!model?.settings && !model.saving &&
-    !choiceReason(model.settings, sources.sources, model.personal.values.models[place]);
+    !choiceReason(model.settings, sources.sources, model.personal.values.models[place], sources.error);
   const running = convo.state === "running" || busy;
   const lastSeq = convo.events.length ? convo.events[convo.events.length - 1].seq : 0;
   useEffect(() => {

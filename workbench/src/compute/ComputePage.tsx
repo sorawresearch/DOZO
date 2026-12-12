@@ -8,6 +8,7 @@ import { LoadingState } from "../ui/LoadingState";
 import { Select } from "../ui/Select";
 import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
 import { useWorkbenchPrompt } from "../ui/useWorkbenchPrompt";
+import { sparkPath } from "../start/spark";
 import { acceptLabel, ago, cpuText, duration, GB, gb, inNightWindow, kindLabel, manage, pct, saveSettings, useCompute, useHistory, useRecent, usagePath, useUsage,
   type ComputeState, type Gpu, type Job, type Machine, type NightWindow, type Point, type Rules, type Usage } from "./computeApi";
 import "./compute.css";
@@ -306,6 +307,7 @@ type ChartValue = { label: string; text: string; series: number };
 function Chart({ title, unit, points, pick, values, empty, max = 100 }: { title: string; unit: string; points: Point[]; pick: (p: Point) => (number | null)[]; values: ChartValue[]; empty: string; max?: number }) {
   const series = points.length ? pick(points[0]).map((_, i) => points.map(p => pick(p)[i])) : [];
   const n = points.length;
+  const span = n > 1 ? points[n - 1].t - points[0].t : 0;
   return (
     <div className="cp-chart"><div className="cp-row"><b>{title}</b><span className="spacer" /><span className="label">{unit}</span></div>
       {values.length > 0 && <div className="cp-chart-values mono">{values.map(v =>
@@ -313,7 +315,8 @@ function Chart({ title, unit, points, pick, values, empty, max = 100 }: { title:
       <div className="cp-chart-plot"><span className="cp-scale mono label" aria-hidden="true"><span>{max}</span><span>0</span></span>
         {n < 2 ? <p className="label cp-chart-empty">{empty}</p> :
         <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label={title}>
-          {series.map((vals, i) => <path key={i} className={"s" + (i % 3)} d={"M" + vals.map((v, k) => `${(k / (n - 1) * 100).toFixed(2)} ${(39 - Math.min(1, (v ?? 0) / max) * 37).toFixed(2)}`).join(" L")} />)}
+          {series.map((vals, i) => <path key={i} className={"s" + (i % 3)}
+            d={sparkPath(vals.map((v, k) => ({ x: span ? (points[k].t - points[0].t) / span : k / (n - 1), v })), max)} />)}
         </svg>}</div>
       <div className="cp-row mono label"><span>{n > 1 ? "−" + duration(points[n - 1].t - points[0].t) : ""}</span><span className="spacer" /><span>now</span></div></div>
   );
@@ -391,7 +394,10 @@ function MachineDetail({ machine: m, data, refreshing, onChanged }: { machine: M
             <div className="cp-wide"><Facts m={m} now={data.now} /></div>
             <Chart title="GPU utilization" unit="% per GPU" points={points} empty={empty} pick={p => gpuKeys.map(k => p.gpus[k]?.util ?? null)}
               values={gpuValues(g => g.util == null ? "—" : `${Math.round(g.util)} %`)} />
-            <Chart title="GPU memory" unit={`% of ${gb(totalMem, 0)} GiB`} points={points} empty={empty} pick={p => gpuKeys.map(k => (p.gpus[k]?.mem ?? 0) / totalMem * 100)}
+            <Chart title="GPU memory" unit={`% of ${gb(totalMem, 0)} GiB`} points={points} empty={empty} pick={p => gpuKeys.map(k => {
+              const memory = p.gpus[k]?.mem;
+              return memory == null || !totalMem ? null : memory / totalMem * 100;
+            })}
               values={gpuValues(g => `${gb(g.memory_used)} of ${gb(g.memory_total)} GiB`)} />
             <Chart title="Temperature" unit="°C" points={points} empty={empty} pick={p => gpuKeys.map(k => p.gpus[k]?.temp ?? null)} max={100}
               values={gpuValues(g => g.temperature == null ? "—" : `${Math.round(g.temperature)} °C`)} />

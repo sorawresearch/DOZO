@@ -49,10 +49,11 @@ export function EntryDialog({ library, entry, imported, onClose, onSaved }: {
   }
 
   function pick(chosen: Imported) {
-    const prefill = Object.fromEntries(Object.entries(chosen.prefill ?? {}).filter(([, v]) => v)) as Imported["prefill"];
+    const prefill = chosen.prefill;
     setManifest(chosen.package); setSource(chosen.source); setPackageChanged(true); setError("");
     setForm(f => {
-      const next = { ...f, name: chosen.package.robot?.name ?? f.name, ...prefill };
+      const next = { ...f, name: chosen.package.robot?.name ?? f.name, ...prefill,
+        category: prefill?.category ?? f.category, kind: prefill?.kind ?? "" };
       if (optional(next)) setDetails(true);
       return next;
     });
@@ -90,21 +91,24 @@ export function EntryDialog({ library, entry, imported, onClose, onSaved }: {
           : <button type="button" className="btn danger-outline" disabled={!!busy} onClick={() => setConfirmRemove(true)}>Remove from library</button>)}
         <span className="spacer" />
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn primary" disabled={!!busy || !form.name.trim() || !id} onClick={save}>
+        <button type="button" className="btn primary" disabled={!!busy || (tab === "catalog" && !manifest) || !form.name.trim() || !id} onClick={save}>
           {busy === "save" ? "Saving…" : entry ? "Save" : "Add to library"}</button>
       </>}>
       <div className="hw-dialog">
         {error && <Banner tone="danger">{error}</Banner>}
         {!entry && !imported && <div className="seg" role="tablist" aria-label="Model files from">
           {([["catalog", "From a public library"], ["upload", "Upload files"]] as const).map(([key, label]) =>
-            <button key={key} type="button" role="tab" aria-selected={tab === key}
-              onClick={() => { setTab(key); if (packageChanged) { setManifest(null); setSource(null); setPackageChanged(false); } }}>{label}</button>)}
+            <button key={key} type="button" role="tab" aria-selected={tab === key} disabled={!!busy}
+              onClick={() => {
+                if (key === tab) return;
+                setTab(key); setManifest(null); setSource(null); setPackageChanged(false); setError("");
+              }}>{label}</button>)}
         </div>}
-        {tab === "catalog" && !manifest ? <CatalogPicker library={library} onImported={pick} /> : <>
+        {tab === "catalog" && !manifest ? <CatalogPicker library={library} onImported={pick} onImporting={active => setBusy(active ? "import" : "")} /> : <>
         {tab === "catalog" ? <section className="hw-drop">
           <div><strong>Model files</strong>
             <span className="label">{manifest!.format ?? "No description"} · {manifest!.entry ?? "—"} · {manifest!.files.length} files · {bytes(manifest!.bytes)}</span></div>
-          <button type="button" className="btn" onClick={() => { setManifest(null); setSource(null); setPackageChanged(false); }}>Choose another model</button>
+          <button type="button" className="btn" disabled={!!busy} onClick={() => { setManifest(null); setSource(null); setPackageChanged(false); }}>Choose another model</button>
         </section> : <section className="hw-drop">
           <div>
             <strong>Model files</strong>
@@ -116,7 +120,7 @@ export function EntryDialog({ library, entry, imported, onClose, onSaved }: {
           <input ref={file} type="file" accept=".zip,application/zip" hidden onChange={e => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
           <button type="button" className="btn" disabled={!!busy} onClick={() => file.current?.click()}>
             <Icon name="upload" size={15} />{busy === "upload" ? "Checking…" : manifest || entry?.package ? "Replace" : "Upload .zip"}</button>
-          {(manifest || (!packageChanged && entry?.package)) && <button type="button" className="text-btn" onClick={() => { setManifest(null); setSource(null); setPackageChanged(true); }}>Remove files</button>}
+          {(manifest || (!packageChanged && entry?.package)) && <button type="button" className="text-btn" disabled={!!busy} onClick={() => { setManifest(null); setSource(null); setPackageChanged(true); }}>Remove files</button>}
         </section>}
         {checks.length > 0 && (
           <ul className="hw-checks compact">

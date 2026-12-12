@@ -5,7 +5,7 @@ import { errorText, readJson } from "../../access/api";
 import { Banner, Icon, StatusBadge } from "../../ui";
 import { LoadingState } from "../../ui/LoadingState";
 import { ReportChartView } from "./StudyRun";
-import { archivePath, formatNumber, runPath, type Phase, type ReportChart, type RunDetail, type SummaryMetric } from "./api";
+import { archivePath, formatNumber, orderedJson, runPath, type Phase, type ReportChart, type RunDetail, type SummaryMetric } from "./api";
 
 const short = (id: string) => id.slice(-8);
 // Two-sided 95% Student t quantiles for 1–30 degrees of freedom; larger samples use the normal value.
@@ -24,8 +24,10 @@ export function acrossRuns(values: number[]) {
 }
 
 function pinned(run: RunDetail, name: string) {
-  const value = run.report?.pins[name];
-  return typeof value === "string" || typeof value === "number" ? value : null;
+  const pins = run.report?.pins;
+  if (!pins || !Object.hasOwn(pins, name)) return null;
+  const value = pins[name];
+  return typeof value === "string" || typeof value === "number" ? value : orderedJson(value);
 }
 
 function csv(rows: (string | number | null)[][]) {
@@ -51,9 +53,13 @@ export function CompareRuns({ ids, open, phaseTitle, machineName, close, availab
     const keys = Array.from(new Set(runs.flatMap((r) => Object.keys(r.params))));
     // A later phase can inherit a value that it never takes as a launch parameter.
     const pins = Array.from(new Set(runs.flatMap(r => Object.keys(r.report?.pins ?? {})
-      .filter(k => r.params[k] == null && pinned(r, k) != null))));
+      .filter(k => !Object.hasOwn(r.params, k)))));
     const fields = Array.from(new Set([...keys, ...pins]));
-    const differs = (k: string) => new Set(runs.map(r => r.params[k] ?? pinned(r, k))).size > 1;
+    const differs = (k: string) => new Set(runs.map(r => {
+      const values = r.report?.pins;
+      const value = values && Object.hasOwn(values, k) ? values[k] : undefined;
+      return orderedJson(Object.hasOwn(r.params, k) ? r.params[k] : value);
+    })).size > 1;
     const labels = Array.from(new Set(runs.flatMap((r) => r.report?.summary.map((m) => m.label) ?? [])));
     const metric = (r: RunDetail, label: string) => r.report?.summary.find((m) => m.label === label);
     const charts = new Map<string, ReportChart>();

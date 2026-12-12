@@ -1,5 +1,5 @@
 // Compute: machines that run DOZO work and the jobs of every queue. Served by web/compute_api.py.
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { readJson } from "../access/api";
 import { usePoll } from "../data";
 import { site } from "../site";
@@ -44,7 +44,7 @@ export type Usage = { window_days: number; from: number; until: number; retentio
 export type Point = { t: number; cpu: number | null; mem: number | null; gpus: Record<string, { util: number | null; mem: number | null; temp: number | null; power: number | null }> };
 
 export type MachinesPart = Omit<ComputeState, "jobs">;
-export type JobsPart = { jobs: Job[]; processes: Record<string, string>; can_manage: boolean; now: number };
+export type JobsPart = { jobs: Job[]; processes: Record<string, string>; process_sample_time: number | null; can_manage: boolean; now: number };
 const LOCAL = "simulation";
 
 /** The machines alone, for a reader that never shows a job, such as the setup checklist. */
@@ -60,29 +60,24 @@ export function useCompute(revision = 0) {
   const jobs = usePoll<JobsPart>(statePath + "?part=jobs", interval, revision);
   const data = useMemo<ComputeState | null>(() => {
     if (!machines.data) return null;
-    const owners = jobs.data?.processes ?? {};
+    const attribution = jobs.error || jobs.delayed ? null : jobs.data;
     return {
       ...machines.data, jobs: jobs.data?.jobs ?? [], jobs_pending: !jobs.data, jobs_error: jobs.error,
-      machines: machines.data.machines.map(m => m.id !== LOCAL || !m.sample ? m : {
-        ...m, sample: { ...m.sample, processes: m.sample.processes.map(p => ({ ...p, job: p.job ?? owners[String(p.pid)] ?? null })) },
+      machines: machines.data.machines.map(m => m.id !== LOCAL || !m.sample || attribution?.process_sample_time == null
+        || attribution.process_sample_time !== m.sample.time ? m : {
+        ...m, sample: { ...m.sample, processes: m.sample.processes.map(p => ({ ...p, job: p.job ?? attribution.processes[String(p.pid)] ?? null })) },
       }),
     };
-  }, [machines.data, jobs.data, jobs.error]);
+  }, [machines.data, jobs.data, jobs.error, jobs.delayed]);
   return { ...machines, data };
 }
 
 /** Per-minute history of one machine, read again every minute. */
 export function useHistory(machine: string | null) {
-  const [points, setPoints] = useState<Point[] | null>(null);
-  useEffect(() => {
-    if (!machine) return;
-    let closed = false;
-    const read = () => readJson<{ points: Point[] }>(`/api/compute/machines/${machine}/history`).then(r => { if (!closed) setPoints(r.points); }).catch(() => undefined);
-    void read();
-    const timer = setInterval(read, 60_000);
-    return () => { closed = true; clearInterval(timer); };
-  }, [machine]);
-  return points;
+  const points = usePoll<{ points: Point[] }>(machine && `/api/compute/machines/${machine}/history`, 60_000).data?.points;
+  // History omits minutes without reports. One empty point breaks every series across each gap.
+  return useMemo(() => points?.flatMap((point, i) => i && point.t - points[i - 1].t > 60
+    ? [{ t: points[i - 1].t + 60, cpu: null, mem: null, gpus: {} }, point] : [point]) ?? null, [points]);
 }
 
 /** Each report of the last five minutes, read again every report interval while the tab is visible. */

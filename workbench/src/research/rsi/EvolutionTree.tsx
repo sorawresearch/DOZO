@@ -4,7 +4,7 @@
 // generation.
 import { useMemo, useState, type KeyboardEvent } from "react";
 import { formatNumber } from "../studies/api";
-import { digest, outcomeLabel, verdictLabel, type RsiLineDetail } from "./api";
+import { digest, outcomeLabel, verdictLabel, type RsiLineDetail, type RsiRevision } from "./api";
 import { signed } from "./parts";
 
 type Kind = "initial" | "kept" | "promoted" | "adjusted" | "restored" | "pending" | "rejected" | "declined" | "skipped" | "running" | "considered";
@@ -20,11 +20,23 @@ const COL = 66, LANE = 44, PAD_X = 28, PAD_Y = 22, FAN = 8, STEP = 10;
 const option = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
 const edits = (changed: [string, unknown][]) => changed.map(([rule, value]) => `${rule} → ${option(value)}`).join(", ");
 
-/** Nodes and edges from the generation records. Everything drawn is in the records; nothing is inferred. */
+/** Applied changes follow the current revision chain. Generation records supply the candidate evidence. */
 function build(detail: RsiLineDetail) {
   const nodes: Node[] = [], edges: Edge[] = [];
-  const rows = detail.generations.filter((row) => row.decision).sort((a, b) => a.generation - b.generation);
-  const first = rows[0]?.decision?.incumbent_sha256 ?? detail.revisions[0]?.sha256 ?? null;
+  const rows = new Map(detail.generations.filter(row => row.completed).map(row => [row.generation, row]));
+  const revisions = new Map(detail.revisions.filter(r => !r.superseded).map(r => [r.id, r]));
+  const byGeneration = new Map<number, RsiRevision[]>();
+  // A manual rollback is written at the start of the next generation. Several can share its number.
+  for (let id = detail.line.current; id && revisions.has(id);) {
+    const record = revisions.get(id)!;
+    revisions.delete(id);
+    const records = byGeneration.get(record.generation) ?? [];
+    records.push(record);
+    byGeneration.set(record.generation, records);
+    id = record.parent;
+  }
+  const first = byGeneration.get(0)?.find(r => r.kind === "initial")?.sha256 ?? null;
+  const manualColumns = new Set<number>();
   let trunk: Node = { id: "n0", col: 0, lane: 0, kind: "initial", generation: null, sha: first, title: "Initial revision", lines: [digest(first)], parent: null, trunk: true };
   nodes.push(trunk);
   const add = (node: Omit<Node, "id">, edge: Edge["kind"], from: Node) => {
@@ -33,8 +45,29 @@ function build(detail: RsiLineDetail) {
     edges.push({ from: from.id, to: made.id, kind: edge });
     return made;
   };
-  for (const row of rows) {
-    const d = row.decision!, g = row.generation, p = d.proposal, gate = d.gate;
+  const generations = new Set([...rows.keys(), ...byGeneration.keys()]);
+  for (const g of [...generations].sort((a, b) => a - b)) {
+    const row = rows.get(g), d = row?.decision;
+    const records = (byGeneration.get(g) ?? []).reverse();
+    const column = () => g + 1 + manualColumns.size;
+    const next = (kind: Kind, sha: string | null, edge: Edge["kind"], title: string, lines: string[], col = column()) =>
+      (trunk = add({ col, lane: 0, kind, generation: g, sha, title, lines, parent: trunk.id, trunk: true }, edge, trunk));
+    for (const revision of records.filter(r => r.kind === "rollback" && r.decision === "rollback")) {
+      next("restored", revision.sha256, "rollback", "Manual rollback", [digest(revision.sha256), revision.at]);
+      manualColumns.add(trunk.col);
+    }
+    const restored = records.find(r => r.kind === "rollback" && r.decision !== "rollback");
+    const promotion = records.find(r => r.kind === "promote" || r.kind === "approve");
+    const adjusted = records.find(r => r.kind === "adjust");
+    const end = column();
+    if (!row || !d) {
+      // The applied revision is still evidence when a generation report is missing.
+      if (restored) next("restored", restored.sha256, "rollback", `g${g} · rolled back`, [digest(restored.sha256)], promotion || adjusted ? end - 0.5 : end);
+      if (adjusted) next("adjusted", adjusted.sha256, "adjust", `g${g} · adjusted`, [digest(adjusted.sha256)], promotion ? end - 0.25 : end);
+      if (promotion) next("promoted", promotion.sha256, "promote", `g${g} · promoted`, [digest(promotion.sha256)]);
+      continue;
+    }
+    const p = d.proposal, gate = d.gate;
     const waiting = detail.pending?.generation === g && row.verdict == null;
     const scored = d.considered ?? [];
     const evidence = [
@@ -44,62 +77,63 @@ function build(detail: RsiLineDetail) {
       row.verdict ? `verdict ${verdictLabel[row.verdict]}${row.approval ? " by " + row.approval.actor : ""}` : waiting ? "awaiting an editor" : "",
       p && scored.length > 1 ? `best of ${scored.length} scored edits` : "",
     ].filter(Boolean);
-    const next = (kind: Kind, sha: string | null, edge: Edge["kind"], title: string, lines: string[], col = g + 1) =>
-      (trunk = add({ col, lane: 0, kind, generation: g, sha, title, lines, parent: trunk.id, trunk: true }, edge, trunk));
+    if (restored) {
+      next("restored", restored.sha256, "rollback", `g${g} · rolled back`, [digest(restored.sha256),
+        `probability it beats its parent ${formatNumber(d.rollback.probability)}`], d.outcome === "rollback" ? end : end - 0.5);
+    }
     if (d.outcome === "rollback") {
-      const restored = d.rollback.parent_sha256;
-      if (waiting) add({ col: g + 1, lane: 0, kind: "pending", generation: g, sha: restored, title: `g${g} · rollback awaiting approval`, lines: [`restores ${digest(restored)}`, ...evidence], parent: trunk.id, trunk: false }, "pending", trunk);
-      else if (row.verdict === "decline") next("kept", trunk.sha, "trunk", `g${g} · rollback declined`, ["the current revision stays", ...evidence]);
-      else next("restored", restored, "rollback", `g${g} · rolled back`, [`restores ${digest(restored)}`, `probability it beats its parent ${formatNumber(d.rollback.probability)}`, ...evidence.slice(-1)]);
+      if (waiting) add({ col: end, lane: 0, kind: "pending", generation: g, sha: d.rollback.parent_sha256, title: `g${g} · rollback awaiting approval`, lines: [`restores ${digest(d.rollback.parent_sha256)}`, ...evidence], parent: trunk.id, trunk: false }, "pending", trunk);
+      else if (!restored) next("kept", trunk.sha, "trunk", `g${g} · rollback not applied`, ["the current revision stays", ...evidence]);
       continue;
     }
-    if (d.rollback.fired) // automatic mode: the parent is restored and the same generation proposes from it
-      next("restored", d.rollback.parent_sha256, "rollback", `g${g} · rolled back`, [digest(d.rollback.parent_sha256), `probability it beats its parent ${formatNumber(d.rollback.probability)}`], g + 0.5);
+    if (adjusted && (promotion || waiting))
+      next("adjusted", adjusted.sha256, "adjust", `g${g} · adjusted`, [digest(adjusted.sha256)], end - 0.25);
     const chosen = p ? JSON.stringify(p.changed) : null;
     const others = scored.filter((entry) => JSON.stringify(entry.changed) !== chosen);
     others.slice(0, FAN).forEach((entry, rank) => add({
-      col: g + 0.5, lane: 0.5 + (rank * STEP) / LANE, kind: "considered", generation: g, sha: null,
+      col: end - 0.5, lane: 0.5 + (rank * STEP) / LANE, kind: "considered", generation: g, sha: null,
       title: `g${g} · scored, not put forward`,
       lines: [edits(entry.changed), `forecast ${signed(entry.predicted_gain)}${entry.standard_error != null ? ` ± ${formatNumber(1.96 * entry.standard_error)}` : ""}`,
         p ? `rank ${scored.indexOf(entry) + 1} of ${scored.length} · the chosen edit forecast ${signed(p.predicted_gain)}` : `rank ${rank + 1} of ${scored.length} · below the minimum forecast gain`,
         ...(rank === FAN - 1 && others.length > FAN ? [`${others.length - FAN} lower-ranked edits are not drawn`] : [])],
       parent: trunk.id, trunk: false }, "considered", trunk));
     if (p) {
-      const accepted = d.outcome === "promote" && (row.verdict === "auto" || row.verdict === "approve");
       if (waiting) {
-        add({ col: g + 1, lane: 0, kind: "pending", generation: g, sha: p.candidate_sha256, title: `g${g} · candidate awaiting approval`, lines: [digest(p.candidate_sha256), ...evidence], parent: trunk.id, trunk: false }, "pending", trunk);
+        add({ col: end, lane: 0, kind: "pending", generation: g, sha: p.candidate_sha256, title: `g${g} · candidate awaiting approval`, lines: [digest(p.candidate_sha256), ...evidence], parent: trunk.id, trunk: false }, "pending", trunk);
         continue;
       }
-      if (accepted) {
-        next("promoted", p.candidate_sha256, "promote", `g${g} · ${d.provisional ? "promoted, provisional" : "promoted"}`, [digest(p.candidate_sha256), ...evidence]);
+      if (promotion) {
+        next("promoted", promotion.sha256, "promote", `g${g} · ${d.provisional ? "promoted, provisional" : "promoted"}`, [digest(promotion.sha256), ...evidence]);
         continue;
       }
-      const kind: Kind = row.verdict === "decline" ? "declined" : d.outcome === "skip" ? "skipped" : "rejected";
-      add({ col: g + 0.5, lane: -1, kind, generation: g, sha: p.candidate_sha256,
-        title: `g${g} · ${kind === "declined" ? "declined by an editor" : outcomeLabel[d.outcome].toLowerCase()}`, lines: [digest(p.candidate_sha256), ...evidence], parent: trunk.id, trunk: false },
+      const kind: Kind = row.verdict === "decline" ? "declined" : d.outcome === "skip" || row.verdict === "manual" ? "skipped" : "rejected";
+      add({ col: end - 0.5, lane: -1, kind, generation: g, sha: p.candidate_sha256,
+        title: `g${g} · ${kind === "declined" ? "declined by an editor" : row.verdict === "manual" ? "candidate not applied" : outcomeLabel[d.outcome].toLowerCase()}`, lines: [digest(p.candidate_sha256), ...evidence], parent: trunk.id, trunk: false },
         kind === "skipped" ? "skip" : "reject", trunk);
     }
-    if (d.adjusted_sha256) next("adjusted", d.adjusted_sha256, "adjust", `g${g} · adjusted after the rejection`, [digest(d.adjusted_sha256)]);
+    if (adjusted) next("adjusted", adjusted.sha256, "adjust", `g${g} · adjusted`, [digest(adjusted.sha256)]);
     else next("kept", trunk.sha, "trunk", `g${g} · ${p ? "incumbent kept" : "no candidate"}`, p ? [digest(trunk.sha)]
       : [scored.length ? `none of ${scored.length} scored edits reached the minimum forecast gain` : "no edit reached the minimum forecast gain", `${d.executions} target executions`]);
   }
   if (detail.active_run && !detail.pending)
-    add({ col: detail.line.generation + 1, lane: 0, kind: "running", generation: detail.line.generation, sha: null,
+    add({ col: detail.line.generation + 1 + manualColumns.size, lane: 0, kind: "running", generation: detail.line.generation, sha: null,
       title: `g${detail.line.generation} · running`, lines: ["the generation run has not reported a result"], parent: trunk.id, trunk: false }, "running", trunk);
-  return { nodes, edges };
+  return { nodes, edges, manualColumns };
 }
 
 export function EvolutionTree({ detail, selected, onSelect }: { detail: RsiLineDetail; selected: number | null; onSelect: (generation: number | null) => void }) {
-  const { nodes, edges } = useMemo(() => build(detail), [detail]);
+  const { nodes, edges, manualColumns } = useMemo(() => build(detail), [detail]);
   const [hover, setHover] = useState<string | null>(null);
   // The clicked node; a generation has a trunk node and may have a branch, so the trace follows the node itself.
   const [picked, setPicked] = useState<string | null>(null);
   const byId = new Map(nodes.map((node) => [node.id, node]));
   // Recorded generations and one column of room; the rest of the plan is a count, not empty columns.
-  const planned = detail.line.settings.generations;
+  const planned = detail.line.settings.generations + manualColumns.size;
   const reached = Math.max(...nodes.map((node) => Math.ceil(node.col)));
   const columns = Math.min(planned, Math.max(reached + 1, 8)) + 1;
   const later = planned - (columns - 1);
+  let generation = 0;
+  const labels = Array.from({ length: columns }, (_, c) => c === 0 ? "" : manualColumns.has(c) ? "manual" : "g" + generation++);
   const x = (node: Node) => PAD_X + node.col * COL, y = (node: Node) => PAD_Y + (node.lane + 1) * LANE;
   const bottom = Math.max(PAD_Y + 1.75 * LANE, ...nodes.map(y));
   const width = PAD_X * 2 + (columns - 1) * COL + (later > 0 ? 96 : 0), height = bottom + PAD_Y + 14;
@@ -122,7 +156,7 @@ export function EvolutionTree({ detail, selected, onSelect }: { detail: RsiLineD
         <svg className="rsi-evolution" width={width} height={height} viewBox={`0 0 ${width} ${height}`} data-traced={traced.size > 0 || undefined}>
           {Array.from({ length: columns }, (_, c) => (
             <g key={c} className="col"><line x1={PAD_X + c * COL} x2={PAD_X + c * COL} y1={PAD_Y - 6} y2={bottom + 6} />
-              {c > 0 && (c - 1) % (columns > 33 ? 4 : 1) === 0 && <text x={PAD_X + c * COL} y={height - 4}>g{c - 1}</text>}</g>
+              {c > 0 && (c - 1) % (columns > 33 ? 4 : 1) === 0 && <text x={PAD_X + c * COL} y={height - 4}>{labels[c]}</text>}</g>
           ))}
           {later > 0 && <text className="later" x={width - 4} y={PAD_Y + LANE + 4}>{later} more planned</text>}
           {edges.map((edge, index) => {
@@ -137,7 +171,7 @@ export function EvolutionTree({ detail, selected, onSelect }: { detail: RsiLineD
             const big = node.kind !== "kept" && node.kind !== "considered", fan = node.kind === "considered";
             return (
               <g key={node.id} className="node" data-kind={node.kind} data-traced={traced.has(node.id) || undefined} data-hover={hover === node.id || undefined}
-                transform={`translate(${x(node)} ${y(node)})`} role="button" tabIndex={fan ? -1 : 0}
+                transform={`translate(${x(node)} ${y(node)})`} role="button" tabIndex={0}
                 aria-label={`${node.title}. ${node.lines.join(". ")}`} aria-pressed={node.id === target?.id}
                 onMouseEnter={() => setHover(node.id)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(node.id)} onBlur={() => setHover(null)}
                 onClick={() => pick(node)} onKeyDown={(event) => key(event, node)}>

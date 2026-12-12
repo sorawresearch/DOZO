@@ -122,9 +122,8 @@ function LaunchForm({
   const rsiOptions = revisionOptions(rsiLines.data?.lines ?? []);
   const rsiNote = rsiLines.unavailable ? "RSI is not installed." : rsiLines.error ? "Revisions could not be read."
     : !rsiLines.data ? "Reading the RSI revisions…" : rsiOptions.length === 0 ? "No promoted revision in this workspace." : "";
-  const rsiName = parameters.find((p) => p.type === "rsi_revision")?.name ?? "";
-  const rsiShown = rsiOptions.some((o) => o.id === values[rsiName]) || !values[rsiName] ? rsiOptions
-    : [...rsiOptions, { id: values[rsiName], label: values[rsiName].slice(8, 20) + " (not available)" }];
+  const rsiShown = (value: string) => !value || rsiOptions.some(o => o.id === value) ? rsiOptions
+    : [...rsiOptions, { id: value, label: value.slice(8, 20) + " (not available)" }];
   const [queue, setQueue] = useState(false);
   const [parallel, setParallel] = useState("2");
   const [stopAfter, setStopAfter] = useState("0");
@@ -258,7 +257,7 @@ function LaunchForm({
                 <Select aria-label={spec.name} value={values[spec.name]} disabled={!!rsiNote}
                   onValueChange={(value) => setValues((current) => ({ ...current, [spec.name]: value }))}>
                   <option value="">{rsiNote || "Choose a revision"}</option>
-                  {rsiShown.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                  {rsiShown(values[spec.name]).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
                 </Select>
               ) : spec.type === "choice" && !sweep ? (
                 <Select aria-label={spec.name} value={values[spec.name]}
@@ -495,7 +494,7 @@ export default function StudiesPage() {
       </header>
       {catalog.accessDenied && <Banner tone="warn">Select a workspace you can read to open its studies.</Banner>}
       {!catalog.accessDenied && catalog.data && (catalog.error || catalog.delayed) && (
-        <Banner tone="warn">Showing the last verified study catalog. Runs cannot be started until it is read again.</Banner>
+        <Banner tone="warn">Showing the last verified study catalog. Changes are disabled until it is read again.</Banner>
       )}
       {!catalog.data && !catalog.accessDenied && view === "phases" && (
         // The catalog names the study. Its panel and the runs table keep their frame and wait in their own body.

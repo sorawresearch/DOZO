@@ -101,6 +101,13 @@ export type Run = {
   /** The RSI revision each `rsi_revision` parameter pinned, by parameter name. */
   rsi_inputs?: Record<string, { revision: string; sha256: string; line: string }>;
 };
+/** Compare nested JSON values without depending on the order of object keys. */
+export function orderedJson(value: unknown) {
+  return JSON.stringify(value, (_, item) => item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+    : item);
+}
+
 export type Notes = { revision?: number; error?: string; note?: string; tags?: string[]; updated_by?: string; updated_at?: number };
 export type SweepState = "preparing" | "running" | "paused" | "completed" | "stopped" | "cancelled";
 export type Sweep = {

@@ -3,6 +3,7 @@
 import { usePhone } from "../ui/usePhone";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useAuth } from "../auth";
+import { unavailableRead } from "../access/api";
 import { Banner, Dialog, Icon, PageHeader, Segmented } from "../ui";
 import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
 import { defaultLayout, known, leading, locate, newSectionId, place, readLayout, saveLayout, step, type Layout, type Section, type Size } from "./layout";
@@ -36,6 +37,8 @@ export default function HomePage() {
   const [error, setError] = useState("");
   const [adding, setAdding] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
+  const releaseDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => releaseDrag.current?.(), []);
   const [announcement, setAnnouncement] = useState("");
   // Selectors to focus after the next render, the first one present and enabled wins.
   const focusAfter = useRef<string[]>([]);
@@ -46,7 +49,9 @@ export default function HomePage() {
     if (open) return;
     readLayout().then(
       ({ layout, revision }) => { setStore({ state: "read", layout, revision }); },
-      (e: { httpStatus?: number }) => setStore({ state: e?.httpStatus === 404 ? "absent" : "failed", layout: null, revision: 0 }));
+      (e: { httpStatus?: number }) => setStore(previous => unavailableRead(e)
+        ? { state: e.httpStatus === 404 ? "absent" : "failed", layout: null, revision: 0 }
+        : { ...previous, state: "failed" }));
   }
   // The layout is read once; Reload after a conflict reads it again.
   useEffect(load, []);
@@ -61,7 +66,7 @@ export default function HomePage() {
   // The role default puts Get started first in an empty workspace; a saved layout is drawn as saved.
   const layout = edit ? edit.draft : leading(base, saved ? undefined : workspaceEmpty(reads));
   const dirty = !!edit && (edit.reset || !same(edit.draft, edit.from));
-  useDraftNavigationGuard(dirty && !saving, "Discard your changes to Home?", () => false);
+  useDraftNavigationGuard(dirty, "Discard your changes to Home?");
 
   useEffect(() => {
     const target = focusAfter.current.map(s => document.querySelector<HTMLElement>(s))
@@ -87,6 +92,8 @@ export default function HomePage() {
     focusAfter.current = ["#home-add-section"];
   }
   function leave() {
+    releaseDrag.current?.();
+    setDragging(null);
     setEdit(null);
     setConflict(false);
     setError("");
@@ -159,11 +166,15 @@ export default function HomePage() {
       }
       if (next && !same(next, l)) change(next);
     }
-    function end(restore: boolean) {
+    releaseDrag.current = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", drop);
       window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("keydown", escape, true);
+      releaseDrag.current = null;
+    };
+    function end(restore: boolean) {
+      releaseDrag.current?.();
       if (restore) setEdit(before);
       setDragging(null);
       announce(widget);
@@ -237,7 +248,9 @@ export default function HomePage() {
       </> : (store.state === "read" || store.state === "failed") &&
         <button id="home-customize" type="button" className="btn sm" onClick={customize}><Icon name="sliders" size={14} />Customize</button>}
     </PageHeader>
-    {store.state === "failed" && <Banner tone="warn">Your Home layout could not be read. Showing the default.</Banner>}
+    {store.state === "failed" && <Banner tone="warn" action={!editing && <button type="button" className="btn sm" onClick={reload}>Retry</button>}>
+      Your Home layout could not be read. {saved ? "Showing the last saved layout." : "Showing the default."}
+    </Banner>}
     {conflict && <Banner tone="warn" action={<button id="home-reload" type="button" className="btn sm" onClick={reload}>Reload</button>}>Home changed in another window.</Banner>}
     {error && <Banner tone="danger">{error}</Banner>}
     <p role="status" className="visually-hidden">{announcement}</p>
@@ -270,6 +283,8 @@ export default function HomePage() {
                 className={"home-widget" + (dragging === w.id ? " lifted" : "")}>
                 <div className="home-widget-head">
                   <h3>{widget.title}</h3>
+                  {widget.needs.some(key => reads[key].delayed && reads[key].data != null) &&
+                    <span className="label home-failed" role="status">Stale · retrying</span>}
                   {editing ? <div className="home-toolbar">
                     <button type="button" className="icon-btn home-handle" aria-label={`Move ${widget.title}`} aria-describedby="home-move-help"
                       onPointerDown={e => onHandleDown(e, w.id)} onKeyDown={e => onHandleKey(e, w.id)}><Grip /></button>
