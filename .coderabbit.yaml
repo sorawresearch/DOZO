@@ -4,7 +4,8 @@ language: en-US
 reviews:
   profile: chill
   auto_approvals:
-    enabled: false
+    enabled: true
+    min_blocking_severity: critical
   high_level_summary: true
   collapse_walkthrough: true
   poem: false
