@@ -222,7 +222,7 @@ def listed(root, entry):
     return "managed_by" not in entry or research_components.enabled(root, entry["managed_by"])
 
 
-def catalog(root, workspace):
+def catalog(root, workspace, *, expected_revision=None):
     """Release studies and this workspace's current, unarchived studies: ``(studies, limits, revision)``.
 
     The revision covers the release file and every workspace study's current revision and archive flag,
@@ -236,7 +236,11 @@ def catalog(root, workspace):
         marks.append([sid, last["n"], record["archived"]])
         if not record["archived"] and sid not in studies and listed(root, last["entry"]):
             merged[sid] = {**last["entry"], "source": "workspace", "revision": last["n"], "author": last["author"], "saved_at": last["at"]}
-    return merged, limits, digest_json({"release": revision, "workspace": marks}) if marks else revision
+    if marks:
+        revision = digest_json({"release": revision, "workspace": marks})
+    if expected_revision is not None and expected_revision != revision:
+        raise ConfigChanged("Reload the study catalog and review the current settings.")
+    return merged, limits, revision
 
 
 @contextmanager
@@ -244,6 +248,21 @@ def _locked(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
+def admission(root, workspace, request_revision):
+    """Hold the requested catalog revision through the first publication of a run or sweep.
+
+    Take the workspace authority lock first, as in a registry save. Callers without
+    a catalog precondition (CLI and managed runs) keep their resolved snapshot.
+    """
+    if request_revision is None:
+        yield
+        return
+    with _locked(_store(root, workspace)):
+        catalog(root, workspace, expected_revision=request_revision)
         yield
 
 

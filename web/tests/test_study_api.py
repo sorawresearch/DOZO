@@ -171,6 +171,31 @@ class StudyApiTests(unittest.TestCase):
     def save(self, row, base=None, principal=None):
         return self.request(principal or self.alice, BASE + "/registry", {"action": "save", "study": row, "base_revision": base})
 
+    def test_registry_edit_during_admission_refuses_publication(self):
+        for route, extra in (("runs", {}), ("sweeps", {"vary": {"seed": [1, 2]}})):
+            for action in ("save", "archive"):
+                with self.subTest(route=route, action=action):
+                    sid = f"lab-{route}-{action}"
+                    self.assertEqual(self.save(self.study(sid)).status, 200)
+                    body = {"study_id": sid, "phase": "pilot", "request_id": f"submit-{sid}", **extra}
+
+                    # Commit an edit after parameter resolution, while admission identifies the code.
+                    def edit(_module):
+                        if action == "save":
+                            changed = self.save(self.study(sid, description="New definition."), base=1)
+                        else:
+                            changed = self.request(self.alice, BASE + "/registry", {
+                                "action": "archive", "id": sid, "archived": True, "base_revision": 1})
+                        self.assertEqual(changed.status, 200, changed.body)
+
+                    with patch.object(study_runs, "code_revision", side_effect=edit), patch.object(study_runs, "_start") as start:
+                        refused = self.request(self.alice, BASE + "/" + route, body)
+                    self.assertEqual(refused.status, 409, refused.body)
+                    self.assertIn("catalog", refused.body["error"])
+                    start.assert_not_called()
+                    self.assertEqual(study_runs.runs(self.root, "alpha"), [])
+                    self.assertEqual(study_runs.sweeps(self.root, "alpha"), [])
+
     def test_workspace_registry_revisions_conflicts_and_pinning(self):
         release_revision = self.request(self.alice, BASE + "/catalog").body["revision"]
         self.assertEqual(self.save(self.study(), principal=self.viewer).status, 403)

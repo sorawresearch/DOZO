@@ -395,9 +395,7 @@ def _prepare(root, workspace, body, *, owner=None, request_revision=None):
 
     A study a research component starts (``managed_by``) is admitted only through ``launch_managed``.
     """
-    studies, limits, revision = study_registry.catalog(root, workspace)
-    if request_revision is not None and request_revision != revision:
-        raise ConfigChanged("Reload the study catalog and review the current settings.")
+    studies, limits, revision = study_registry.catalog(root, workspace, expected_revision=request_revision)
     keys = {"study_id", "phase", "params", "parents", "placement", "queue"}
     if not isinstance(body, dict) or not {"study_id", "phase"} <= set(body) <= keys:
         raise ValueError("Send a study, a phase, and optionally parameters and parent runs.")
@@ -693,7 +691,7 @@ def _launch(root, workspace, actor, body, place, identity, owner=None, files=Non
         admitted_code = code_revision(entry["module"])
         if expected_code is not None and expected_code.get("revision") != (admitted_code or {}).get("revision"):
             raise ExecutionChanged("The study code changed during admission.")
-        with ownership:
+        with ownership, study_registry.admission(root, workspace, request_revision):
             folder, job = _create(root, workspace, actor, entry, limits, revision, phase, params, parents, parent_folders,
                                   placement, admitted_code=admitted_code, identity=identity, owner=owner, files=files, rsi_inputs=rsi_inputs)
         if busy:
@@ -811,7 +809,7 @@ def _create_sweep(root, workspace, actor, body, place, identity, ownership, requ
         sweep_directory(root).mkdir(parents=True, exist_ok=True)
         path = _sweep_path(root, identity)
         # The preparing record protects the workspace while we pin the individual runs.
-        with ownership:
+        with ownership, study_registry.admission(root, workspace, request_revision):
             _save_sweep(root, path, sweep)
         for position, (run_id, params) in enumerate(zip(ids, resolved), 1):
             _create(root, workspace, actor, entry, limits, revision, phase, params, parents, parent_folders,

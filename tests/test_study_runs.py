@@ -113,6 +113,47 @@ class StudyRunTests(unittest.TestCase):
             study_runs.create_sweep(self.root, "alpha", "alice", sweep)
             self.assertEqual([call.args[2]["workspace"] for call in start.call_args_list], ["alpha", "alpha"])
 
+    def test_registry_lock_covers_first_publication_and_retries_keep_the_admitted_revision(self):
+        study = dict(coin.STUDY, id="lab-study")
+        study_registry.save_study(self.root, "alpha", "alice", study, None)
+        revision = study_registry.catalog(self.root, "alpha")[2]
+        lock = study_registry._store(self.root, "alpha").with_suffix(".lock")
+        create, save_sweep = study_runs._create, study_runs._save_sweep
+
+        def locked():
+            with lock.open("a") as probe:
+                try:
+                    fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return True
+                return False
+
+        def publish_run(*args, **kwargs):
+            self.assertEqual(locked(), not kwargs.get("sweep"))
+            return create(*args, **kwargs)
+
+        def publish_sweep(root, path, sweep):
+            self.assertEqual(locked(), sweep["state"] == "preparing")
+            return save_sweep(root, path, sweep)
+
+        def hold_slot(*args):
+            self.assertFalse(locked())
+            raise ConfigChanged("Slot occupied")
+
+        body = {"study_id": study["id"], "phase": "pilot", "queue": True, "request_id": "study-retry-0001"}
+        sweep = {**body, "vary": {"seed": [1, 2]}}
+        requests = [(study_runs.launch, body), (study_runs.create_sweep, sweep)]
+        with (patch.object(study_runs, "_create", side_effect=publish_run),
+              patch.object(study_runs, "_save_sweep", side_effect=publish_sweep),
+              patch.object(study_runs, "_start", side_effect=hold_slot)):
+            ids = [admit(self.root, "alpha", "alice", payload, request_revision=revision)["id"] for admit, payload in requests]
+        study_registry.archive_study(self.root, "alpha", study["id"], True, 1)
+        for (admit, payload), identity in zip(requests, ids):
+            replay = admit(self.root, "alpha", "alice", payload, request_revision=revision)
+            self.assertEqual(replay["id"], identity)
+        rows = study_runs.runs(self.root, "alpha")
+        self.assertEqual([r["registry_revision"] for r in rows], [revision] * 3)
+
     def test_sweep_checks_failures_when_a_slot_opens_and_after_a_failed_start(self):
         body = {"study_id": "coin-flip", "phase": "pilot", "vary": {"seed": [1, 2, 3]},
                 "max_parallel": 1, "stop_after_failures": 1}
