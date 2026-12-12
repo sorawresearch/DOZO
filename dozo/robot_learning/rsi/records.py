@@ -9,7 +9,8 @@ import uuid
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from dozo.data.integrity import IntegrityError, file_hash
+from dozo.data.integrity import IntegrityError
+from dozo.data.native import open_native
 
 REPLAY = "dozo.rsi.replay.v1"
 CASE = "dozo.rsi.case.v1"
@@ -97,9 +98,24 @@ def write_once(path, value):
     return hashlib.sha256(content).hexdigest()
 
 
+def scored_digest(decision, pending):
+    """The artifact scored by the gate and expected by the loop after approval."""
+    if decision.get("outcome") == "promote":
+        scored = (decision.get("proposal") or {}).get("candidate_sha256")
+    elif decision.get("outcome") == "rollback":
+        scored = (decision.get("rollback") or {}).get("parent_sha256")
+    else:
+        raise IntegrityError("Only a promotion or rollback can be approved.")
+    if not scored or not isinstance(pending, dict) or scored != pending.get("applied_sha256"):
+        raise IntegrityError("The decision and carried state disagree on the artifact to approve.")
+    return scored
+
+
 def read_verified(path, sha256):
     path = Path(path)
-    actual = file_hash(path)
+    with open_native(path) as stream:
+        content = stream.read()
+    actual = hashlib.sha256(content).hexdigest()
     if actual != sha256:
         raise IntegrityError(f"{path.name} digest {actual} does not match {sha256}")
-    return json.loads(path.read_bytes())
+    return json.loads(content)

@@ -10,11 +10,26 @@ from dozo.robot_learning.evaluation import study_registry
 from dozo.robot_learning.rsi import credit, plugins, profile
 
 
+RELEASE_SOURCE = Path(__file__).resolve().parents[1] / "configs/robot_learning/rsi.json"
+EXAMPLE_ENTRY = profile.plugin("example", document=profile.validate(json.loads(RELEASE_SOURCE.read_bytes())))
+
+
+def use_release_profile(test):
+    """Read only the shipped profile. A recipe subprocess receives this entry pinned in input.json."""
+    folder = test.enterContext(tempfile.TemporaryDirectory())
+    source = Path(folder) / "rsi.json"
+    source.write_bytes(RELEASE_SOURCE.read_bytes())
+    test.enterContext(patch.object(profile, "SOURCE", source))
+
+
 def document():
     return profile.load()
 
 
 class ProfileTest(unittest.TestCase):
+    def setUp(self):
+        use_release_profile(self)
+
     def test_release_file_loads_and_is_revisioned(self):
         loaded = profile.load()
         self.assertEqual(loaded["limits"], {"max_lines_per_workspace": 32, "max_active_lines_per_workspace": 4,

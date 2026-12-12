@@ -60,7 +60,7 @@ editor's rollback superseded it), or null while it awaits an editor or before it
 from the next completed generation's ``decision.previous.verdict``, and for the newest completed generation
 from the line (null while ``pending`` names it, else ``next_verdict``, else ``auto``). ``active_run`` is the
 run of the generation in progress, with its Studies progress. ``pending.sha256`` is the SHA-256 of the
-artifact awaiting a verdict. ``credit``, ``gains`` and ``calibration`` read completed generations only:
+artifact awaiting a verdict, or null when verification failed. ``credit``, ``gains`` and ``calibration`` read completed generations only:
 ``credit`` is the newest credit table, score descending; ``measured_gain`` is ``candidate / assigned -
 incumbent / assigned`` of the gate, null when no pair was assigned; ``residuals`` are forecast minus observed
 deployment success of every submitted case so far, from the newest generation's carried state.
@@ -79,6 +79,8 @@ import re
 import threading
 from urllib.parse import parse_qs, urlsplit
 
+import access_gateway
+from access_capabilities import effective_access
 import study_api
 from research_api import read_body, send_snapshot
 from workspace_scope import ownership_write
@@ -86,7 +88,7 @@ from dozo.core import research_components
 from dozo.core.research_config import ConfigChanged
 from dozo.data.integrity import IntegrityError
 from dozo.robot_learning.evaluation import study_runs
-from dozo.robot_learning.rsi import driver, lines, profile, store
+from dozo.robot_learning.rsi import driver, lines, profile, records, store
 
 BASE = "/api/rsi"
 ACTION_HEADER = "rsi"
@@ -214,13 +216,13 @@ def _detail(root, workspace, line_id, part=""):
     line = store.read(root, workspace, line_id)
     base = store.generation_dir(root, workspace, line_id, 0).parent
     if part == "line":
-        return _head(root, workspace, line, base)
+        return _head(root, workspace, line)
     if part == "generations":
         return {"line_id": line["id"], "n": line["n"], **_generations(root, workspace, line, base)}
-    return {**_head(root, workspace, line, base), **_generations(root, workspace, line, base)}
+    return {**_head(root, workspace, line), **_generations(root, workspace, line, base)}
 
 
-def _head(root, workspace, line, base):
+def _head(root, workspace, line):
     active = None
     if line["active_run"]:
         found = _run(root, workspace, line["active_run"])
@@ -229,10 +231,10 @@ def _head(root, workspace, line, base):
                   "progress": study_runs.read_progress(found[0]) if found else None}
     pending = line.get("pending")
     if pending:
-        name = "candidate.json" if pending["kind"] == "promote" else "rollback.json"
         try:
-            digest = hashlib.sha256((base / str(pending["generation"]) / name).read_bytes()).hexdigest()
-        except FileNotFoundError:
+            digest = records.digest(lines.pending_artifact(root, workspace, line))
+        except (IntegrityError, ValueError, OSError):
+            # Keep the verified revisions and recovery actions available, including Decline.
             digest = None
         pending = {**pending, "sha256": digest}
     return {"line": line, "revisions": _revisions(root, workspace, line), "active_run": active, "pending": pending}
@@ -301,7 +303,7 @@ def _act(handler, root, workspace, user, line_id, action):
         raise ValueError(f"{action} takes only {' and '.join(sorted(allowed))}, not {', '.join(unknown)}.")
     if "base_revision" not in body:
         return handler.json_reply(428, {"error": "Reload the line and send its n as base_revision."})
-    saved = lines.act(root, workspace, line_id, user, action, body)
+    saved = lines.act(root, workspace, line_id, user, action, body, ownership=ownership_write(handler))
     return _changed(handler, 200, _row(root, workspace, saved))
 
 
@@ -347,6 +349,11 @@ def serve_rsi(handler, path, writing=False):
         record, content = store.revision(root, workspace, line[1], line[3])
         if hashlib.sha256(content).hexdigest() != record["sha256"]:
             raise IntegrityError(f"Revision {line[3]} does not match its recorded SHA-256.")
+        if getattr(handler, "resource_scope", None) is not None:
+            current = access_gateway.principal(handler)
+            if (not current or current["user"] != user or current.get("workspace") != workspace
+                    or not effective_access(current)["workspace_view"]):
+                return handler.json_reply(403, {"error": "Workspace access changed. Refresh before downloading."})
         return send_snapshot(handler, BytesIO(content), "application/json", 1 << 16, filename=f"{line[3]}.json")
     except (KeyError, FileNotFoundError):
         return handler.json_reply(404, {"error": "Unknown RSI line or revision in this workspace."})

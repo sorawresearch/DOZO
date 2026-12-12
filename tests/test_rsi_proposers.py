@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 
 from dozo.robot_learning.rsi import credit, plugins, proposers, records
 from tests.test_rsi_plugins import DEFAULT, EXAMPLE_ENTRY
@@ -96,6 +97,15 @@ class ProposerTest(unittest.TestCase):
                                      streams(3), predictor=self.predictor, library=self.library,
                                      min_predicted_gain=10.0)
         self.assertIsNone(none)
+
+    def test_search_scores_a_json_null_option(self):
+        improver = SimpleNamespace(grammar=lambda artifact: {"r": [None]},
+                                   apply=lambda artifact, rule, option: {rule: option})
+        predictor = SimpleNamespace(gain=lambda *args: (1.0, 0.0))
+        found = proposers.search(SimpleNamespace(improver=improver), {"r": 1}, set(), streams(1),
+                                 predictor, self.library, shortlist_cases=1, shortlist=1, min_predicted_gain=0)
+        self.assertEqual(found.changed, (("r", None),))
+        self.assertEqual(found.artifact, {"r": None})
 
     def test_search_returns_the_highest_predicted_gain(self):
         found = proposers.search(self.plugin, self.incumbent, frozenset(), streams(2), self.predictor,

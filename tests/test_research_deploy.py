@@ -88,6 +88,21 @@ class ResearchMaintenanceTests(unittest.TestCase):
             self.assertGreater(report["files_and_directories"], 3)
             self.assertEqual((backup / "data/var/runs/var/robodojo/example/saved").read_bytes(), retained)
 
+    def test_linked_site_profiles_are_not_recoverable_backups(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "install"
+            for name in ("configs/robot_learning/rsi.local.json", "configs/assistant/plans.local.json",
+                         "configs/research/workbench.overrides.json"):
+                profile = root / name
+                profile.parent.mkdir(parents=True)
+                profile.symlink_to(root.parent / "external.json")
+                with self.assertRaisesRegex(ValueError, "regular private profile"):
+                    research_backup.inventory(root, [name])
+            log = root / "logs/old"
+            log.parent.mkdir()
+            log.symlink_to("historic")
+            self.assertEqual(research_backup.inventory(root, ["logs"])["logs/old"]["link"], "historic")
+
     def test_studio_policy_in_receipt_allows_upgrade_without_accepting_a_legacy_runtime(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -457,7 +472,7 @@ class ResearchMaintenanceTests(unittest.TestCase):
 
     def test_rsi_lines_that_can_still_admit_a_generation_ask_for_a_drain(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve() / "host with spaces"
             store = root / "var/dozo/rsi/lab"
 
             def line(identity, state):
@@ -489,10 +504,26 @@ class ResearchMaintenanceTests(unittest.TestCase):
                 # A release without rsi reports only the live runs.
                 self.assertCountEqual(lifecycle.pending(root), [queued, "study-run-" + "0" * 32])
                 receipt.write_text(json.dumps({"schema_version": 1, "enabled": ["rsi"]}))
-                drain = (f"rsi: 4 lines active; run python -m dozo.robot_learning.rsi.cli "
-                         f"--root {shlex.quote(str(root))} drain")
-                self.assertCountEqual(lifecycle.pending(root), [queued, "study-run-" + "0" * 32, drain])
-                (root / "var/dozo/rsi/drain.json").write_text("{}")
+                runtime = root / "runtime"
+                python = runtime / ".venv/bin/python"
+                python.parent.mkdir(parents=True)
+                python.symlink_to(sys.executable)
+                (runtime / "dozo").symlink_to(SCRIPTS.parent / "dozo", target_is_directory=True)
+                pending = lifecycle.pending(root)
+                drain, = [item for item in pending if item.startswith("rsi: 4 lines active; run ")]
+                self.assertCountEqual(pending, [queued, "study-run-" + "0" * 32, drain])
+                command = drain.split("; run ", 1)[1]
+                self.assertIn(shlex.quote(str(python)), command)
+                subprocess.run(["/bin/sh", "-c", command], cwd=temp, env={"PATH": "/usr/bin:/bin"},
+                               capture_output=True, check=True)
+                self.assertTrue((root / "var/dozo/rsi/drain.json").is_file())
+                self.assertTrue(lifecycle.rsi_drain(root, set(), drained_before_scan=None))
+                before = lifecycle._drain_marker(root)
+                marker = root / "var/dozo/rsi/drain.json"
+                replacement = marker.with_suffix(".new")
+                replacement.write_text("{}")
+                replacement.replace(marker)
+                self.assertTrue(lifecycle.rsi_drain(root, set(), drained_before_scan=before))
                 self.assertCountEqual(lifecycle.pending(root), [queued, "study-run-" + "0" * 32])
 
 

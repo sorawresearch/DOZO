@@ -6,7 +6,7 @@ import unittest
 from dataclasses import replace
 
 from dozo.robot_learning.rsi import credit, gates, loop, plugins, proposers, records
-from tests.test_rsi_plugins import EXAMPLE_ENTRY
+from tests.test_rsi_profile import EXAMPLE_ENTRY
 
 plugin = PLUGIN = plugins.load(EXAMPLE_ENTRY)
 EVALUATOR = plugins.load_evaluator(PLUGIN)
@@ -219,6 +219,19 @@ class DecisionTest(unittest.TestCase):
             assigned += old is not None
         self.assertEqual((out.decision["gate"]["executions"], out.decision["gate"]["assigned"]),
                          (executions, assigned))
+
+    def test_unassigned_key_runs_only_one_failure_check(self):
+        calls = []
+
+        def check(artifact, key, streams, params):
+            calls.append(artifact)
+            return None
+
+        settings = replace(SETTINGS, promotion_cases=1)
+        rows = loop._rows(types.SimpleNamespace(development_check=check), INITIAL, PROVISIONAL,
+                          loop.generation_streams(7, 0, 0), 0, settings, None)
+        self.assertEqual(gates.paired_fixed(rows, **FIXED)["executions"], 1)
+        self.assertEqual(calls, [INITIAL])
 
     def test_no_assigned_failures_is_skip(self):
         out = run(seed=7, settings=replace(SETTINGS, params={"difficulty": "none"}))  # example: nothing fails

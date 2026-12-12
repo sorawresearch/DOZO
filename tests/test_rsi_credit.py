@@ -24,6 +24,7 @@ class CreditTest(unittest.TestCase):
         rule = credit.BUILT_IN["outcome"]
         ledger = rule.empty(("a",))
         rule.charge(ledger, case(consulted=["a", "a"], success=None))
+        self.assertEqual(ledger["a"], {"cases": 1, "failures": 1})
         self.assertEqual(rule.scores(ledger), {"a": 1.0})
 
     def test_forecast_miss_counts_misses_of_consulted(self):

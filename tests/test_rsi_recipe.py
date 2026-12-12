@@ -1,4 +1,5 @@
 """The rsi-generation recipe: pinned inputs in, one generation's records out, run by Studies."""
+import fcntl
 import hashlib
 import json
 import os
@@ -13,10 +14,10 @@ from unittest.mock import patch
 from dozo.core import research_components
 from dozo.core.records import write_json
 from dozo.robot_learning.evaluation import study_runs
-from dozo.robot_learning.rsi import loop, plugins, profile, recipe, records
+from dozo.robot_learning.rsi import loop, plugins, recipe, records
+from tests.test_rsi_profile import EXAMPLE_ENTRY as ENTRY
 
 ROOT = Path(__file__).resolve().parents[1]
-ENTRY = profile.plugin("example")
 LINE = "rsi-line-" + "5" * 32
 REVISION = "rsi-rev-" + "6" * 32
 # A line's settings hold more than loop.Settings (generations, seed, stream_key); inputs() keeps what the loop takes.
@@ -36,6 +37,21 @@ def handle(self, artifact, key, streams):
 
 improver.Environment.handle = handle
 """
+
+
+def wait_for_supervisor(root, run_id, deadline):
+    """The terminal job record precedes the notification. Wait for both before removing the test root."""
+    worker = study_runs.run_folder(root, run_id) / "worker.lock"
+    if worker.is_file():
+        with worker.open() as lock:
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    return
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise AssertionError(f"Supervisor for {run_id} did not release worker.lock.") from None
+                    time.sleep(0.05)
 
 
 def inputs(generation=0, **pinned):
@@ -99,6 +115,7 @@ class RecipeTests(unittest.TestCase):
         while time.monotonic() < deadline:
             _, current = study_runs.get(self.root, "alpha", job["id"])
             if current["state"] in study_runs.ENDED:
+                wait_for_supervisor(self.root, job["id"], deadline)
                 return current
             time.sleep(0.1)
         self.fail("The generation run did not end.")

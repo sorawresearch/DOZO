@@ -38,6 +38,9 @@ def walk(base, names):
     def visit(path):
         info = path.lstat()
         yield path, info
+        if (path.relative_to(base).as_posix() in STATE and path.suffix == ".json" and path.relative_to(base).parts[0] == "configs"
+                and not stat.S_ISREG(info.st_mode)):
+            raise ValueError(f"Backup requires a regular private profile: {path.relative_to(base)}")
         if stat.S_ISDIR(info.st_mode):
             for child in sorted(path.iterdir()):
                 yield from visit(child)

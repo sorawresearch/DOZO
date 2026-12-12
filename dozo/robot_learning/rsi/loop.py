@@ -320,8 +320,9 @@ def _rows(evaluator, incumbent, candidate, streams, generation, settings, progre
     for index in range(settings.promotion_cases):
         key = case_key(streams, "promotion", generation, index)
         old = evaluator.development_check(incumbent, key, streams, settings.params)
-        new = evaluator.development_check(candidate, key, streams, settings.params)
-        if (old is None) != (new is None):
+        # Assignment is independent of the artifact. An unassigned key costs one check.
+        new = None if old is None else evaluator.development_check(candidate, key, streams, settings.params)
+        if old is not None and new is None:
             raise ValueError(f"development_check assigned {key} to one artifact only")
         if progress:
             progress("gate", index + 1, settings.promotion_cases)

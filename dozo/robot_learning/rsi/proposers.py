@@ -83,8 +83,9 @@ def _reachable(plugin, incumbent):
     """Every edited artifact the grammar reaches (one option or no change per rule), in a fixed order."""
     grammar = plugin.improver.grammar(incumbent)
     names = sorted(grammar)
-    for options in itertools.product(*[[None, *grammar[name]] for name in names]):
-        changed = tuple((name, option) for name, option in zip(names, options) if option is not None)
+    unchanged = object()
+    for options in itertools.product(*[[unchanged, *grammar[name]] for name in names]):
+        changed = tuple((name, option) for name, option in zip(names, options) if option is not unchanged)
         if not changed:
             continue
         artifact = incumbent

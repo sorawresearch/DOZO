@@ -1,5 +1,6 @@
 """The RSI line store: create with resolved settings, conflicts, revisions, approvals and pinning."""
 import copy
+import json
 import os
 import stat
 import tempfile
@@ -11,6 +12,7 @@ from unittest.mock import patch
 from dozo.core.research_config import ConfigChanged
 from dozo.data.integrity import IntegrityError
 from dozo.robot_learning.rsi import profile, records, store
+from tests.test_rsi_profile import use_release_profile
 
 ARTIFACT = {"kind": "rule_table_v1", "rules": []}
 
@@ -25,6 +27,7 @@ def body(**changes):
 
 class StoreTest(unittest.TestCase):
     def setUp(self):
+        use_release_profile(self)
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.root = Path(self.folder.name)
@@ -98,7 +101,8 @@ class StoreTest(unittest.TestCase):
         line = self.make()
         changed = profile.load()
         changed["line_defaults"]["ledger_cases"] = 5
-        profile.validate(changed)
+        profile.SOURCE.write_text(json.dumps(changed))
+        self.assertEqual(profile.load()["line_defaults"]["ledger_cases"], 5)
         self.assertEqual(store.read(self.root, "lab", line["id"])["settings"]["ledger_cases"], 12)
 
     def test_paired_sequential_needs_a_predictor(self):
@@ -316,6 +320,8 @@ class StoreTest(unittest.TestCase):
         line = self.make()
         made = store.add_revision(self.root, "lab", line["id"], ARTIFACT, parent=None, generation=0,
                                   kind="initial", decision=None)
+        broken = self.make(title="Broken")
+        (store._line_dir(self.root, "lab", broken["id"]) / "line.json").write_bytes(b"{")
         content, sha256, owner = store.pin_revision(self.root, "lab", made["id"])
         self.assertEqual((content, sha256, owner), (records.canonical(ARTIFACT), records.digest(ARTIFACT), line["id"]))
         with self.assertRaises(ValueError):

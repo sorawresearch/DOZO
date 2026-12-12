@@ -972,10 +972,20 @@ def _state(root, run_id):
         return None
 
 
-def cancel(root, workspace, identity):
-    with _launch_lock(root):
+@contextmanager
+def cancellation(root, workspace):
+    """Reserve dispatch before a cancellation takes workspace authority or an owning line lock."""
+    def stop(identity):
         folder, job = get(root, workspace, identity)
         return _cancel_run(folder, job, "Cancelled before the recipe started.")
+
+    with _launch_lock(root):
+        yield stop
+
+
+def cancel(root, workspace, identity):
+    with cancellation(root, workspace) as stop:
+        return stop(identity)
 
 
 def _cancel_run(folder, job, message):

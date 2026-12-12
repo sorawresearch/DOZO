@@ -9,8 +9,10 @@ present. A paused line records its run's result and stays paused: a pending appr
 last generation completes after Resume, and nothing is admitted until then. The gateway thread and
 ``python -m dozo.robot_learning.rsi.cli --root ROOT step`` call it. With the component off it does nothing.
 
-Locks. ``store.update`` holds ``line.lock``; ``launch_managed`` and ``study_runs.cancel`` hold
-``launch.lock``; ``lines.act("cancel")`` takes them in that order. The driver never takes ``line.lock``
+Locks. Admissions share ``admission.lock`` through publication in Studies. Drain takes it exclusively
+before publishing the marker, so a successful drain includes every in-flight admission.
+``lines.act("cancel")`` takes the Studies launch lock, then workspace authority, then the line lock.
+Other actions do not need the launch lock. The driver never takes ``line.lock``
 itself and never calls ``store.update`` while a Studies call is in progress: it admits a run first and
 records it in a later update. Everything that depends on the line (generation files, revisions, the new
 state) is written inside one update callback, after the callback has checked that the line is still
@@ -57,6 +59,7 @@ STUDY = "rsi-generation"
 PHASE = "generation"
 # Not var/dozo/rsi/drain: a workspace may be named "drain", and a dot never appears in a workspace ID.
 DRAIN = Path(store.STORE) / "drain.json"
+ADMISSION_LOCK = Path(store.STORE) / "admission.lock"
 REQUIRED = ("input.json", "decision.json", "next-carried.json", "cases.jsonl")
 ARTIFACTS = tuple(name for _, name in recipe.ARTIFACTS)
 LIVE = study_runs.ACTIVE | {study_runs.WAITING}
@@ -72,13 +75,13 @@ class _Stale(Exception):
 
 def drain(root):
     """Admit no new generation until :func:`undrain` (the gateway undrains when it starts)."""
-    path = Path(root) / DRAIN
-    path.parent.mkdir(parents=True, exist_ok=True)
-    write_json(path, {"drained_at": store._now()})
+    with store._locked(Path(root) / ADMISSION_LOCK):
+        write_json(Path(root) / DRAIN, {"drained_at": store._now()})
 
 
 def undrain(root):
-    (Path(root) / DRAIN).unlink(missing_ok=True)
+    with store._locked(Path(root) / ADMISSION_LOCK):
+        (Path(root) / DRAIN).unlink(missing_ok=True)
 
 
 def drained(root):
@@ -135,7 +138,12 @@ def step(root, place=None, *, placer=None):
                             line.get("id"), workspace)
                 continue
             try:
-                events += _step_line(root, workspace, line, here, code)
+                if line["active_run"]:
+                    events += _settle(root, workspace, line)
+                    # A subsequent failure belongs to the next admission, not the run just settled.
+                    line = store.read(root, workspace, line["id"])
+                if line["state"] == "running" and not line["active_run"]:
+                    events += _advance(root, workspace, line, here, code)
             except Exception as error:
                 log.exception("RSI driver failed on line %s", line["id"])
                 reason = "integrity" if isinstance(error, IntegrityError) else "driver"
@@ -151,20 +159,19 @@ def _visits(line):
     return line["state"] == "running" or (line["state"] == "paused" and bool(line["active_run"]))
 
 
-def _step_line(root, workspace, line, place, code):
-    events = []
-    if line["active_run"]:
-        events += _settle(root, workspace, line)
-        line = store.read(root, workspace, line["id"])
-        if line["state"] != "running" or line["active_run"]:
-            return events
+def _operation(line):
+    g = line["generation"]
+    return g, line["active_run"], line["attempts"].get(str(g), 0)
+
+
+def _advance(root, workspace, line, place, code):
     if line["pending"]:
-        return events
+        return []
     if line["generation"] >= line["settings"]["generations"]:
-        return events + _complete(root, workspace, line)
+        return _complete(root, workspace, line)
     if drained(root):
-        return events
-    return events + _admit(root, workspace, line, place, code)
+        return []
+    return _admit(root, workspace, line, place, code)
 
 
 def _update(root, workspace, line_id, change):
@@ -287,8 +294,7 @@ def _apply(root, workspace, line, folder, job):
     if awaits and outcome == "rollback":
         # Editor mode stops before the rollback; the parent it proposes waits here for lines.act approve.
         data["rollback.json"] = records.canonical(pending.get("parent"))
-        if hashlib.sha256(data["rollback.json"]).hexdigest() != (decision.get("rollback") or {}).get("parent_sha256"):
-            raise IntegrityError(f"Run {run_id} proposes a rollback to an artifact it did not check.")
+
     chain = [(kind, name) for kind, name, wanted in (
         ("initial", "initial.json", g == 0),
         ("rollback", "rollback.json", not editor),
@@ -296,6 +302,11 @@ def _apply(root, workspace, line, folder, job):
         ("promote", "candidate.json", not editor and outcome == "promote")) if wanted and name in data]
     if (g == 0) != ("initial.json" in data) or (outcome == "promote" and "candidate.json" not in data):
         raise IntegrityError(f"Run {run_id} lacks the artifacts its decision names.")
+    if awaits:
+        name = "candidate.json" if outcome == "promote" else "rollback.json"
+        scored = records.scored_digest(decision, pending)
+        if hashlib.sha256(data[name]).hexdigest() != scored or not isinstance(json.loads(data[name]), dict):
+            raise IntegrityError(f"Run {run_id} proposes an artifact that does not match its {outcome} decision.")
     # The revision the next generation must start from, as the run itself recorded it.
     expected = pending.get("applied_sha256" if not editor and outcome == "promote" else "kept_sha256")
     data = {"run.json": records.canonical({"run": run_id}), **data}  # the owner record is written first
@@ -330,7 +341,7 @@ def _apply(root, workspace, line, folder, job):
         # line whose last generation this was completes in the step after Resume.
         paused = current["state"] == "paused"
         if awaits:
-            current["pending"] = {"generation": g, "kind": outcome}
+            current["pending"] = {"generation": g, "kind": outcome, "sha256": scored}
             if not paused:
                 current["state"] = "awaiting_approval"
         elif not paused and g + 1 >= current["settings"]["generations"]:
@@ -365,7 +376,7 @@ def _fail(root, workspace, line, reason, error):
     def change(current):
         nonlocal run_id
         # A paused line that holds a run fails too: the driver was recording that run's result.
-        if not _visits(current):
+        if not _visits(current) or _operation(current) != _operation(line):
             raise _Stale()
         run_id = current["active_run"]
         current.update(state="failed", reason=reason, active_run=None)
@@ -422,7 +433,7 @@ def _pause(root, workspace, line):
     g = line["generation"]
 
     def change(current):
-        if current["state"] != "running" or current["active_run"] or current["generation"] != g:
+        if current["state"] != "running" or _operation(current) != _operation(line):
             raise _Stale()
         current.update(state="paused", reason="code_changed")
         _history(current, "code_changed", generation=g)
@@ -441,7 +452,7 @@ def _hold(root, workspace, line, message):
     g = line["generation"]
 
     def change(current):
-        if current["state"] != "running" or current["active_run"] or current["generation"] != g:
+        if current["state"] != "running" or _operation(current) != _operation(line):
             raise _Stale()
         last = current["history"][-1] if current["history"] else {}
         if (last.get("action"), last.get("message")) == ("not_admitted", message):
@@ -470,7 +481,10 @@ def _admit(root, workspace, line, place, code):
             "params": {"line": line_id, "generation": g, "input_sha256": hashlib.sha256(files["input.json"]).hexdigest()}}
     owner = {"kind": KIND, "line": line_id, "cap": profile.load()["limits"]["max_active_lines_per_workspace"]}
     try:
-        job = study_runs.launch_managed(root, workspace, ACTOR, body, owner, files, place)
+        with store._locked(Path(root) / ADMISSION_LOCK, shared=True):
+            if drained(root):  # Drain may have completed while the inputs were being prepared.
+                return []
+            job = study_runs.launch_managed(root, workspace, ACTOR, body, owner, files, place)
     except KeyError:
         if _listed(root, workspace):
             raise  # another error than the catalog: the step fails the line with it
@@ -495,8 +509,11 @@ def _admit(root, workspace, line, place, code):
         if store.read(root, workspace, line_id)["active_run"] != job["id"]:
             _cancel(root, workspace, job["id"])  # nobody records this run
         return []
-    # The line follows this run only: stop runs a crash left behind (after admission, or in _fail).
-    for row in study_runs.runs(root, workspace, STUDY):
-        if (row.get("owner") or {}).get("line") == line_id and row["state"] in LIVE and row["id"] != job["id"]:
-            _cancel(root, workspace, row["id"])
+    # Snapshot crash leftovers before checking ownership again. A later admission can never be
+    # in this snapshot while the line still follows this run, even if it is a retry of the same generation.
+    leftovers = [row["id"] for row in study_runs.runs(root, workspace, STUDY)
+                 if (row.get("owner") or {}).get("line") == line_id and row["state"] in LIVE and row["id"] != job["id"]]
+    if leftovers and store.read(root, workspace, line_id)["active_run"] == job["id"]:
+        for run_id in leftovers:
+            _cancel(root, workspace, run_id)
     return [f"{line_id} g{g} admitted {job['id']}"]

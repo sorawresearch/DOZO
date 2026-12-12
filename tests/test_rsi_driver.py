@@ -7,14 +7,16 @@ decision. Rare outcomes the example plug-in does not reach in a few generations 
 folders written here as Studies records them.
 """
 import contextlib
-import fcntl
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
 import json
 import os
+import shlex
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -23,8 +25,11 @@ import uuid
 from dozo.core import research_components
 from dozo.core.records import write_json
 from dozo.core.research_config import ConfigChanged
+from dozo.data.integrity import IntegrityError
 from dozo.robot_learning.evaluation import study_registry, study_runs
-from dozo.robot_learning.rsi import cli, driver, lines, loop, plugins, profile, recipe, records, store
+from dozo.robot_learning.rsi import cli, driver, lines, loop, plugins, recipe, records, store
+from tests.test_rsi_profile import EXAMPLE_ENTRY as ENTRY, use_release_profile
+from tests.test_rsi_recipe import wait_for_supervisor
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -33,7 +38,6 @@ import fixture_study_coin_flip as coin  # noqa: E402
 import research_deploy as lifecycle  # noqa: E402
 
 WS = "lab"
-ENTRY = profile.plugin("example")
 LIVE = study_runs.ACTIVE | {study_runs.WAITING}
 FAILING_HANDLE = """from dozo.robot_learning.rsi.example import improver
 
@@ -116,6 +120,7 @@ class Crash(BaseException):
 
 class DriverTests(unittest.TestCase):
     def setUp(self):
+        use_release_profile(self)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
@@ -160,10 +165,7 @@ class DriverTests(unittest.TestCase):
             time.sleep(0.05)
         # A supervisor writes the ended job.json, then its notification: wait until it lets go of the run.
         for job in study_runs.runs(self.root, None):
-            worker = study_runs.run_folder(self.root, job["id"]) / "worker.lock"
-            if worker.is_file():
-                with worker.open() as lock:
-                    fcntl.flock(lock, fcntl.LOCK_SH)
+            wait_for_supervisor(self.root, job["id"], deadline)
 
     def wait_run(self, run_id):
         deadline = time.monotonic() + 120
@@ -294,13 +296,13 @@ class DriverTests(unittest.TestCase):
         self.assertEqual([out.decision["outcome"] for out, _ in rows][1:], ["promote", "promote"])
         waiting = self.drive(line, lambda current: current["state"] == "awaiting_approval")
         self.assertEqual((waiting["pending"], waiting["generation"], waiting["active_run"]),
-                         ({"generation": 1, "kind": "promote"}, 2, None))
+                         ({"generation": 1, "kind": "promote", "sha256": records.digest(rows[1][1])}, 2, None))
         self.assertEqual(self.chain(line), [(0, "initial"), (0, "adjust")])
         self.assertEqual(driver.step(self.root), [])  # nothing moves while an editor decides
         self.assertEqual(len(self.runs()), 2)
         self.act(line, "approve")
         waiting = self.drive(line, lambda current: current["state"] == "awaiting_approval" and current["generation"] == 3)
-        self.assertEqual(waiting["pending"], {"generation": 2, "kind": "promote"})
+        self.assertEqual(waiting["pending"], {"generation": 2, "kind": "promote", "sha256": records.digest(rows[2][1])})
         decision = json.loads(self.generation_file(line, 2, "decision.json"))
         self.assertEqual(decision["previous"]["verdict"], "approve")
         self.assertEqual(self.generation_file(line, 2, "decision.json"), records.canonical(rows[2][0].decision))
@@ -535,6 +537,48 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(self.generation_file(line, 0, "input.json"), self.run_input(retried))
         self.assertEqual(len(self.runs()), 2)
 
+    def test_drain_during_input_preparation_prevents_admission(self):
+        line = self.create()
+        prepare = driver._inputs
+
+        def racing(*args):
+            files = prepare(*args)
+            driver.drain(self.root)
+            return files
+
+        with patch.object(driver, "_inputs", racing):
+            self.assertEqual(driver.step(self.root), [])
+        self.assertEqual(self.runs(), [])
+        self.assertEqual(self.read(line), line)
+
+    def test_drain_waits_for_an_in_flight_studies_publication(self):
+        self.create()
+        started, release = threading.Event(), threading.Event()
+        launch = study_runs.launch_managed
+
+        def held(*args):
+            started.set()
+            if not release.wait(10):
+                raise TimeoutError("Study publication was not released.")
+            return launch(*args)
+
+        with patch.object(study_runs, "launch_managed", held), \
+                patch.object(study_runs, "_start", side_effect=ConfigChanged("held")), \
+                ThreadPoolExecutor(max_workers=2) as pool:
+            step = pool.submit(driver.step, self.root)
+            self.assertTrue(started.wait(10))
+            drain = pool.submit(driver.drain, self.root)
+            try:
+                with self.assertRaises(TimeoutError):
+                    drain.result(timeout=0.1)
+                self.assertFalse(driver.drained(self.root))
+            finally:
+                release.set()
+            drain.result(timeout=10)
+            self.assertTrue(driver.drained(self.root))
+            self.assertEqual(len(self.runs()), 1)
+            self.assertEqual(len(step.result(timeout=10)), 1)
+
     def test_the_drain_marker_blocks_admission_and_the_release_check_names_running_lines(self):
         driver.drain(self.root)
         self.assertTrue(driver.drained(self.root))
@@ -546,8 +590,10 @@ class DriverTests(unittest.TestCase):
             driver.undrain(self.root)
             self.assertFalse(driver.drained(self.root))
             [message] = lifecycle.pending(self.root)
-            self.assertTrue(message.startswith("rsi: 1 line active; run python -m dozo.robot_learning.rsi.cli --root "))
-            self.assertTrue(message.endswith(" drain"))
+            runtime = self.root / "runtime"
+            self.assertEqual(message, f"rsi: 1 line active; run PYTHONPATH={shlex.quote(str(runtime))} "
+                                      f"{shlex.quote(str(runtime / '.venv/bin/python'))} -P "
+                                      f"-m dozo.robot_learning.rsi.cli --root {shlex.quote(str(self.root))} drain")
             events = driver.step(self.root)
             self.assertEqual(len(events), 1)
             run_id = self.read(line)["active_run"]
@@ -631,6 +677,54 @@ class DriverTests(unittest.TestCase):
         self.assertTrue(self.read(line)["active_run"])
         self.assertTrue(store.read(self.root, "other", other["id"])["active_run"])
 
+    def test_late_run_error_cannot_fail_or_cancel_the_next_generation(self):
+        line = self.set(self.create(), active_run="study-run-" + "0" * 32)
+        next_run = "study-run-" + "1" * 32
+
+        def racing(*args):
+            self.set(line, generation=1, active_run=next_run)
+            raise OSError("late read error")
+
+        with patch.object(study_runs, "get", racing), patch.object(study_runs, "cancel") as cancel, \
+                self.assertLogs(driver.__name__, "ERROR"):
+            self.assertEqual(driver.step(self.root), [])
+        cancel.assert_not_called()
+        self.assertEqual(self.read(line)["active_run"], next_run)
+        self.assertEqual(self.read(line)["state"], "running")
+
+    def test_late_admission_failure_cannot_fail_a_retry(self):
+        line = self.create()
+
+        def racing(*args):
+            self.set(line, attempts={"0": 1})
+            raise ConfigChanged("old admission failed")
+
+        with patch.object(study_runs, "launch_managed", racing):
+            self.assertEqual(driver.step(self.root), [])
+        self.assertEqual(self.read(line)["state"], "running")
+
+    def test_an_error_after_settlement_fails_the_new_admission(self):
+        line = self.at_generation(self.create(), 1, C)
+        self.fake_run(line, self.none_files(line, 1))
+        with patch.object(driver, "_inputs", side_effect=OSError("read error")), self.assertLogs(driver.__name__, "ERROR"):
+            self.assertEqual(driver.step(self.root), [f"{line['id']} g1 none", f"{line['id']} g2 failed driver"])
+        self.assertEqual(self.read(line)["state"], "failed")
+
+    def test_late_cleanup_cannot_cancel_a_newer_generation(self):
+        line = self.create()
+        first, second = ("study-run-" + n * 32 for n in ("0", "1"))
+
+        def racing(*args):
+            self.assertEqual(self.read(line)["active_run"], first)
+            self.set(line, generation=1, active_run=second)
+            return [{"owner": {"line": line["id"]}, "state": study_runs.WAITING, "id": second}]
+
+        with patch.object(study_runs, "launch_managed", return_value={"id": first}), \
+                patch.object(study_runs, "runs", racing), patch.object(study_runs, "cancel") as cancel:
+            self.assertEqual(driver.step(self.root), [f"{line['id']} g0 admitted {first}"])
+        cancel.assert_not_called()
+        self.assertEqual(self.read(line)["active_run"], second)
+
     def test_one_broken_line_fails_alone_and_the_others_still_step(self):
         broken = self.create(title="Broken")
         healthy = self.create(title="Healthy")
@@ -695,6 +789,39 @@ class DriverTests(unittest.TestCase):
 
     # ---- rare outcomes from written run folders ---------------------------------------------------
 
+    def editor_promotion(self, scored=D):
+        line = self.at_generation(self.create(approval="editor"), 1, C)
+        files = self.none_files(line, 1)
+        files.update({
+            "decision.json": records.canonical({"generation": 1, "outcome": "promote", "approval": "editor",
+                                                "proposal": {"candidate_sha256": records.digest(scored)}}),
+            "next-carried.json": records.canonical({"pending": {"applied_sha256": records.digest(D),
+                                                                "kept_sha256": records.digest(C)}}),
+            "candidate.json": records.canonical(D),
+        })
+        self.fake_run(line, files)
+        return line
+
+    def test_editor_cannot_receive_an_unscored_candidate(self):
+        line = self.editor_promotion(scored=P)
+        with self.assertLogs(driver.__name__, "ERROR"):
+            self.assertEqual(driver.step(self.root), [f"{line['id']} g1 failed integrity"])
+        self.assertIsNone(self.read(line)["pending"])
+        self.assertFalse(store.generation_dir(self.root, WS, line["id"], 1).exists())
+
+    def test_pre_upgrade_approval_uses_the_original_studies_run(self):
+        line = self.editor_promotion()
+        driver.step(self.root)
+        before = self.set(line, pending={"kind": "promote", "generation": 1})
+        path = store.generation_dir(self.root, WS, line["id"], 1) / "candidate.json"
+        path.chmod(0o644)
+        path.write_bytes(records.canonical(P))
+        with self.assertRaises(IntegrityError):
+            self.act(line, "approve")
+        self.assertEqual(self.read(line), before)
+        path.write_bytes(records.canonical(D))
+        self.assertEqual(self.act(line, "approve")["current_sha256"], records.digest(D))
+
     def test_an_editor_rollback_awaits_approval_with_the_parent_stored(self):
         line = self.create(approval="editor")
         parent = store.add_revision(self.root, WS, line["id"], P, parent=None, generation=0, kind="initial", decision=None)
@@ -713,7 +840,8 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(driver.step(self.root), [f"{line['id']} g1 rollback, awaiting approval"])
         waiting = self.read(line)
         self.assertEqual((waiting["state"], waiting["pending"], waiting["generation"], waiting["current"]),
-                         ("awaiting_approval", {"generation": 1, "kind": "rollback"}, 2, line["current"]))
+                         ("awaiting_approval", {"generation": 1, "kind": "rollback", "sha256": records.digest(P)},
+                          2, line["current"]))
         self.assertEqual(self.generation_file(line, 1, "rollback.json"), records.canonical(P))
         self.act(line, "approve")
         approved = self.read(line)
@@ -838,20 +966,13 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(self.live_runs(line), [run_id])
 
     def test_an_editor_line_paused_during_a_promotion_keeps_it_pending_until_resume(self):
-        line = self.at_generation(self.create(approval="editor"), 1, C)
-        files = {
-            "input.json": records.canonical({"incumbent": {"revision": line["current"], "sha256": line["current_sha256"]}}),
-            "decision.json": records.canonical({"generation": 1, "outcome": "promote", "approval": "editor"}),
-            "next-carried.json": records.canonical({"pending": {"applied_sha256": records.digest(D),
-                                                                "kept_sha256": records.digest(C)}}),
-            "cases.jsonl": b"", "candidate.json": records.canonical(D),
-        }
-        self.fake_run(line, files)
+        line = self.editor_promotion()
         self.act(line, "pause")
         self.assertEqual(driver.step(self.root), [f"{line['id']} g1 promote, awaiting approval, paused"])
         paused = self.read(line)
         self.assertEqual((paused["state"], paused["pending"], paused["generation"], paused["active_run"], paused["current"]),
-                         ("paused", {"generation": 1, "kind": "promote"}, 2, None, line["current"]))
+                         ("paused", {"generation": 1, "kind": "promote", "sha256": records.digest(D)},
+                          2, None, line["current"]))
         self.assertEqual(driver.step(self.root), [])
         self.act(line, "resume")
         self.assertEqual(self.read(line)["state"], "awaiting_approval")

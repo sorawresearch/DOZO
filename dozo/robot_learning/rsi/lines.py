@@ -19,10 +19,12 @@ same verdict is already on file. ``n`` does not move until ``line.json`` is repl
 the ID stable.
 """
 
+from contextlib import nullcontext
 import hashlib
 import json
 
 from dozo.core.research_config import ConfigChanged
+from dozo.data.integrity import IntegrityError
 from dozo.robot_learning.evaluation import study_runs
 from dozo.robot_learning.rsi import profile, records, recipe, store
 
@@ -63,12 +65,40 @@ def _approval(root, workspace, line, generation, actor, verdict):
             raise ConfigChanged("Another editor already answered this approval. Reload the line.") from None
 
 
-def _generation_artifact(root, workspace, line, generation, name):
-    path = store.generation_dir(root, workspace, line["id"], generation) / name
+def _legacy_digest(root, workspace, line):
+    """An older pending record has no digest. Recover it only from its original pinned Studies output."""
+    g, kind = line["pending"]["generation"], line["pending"]["kind"]
+    run = next((row.get("run") for row in reversed(line["history"]) if row.get("action") == "generation"
+                and row.get("generation") == g and row.get("outcome") == kind), None)
     try:
-        return json.loads(path.read_bytes())
+        folder, job = study_runs.get(root, workspace, run)
+        if (job["study_id"] != "rsi-generation" or job["owner"]["line"] != line["id"]
+                or job["params"]["generation"] != g):
+            raise IntegrityError("This approval names a different generation run.")
+        pins = study_runs.verify(folder, job)
+        decision = records.read_verified(folder / "decision.json", pins["decision.json"])
+        carried = records.read_verified(folder / "next-carried.json", pins["next-carried.json"])
+        if decision["generation"] != g or decision["outcome"] != kind or decision["approval"] != "editor":
+            raise IntegrityError("The scored decision does not match this approval.")
+        return records.scored_digest(decision, carried["pending"])
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        raise IntegrityError("This approval has no verifiable artifact digest. Decline it or roll back the line.") from error
+
+
+def pending_artifact(root, workspace, line):
+    """Verify the scored artifact for display or for a fresh read under the approval lock."""
+    pending = line["pending"]
+    generation = pending["generation"]
+    name = "candidate.json" if pending["kind"] == "promote" else "rollback.json"
+    path = store.generation_dir(root, workspace, line["id"], generation) / name
+    expected = pending["sha256"] if "sha256" in pending else _legacy_digest(root, workspace, line)
+    try:
+        artifact = records.read_verified(path, expected)
     except FileNotFoundError:
         raise ValueError(f"Generation {generation} has no {name} to apply.") from None
+    if not isinstance(artifact, dict) or records.digest(artifact) != expected:
+        raise IntegrityError(f"Generation {generation} does not contain a canonical artifact.")
+    return artifact
 
 
 def _set_current(line, record):
@@ -76,7 +106,7 @@ def _set_current(line, record):
     line["current_sha256"] = record["sha256"]
 
 
-def _apply(root, workspace, line, actor, action, body):
+def _apply(root, workspace, line, actor, action, body, stop):
     state = line["state"]
     if state not in ALLOWED[action]:
         raise ValueError(f"A line that is {state} cannot {action}.")
@@ -92,7 +122,7 @@ def _apply(root, workspace, line, actor, action, body):
     elif action == "cancel":
         if line["active_run"]:
             try:
-                study_runs.cancel(root, workspace, line["active_run"])
+                stop(line["active_run"])
             except KeyError:
                 pass  # the run is gone; nothing is left to cancel
         line["active_run"] = None
@@ -104,13 +134,12 @@ def _apply(root, workspace, line, actor, action, body):
         generation, kind = pending["generation"], pending["kind"]
         artifact = None
         if action == "approve":
-            name = "candidate.json" if kind == "promote" else "rollback.json"
-            artifact = _generation_artifact(root, workspace, line, generation, name)
-        _approval(root, workspace, line, generation, actor, action)
-        if action == "approve":
-            # An approved rollback names the revision it restores, as an editor's or an automatic one does.
+            artifact = pending_artifact(root, workspace, line)
+            # Resolve the ancestor before recording the verdict, as a damaged revision can fail verification.
             restored = (store.restored(root, workspace, line["id"], line["current"], records.digest(artifact))
                         if kind == "rollback" else None)
+        _approval(root, workspace, line, generation, actor, action)
+        if action == "approve":
             record = store.add_revision(
                 root, workspace, line["id"], artifact, parent=line["current"], generation=generation,
                 kind="approve" if kind == "promote" else "rollback", decision=action, restored=restored,
@@ -151,7 +180,7 @@ def _apply(root, workspace, line, actor, action, body):
             line["state"] = "paused"  # nothing is left to approve; the editor resumes explicitly
 
 
-def act(root, workspace, line_id, actor, action, body):
+def act(root, workspace, line_id, actor, action, body, *, ownership=nullcontext()):
     """Apply one editor action to a line and return the saved line.
 
     ``body["base_revision"]`` is the ``n`` the editor saw; a stale one raises ``ConfigChanged`` and changes
@@ -170,8 +199,11 @@ def act(root, workspace, line_id, actor, action, body):
         raise ValueError("A rollback names the revision to restore.")
 
     def change(line):
-        _apply(root, workspace, line, actor, action, body)
+        _apply(root, workspace, line, actor, action, body, stop)
         line["history"].append({"state": line["state"], "action": action, "actor": actor, "at": store._now()})
         return line
 
-    return store.update(root, workspace, line_id, base, change)
+    # Match Studies admission order. Never wait for dispatch while holding the account writer.
+    reservation = study_runs.cancellation(root, workspace) if action == "cancel" else nullcontext()
+    with reservation as stop, ownership:
+        return store.update(root, workspace, line_id, base, change)

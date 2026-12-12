@@ -27,6 +27,7 @@ WEB = Path(__file__).resolve().parents[1]
 TESTS = WEB.parent / "tests"
 sys.path[:0] = [str(WEB), str(TESTS)]
 import fixture_study_coin_flip as coin
+from tests.test_rsi_profile import use_release_profile
 from test_workspace_scope import Request, actor
 from dozo.core import research_components
 from dozo.core.records import write_json
@@ -70,6 +71,7 @@ def registry():
 
 class Fixture(unittest.TestCase):
     def setUp(self):
+        use_release_profile(self)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
@@ -99,6 +101,8 @@ class Fixture(unittest.TestCase):
         request = Request(self.root, url, command, b"" if payload is None else payload)
         if revision:
             request.headers[REVISION_HEADER] = profile.revision() if revision is True else revision
+        request.headers["Cookie"] = "dozo_session=fixture"
+        request.server.accounts.principal = lambda token: principal if token == "fixture" else None
         request.operator_request = lambda action: trusted and action == ACTION_HEADER
         if wake is not None:
             request.server.rsi_driver_wake = wake
@@ -148,7 +152,8 @@ class Fixture(unittest.TestCase):
         """Generation ``g`` proposed ``artifact`` and waits for an editor, as the driver leaves it."""
         store.write_generation_file(self.root, "alpha", line_id, g, "candidate.json" if kind == "promote"
                                     else "rollback.json", artifact)
-        return self.set(line_id, state="awaiting_approval", generation=g + 1, pending={"generation": g, "kind": kind})
+        return self.set(line_id, state="awaiting_approval", generation=g + 1,
+                        pending={"generation": g, "kind": kind, "sha256": records.digest(artifact)})
 
     def settle_runs(self):
         """Cancel what is still live and wait for it, so the temporary root is removed after the runs end."""
@@ -388,6 +393,20 @@ class RsiApiTests(Fixture):
             self.assertEqual(self.studies(self.alice, url + "/cancel", {}).status, expected, kind)
             self.assertEqual(self.studies(self.alice, url + "/notes", {"note": "x", "tags": []}).status, expected, kind)
 
+    def test_access_is_checked_again_after_reading_a_request_or_revision(self):
+        line = self.create()
+        line_id = line["id"]
+        with patch.object(rsi_api, "ownership_write", side_effect=PermissionError("Role changed")):
+            self.assertEqual(self.act(self.alice, line_id, "pause").status, 403)
+        self.assertEqual(store.read(self.root, "alpha", line_id)["n"], line["n"])
+        initial, _, _ = self.seed(line_id)
+        url = f"{BASE}/lines/{line_id}/revisions/{initial['id']}.json"
+        for principal in (None, self.alice, actor("v", "beta"), {**self.viewer, "workspaces": []}):
+            with self.subTest(current=principal), patch.object(rsi_api.access_gateway, "principal", return_value=principal):
+                response = self.request(self.viewer, url)
+                self.assertEqual((response.status, response.wfile.getvalue()), (403, b""))
+                self.assertNotIn("Content-Disposition", response.response_headers)
+
     def test_revisions_download_verified_and_only_inside_their_workspace(self):
         line = self.create()
         other = self.create(title="Other")
@@ -421,6 +440,22 @@ class RsiApiTests(Fixture):
         path.write_bytes(records.canonical({**initial, "artifact": B}))
         tampered = self.request(self.viewer, base + initial["id"] + ".json")
         self.assertEqual((tampered.status, tampered.wfile.getvalue()), (409, b""))
+
+    def test_damaged_candidate_allows_recovery_but_not_approval(self):
+        line_id = self.create()["id"]
+        self.seed(line_id)
+        before = self.pend(line_id, 2)
+        path = store.generation_dir(self.root, "alpha", line_id, 2) / "candidate.json"
+        path.chmod(0o600)
+        path.write_bytes(records.canonical(A))
+        detail = self.request(self.alice, f"{BASE}/lines/{line_id}?part=line")
+        self.assertEqual(detail.status, 200)
+        self.assertIsNone(detail.body["pending"]["sha256"])
+        self.assertTrue(detail.body["revisions"])
+        self.assertEqual(self.act(self.alice, line_id, "approve").status, 409)
+        self.assertEqual(self.read(line_id), before)
+        self.assertEqual(self.act(self.alice, line_id, "decline").status, 200)
+        self.assertEqual(self.read(line_id)["current"], before["current"])
 
     def test_every_action_is_an_editors_and_unknown_to_another_workspace(self):
         line = self.create()

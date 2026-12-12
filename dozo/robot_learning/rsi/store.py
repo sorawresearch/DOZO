@@ -52,10 +52,10 @@ def _line_dir(root, workspace, line_id):
 
 
 @contextmanager
-def _locked(path):
+def _locked(path, *, shared=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        fcntl.flock(lock, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
         yield
 
 
@@ -426,7 +426,8 @@ def pin_revision(root, workspace, revision_id):
     """``(canonical artifact bytes, sha256, line id)`` of a revision of this workspace, for Studies."""
     if not isinstance(revision_id, str) or not records.REVISION_ID.fullmatch(revision_id):
         raise ValueError("Choose a revision of this workspace.")
-    for line in lines(root, workspace):
+    readable, _ = scan(root, workspace)
+    for line in readable:
         path = _line_dir(root, workspace, line["id"]) / "revisions" / (revision_id + ".json")
         if path.is_file():
             record, content = _verified(path, line["id"], revision_id)

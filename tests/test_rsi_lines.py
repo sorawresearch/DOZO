@@ -1,4 +1,6 @@
 """The RSI line state machine: transitions, conflicts, approvals, rollback and cancel."""
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import os
@@ -11,8 +13,10 @@ from unittest import mock
 from dozo.core import research_components
 from dozo.core.records import write_json
 from dozo.core.research_config import ConfigChanged
+from dozo.data.integrity import IntegrityError
 from dozo.robot_learning.evaluation import study_runs
 from dozo.robot_learning.rsi import lines, profile, records, recipe, store
+from tests.test_rsi_profile import use_release_profile
 
 A = {"kind": "rule_table_v1", "rules": []}
 B = {"kind": "rule_table_v1", "rules": [{"id": "x"}]}
@@ -29,6 +33,7 @@ def body(**changes):
 
 class LinesTest(unittest.TestCase):
     def setUp(self):
+        use_release_profile(self)
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.root = Path(self.folder.name)
@@ -55,7 +60,8 @@ class LinesTest(unittest.TestCase):
         initial = store.add_revision(self.root, "lab", self.line["id"], A, parent=None, generation=0,
                                      kind="initial", decision=None)
         return self.set(state="awaiting_approval", generation=g, current=initial["id"],
-                        current_sha256=initial["sha256"], pending={"generation": g, "kind": kind})
+                        current_sha256=initial["sha256"],
+                        pending={"generation": g, "kind": kind, "sha256": records.digest(artifact)})
 
     def test_new_line_carries_the_driver_fields(self):
         for name, value in (("pending", None), ("next_verdict", None), ("current_sha256", None),
@@ -151,7 +157,7 @@ class LinesTest(unittest.TestCase):
         promoted = store.add_revision(self.root, "lab", self.line["id"], B, parent=initial["id"], generation=1,
                                       kind="approve", decision="approve")
         self.set(state="awaiting_approval", generation=2, current=promoted["id"], current_sha256=promoted["sha256"],
-                 pending={"generation": 2, "kind": "rollback"})
+                 pending={"generation": 2, "kind": "rollback", "sha256": records.digest(A)})
         self.act("approve")
         line = self.read()
         record, _ = store.revision(self.root, "lab", line["id"], line["current"])
@@ -160,6 +166,31 @@ class LinesTest(unittest.TestCase):
         self.assertEqual(store.restored(self.root, "lab", line["id"], promoted["id"], records.digest(A)), initial["id"])
         self.assertIsNone(store.restored(self.root, "lab", line["id"], promoted["id"], records.digest(C)))
         self.assertIsNone(store.restored(self.root, "lab", line["id"], None, records.digest(A)))
+
+    def test_approval_rejects_replaced_candidate_and_rollback_bytes(self):
+        for g, kind, name in ((1, "promote", "candidate.json"), (2, "rollback", "rollback.json")):
+            with self.subTest(kind=kind):
+                before = self.pending(kind=kind, g=g)
+                folder = store._line_dir(self.root, "lab", before["id"])
+                path = folder / "generations" / str(g) / name
+                path.chmod(0o644)
+                original = path.read_bytes()
+                revisions = store.revisions(self.root, "lab", before["id"])
+                for changed in (records.canonical(C), original + b" "):
+                    path.write_bytes(changed)
+                    with self.assertRaises(IntegrityError):
+                        self.act("approve")
+                    self.assertEqual(self.read(), before)
+                    self.assertEqual(store.revisions(self.root, "lab", before["id"]), revisions)
+                    self.assertFalse((folder / "approvals").exists())
+
+    def test_approval_without_a_pin_or_run_can_still_be_declined(self):
+        self.pending()
+        before = self.set(pending={"generation": 1, "kind": "promote"})
+        with self.assertRaisesRegex(IntegrityError, "no verifiable"):
+            self.act("approve")
+        self.assertEqual(self.read(), before)
+        self.assertEqual(self.act("decline")["current"], before["current"])
 
     def test_approve_without_the_generation_file_records_nothing(self):
         self.pending()
@@ -292,7 +323,7 @@ class LinesTest(unittest.TestCase):
 
     def test_cancel_clears_the_run_and_cancels_it(self):
         self.set(active_run="study-run-x")
-        with mock.patch.object(study_runs, "cancel") as called:
+        with mock.patch.object(study_runs, "get", return_value=(None, {"state": "completed"})) as called:
             self.act("cancel")
         called.assert_called_once_with(self.root, "lab", "study-run-x")
         line = self.read()
@@ -300,7 +331,7 @@ class LinesTest(unittest.TestCase):
 
     def test_cancel_tolerates_a_run_that_is_gone(self):
         self.set(active_run="study-run-x", state="paused")
-        with mock.patch.object(study_runs, "cancel", side_effect=KeyError("x")):
+        with mock.patch.object(study_runs, "get", side_effect=KeyError("x")):
             self.act("cancel")
         self.assertEqual(self.read()["state"], "cancelled")
 
@@ -317,15 +348,23 @@ class LinesTest(unittest.TestCase):
                    "params": {"line": self.line["id"], "generation": 0,
                               "input_sha256": hashlib.sha256(files["input.json"]).hexdigest()}}
         owner = {"kind": "rsi", "line": self.line["id"], "cap": 1}
-        # A run of another line holds the cap, so this one waits and no supervisor starts.
-        holder = {"kind": "rsi", "line": "rsi-line-" + "9" * 32, "cap": 1}
-        first = study_runs.launch_managed(self.root, "lab", "driver", dict(request, request_id="holder-run-" + "0" * 16),
-                                          holder, files)
-        waiting = study_runs.launch_managed(self.root, "lab", "driver", request, owner, files)
-        self.addCleanup(study_runs.cancel, self.root, "lab", first["id"])
+        # Keep the real waiting record without racing a running supervisor.
+        with mock.patch.object(study_runs, "_start", side_effect=ConfigChanged("held")):
+            waiting = study_runs.launch_managed(self.root, "lab", "driver", request, owner, files)
+        self.addCleanup(study_runs.cancel, self.root, "lab", waiting["id"])
         self.assertEqual(waiting["state"], study_runs.WAITING)
         self.set(active_run=waiting["id"])
-        self.act("cancel")
+
+        @contextmanager
+        def authority():
+            # Admission already holds launch.lock when it requests this same writer.
+            with (study_runs.directory(self.root) / "launch.lock").open("a") as probe:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+
+        lines.act(self.root, "lab", self.line["id"], "ed", "cancel",
+                  {"base_revision": self.read()["n"]}, ownership=authority())
         _, job = study_runs.get(self.root, "lab", waiting["id"])
         self.assertEqual(job["state"], "cancelled")
         self.assertIsNone(self.read()["active_run"])

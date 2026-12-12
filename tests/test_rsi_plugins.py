@@ -1,6 +1,7 @@
 import ast
 import copy
 import itertools
+import os
 import tempfile
 import time
 import types
@@ -9,9 +10,8 @@ from pathlib import Path
 from unittest import mock
 
 from dozo.robot_learning.rsi import credit, plugins, profile, records
+from tests.test_rsi_profile import EXAMPLE_ENTRY
 
-# The example's profile entry, as the release ships it.
-EXAMPLE_ENTRY = profile.plugin("example")
 DEFAULT = {"difficulty": "default"}
 EXAMPLE_DIR = Path(__file__).resolve().parents[1] / "dozo" / "robot_learning" / "rsi" / "example"
 HIDDEN = {"hidden_device", "misalignment", "Device", "DIFFICULTY"}
@@ -54,6 +54,30 @@ def target_names(path):
     return names
 
 
+def check_boundary(test, entry):
+    plugin = plugins.load(entry)
+    imported = plugins.improver_imports(entry["module"])
+    test.assertNotIn(plugin.evaluator_module, imported)
+    test.assertNotIn(plugins.GATES, imported)
+    plugins.load_evaluator(plugin)
+
+
+class SiteCatalogTest(unittest.TestCase):
+    def test_registered_plugins(self):
+        """Check the actual catalog, optionally requiring a new plug-in from an explicit site file."""
+        catalog = os.environ.get("DOZO_TEST_RSI_CATALOG")
+        if catalog:
+            document, _ = profile._read(profile.SOURCE.read_bytes(), Path(catalog).read_bytes())
+        else:
+            document = profile.load()
+        expected = os.environ.get("DOZO_TEST_RSI_PLUGIN")
+        if expected:
+            self.assertIn(expected, [entry["id"] for entry in document["plugins"]])
+        for entry in document["plugins"]:
+            with self.subTest(plugin=entry["id"]):
+                check_boundary(self, entry)
+
+
 class ContractTest(unittest.TestCase):
     def test_example_loads_and_runs_a_case(self):
         plugin = plugins.load(EXAMPLE_ENTRY)
@@ -66,10 +90,7 @@ class ContractTest(unittest.TestCase):
                 records.check_case(c, needs=frozenset({"forecasts"}))
 
     def test_improver_never_imports_evaluator_or_gates(self):
-        for entry in profile.load()["plugins"]:
-            imported = plugins.improver_imports(entry["module"])
-            self.assertNotIn(plugins.load(entry).evaluator_module, imported)
-            self.assertNotIn("dozo.robot_learning.rsi.gates", imported)
+        check_boundary(self, EXAMPLE_ENTRY)
 
     def test_load_rejects_incomplete_module(self):
         with self.assertRaises(ValueError):
