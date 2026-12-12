@@ -24,7 +24,7 @@ RSI 是需要显式启用的研究组件。它不包含在 `full` 中，只有�
 3. 检查 **Plug-in parameters**。每个参数都显示范围或选项、单位、默认值和说明。内置的 **Example rule table** 只有一个参数 `difficulty`。
 4. 在 **How each generation improves it** 中，从 plug-in 提供的卡片里选择 **Credit rule**、**Proposer** 和 **Gate**。每个 gate 值都标出默认值，或标为 **Required: no default**。
    - Credit 规则。`outcome` 把一个案例中查询过的每条规则都记一次，部署的纠正未成功时记为一次失败。`forecast_miss` 在某个读数落在查询过该规则的决策所承诺的预测区间之外时记该规则一次。`random` 随机选择一条可修改的规则。分数相同时按 artifact 的审查优先级决定。
-   - Proposer。`single_rule` 修改 credit 选出的那条规则。在 `paired_sequential` 下，它选择 plug-in 的 predictor 在已存案例上评分最高的选项；否则随机抽取选项。`search` 用 predictor 为语法能到达的每个 artifact 评分，当最佳候选的预测增益达到 `min_predicted_gain` 时提交它。
+   - Proposer。`single_rule` 修改 credit 选出的那条规则。在 `paired_sequential` 下，它选择 plug-in 的 predictor 在已存案例上评分最高的选项；否则随机抽取选项。`search` 用 predictor 为语法能到达的每个 artifact 评分，当最佳候选的预测增益达到 `min_predicted_gain` 时提交它。搜索最多允许 65,535 种组合。每条规则都有保持不变的选项，全部不变的组合不计入上限。超出上限会在评分前停止，请缩小语法范围或改用 `single_rule`。只对排名前 `shortlist` 的候选做全库评分，同分时优先保留先枚举的修改。
    - Gate。`paired_fixed` 运行 `promotion_cases` 次成对开发检查，当候选版本的验证通过率比 incumbent 高出至少 `gain_margin`，且从通过变为失败的健康起始不超过 `healthy_loss_tolerance` 时提升候选版本。这两个值没有默认值，必须填写。`paired_sequential` 需要 predictor。它逐个加入成对检查，在 `accept` 处提升、在 `reject` 处拒绝；检查用完时按 `final_accept` 提升。提前停止的提升是临时的（provisional），下一代若发现它优于父版本的概率降到 `rollback` 或更低，就会回滚。预测增益低于 `min_signal` 个先验标准差的候选版本会被跳过，不做检查。
 5. 在 **Who keeps the result** 中选择 **Approval** 模式。选择 **An editor approves** 时，提升或自动回滚在改变当前修订版本之前要等待编辑者批准。选择 **Automatic** 时，gate 的决定立即生效。
 6. 在 **Length and replay** 中填写 **Generations**（1 到 `limits.max_generations`，表单默认 8）、**Seed** 和 **Stream key**（默认 `line_defaults.stream_key`）。同样的种子和 stream key 会重放同一条 line。
@@ -51,6 +51,8 @@ line 会固定 plug-in 条目的摘要、配置版本和所有设置。案例数
 - **Credit**：最近一次已完成的代之后的 credit 表，每条规则一行，分数从高到低；
 - **Lineage**：从新到旧，每个修订版本显示类型（Initial、Promoted、Approved、Rolled back 或 Adjusted after a rejection）、代数、父版本、它恢复的版本、下载链接和 **Roll back to this revision**。当前修订版本标有 **Current**；
 - **Settings** 列出所有固定的值、plug-in 和配置摘要以及 line ID；**History** 列出每次状态变化及其操作者和时间。
+
+Studies 的 credit 预览最多显示 2,000 行，行数据上限为 2 MiB。超长规则 ID 会缩短至 400 个字符以内，并附带摘要后缀。完整的原始 ID 和分数保存在 `decision.json` 中。
 
 **演化树。** 主干从初始修订版本开始，从左到右依次经过每一代之后 line 保留的修订版本。每一代的候选版本从主干分出：被提升的候选版本并入主干，被拒绝、被否决或被跳过的候选版本止于主干上方。主干下方的扇形显示 proposer 用 predictor 评分过、但没有提交的其他修改，按评分从高到低排列，每代最多八个：`search` 短名单中的其余修改，或 `single_rule` 所选规则的其他选项。没有候选版本的一代，扇形中是评分低于 `min_predicted_gain` 的修改。回滚以一条弧线回到它恢复的修订版本。等待编辑者或正在运行的一代画在主干末端。把鼠标悬停在节点上或聚焦节点，可以看到它的修订版本、改动、预测、成对结果和裁定；评分过的修改显示其改动、预测，以及相对于被选中修改的排名。选择节点（或按 Enter 或空格）会追踪它从初始修订版本开始的路径，并在 **Generations** 中标出对应行；再次选择则清除追踪。图中只画出已记录的代，计划中其余的代只显示数量。不用 predictor、随机抽取选项的 proposer 不做评分，因此这样的代没有扇形。
 
@@ -105,14 +107,14 @@ any but completed or cancelled --cancel-----------> cancelled
 
 **代码变化。** line 在创建时固定其 plug-in 条目的摘要，并在每次接纳一代时固定所执行源码和配置的代码版本。在下一次接纳之前，驱动程序把两者与当前值比较。只要有一项变化，line 就以原因 `code_changed` 暂停，而不会在其他代码上继续运行；它不会失败。若 Studies 因运行期间源码变化而以 `code_changed` 结束某次代运行，line 也会这样暂停，下一次接纳是一次新运行。**Resume** 接受新代码：它用当前的 plug-in 条目检查 line 的设置，固定新的摘要和代码版本，然后继续。历史中会记录这一边界。如果该 plug-in 已不再注册，或其参数不再接受 line 的设置，**Resume** 会被拒绝，line 保持暂停。请恢复该条目或取消 line。
 
-**发布。** 运行 `python3 scripts/deploy_project.py simulation --preflight` 查看 `pending_work`。若其中提示执行 RSI 排空操作，请在研究主机上执行以下命令，并将 `/srv/dozo` 换成实际安装根目录。
+**发布。** 运行 `python3 scripts/deploy_project.py simulation --preflight --root /srv/dozo --user dozo` 查看 `pending_work`。示例中的 `--root`、`--user` 以及按需指定的 `--ssh-host` 应与实际部署命令保持一致。若其中提示执行 RSI 排空操作，请在研究主机上执行以下命令，并将 `/srv/dozo` 换成实际安装根目录。
 
 ```sh
 ROOT=/srv/dozo
 PYTHONPATH="$ROOT/runtime" "$ROOT/runtime/.venv/bin/python" -P -m dozo.robot_learning.rsi.cli --root "$ROOT" drain
 ```
 
-命令会等到所有正在接纳的任务写入 Studies 后再创建 `var/dozo/rsi/drain.json`。各条 line 可以完成当前这一代，编辑者仍可暂停、恢复和审批。请重新运行预检，等活动运行全部结束后再发布。**网关重启会清除排空标记。** 若准备期间网关重启，请再次执行 `drain` 并重新预检。若发布改变了代码版本，各条运行中的 line 会在下一代之前以 `code_changed` 暂停，直到编辑者恢复。
+命令会等到所有正在接纳的任务写入 Studies 后再创建 `var/dozo/rsi/drain.json`。各条 line 可以完成当前这一代，编辑者仍可暂停、恢复和审批。请重新运行预检，等活动运行全部结束后再发布。**网关重启会清除排空标记。** 若准备期间网关重启，请再次执行 `drain` 并重新预检。若发布改变了代码版本，各条运行中的 line 会在下一代之前以 `code_changed` 暂停，直到编辑者恢复。若接纳过程意外中断，驱动程序在排空期间也能将已发布的运行重新关联到原 line。编辑者可从该 line 取消运行，无须重新开放接纳。
 
 若要取消发布准备并重新接纳新的一代，请在研究主机上执行以下命令。
 
@@ -236,7 +238,7 @@ plug-in 让 RSI 支持一种新的 artifact。站点插件目录中的条目指�
 }
 ```
 
-**predictor** 在已存案例上为 artifact 评分，不消耗目标执行次数。它提供 `replays_per_case`（整数：单个案例均值的网格步长是其倒数，用于为零先验方差设置下限）、`gain(candidate, incumbent, library, streams)`（返回候选版本减 incumbent 在案例库上的平均成对差及其标准误）、`deployment(case, key, streams)`（返回所提交纠正在部署时成功的预测概率）以及 `pool()`（返回最近一次 gain 所依据的已存案例数）。
+**predictor** 在已存案例上为 artifact 评分，不消耗目标执行次数。它提供 `replays_per_case`（整数：单个案例均值的网格步长是其倒数，用于为零先验方差设置下限）、`gain(candidate, incumbent, library, streams)`（返回候选版本减 incumbent 在案例库上的平均成对差及其标准误）、`deployment(case, key, streams)`（返回所提交纠正在部署时成功的预测概率）以及 `pool()`（返回最近一次 gain 所依据的已存案例数）。如果前面的修改使后续选项不再适用，`apply` 可抛出 `dozo.robot_learning.rsi.proposers.IncompatibleEdit` 跳过该组合。首次修改时报错仍会使该代停止。
 
 **evaluator 模块**定义 `development_check(artifact, key, streams, params)`。对 `key` 上的一个 artifact，它返回 `{"verified": bool, "healthy_before": [bool], "healthy_after": [bool], "executions": int}`；该 key 没有可分配的失败时返回 `None`。某个 key 是否有失败不能取决于 artifact，因此在同一 key 上检查 incumbent 和候选版本时，两者要么都返回一行，要么都返回 `None`。`params` 是 line 的 plug-in 参数，与环境所用的相同。
 

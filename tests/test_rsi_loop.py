@@ -268,6 +268,20 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(out.carried.ledger, attached)
         self.assertNotEqual(attached, before)
 
+    def test_attachment_cannot_drop_or_rewrite_a_measured_deployment(self):
+        class Rewrite(Delegating):
+            def attach_deployment(self, case, deployment):
+                deployment["success"] = not deployment["success"]
+                return {**case, "deployment": deployment}
+
+        class Drop(Delegating):
+            def attach_deployment(self, case, deployment):
+                return case
+
+        for environment in (Drop, Rewrite):
+            with self.assertRaisesRegex(ValueError, "measured deployment"):
+                run(plugin=wrapped(environment))
+
     def test_environment_without_attach_stores_the_deployment(self):
         out = run(seed=7, plugin=WITHOUT_ATTACH)
         self.assertTrue(out.cases)
@@ -359,6 +373,27 @@ class PreviousTest(unittest.TestCase):
         self.assertIsNotNone(out.adjusted)
         self.assertEqual(out.adjusted, plugin.improver.after_reject(INITIAL, out.candidate))
         self.assertEqual(out.decision["adjusted_sha256"], records.digest(out.adjusted))
+
+    def test_empty_adjustment_is_kept_on_rejection_and_used_after_a_decline(self):
+        custom = wrapped(Delegating)
+        custom.improver.after_reject = lambda incumbent, candidate: {}
+        rejected = run(plugin=custom, settings=REJECTING)
+        self.assertEqual(rejected.decision["outcome"], "reject")
+        self.assertEqual(rejected.adjusted, {})
+        self.assertEqual(rejected.decision["adjusted_sha256"], records.digest({}))
+        self.assertEqual(rejected.carried.pending["kept_sha256"], records.digest({}))
+
+        first = run(plugin=custom, approval="editor")
+        seen = []
+        custom.improver.environment = lambda params, streams: types.SimpleNamespace(
+            handle=lambda artifact, key, streams: seen.append(artifact))
+        custom.improver.grammar = lambda artifact: {}
+        second = run(plugin=custom, generation=1, incumbent=INITIAL, carried=first.carried, approval="editor",
+                     previous=loop.Previous(first.decision, "decline"))
+        self.assertEqual(seen, [{}] * SETTINGS.ledger_cases)
+        self.assertEqual(second.adjusted, {})
+        self.assertEqual(second.decision["incumbent_sha256"], records.digest({}))
+        self.assertEqual(second.carried.pending["kept_sha256"], records.digest({}))
 
     def test_rejected_edit_is_keyed_by_edit_in_the_next_generation(self):
         first = run_constructed_to_reject(seed=7)

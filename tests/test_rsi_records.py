@@ -58,6 +58,14 @@ class RecordsTest(unittest.TestCase):
         case["decisions"][0]["readouts"][0].update(chosen={"interval": [0, 1]}, rival={"interval": [0, 2]})
         records.check_case(case, needs=frozenset({"forecasts"}))
 
+    def test_forecast_credit_rejects_incomplete_or_string_intervals(self):
+        case = make_case()
+        valid = {"chosen": {"interval": [1]}, "rival": {"interval": [0, 2]}}
+        for row in (valid, dict(valid, value=1, chosen=None), dict(valid, value=1, rival={"interval": "21"})):
+            case["decisions"][0]["readouts"] = [row]
+            with self.assertRaisesRegex(ValueError, "interval"):
+                records.check_case(case, needs={"forecasts"})
+
     def test_case_rejects_malformed(self):
         for mutate in (lambda c: c.pop("key"), lambda c: c.update(decisions=[]),
                        lambda c: c["decisions"][0].update(consulted="r"),

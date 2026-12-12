@@ -107,6 +107,50 @@ class ProposerTest(unittest.TestCase):
         self.assertEqual(found.changed, (("r", None),))
         self.assertEqual(found.artifact, {"r": None})
 
+    def test_search_refuses_an_oversized_grammar_before_applying_edits(self):
+        improver = SimpleNamespace(grammar=lambda artifact: {f"r{i}": [1, 2, 3] for i in range(12)},
+                                   apply=lambda *args: self.fail("applied an edit before checking the search size"))
+        with self.assertRaisesRegex(ValueError, "search.*65535"):
+            proposers.search(SimpleNamespace(improver=improver), {}, set(), streams(1), self.predictor,
+                             self.library, shortlist_cases=1, shortlist=8, min_predicted_gain=0)
+
+    def test_search_keeps_the_earliest_ties_in_both_passes(self):
+        improver = SimpleNamespace(grammar=lambda artifact: {"r": list(range(100))},
+                                   apply=lambda artifact, rule, option: {rule: option})
+        full, considered = [], []
+
+        def gain(artifact, incumbent, library, streams):
+            option = artifact["r"]
+            if len(library) == 1:
+                return 3.0 if option == 11 else option % 3, 0.0
+            full.append(option)
+            return 1.0, 0.0
+
+        found = proposers.search(SimpleNamespace(improver=improver), {}, {proposers.edit_key((("r", 2),))},
+                                 streams(1), SimpleNamespace(gain=gain), self.library, shortlist_cases=1,
+                                 shortlist=3, min_predicted_gain=0, considered=considered)
+        self.assertEqual(full, [11, 5, 8])
+        self.assertEqual(found.artifact, {"r": 5})
+        self.assertEqual([row["changed"] for row in considered], [[["r", i]] for i in (5, 8, 11)])
+
+    def test_search_skips_only_explicitly_incompatible_combinations(self):
+        def apply(artifact, rule, option):
+            if artifact.get("a") and rule == "b":
+                raise failure
+            return {**artifact, rule: option}
+
+        improver = SimpleNamespace(grammar=lambda artifact: {"a": [True], "b": [True]}, apply=apply)
+        predictor = SimpleNamespace(gain=lambda *args: (1.0, 0.0))
+        args = (SimpleNamespace(improver=improver), {}, set(), streams(1), predictor, self.library, 1, 8, 0)
+        failure = proposers.IncompatibleEdit("mutually exclusive")
+        considered = []
+        found = proposers.search(*args, considered=considered)
+        self.assertEqual(found.artifact, {"b": True})
+        self.assertEqual([row["changed"] for row in considered], [[["b", True]], [["a", True]]])
+        failure = ValueError("plug-in failure")
+        with self.assertRaisesRegex(ValueError, "plug-in failure"):
+            proposers.search(*args)
+
     def test_search_returns_the_highest_predicted_gain(self):
         found = proposers.search(self.plugin, self.incumbent, frozenset(), streams(2), self.predictor,
                                  self.library, shortlist_cases=10, shortlist=20, min_predicted_gain=-1.0)

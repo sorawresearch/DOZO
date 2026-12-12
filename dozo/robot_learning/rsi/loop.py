@@ -275,7 +275,7 @@ def _apply_previous(plugin, incumbent, carried, previous, generation):
         if outcome == "promote":
             adjusted = _after_reject(plugin, incumbent, pending["candidate"])
     record = {"generation": pending["generation"], "outcome": outcome, "verdict": previous.verdict}
-    return adjusted or incumbent, adjusted, record
+    return incumbent if adjusted is None else adjusted, adjusted, record
 
 
 def _collect(env, predictor, incumbent, settings, streams, generation, rule, carried, progress):
@@ -295,8 +295,11 @@ def _collect(env, predictor, incumbent, settings, streams, generation, rule, car
             deployment = env.deploy(incumbent, case, key, streams)
             if not isinstance(deployment, dict) or not isinstance(deployment.get("success"), bool):
                 raise ValueError(f"the deployment of {key} needs a boolean success")
-            case = attach(case, deployment) if attach else {**case, "deployment": copy.deepcopy(deployment)}
+            case = attach(case, copy.deepcopy(deployment)) if attach else {**case, "deployment": deployment}
             records.check_case(case, needs=rule.needs)
+            if (case["key"] != key or case["artifact"] != sha
+                    or records.canonical(case["deployment"]) != records.canonical(deployment)):
+                raise ValueError(f"The attached case of {key} must retain its identity and measured deployment.")
             rule.charge(carried.ledger, case)
             success = deployment["success"]
             counts["handled"] += 1
@@ -451,8 +454,9 @@ def run_generation(*, plugin, evaluator, settings, seed, stream_key, generation,
             outcome = ("promote" if gate["decision"] == "promote"
                        else "skip" if gate.get("worth_testing") is False else "reject")
             if outcome == "reject":
-                kept = _after_reject(plugin, base, chosen.artifact) or base
-                adjusted = kept if kept is not base else adjusted
+                adjustment = _after_reject(plugin, base, chosen.artifact)
+                if adjustment is not None:
+                    kept = adjusted = adjustment
         if outcome == "promote":
             pending = _pending(generation, outcome, settings, kept, changed=changed, candidate=chosen.artifact,
                                parent=base, gate=gate, outcomes=carried.outcomes, applied=chosen.artifact)

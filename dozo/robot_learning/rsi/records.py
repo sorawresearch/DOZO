@@ -74,8 +74,10 @@ def check_case(case, *, needs=frozenset()):
                 raise ValueError(f"{where} needs pivotal as a list of rule names")
         if "forecasts" in needs:
             for readout in readouts:
-                if not isinstance(readout, dict) or "chosen" not in readout or "rival" not in readout:
-                    raise ValueError(f"{where} readouts need chosen and rival forecasts")
+                if (not isinstance(readout, dict) or "value" not in readout
+                        or any(not isinstance(readout.get(side), dict)
+                               or not isinstance(readout[side].get("interval"), list) for side in ("chosen", "rival"))):
+                    raise ValueError(f"{where} readouts need a value and chosen and rival forecasts with interval lists")
     return case
 
 

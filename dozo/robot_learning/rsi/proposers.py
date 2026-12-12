@@ -13,10 +13,17 @@ library, best first (ties in scoring order), as ``{changed, predicted_gain, stan
 as ``[[rule, option], ...]``. It is filled whether or not an edit is returned, and it never changes the result.
 """
 
+import heapq
 import itertools
 from dataclasses import dataclass
 
 from . import records
+
+MAX_SEARCH_EDITS = 65_535
+
+
+class IncompatibleEdit(ValueError):
+    """An improver can raise this when an earlier edit makes a later option inapplicable."""
 
 
 @dataclass(frozen=True)
@@ -79,18 +86,30 @@ def single_rule(plugin, incumbent, ledger, credit_rule, priority, rejected, stre
     return Candidate(artifact, ((rule, option),), gain, error)
 
 
-def _reachable(plugin, incumbent):
+def _reachable(plugin, incumbent, rejected):
     """Every edited artifact the grammar reaches (one option or no change per rule), in a fixed order."""
     grammar = plugin.improver.grammar(incumbent)
-    names = sorted(grammar)
+    names = []
+    combinations = 1
+    for name, options in grammar.items():
+        if not options:
+            continue
+        combinations *= len(options) + 1
+        if combinations - 1 > MAX_SEARCH_EDITS:  # Exclude the unchanged incumbent.
+            raise ValueError(f"search supports at most {MAX_SEARCH_EDITS} possible edits. Narrow the grammar.")
+        names.append(name)
+    names.sort()
     unchanged = object()
     for options in itertools.product(*[[unchanged, *grammar[name]] for name in names]):
         changed = tuple((name, option) for name, option in zip(names, options) if option is not unchanged)
-        if not changed:
+        if not changed or (rejected and edit_key(changed) in rejected):
             continue
-        artifact = incumbent
-        for name, option in changed:
-            artifact = plugin.improver.apply(artifact, name, option)
+        artifact = plugin.improver.apply(incumbent, *changed[0])
+        try:
+            for name, option in changed[1:]:
+                artifact = plugin.improver.apply(artifact, name, option)
+        except IncompatibleEdit:
+            continue
         yield artifact, changed
 
 
@@ -98,22 +117,23 @@ def search(plugin, incumbent, rejected, streams, predictor, library, shortlist_c
            min_predicted_gain, considered=None):
     """The reachable edit with the highest predicted gain on the whole library, or None.
 
-    Every reachable artifact is scored on the last ``shortlist_cases`` cases, the best ``shortlist`` are scored
-    on all of them. Ties go to enumeration position."""
+    Score the reachable edits on the last ``shortlist_cases`` cases, then the best ``shortlist`` on all
+    cases. Ties go to enumeration position. Grammars above MAX_SEARCH_EDITS fail before any edit is
+    applied. A later application raising IncompatibleEdit skips just that combination."""
     if predictor is None:
         raise ValueError("search needs a predictor")
     library = list(library)
     if not library:
         return None
     recent = library[-shortlist_cases:]
-    ranked = []
-    for position, (artifact, changed) in enumerate(_reachable(plugin, incumbent)):
-        if edit_key(changed) in rejected:
-            continue
-        gain, _ = predictor.gain(artifact, incumbent, recent, streams)
-        ranked.append((-gain, position, artifact, changed))
+
+    def ranked():
+        for position, (artifact, changed) in enumerate(_reachable(plugin, incumbent, rejected)):
+            gain, _ = predictor.gain(artifact, incumbent, recent, streams)
+            yield -gain, position, artifact, changed
+
     scored = []
-    for _, position, artifact, changed in sorted(ranked, key=lambda item: item[:2])[:shortlist]:
+    for _, position, artifact, changed in heapq.nsmallest(shortlist, ranked(), key=lambda item: item[:2]):
         gain, error = predictor.gain(artifact, incumbent, library, streams)
         scored.append((-gain, position, error, artifact, changed))
     _rank(considered, [(-negative, position, _scored(-negative, error, changed))

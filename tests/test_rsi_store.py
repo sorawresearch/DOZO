@@ -97,6 +97,31 @@ class StoreTest(unittest.TestCase):
         with self.assertRaises(IntegrityError):
             store.add_revision(self.root, "lab", line["id"], {"kind": "other"}, **kw)
 
+    def test_revision_retry_finishes_an_interrupted_directory_sync(self):
+        line_id = self.make()["id"]
+        rid = records.new_revision_id()
+        folder = store._line_dir(self.root, "lab", line_id) / "revisions"
+        sync = os.fsync
+
+        def fail_directory_sync(fd):
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                raise OSError("directory sync failed")
+            sync(fd)
+
+        def publish():
+            return store.add_revision(self.root, "lab", line_id, ARTIFACT, parent=None, generation=0,
+                                      kind="initial", decision=None, revision_id=rid)
+
+        with patch.object(os, "fsync", fail_directory_sync):
+            with self.assertRaisesRegex(OSError, "directory sync failed"):
+                publish()
+            existing, _ = store.revision(self.root, "lab", line_id, rid)
+            with self.assertRaisesRegex(OSError, "directory sync failed"):
+                publish()
+        with patch.object(store, "_sync_directory", wraps=store._sync_directory) as synced:
+            self.assertEqual(publish(), existing)
+            synced.assert_called_once_with(folder)
+
     def test_a_pinned_line_survives_a_changed_profile(self):
         line = self.make()
         changed = profile.load()
@@ -135,6 +160,10 @@ class StoreTest(unittest.TestCase):
         first = self.make(request_id=request)
         again = self.make(request_id=request)
         self.assertEqual(first["id"], again["id"])
+        with patch.object(profile, "plugin", side_effect=KeyError("removed")):
+            self.assertEqual(self.make(request_id=request), first)
+            with self.assertRaisesRegex(ValueError, "registered"):
+                self.make(request_id="new-request-01234567")
         self.assertEqual(len(store.lines(self.root, "lab")), 1)
         with self.assertRaises(ConfigChanged):
             self.make(request_id=request, seed=8)
@@ -274,6 +303,20 @@ class StoreTest(unittest.TestCase):
         with self.assertRaises(KeyError):
             store.revisions(self.root, "other", line["id"])
 
+    def test_restored_uses_the_nearest_match_and_stops_before_revisiting_a_revision(self):
+        line_id = self.make()["id"]
+        first, second, current = (records.new_revision_id() for _ in range(3))
+        digest = records.digest(ARTIFACT)
+        head = ({"id": current, "parent": second, "sha256": digest}, b"")
+        ancestor = ({"id": second, "parent": first, "sha256": digest}, b"")
+        # Bound the reads so a regression cannot hang the test runner.
+        with patch.object(store, "revision", side_effect=[head, ancestor]):
+            self.assertEqual(store.restored(self.root, "lab", line_id, current, digest), second)
+        cycle = ({"id": first, "parent": second, "sha256": digest}, b"")
+        with patch.object(store, "revision", side_effect=[head, ancestor, cycle]):
+            with self.assertRaisesRegex(IntegrityError, "cycle"):
+                store.restored(self.root, "lab", line_id, current, records.digest({}))
+
     def test_an_unreadable_line_record_is_an_integrity_error_and_still_has_its_id(self):
         line = self.make()
         other = self.make(title="Other")
@@ -303,6 +346,40 @@ class StoreTest(unittest.TestCase):
             self.make(title="Third")
             with self.assertRaises(ConfigChanged):
                 self.make(title="Fourth")
+
+    def test_malformed_line_objects_cannot_hide_a_valid_revision(self):
+        good = self.make()
+        revision = store.add_revision(self.root, "lab", good["id"], ARTIFACT, parent=None, generation=0,
+                                      kind="initial", decision=None)
+        broken = self.make(title="Newer")
+        path = store._line_dir(self.root, "lab", broken["id"]) / "line.json"
+        missing_id = dict(broken, created_at="9999-12-31T23:59:59.000000Z")
+        del missing_id["id"]
+        path.write_bytes(records.canonical(missing_id))
+        self.assertEqual(store.pin_revision(self.root, "lab", revision["id"])[2], good["id"])
+        for change in (dict(id=good["id"]), dict(workspace="other"), dict(created_at=3), dict(state=[]),
+                       dict(n=True), dict(generation=-1), dict(current="not-a-revision"), dict(active_run={}),
+                       dict(pending={}), dict(attempts=[]), dict(attempts={"0": -1}), dict(settings={}),
+                       dict(history=[]), dict(history=[None])):
+            with self.subTest(change=change):
+                path.write_bytes(records.canonical({**broken, **change}))
+                with self.assertRaisesRegex(IntegrityError, broken["id"]):
+                    store.read(self.root, "lab", broken["id"])
+                rows, unreadable = store.scan(self.root, "lab")
+                self.assertEqual(rows, [good])
+                self.assertEqual([key for key, _ in unreadable], [broken["id"]])
+
+    def test_absent_optional_fields_and_absent_line_file_are_distinct_from_damage(self):
+        line = self.make()
+        path = store._line_dir(self.root, "lab", line["id"]) / "line.json"
+        for key in ("request_id", "reason", "code_revision"):
+            del line[key]
+        path.write_bytes(records.canonical(line))
+        self.assertEqual(store.read(self.root, "lab", line["id"]), line)
+        path.unlink()
+        with self.assertRaises(KeyError):
+            store.read(self.root, "lab", line["id"])
+        self.assertEqual(store.scan(self.root, "lab"), ([], []))
 
     def test_a_tampered_revision_is_an_integrity_error(self):
         line = self.make()

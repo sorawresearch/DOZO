@@ -81,6 +81,39 @@ def _replace_line(folder, line):
     _sync_directory(folder)
 
 
+def _line_shape(folder, line):
+    """Check the persisted fields readers rely on independently of today's plug-in catalog."""
+    if not isinstance(line, dict) or line.get("id") != folder.name or line.get("workspace") != folder.parent.name:
+        return False
+    settings, history = line.get("settings"), line.get("history")
+    if not isinstance(settings, dict) or not isinstance(history, list) or not history:
+        return False
+    # Older pending approvals recover their digest from the original Studies run.
+    pending = line.get("pending")
+    if pending is not None and (not isinstance(pending, dict) or pending.get("kind") not in ("promote", "rollback")
+                                or type(pending.get("generation")) is not int or pending["generation"] < 0):
+        return False
+    if "current" not in line or "active_run" not in line:
+        return False
+    current = line["current"]
+    if current is not None and (not isinstance(current, str) or not records.REVISION_ID.fullmatch(current)):
+        return False
+    return (
+        all(isinstance(line.get(key), str) and line[key] for key in ("created_at", "title", "plugin", "plugin_digest"))
+        and line.get("state") in ("running", "paused", "awaiting_approval", "failed", "completed", "cancelled")
+        and type(line.get("n")) is int and line["n"] > 0
+        and type(line.get("generation")) is int and line["generation"] >= 0
+        and (line["active_run"] is None or isinstance(line["active_run"], str))
+        and isinstance(line.get("attempts"), dict)
+        and all(type(value) is int and value >= 0 for value in line["attempts"].values())
+        and type(settings.get("generations")) is int and settings["generations"] > 0
+        and type(settings.get("seed")) is int
+        and all(isinstance(settings.get(key), str) and settings[key] for key in ("credit", "proposer", "gate"))
+        and settings.get("approval") in APPROVALS
+        and all(isinstance(entry, dict) and isinstance(entry.get("at"), str) for entry in history)
+    )
+
+
 def _read_line(folder):
     path = folder / "line.json"
     try:
@@ -89,7 +122,7 @@ def _read_line(folder):
         raise KeyError(folder.name) from None
     except ValueError as exc:
         raise IntegrityError(f"The record of line {folder.name} is unreadable.") from exc
-    if not isinstance(line, dict):
+    if not _line_shape(folder, line):
         raise IntegrityError(f"The record of line {folder.name} is unreadable.")
     return line
 
@@ -177,16 +210,11 @@ def create(root, workspace, actor, settings, *, expected_revision=None):
     document, revision = profile.snapshot()
     if expected_revision is not None and revision != expected_revision:
         raise ConfigChanged("Reload the RSI catalog and review the current settings.")
-    plugin_id = settings.get("plugin") if isinstance(settings, dict) else None
-    try:
-        entry = profile.plugin(plugin_id, document=document)
-    except KeyError:
-        raise ValueError("Choose a registered RSI plug-in.") from None
-    title, resolved, request_id = _resolve(document, entry, settings)
+    request_id = settings.get("request_id") if isinstance(settings, dict) else None
     with _locked(base / "workspace.lock"):
         line_id = records.new_line_id()
         slot = None
-        if request_id is not None:
+        if isinstance(request_id, str) and REQUEST_ID.fullmatch(request_id):
             fingerprint = records.digest(settings)
             slot = base / "requests" / (records.digest([actor, request_id]) + ".json")
             if slot.exists():
@@ -196,9 +224,15 @@ def create(root, workspace, actor, settings, *, expected_revision=None):
                 line_id = reservation["line"]
                 slot = None
                 try:
-                    return _read_line(base / line_id)
+                    return _read_line(_line_dir(root, workspace, line_id))
                 except KeyError:
-                    pass  # reserved, then interrupted before the line was written
+                    pass  # Reserved but never published. Validate before completing creation.
+        plugin_id = settings.get("plugin") if isinstance(settings, dict) else None
+        try:
+            entry = profile.plugin(plugin_id, document=document)
+        except KeyError:
+            raise ValueError("Choose a registered RSI plug-in.") from None
+        title, resolved, request_id = _resolve(document, entry, settings)
         limit = document["limits"]["max_lines_per_workspace"]
         # An unreadable record is skipped: one damaged line must not close the workspace to new lines.
         if len([row for row in scan(root, workspace)[0] if row.get("state") not in ENDED]) >= limit:
@@ -270,7 +304,7 @@ def scan(root, workspace):
             continue  # the folder was made, but creation stopped before line.json
         except (IntegrityError, OSError) as exc:
             unreadable.append((line_id, str(exc) or type(exc).__name__))
-    rows.sort(key=lambda row: (str(row.get("created_at", "")), str(row.get("id", ""))), reverse=True)
+    rows.sort(key=lambda row: (row["created_at"], row["id"]), reverse=True)
     return rows, unreadable
 
 
@@ -336,6 +370,7 @@ def add_revision(root, workspace, line_id, artifact, *, parent, generation, kind
         existing, _ = _verified(path, line_id, record["id"])
         if {k: v for k, v in existing.items() if k != "at"} != {k: v for k, v in record.items() if k != "at"}:
             raise IntegrityError(f"Revision {record['id']} already exists with different content.") from None
+        _sync_directory(path.parent)  # A previous write may have stopped just after linking the file.
         return existing
     return record
 
@@ -396,12 +431,21 @@ def restored(root, workspace, line_id, revision_id, sha256):
 
     ``revision_id`` itself is not considered; None when no ancestor holds that artifact.
     """
-    cursor = revision(root, workspace, line_id, revision_id)[0]["parent"] if revision_id else None
+    cursor, seen = revision_id, set()
     while cursor is not None:
-        record = revision(root, workspace, line_id, cursor)[0]
-        if record["sha256"] == sha256:
-            return record["id"]
-        cursor = record["parent"]
+        try:
+            record = revision(root, workspace, line_id, cursor)[0]
+            parent = record["parent"]
+        except KeyError as exc:
+            raise IntegrityError(f"Revision {revision_id} has incomplete ancestry.") from exc
+        seen.add(cursor)
+        if parent is not None and (not isinstance(parent, str) or not records.REVISION_ID.fullmatch(parent)):
+            raise IntegrityError(f"Revision {cursor} has an invalid parent.")
+        if parent in seen:
+            raise IntegrityError(f"Revision {cursor} has a cycle in its ancestry.")
+        if cursor != revision_id and record["sha256"] == sha256:
+            return cursor
+        cursor = parent
     return None
 
 

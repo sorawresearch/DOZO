@@ -167,6 +167,22 @@ class LinesTest(unittest.TestCase):
         self.assertIsNone(store.restored(self.root, "lab", line["id"], promoted["id"], records.digest(C)))
         self.assertIsNone(store.restored(self.root, "lab", line["id"], None, records.digest(A)))
 
+    def test_rollback_approval_refuses_damaged_ancestry_before_recording_the_verdict(self):
+        before = self.pending(kind="rollback", artifact=A)
+        folder = store._line_dir(self.root, "lab", before["id"])
+        path = folder / "revisions" / (before["current"] + ".json")
+        record = json.loads(path.read_bytes())
+        path.chmod(0o644)
+        cases = ((record["id"], "cycle"), ([], "invalid parent"), (records.new_revision_id(), "incomplete"))
+        for parent, error in cases:
+            with self.subTest(parent=parent):
+                path.write_bytes(records.canonical({**record, "parent": parent}))
+                with self.assertRaisesRegex(IntegrityError, error):
+                    self.act("approve")
+                self.assertEqual(self.read(), before)
+                self.assertFalse((folder / "approvals").exists())
+                self.assertEqual(list((folder / "revisions").iterdir()), [path])
+
     def test_approval_rejects_replaced_candidate_and_rollback_bytes(self):
         for g, kind, name in ((1, "promote", "candidate.json"), (2, "rollback", "rollback.json")):
             with self.subTest(kind=kind):

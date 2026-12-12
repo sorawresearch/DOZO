@@ -33,6 +33,7 @@ ends the process with its traceback and a nonzero status, which Studies records 
 import argparse
 from dataclasses import fields
 import hashlib
+import heapq
 import json
 from pathlib import Path
 
@@ -56,6 +57,10 @@ LIMITATIONS = [
     "this generation; this run is not a sealed evaluation of either artifact.",
     "Rates describe the plug-in's target under the line's parameters, on this generation's keys only.",
 ]
+MAX_CREDIT_ROWS = 2_000
+# Escaped Unicode labels alone can exceed the default 4 MiB Studies report limit.
+MAX_CREDIT_BYTES = 2 * 1024 * 1024
+UNSUPPORTED_CONTROLS = {i: "\ufffd" for i in range(32) if chr(i) not in "\n\t"}
 
 
 def inputs(*, line, workspace, generation, seed, stream_key, plugin, settings, incumbent=None, carried=None,
@@ -124,6 +129,29 @@ def _pinned(folder, name, sha256):
         raise SystemExit(f"{name} does not match its SHA-256 in input.json.") from None
 
 
+def _credit_table(scores, limitations):
+    """Keep the highest scores that fit in the Studies display. The decision holds every rule."""
+    rows = []
+    remaining = MAX_CREDIT_BYTES - 2  # Array brackets.
+    abbreviated = False
+    for rule, score in heapq.nsmallest(MAX_CREDIT_ROWS, scores.items(), key=lambda item: (-item[1], item[0])):
+        label = rule[:400].translate(UNSUPPORTED_CONTROLS)
+        if label != rule:
+            label = f"{label[:380]}... ({records.digest(rule)[:12]})"
+        row = [label, score]
+        remaining -= len(records.canonical(row)) + bool(rows)
+        if remaining < 0:
+            break
+        rows.append(row)
+        abbreviated = abbreviated or label != rule
+    if len(rows) < len(scores) or abbreviated:
+        note = f"The credit table shows {len(rows)} of {len(scores)} rules."
+        if abbreviated:
+            note += " A digest suffix marks shortened rule IDs."
+        limitations.append(note + " See decision.json for all rule IDs and scores.")
+    return {"title": "Credit", "columns": ["Rule", "Score"], "rows": rows}
+
+
 def report(study, phase, document, input_sha256, output, decision_sha256):
     """The Studies report of one generation."""
     decision = output.decision
@@ -149,8 +177,8 @@ def report(study, phase, document, input_sha256, output, decision_sha256):
     if proposal and proposal["predicted_gain"] is not None:
         summary.append({"label": "Predicted gain", "value": proposal["predicted_gain"],
                         "note": "The proposer's paired prediction on the library, before the gate."})
-    credit = sorted(decision["credit"].items(), key=lambda item: (-item[1], item[0]))
-    tables = [{"title": "Credit", "columns": ["Rule", "Score"], "rows": [[rule, score] for rule, score in credit]}]
+    limitations = list(LIMITATIONS)
+    tables = [_credit_table(decision["credit"], limitations)]
     if gate:
         rows = [["Gate", gate["gate"]], ["Decision", gate["decision"]], ["Paired keys assigned", assigned],
                 ["Incumbent verified", gate["incumbent"]], ["Candidate verified", gate["candidate"]],
@@ -164,8 +192,9 @@ def report(study, phase, document, input_sha256, output, decision_sha256):
             "seed": document["seed"], "stream_key": document["stream_key"], "plugin": document["plugin"].get("id"),
             "plugin_digest": document["plugin_digest"], "input_sha256": input_sha256, "replay": records.REPLAY,
             "incumbent_sha256": decision["incumbent_sha256"], "decision_sha256": decision_sha256, "outcome": outcome}
-    return {"schema_version": 1, "study": study, "phase": phase, "headline": (headline + ".")[:400],
-            "summary": summary, "tables": tables, "series": [], "pins": pins, "limitations": list(LIMITATIONS)}
+    return {"schema_version": 1, "study": study, "phase": phase,
+            "headline": (headline + ".")[:400].translate(UNSUPPORTED_CONTROLS),
+            "summary": summary, "tables": tables, "series": [], "pins": pins, "limitations": limitations}
 
 
 def run(phase, folder, request):

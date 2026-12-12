@@ -72,7 +72,9 @@ def next_incumbent(output):
     """The revision current after an automatic verdict on ``output``."""
     if output.decision["outcome"] == "promote":
         return output.candidate
-    return output.adjusted or output.rolled_back_to or output.initial
+    if output.adjusted is not None:
+        return output.adjusted
+    return output.rolled_back_to if output.rolled_back_to is not None else output.initial
 
 
 class RecipeTests(unittest.TestCase):
@@ -159,6 +161,42 @@ class RecipeTests(unittest.TestCase):
             self.assertEqual(report["pins"]["decision_sha256"], pinned["decision.json"])
             self.assertEqual(view["progress"]["done"], view["progress"]["total"])
         self.assertEqual(decisions[0], decisions[1])
+
+    def test_credit_report_limits_preserve_full_decision(self):
+        folder = self.folder(inputs())
+        request = json.loads((folder / "request.json").read_bytes())
+        output = expected()
+        scores = {f"r{i:04d}": 1.0 for i in range(2000)}
+        scores["x" * 401] = 2.0
+        scores["x" * 400] = 3.0
+        output.decision["credit"] = dict(scores)
+        with patch.object(loop, "run_generation", return_value=output):
+            recipe.run("generation", folder, request)
+        report, problem = study_runs.read_report(folder, {**request, "limits": {"max_report_bytes": 4194304}})
+        self.assertIsNone(problem)
+        rows = report["tables"][0]["rows"]
+        self.assertEqual(len(rows), 2000)
+        self.assertEqual(rows[0], ["x" * 400, 3.0])
+        self.assertLessEqual(len(rows[1][0]), 400)
+        self.assertNotEqual(rows[1][0], rows[0][0])
+        self.assertEqual(rows[1][1], 2.0)
+        self.assertEqual(rows[-1], ["r1997", 1.0])
+        self.assertIn("2000 of 2002", report["limitations"][-1])
+        self.assertIn("shortened", report["limitations"][-1])
+        self.assertIn("decision.json", report["limitations"][-1])
+        decision = json.loads((folder / "decision.json").read_bytes())
+        self.assertEqual(decision["credit"], scores)
+        self.assertEqual(report["pins"]["decision_sha256"], records.digest(decision))
+
+    def test_credit_table_bounds_escaped_bytes_and_control_characters(self):
+        scores = {"\U00010000" * 395 + f"{i:05d}": 1.0 for i in range(2000)}
+        scores["control\x00character"] = 2.0
+        limitations = []
+        rows = recipe._credit_table(scores, limitations)["rows"]
+        self.assertNotIn("\x00", rows[0][0])
+        self.assertLess(len(rows), 2000)
+        self.assertLessEqual(len(records.canonical(rows)), recipe.MAX_CREDIT_BYTES)
+        self.assertIn(f"{len(rows)} of 2001", limitations[-1])
 
     def test_a_later_generation_reads_its_pinned_incumbent_carried_state_and_previous_decision(self):
         first = expected()
