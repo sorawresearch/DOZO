@@ -8,7 +8,7 @@
   },
   "dependencies": {
     "beautiful-mermaid": "1.1.3",
-    "fumadocs-core": "16.19.9",
+    "fumadocs-core": "16.20.2",
     "rehype-stringify": "10.0.1",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
