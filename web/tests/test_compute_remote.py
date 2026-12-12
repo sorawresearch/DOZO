@@ -92,6 +92,43 @@ class RemoteStudyTest(unittest.TestCase):
                          "robot_learning/rsi.local.json", "robot_learning/extensions/private.json"):
                 self.assertNotIn("configs/" + name, archive.getnames())
 
+    def test_changed_example_bytes_never_enter_the_bundle_cache(self):
+        example = self.root / "examples" / "sample.json"
+        example.parent.mkdir(exist_ok=True)
+        example.write_bytes(b'{"id":1}')
+        (self.root / "configs" / "sample.json").symlink_to("../examples/sample.json")
+        original = Path.read_bytes
+
+        def read(path):
+            # Only the archive read sees the edit. Both revision scans see the original.
+            return b'{"id":2}' if path == example.resolve() else original(path)
+
+        with patch.object(compute_api, "_bundles", {}) as cache:
+            identity = self.launch(self.id)["id"]
+            with patch.object(Path, "read_bytes", read):
+                code, body = self.machine(f"/api/compute/agent/jobs/{identity}/start", {"claim": "0" * 32}, self.key)
+            self.assertEqual(code, 400, body)
+            self.assertIn("recipe sources changed", body["error"])
+            self.assertEqual(cache, {})
+            self.assertNotIn("code_sha256", self.state(identity)["remote"])
+            retry = self.launch(self.id)["id"]
+            code, body = self.machine(f"/api/compute/agent/jobs/{retry}/start", {"claim": "1" * 32}, self.key)
+            self.assertEqual(code, 200, body)
+            with tarfile.open(self.root / "var/dozo/compute/code" / (body["code"]["sha256"] + ".tar.gz")) as archive:
+                self.assertEqual(archive.extractfile("configs/sample.json").read(), example.read_bytes())
+
+    def test_bundle_uses_the_same_recipe_search_path_as_the_revision(self):
+        recipe = self.work / "outside_recipe.py"
+        recipe.write_text("version = 1\n")
+        with patch.dict(os.environ, {"PYTHONPATH": str(self.work)}):
+            admitted = study_runs.code_revision("outside_recipe")["revision"]
+            bundle = compute_api.bundle(self.root, "outside_recipe", admitted)
+            recipe.write_text("version = 2\n")
+            with self.assertRaisesRegex(ValueError, "recipe sources changed"):
+                compute_api.bundle(self.root, "outside_recipe", admitted)
+        with tarfile.open(self.root / "var/dozo/compute/code" / (bundle["sha256"] + ".tar.gz")) as archive:
+            self.assertEqual(archive.extractfile("outside_recipe.py").read(), b"version = 1\n")
+
     def test_machine_assignments_recover_old_records_and_recheck_native_ownership(self):
         second_key, second_id = self.join("Second", "0.2.0")
         identity = self.launch(self.id)["id"]

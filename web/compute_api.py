@@ -24,7 +24,6 @@ import csv
 from datetime import date, timedelta
 import gzip
 import hashlib
-from importlib.machinery import PathFinder
 import io
 import logging
 import os
@@ -32,7 +31,6 @@ from pathlib import Path
 import re
 import sqlite3
 import ssl
-import sys
 import tarfile
 import threading
 import time
@@ -44,6 +42,7 @@ from resource_catalog import ResourceCatalog
 from site_config import site
 from dozo.compute import agent
 from dozo.compute.registry import EDITABLE, LOCAL, PLACED, Conflict, Registry, save_settings
+from dozo.core.execution_revision import execution_manifest
 from dozo.core.paths import CONFIG_DIR, PACKAGE_ROOT
 from dozo.core.research_config import ConfigChanged, research_config
 from dozo.data.integrity import IntegrityError, verified_copy
@@ -343,7 +342,7 @@ def place(server, workspace, entry, choice):
     return {"machine": chosen["id"], "silence_s": registry(server).config["job_silence_s"]}
 
 
-def bundle(root, module):
+def bundle(root, module, expected_revision=None):
     """A deterministic archive of the code a study recipe runs: the dozo package, the recipe's package and configs.
 
     Only Python sources and JSON travel; names that look like credentials or local overrides are left out.
@@ -351,47 +350,41 @@ def bundle(root, module):
     """
     from dozo.robot_learning.evaluation import study_runs
     top = module.split(".")[0]
-    revision = study_runs.code_revision(module)
+    revision, manifest = execution_manifest(PACKAGE_ROOT, module)
+    if expected_revision and (revision or {}).get("revision") != expected_revision:
+        raise ValueError("The recipe sources changed after this run was admitted.")
+    if not any(name.split("/", 1)[0] == top for name in manifest):
+        raise ValueError(f"The recipe module {module} is not installed on the gateway.")
     key = (top, revision["revision"]) if revision and not revision["dirty"] else None
     cache = Path(root) / "var/dozo/compute/code"
     if key in _bundles and (cache / f"{_bundles[key]['sha256']}.tar.gz").is_file():
         return _bundles[key]
-    sources = [("dozo", PACKAGE_ROOT / "dozo"), ("configs", CONFIG_DIR)]
-    if top != "dozo":
-        search = [str(PACKAGE_ROOT), *filter(None, os.environ.get("PYTHONPATH", "").split(os.pathsep)), *sys.path]
-        spec = PathFinder.find_spec(top, search)
-        if spec is None or not spec.origin or spec.origin in ("built-in", "frozen"):
-            raise ValueError(f"The recipe module {module} is not installed on the gateway.")
-        origin = Path(spec.origin)
-        sources.append((top, origin.parent) if spec.submodule_search_locations else (origin.name, origin))
-    files = []
-    for name, path in sources:
-        if path.is_file():
-            files.append((name, path))
-            continue
-        for f in sorted(path.rglob("*")):
-            parts = f.relative_to(path).parts
-            if (f.suffix not in (".py", ".json") or not f.is_file() or SECRET.search(f.name)
-                    or f.name == "workbench.overrides.json"
-                    or (path == CONFIG_DIR and parts[:2] == ("robot_learning", "extensions"))
-                    or any(x.startswith(".") or x in ("__pycache__", "node_modules") for x in parts)):
-                continue
-            source = f
-            if f.is_symlink():
-                # A deployed profile may name a curated example. Ship its bytes at the profile path.
-                source = f.resolve(strict=True)
-                if (path != CONFIG_DIR or f.suffix != ".json" or source.suffix != ".json"
-                        or not source.is_relative_to((CONFIG_DIR.parent / "examples").resolve())
-                        or SECRET.search(source.name) or source.name == "workbench.overrides.json"):
-                    continue
-            files.append((f"{name}/{f.relative_to(path).as_posix()}", source))
     buffer = io.BytesIO()
     with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as packed, tarfile.open(fileobj=packed, mode="w", format=tarfile.GNU_FORMAT) as tar:
-        for name, path in files:
+        for name, (path, digest) in sorted(manifest.items()):
+            # Single-file recipes are keyed by import name in the runtime manifest.
+            if "/" not in name:
+                name = path.name
+            elif (path.suffix not in (".py", ".json") or SECRET.search(path.name)
+                    or path.name == "workbench.overrides.json" or name.startswith("configs/robot_learning/extensions/")
+                    or any(part.startswith(".") for part in name.split("/"))):
+                continue
+            elif path.is_symlink():
+                # A deployed profile may name a curated example. Ship its bytes at the profile path.
+                path = path.resolve(strict=True)
+                if (not name.startswith("configs/") or not name.endswith(".json") or path.suffix != ".json"
+                        or not path.is_relative_to((CONFIG_DIR.parent / "examples").resolve())
+                        or SECRET.search(path.name) or path.name == "workbench.overrides.json"):
+                    continue
             data = path.read_bytes()
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError(f"The recipe sources changed during packaging: {name}.")
             info = tarfile.TarInfo(name)
             info.size, info.mode, info.mtime = len(data), 0o644, 0
             tar.addfile(info, io.BytesIO(data))
+    # Recheck admission before publishing the archive to the cache.
+    if expected_revision and (study_runs.code_revision(module) or {}).get("revision") != expected_revision:
+        raise ValueError("The recipe sources changed after this run was admitted.")
     data = buffer.getvalue()
     result = {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
     cache.mkdir(parents=True, exist_ok=True)
@@ -742,11 +735,8 @@ def _serve_job(h, reg, path):
                 sha = spec.pop("pinned_bundle")
                 expected = spec.pop("admitted_code") or {}
                 if not sha:
-                    candidate = bundle(root, spec["module"])
-                    if expected.get("source") in ("checkout-runtime", "installed-runtime"):
-                        observed = study_runs.code_revision(spec["module"]) or {}
-                        if observed.get("revision") != expected["revision"]:
-                            raise ValueError("The recipe sources changed after this run was admitted.")
+                    revision = expected["revision"] if expected.get("source") in ("checkout-runtime", "installed-runtime") else None
+                    candidate = bundle(root, spec["module"], revision)
                     sha = study_runs.remote_code(root, machine, run, candidate["sha256"])
                 path = Path(root) / "var/dozo/compute/code" / f"{sha}.tar.gz"
                 spec["code"] = {"sha256": sha, "size": path.stat().st_size}

@@ -93,6 +93,8 @@ An action the state does not allow is refused with "A line that is <state> canno
 
 The driver pins the SHA-256 of the scored candidate or rollback target when recording a pending decision. **Approve** checks the exact bytes it will apply. A changed file leaves the approval and current revision untouched. Restore the original file from a verified backup before retrying. For older decisions without a digest in the line, approval verifies the original Studies run. If that evidence is unavailable, choose **Decline** or roll back to an existing revision.
 
+If `decision.json` is missing or unreadable, an editor with a current view of the line can still **Decline** and keep the current revision. Restore the original decision before continuing to the next generation. If an interrupted approval is retried, the history keeps the editor named on the original receipt.
+
 **Automatic mode.** A promotion applies when the generation is recorded. A failed rollback check restores the parent, and the same generation proposes and checks a new candidate.
 
 **Roll back to this revision.** An editor can make an earlier revision of the line current again while the line is Paused, Awaiting approval or Failed and no generation run is active. A line that awaits approval, a failed line and a line paused for `code_changed` have no active run. A line paused during a generation keeps its run until the run ends; the line records the result while paused, and the rollback is available from then on. The rollback writes a new revision of kind Rolled back that names the revision it restores, so the history is kept. The next generation resets the ledger, the rejected edits and the provisional state and keeps the case library, because stored cases are evidence about the environment, not about the artifact that handled them. A rollback counts as a new attempt of the current generation, so the next generation is a new run with the new incumbent. After the rollback:
@@ -135,6 +137,8 @@ Each generation is one run of the release study `rsi-generation`, phase `generat
 The recipe checks every digest before it imports the plug-in, runs the generation and writes `decision.json`, `next-carried.json`, `cases.jsonl`, the artifacts `initial.json`, `candidate.json`, `adjusted.json` or `rollback.json` when they exist, and a Studies report with the headline, the verified rates, the deployment success rate, the credit and gate tables and the limitations. Open the run from the line's **Generations** table. On Studies it is read-only, as described in [Runs that RSI manages](studies.en.md#runs-that-rsi-manages).
 
 The run's request ID is derived from the line, the generation and the attempt, so a driver restarted between admitting a run and recording it finds the same run instead of starting a second one. When the run completes, the driver checks its pinned digests, the incumbent and every revision it implies before it writes anything, then copies the records into the line's store.
+
+Before starting the next generation, the driver checks `carried.json` and `decision.json` against the output digests saved in the line history. Older entries need the original Studies run record for those digests. Restore missing or changed records from a verified backup before retrying. A manual rollback can proceed without the previous decision file.
 
 | Path under `var/dozo/rsi/<workspace>/<line id>/` | Written | Content |
 | --- | --- | --- |

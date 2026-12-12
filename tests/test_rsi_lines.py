@@ -224,12 +224,13 @@ class LinesTest(unittest.TestCase):
         def crash(folder, line):
             raise OSError("disk gone")
         with mock.patch.object(store, "_replace_line", crash), self.assertRaises(OSError):
-            self.act("approve")
+            self.act("approve", actor="alice")
         revisions = sorted((store._line_dir(self.root, "lab", self.line["id"]) / "revisions").iterdir())
         self.assertEqual(len(revisions), 2)  # initial and the approved one, line.json still old
         self.assertEqual(self.read()["state"], "awaiting_approval")
-        self.act("approve")
+        self.act("approve", actor="bob")
         line = self.read()
+        self.assertEqual(line["history"][-1]["actor"], "alice")
         self.assertEqual(len(list((store._line_dir(self.root, "lab", line["id"]) / "revisions").iterdir())), 2)
         self.assertEqual((line["state"], line["current_sha256"]), ("running", records.digest(B)))
 

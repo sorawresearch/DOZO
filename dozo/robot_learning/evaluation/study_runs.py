@@ -32,7 +32,7 @@ from dozo.core.child_process import child_exit_code, signal_child_group
 from dozo.core.paths import PACKAGE_ROOT
 from dozo.core.records import sync_directory, write_json
 from dozo.core.research_config import ConfigChanged
-from dozo.data.integrity import IntegrityError, file_hash
+from dozo.data.integrity import IntegrityError, check_object, file_hash
 from dozo.data.native import native_directory, open_native, plain_directory, regular
 from dozo.robot_learning.evaluation import study_registry
 
@@ -1484,6 +1484,12 @@ def supervise(root, identity, lockfd, leasefd=None):
         if (folder / "cancel").exists():
             job.update(state="cancelled", reason="cancelled", message="Cancelled before the recipe started.")
             return
+        for name, digest in sorted((job.get("inputs_sha256") or {}).items()):
+            try:
+                check_object(folder / name, digest, 8 << 20)
+            except IntegrityError:
+                job.update(state="failed", reason="input_changed", message=f"A pinned input changed before the recipe started: {name}.")
+                return
         job.update(state="running", started_at=time.time(), supervisor_pid=os.getpid())
         _save(folder, job)
         with (folder / "log.txt").open("ab") as log:

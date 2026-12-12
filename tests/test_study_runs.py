@@ -564,7 +564,7 @@ class StudyRunTests(unittest.TestCase):
                 study_runs.launch_managed(self.root, "alpha", "rsi-driver", plain, owner, {})
         self.assertEqual([row["id"] for row in study_runs.runs(self.root, "alpha")], [job["id"]])
 
-    def test_an_input_changed_before_an_owned_run_closes_fails_it(self):
+    def test_a_changed_owned_input_prevents_the_recipe_starting(self):
         self.manage()
         first = self.owned(behavior="slow")
         second = self.owned(files={"input.json": b"{}"}, flips=3)
@@ -577,6 +577,25 @@ class StudyRunTests(unittest.TestCase):
         failed = self.wait(second)
         self.assertEqual((failed["state"], failed["reason"], failed["artifact_sha256"]), ("failed", "input_changed", None))
         self.assertIn("input.json", failed["message"])
+        self.assertIsNone(failed["started_at"])
+        self.assertFalse((path.parent / "report.json").exists())
+
+    def test_missing_or_linked_owned_inputs_fail_before_recipe_start(self):
+        self.manage()
+        for linked in (False, True):
+            with self.subTest(linked=linked):
+                with patch.object(study_runs, "_start", side_effect=ConfigChanged("held")):
+                    job = self.owned(files={"input.json": b"{}", "other.json": b"{}"})
+                folder = study_runs.run_folder(self.root, job["id"])
+                path = folder / "other.json"
+                path.unlink()
+                if linked:
+                    path.symlink_to(folder / "input.json")  # Even a link to identical bytes is not a pinned file.
+                self.assertEqual(study_runs.dispatch(self.root), [job["id"]])
+                failed = self.wait(job)
+                self.assertEqual((failed["state"], failed["reason"], failed["started_at"]), ("failed", "input_changed", None))
+                self.assertIn("other.json", failed["message"])
+                self.assertFalse((folder / "report.json").exists())
 
     def revision_study(self):
         """Register coin-flip with an RSI revision parameter, with the component installed. Returns a revision ID."""
@@ -623,6 +642,8 @@ class StudyRunTests(unittest.TestCase):
         study_runs.dispatch(self.root)
         failed = self.wait(second)
         self.assertEqual((failed["state"], failed["reason"]), ("failed", "input_changed"))
+        self.assertIsNone(failed["started_at"])
+        self.assertFalse((path.parent / "report.json").exists())
 
     def test_a_revision_input_is_refused_for_an_empty_foreign_or_malformed_value_or_remote_placement(self):
         revision = self.revision_study()

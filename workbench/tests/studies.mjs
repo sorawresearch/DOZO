@@ -563,8 +563,31 @@ try {
   await button("Remove phase 2", editor).click();
   await editor.getByText("Unknown phase ID: main.").waitFor();
   await scope.fill("");
-  await button("Check module", editor).click();
+  // A module check makes the form inert but does not save the draft.
+  const checkURL = origin + "/api/studies/registry";
+  const holdCheck = Promise.withResolvers();
+  await page.route(checkURL, async route => {
+    if (route.request().method() === "POST") await holdCheck.promise;
+    await route.continue();
+  });
+  const beforeCheck = page.url();
+  let prompt;
+  try {
+    const [check] = await Promise.all([
+      page.waitForRequest(req => req.url() === checkURL && req.method() === "POST"),
+      button("Check module", editor).click(),
+    ]);
+    assert.equal(check.postDataJSON().action, "check");
+    page.once("dialog", dialog => { prompt = dialog.message(); return dialog.dismiss(); });
+    await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Studies", exact: true }).click();
+  } finally {
+    holdCheck.resolve();
+  }
+  assert.equal(prompt, "Discard the study you are editing?");
+  assert.equal(page.url(), beforeCheck);
   await editor.getByText("Module imports on this host").waitFor();
+  await page.unroute(checkURL);
+  assert.equal(await field("Title").inputValue(), "Lab coin flip");
   await button("Save revision 1", editor).click();
   await page.getByRole("heading", { name: "Lab coin flip" }).waitFor();
   await page.getByText("Workspace study · r1").waitFor();

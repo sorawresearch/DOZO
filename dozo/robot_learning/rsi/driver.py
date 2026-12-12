@@ -344,7 +344,9 @@ def _apply(root, workspace, line, folder, job):
                 current["state"] = "awaiting_approval"
         elif not paused and g + 1 >= current["settings"]["generations"]:
             current["state"] = "completed"
-        _history(current, "generation", generation=g, run=run_id, outcome=outcome)
+        # Pin the two verified outputs the next admission uses, even if the Studies run is later archived.
+        _history(current, "generation", generation=g, run=run_id, outcome=outcome,
+                 replay_sha256={name: job["artifact_sha256"][name] for name in ("next-carried.json", "decision.json")})
         return current
 
     saved = _update(root, workspace, line_id, change)
@@ -400,6 +402,33 @@ def _cancel(root, workspace, run_id):
 
 # ---- admission ------------------------------------------------------------------------------------
 
+def _previous(root, workspace, line, g):
+    """Read the previous generation's copies against the pins of the run that settled it."""
+    folder = store.generation_dir(root, workspace, line["id"], g)
+    event = next((row for row in reversed(line["history"]) if row.get("action") == "generation"
+                  and row.get("generation") == g), {})
+    verdict = line["next_verdict"] or "auto"
+    try:
+        if "replay_sha256" in event:
+            pins = event["replay_sha256"]
+        else:  # Older lines recorded only the run ID. Never derive pins from the copies themselves.
+            _, job = study_runs.get(root, workspace, event["run"])
+            if (job["state"] != "completed" or job["study_id"] != STUDY or job["owner"]["line"] != line["id"]
+                    or job["params"]["generation"] != g):
+                raise IntegrityError(f"Generation {g} names a different run.")
+            pins = job["artifact_sha256"]
+        carried = records.read_verified(folder / "carried.json", pins["next-carried.json"])
+        try:
+            decision = records.read_verified(folder / "decision.json", pins["decision.json"])
+        except FileNotFoundError:
+            if verdict != "manual":
+                raise
+            decision = None
+        return loop.Carried.from_json(carried), loop.Previous(decision, verdict)
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        raise IntegrityError(f"Cannot verify the inputs from generation {g}.") from error
+
+
 def _inputs(root, workspace, line, entry):
     """The files of the line's next generation, rebuilt from the line alone."""
     g, settings = line["generation"], line["settings"]
@@ -409,12 +438,7 @@ def _inputs(root, workspace, line, entry):
         if record["sha256"] != line["current_sha256"]:
             raise IntegrityError(f"Revision {record['id']} is not the revision the line made current.")
         incumbent = (record["id"], record["artifact"])
-        folder = store.generation_dir(root, workspace, line["id"], g - 1)
-        carried = loop.Carried.from_json(json.loads((folder / "carried.json").read_bytes()))
-        verdict = line["next_verdict"] or "auto"
-        path = folder / "decision.json"
-        decision = json.loads(path.read_bytes()) if verdict != "manual" or path.is_file() else None
-        previous = loop.Previous(decision, verdict)
+        carried, previous = _previous(root, workspace, line, g - 1)
     return recipe.inputs(line=line["id"], workspace=workspace, generation=g, seed=settings["seed"],
                          stream_key=settings["stream_key"], plugin=entry, settings=settings,
                          incumbent=incumbent, carried=carried, previous=previous)
@@ -486,9 +510,21 @@ def _admit(root, workspace, line, place, code):
     line_id, g = line["id"], line["generation"]
     attempt = line["attempts"].get(str(g), 0)
     key = request_id(line_id, g, attempt)
-    job = study_runs.recover_managed(root, workspace, ACTOR, key, STUDY, PHASE, KIND, line_id, g)
-    if job is not None:
-        return _record_admission(root, workspace, line, job)
+
+    def recover():
+        """Only an absent publication lets this attempt proceed to launch."""
+        try:
+            job = study_runs.recover_managed(root, workspace, ACTOR, key, STUDY, PHASE, KIND, line_id, g)
+        except FileNotFoundError:
+            raise  # A marked publication with a missing job needs intervention.
+        except OSError:
+            log.exception("RSI driver will retry checking publication for line %s generation %s", line_id, g)
+            return []
+        return None if job is None else _record_admission(root, workspace, line, job)
+
+    recovered = recover()
+    if recovered is not None:
+        return recovered
     if drained(root):
         return []
     if "revision" not in code:  # once per step: it hashes the recipe sources
@@ -511,6 +547,14 @@ def _admit(root, workspace, line, place, code):
                                             expected_code=code["revision"], ownership=_publication(root, workspace, line))
     except _Stale:
         return []
+    except OSError:
+        # The waiting job can already be visible when syncing its directory or reservation fails.
+        recovered = recover()
+        if recovered is None:
+            raise
+        log.warning("RSI driver encountered a storage error during admission of line %s generation %s",
+                    line_id, g, exc_info=True)
+        return recovered
     except study_runs.ExecutionChanged:
         return _pause(root, workspace, line)
     except KeyError:
@@ -539,7 +583,13 @@ def _record_admission(root, workspace, line, job):
         _history(current, "admit", generation=g, run=job["id"], attempt=attempt)
         return current
 
-    if _update(root, workspace, line_id, change) is None:
+    try:
+        saved = _update(root, workspace, line_id, change)
+    except OSError:
+        # The next step recovers this same published attempt if line.json was not replaced.
+        log.exception("RSI driver could not record published run %s for line %s", job["id"], line_id)
+        return []
+    if saved is None:
         if store.read(root, workspace, line_id)["active_run"] != job["id"]:
             _cancel(root, workspace, job["id"])  # nobody records this run
         return []

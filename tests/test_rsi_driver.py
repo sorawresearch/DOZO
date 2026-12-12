@@ -334,6 +334,48 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(done["current_sha256"], records.digest(rows[2][1]))
         self.assertIsNone(done["next_verdict"])
 
+    def test_replaced_generation_files_cannot_be_republished_as_new_inputs(self):
+        line, _ = self.at_g1()
+        folder = store.generation_dir(self.root, WS, line["id"], 0)
+        driver.undrain(self.root)
+        for name, changes in (("carried.json", {"residuals": [42.0]}),
+                              ("decision.json", {"incumbent_sha256": "0" * 64})):
+            with self.subTest(name=name):
+                path = folder / name
+                original = path.read_bytes()
+                path.unlink()
+                records.write_once(path, {**json.loads(original), **changes})
+                with self.assertLogs(driver.__name__, "ERROR"):
+                    self.assertEqual(driver.step(self.root), [f"{line['id']} g1 failed integrity"])
+                self.assertEqual(len(self.runs()), 1)
+                path.unlink()
+                records.write_once(path, original)
+                self.act(line, "retry")
+
+    def test_pre_upgrade_inputs_use_the_original_run_pins(self):
+        line, _ = self.at_g1()
+        expected = driver._inputs(self.root, WS, line, ENTRY)
+        line["history"][-1].pop("replay_sha256")
+        older = self.set(line, history=line["history"])
+        self.assertEqual(driver._inputs(self.root, WS, older, ENTRY), expected)
+        path = store.generation_dir(self.root, WS, line["id"], 0) / "carried.json"
+        changed = {**json.loads(path.read_bytes()), "residuals": [42.0]}
+        path.unlink()
+        records.write_once(path, changed)
+        with self.assertRaises(IntegrityError):
+            driver._inputs(self.root, WS, older, ENTRY)
+
+    def test_only_manual_rollback_allows_a_missing_previous_decision(self):
+        line, initial = self.at_g1()
+        (store.generation_dir(self.root, WS, line["id"], 0) / "decision.json").unlink()
+        with self.assertRaises(IntegrityError):
+            driver._inputs(self.root, WS, line, ENTRY)
+        self.act(line, "pause")
+        rolled = self.act(line, "rollback", revision=initial)
+        files = driver._inputs(self.root, WS, rolled, ENTRY)
+        self.assertNotIn("previous-decision.json", files)
+        self.assertEqual(json.loads(files["input.json"])["previous"], {"decision_sha256": None, "verdict": "manual"})
+
     def test_a_manual_rollback_runs_the_next_generation_with_verdict_manual(self):
         driver.drain(self.root)
         line = self.create()
@@ -363,6 +405,38 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(decision["incumbent_sha256"], rolled["current_sha256"])
 
     # ---- admission and crashes --------------------------------------------------------------------
+
+    def test_directory_sync_failure_recovers_the_published_job(self):
+        line = self.create(generations=1)
+        with patch.object(study_runs, "sync_directory", side_effect=OSError("sync failed")), \
+                self.assertLogs(driver.__name__, "WARNING"):
+            events = driver.step(self.root)
+        [job] = self.runs()
+        self.assertEqual(job["state"], "waiting")
+        self.assertEqual(events, [f"{line['id']} g0 admitted {job['id']}"])
+        self.assertEqual(self.read(line)["active_run"], job["id"])
+        self.drive(line, lambda current: current["state"] == "completed")
+        self.assertEqual([run["id"] for run in self.runs()], [job["id"]])
+
+    def test_unpublished_storage_error_still_fails_the_line(self):
+        line = self.create()
+        with patch.object(study_runs, "_create", side_effect=OSError("write failed")), \
+                self.assertLogs(driver.__name__, "ERROR"):
+            self.assertEqual(driver.step(self.root), [f"{line['id']} g0 failed driver"])
+        self.assertEqual(self.runs(), [])
+
+    def test_storage_error_recording_admission_preserves_the_same_attempt(self):
+        line = self.create()
+        with patch.object(study_runs, "_start", side_effect=ConfigChanged("held")), \
+                patch.object(store, "_replace_line", side_effect=OSError("write failed")), \
+                self.assertLogs(driver.__name__, "ERROR"):
+            self.assertEqual(driver.step(self.root), [])
+        [job] = self.runs()
+        self.assertEqual(self.read(line)["state"], "running")
+        driver.drain(self.root)
+        self.assertEqual(driver.step(self.root), [f"{line['id']} g0 admitted {job['id']}"])
+        self.assertEqual(self.read(line)["active_run"], job["id"])
+        self.assertEqual(len(self.runs()), 1)
 
     def test_a_crash_after_admission_finds_the_same_run_again(self):
         line = self.create()

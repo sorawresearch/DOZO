@@ -473,18 +473,26 @@ export function RsiLineView({ id, catalog, catalogFresh, reloadCatalog }: {
   const canEdit = !!catalog?.can_edit;
   // Only a current reading of both the catalog and the line can authorize a write.
   const writable = canEdit && catalogFresh && !error && !delayed && readRevision === refresh;
-  const pendingDecision = detail.pending ? detail.generations.find((row) => row.completed && row.generation === detail.pending!.generation)?.decision : null;
+  const pendingRow = detail.generations.find((row) => row.generation === detail.pending?.generation);
+  const pendingDecision = pendingRow?.completed ? pendingRow.decision : null;
   const decisionMatches = !!detail.pending && pendingDecision?.generation === detail.pending.generation
     && pendingDecision.outcome === detail.pending.kind;
-  const canDecide = writable && !!matched && !rows.error && !rows.delayed && rows.readRevision === refresh && decisionMatches;
+  const awaiting = writable && line.state === "awaiting_approval" && !!detail.pending && Number.isSafeInteger(line.n);
+  const rowsFresh = !!matched && !rows.error && !rows.delayed && rows.readRevision === refresh;
+  const canDecide = awaiting && rowsFresh && decisionMatches;
+  // Decline keeps the current revision. A missing file yields a null decision or no row.
+  // An unreadable record reports an error, while a temporary outage only delays this poll.
+  const canRecover = awaiting && !outOfSync && (!!rows.error ||
+    (rowsFresh && (!pendingRow || (pendingRow.completed && !pendingRow.decision))));
   function reload() {
     setProblem(null);
     reloadCatalog();
     bump((n) => n + 1);
   }
   async function send(action: RsiAction, revision?: string) {
-    if (action === "approve" && !detail?.pending?.sha256) return;
-    if (!catalog || busy || !writable || ((action === "approve" || action === "decline") && !canDecide)) return;
+    if (!catalog || busy || !writable) return;
+    if (action === "approve" && (!canDecide || !detail?.pending?.sha256)) return;
+    if (action === "decline" && !canDecide && !canRecover) return;
     setBusy(action + (revision ?? ""));
     setProblem(null);
     try {
@@ -539,7 +547,7 @@ export function RsiLineView({ id, catalog, catalogFresh, reloadCatalog }: {
 
       {(error || delayed) && <Banner tone="warn">Showing the last verified reading of this line. Changes are disabled until it is read again. {error}</Banner>}
       {outOfSync && <Banner tone="warn">The line and generation records have different revisions. Refreshing both before review.{gens && " Showing generation records from revision " + gens.line.n + "."}</Banner>}
-      {gens && (rows.error || rows.delayed) && <Banner tone="warn">Showing the last verified generation records. Approval and decline are disabled until the records refresh. {rows.error}</Banner>}
+      {gens && (rows.error || rows.delayed) && <Banner tone="warn">Showing the last verified generation records. Approval is disabled until the records refresh. {rows.error}</Banner>}
       {!canEdit && catalog && <Banner tone="info">You can read this line and download its revisions. Changing it needs editor access.</Banner>}
       {canEdit && !catalogFresh && <Banner tone="warn">The RSI catalog could not be read again. Changes are disabled until it is current.</Banner>}
       {problem && (
@@ -559,9 +567,14 @@ export function RsiLineView({ id, catalog, catalogFresh, reloadCatalog }: {
       </section>
 
       <div className="rsi-split">
-        {detail.pending ? decisionMatches ? <Approval detail={detail} rules={ruleMap} writable={canDecide} busy={busy} send={(action) => void send(action)} />
+        {detail.pending ? decisionMatches && !rows.error ? <Approval detail={detail} rules={ruleMap} writable={canDecide} busy={busy} send={(action) => void send(action)} />
           : <section className="card rsi-approval" aria-label="Pending approval"><h3>Generation {detail.pending.generation} waits for an editor</h3>
-            {later(<PanelPending label="Reading decision…" error="The decision for this generation is unavailable." retry={() => bump((n) => n + 1)} />)}</section>
+            {later(<PanelPending label="Reading decision…" error="The decision for this generation is unavailable." retry={() => bump((n) => n + 1)} />)}
+            {canRecover && <div className="rsi-actions">
+              <button type="button" className="btn" disabled={!!busy} onClick={() => void send("decline")}>{busy === "decline" ? "Declining…" : "Decline"}</button>
+              <span className="label">Decline keeps the current revision.{line.generation < line.settings.generations && " The next generation still requires the original decision file."}</span>
+            </div>}
+          </section>
           : <Status detail={detail} lastMessage={lastMessage} />}
         <CurrentRevision detail={detail} reading={artifact} pendingRule={pendingRule} />
       </div>

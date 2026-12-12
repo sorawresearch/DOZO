@@ -64,7 +64,7 @@ The release study `rsi-generation` is started by RSI lines, never from Studies. 
 | `invalid_report` | Failed | The recipe exited with status 0 but wrote no report or a malformed one. The reason is shown in place of the report. |
 | `timeout` | Failed | The run reached `limits.run_timeout_s`. |
 | `supervisor_lost` | Failed | The supervising process stopped, for example after a host restart. Files written so far are kept. |
-| `input_changed` | Failed | An input file that RSI placed in the run folder at admission no longer matched its recorded SHA-256 when the run closed. The files are kept and are not pinned. |
+| `input_changed` | Failed | Studies checks each pinned input before local execution and again when it validates the results. A missing, replaced or changed input stops the recipe from starting or prevents its results from being accepted. |
 
 A run that is still **Waiting** has not started; it has no outcome yet. A failed or cancelled run cannot be used as a parent. Start the phase again to get a new run. Earlier completed runs are never modified.
 

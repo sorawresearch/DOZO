@@ -58,11 +58,13 @@ def _revalidate(line, document):
 
 def _approval(root, workspace, line, generation, actor, verdict):
     try:
-        store.record_approval(root, workspace, line["id"], generation, actor, verdict)
+        return store.record_approval(root, workspace, line["id"], generation, actor, verdict)
     except FileExistsError:
         path = store._line_dir(root, workspace, line["id"]) / "approvals" / f"{generation}.json"
-        if json.loads(path.read_bytes()).get("verdict") != verdict:
+        receipt = json.loads(path.read_bytes())
+        if receipt["verdict"] != verdict:
             raise ConfigChanged("Another editor already answered this approval. Reload the line.") from None
+        return receipt
 
 
 def _legacy_digest(root, workspace, line):
@@ -142,7 +144,7 @@ def _apply(root, workspace, line, actor, action, body, stop, document):
             # Resolve the ancestor before recording the verdict, as a damaged revision can fail verification.
             restored = (store.restored(root, workspace, line["id"], line["current"], records.digest(artifact))
                         if kind == "rollback" else None)
-        _approval(root, workspace, line, generation, actor, action)
+        actor = _approval(root, workspace, line, generation, actor, action)["actor"]
         if action == "approve":
             record = store.add_revision(
                 root, workspace, line["id"], artifact, parent=line["current"], generation=generation,
@@ -182,6 +184,7 @@ def _apply(root, workspace, line, actor, action, body, stop, document):
         line["attempts"] = {**(line.get("attempts") or {}), key: (line.get("attempts") or {}).get(key, 0) + 1}
         if state == "awaiting_approval":
             line["state"] = "paused"  # nothing is left to approve; the editor resumes explicitly
+    line["history"].append({"state": line["state"], "action": action, "actor": actor, "at": store._now()})
 
 
 def act(root, workspace, line_id, actor, action, body, *, expected_revision=None, ownership=nullcontext()):
@@ -209,7 +212,6 @@ def act(root, workspace, line_id, actor, action, body, *, expected_revision=None
             if revision != expected_revision:
                 raise ConfigChanged("Reload the RSI catalog and review the current settings.")
         _apply(root, workspace, line, actor, action, body, stop, document)
-        line["history"].append({"state": line["state"], "action": action, "actor": actor, "at": store._now()})
         return line
 
     # Match Studies admission order. Never wait for dispatch while holding the account writer.

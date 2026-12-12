@@ -93,6 +93,8 @@ any but completed or cancelled --cancel-----------> cancelled
 
 记录待审批决定时，驱动程序会固定已评分候选版本或回滚目标的 SHA-256。**Approve** 会核对即将应用的文件内容。若文件已变更，审批不会写入答复，也不会改变当前修订版本。请从已核验的备份恢复原文件后重试。对于 line 中缺少摘要的旧记录，审批会核验原始 Studies 运行。若无法取得这些证据，可选择 **Decline** 或回滚到已有的修订版本。
 
+若 `decision.json` 缺失或无法读取，已获取 line 最新状态的编辑者仍可选择 **Decline**，保留当前修订版本。继续下一代前，请先恢复原始决策文件。若审批中断后由其他人重试，历史记录仍会保留原始回执中的审批人。
+
 **自动模式。** 记录一代时，提升立即生效。回滚检查未通过时恢复父版本，并在同一代中提出并检查新的候选版本。
 
 **Roll back to this revision。** 当 line 处于 Paused、Awaiting approval 或 Failed，且没有活动的代运行时，编辑者可以把该 line 的某个较早修订版本重新设为当前版本。等待审批的 line、失败的 line 以及因 `code_changed` 暂停的 line 都没有活动运行。在一代进行中被暂停的 line 会保留其运行，直到该运行结束；line 在暂停期间记录其结果，此后即可回滚。回滚会写入一个类型为 Rolled back 的新修订版本，并注明它恢复的版本，因此历史得以保留。下一代会重置 ledger、已拒绝的修改和临时状态，但保留案例库，因为已存的案例是关于环境的证据，而不是关于处理它们的 artifact 的证据。回滚算作当前这一代的一次新尝试，因此下一代是使用新 incumbent 的新运行。回滚之后：
@@ -135,6 +137,8 @@ PYTHONPATH="$ROOT/runtime" "$ROOT/runtime/.venv/bin/python" -P -m dozo.robot_lea
 方案在导入 plug-in 之前检查每个摘要，然后运行这一代，写出 `decision.json`、`next-carried.json`、`cases.jsonl`，存在时还写出 artifact 文件 `initial.json`、`candidate.json`、`adjusted.json` 或 `rollback.json`，以及一份 Studies 报告，内容包括结论句、验证通过率、部署成功率、credit 表和 gate 表以及局限。可从 line 的 **Generations** 表打开该运行。它在 Studies 中为只读，见 [RSI 管理的运行](studies.zh-CN.md#rsi-管理的运行)。
 
 运行的请求 ID 由 line、代数和尝试次数派生，因此驱动程序若在接纳运行与记录运行之间重启，会找回同一次运行，而不会再启动第二次。运行完成后，驱动程序先检查其固定摘要、incumbent 以及它所涉及的每个修订版本，全部通过后才写入任何内容，再把记录复制到该 line 的存储中。
+
+启动下一代前，驱动程序会用 line 历史中保存的输出摘要核对 `carried.json` 和 `decision.json`。旧记录需从原始 Studies 运行记录中获取摘要。若记录缺失或发生变更，请从已核验的备份恢复后重试。手动回滚允许缺少上一代的决策文件。
 
 | `var/dozo/rsi/<workspace>/<line id>/` 下的路径 | 写入方式 | 内容 |
 | --- | --- | --- |

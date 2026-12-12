@@ -172,7 +172,8 @@ function Editor({ record, catalog, writable, close, saved }: {
 }) {
   const initial = toDraft(record?.entry);
   const [draft, setDraft] = useState<Draft>(initial);
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<"check" | "save" | null>(null);
+  const busy = operation !== null;
   const [problem, setProblem] = useState("");
   const [check, setCheck] = useState<ModuleCheck | null>(null);
   const issues = phaseProblems(draft.phases);
@@ -182,7 +183,7 @@ function Editor({ record, catalog, writable, close, saved }: {
   const missingRsi = !rsiInstalled && draft.parameters.some(p => p.type === "rsi_revision");
   const canSave = writable && !busy && !missingRsi && !issues.some(issue => issue.id || issue.requires) && !scopes.some(Boolean);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
-  useDraftNavigationGuard(dirty && !busy, DISCARD);
+  useDraftNavigationGuard(dirty && operation !== "save", DISCARD);
   const editor = useRef<HTMLFormElement>(null);
   useEffect(() => {
     editor.current?.focus({ preventScroll: true });
@@ -191,13 +192,13 @@ function Editor({ record, catalog, writable, close, saved }: {
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const setPhase = (i: number, patch: Partial<PhaseDraft>) => set({ phases: draft.phases.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
   const setParam = (i: number, patch: Partial<ParamDraft>) => set({ parameters: draft.parameters.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
-  async function run(action: () => Promise<void>) {
-    setBusy(true);
+  async function run(kind: "check" | "save", action: () => Promise<void>) {
+    setOperation(kind);
     setProblem("");
-    try { await action(); } catch (e) { setProblem(e instanceof Error && !("status" in e) ? e.message : errorText(e)); } finally { setBusy(false); }
+    try { await action(); } catch (e) { setProblem(e instanceof Error && !("status" in e) ? e.message : errorText(e)); } finally { setOperation(null); }
   }
-  const verify = () => run(async () => setCheck(await checkModule(catalog.revision, draft.module.trim())));
-  const save = () => run(async () => {
+  const verify = () => run("check", async () => setCheck(await checkModule(catalog.revision, draft.module.trim())));
+  const save = () => run("save", async () => {
     const study = toStudy(draft);
     await saveStudy(catalog.revision, study, record?.revision ?? null);
     saved(study.id);
@@ -224,7 +225,7 @@ function Editor({ record, catalog, writable, close, saved }: {
       <label className="field"><span>Recipe module</span>
         <span className="study-row study-module"><input className="input mono" required aria-label="Recipe module" value={draft.module} placeholder="my_package.my_study"
           onChange={(e) => { set({ module: e.target.value }); setCheck(null); }} />
-          <button type="button" className="btn" disabled={!writable || busy || !draft.module.trim()} onClick={() => void verify()}><Icon name="check" size={14} />Check module</button></span></label>
+          <button type="button" className="btn" disabled={!writable || busy || !draft.module.trim()} onClick={() => void verify()}><Icon name="check" size={14} />{operation === "check" ? "Checking…" : "Check module"}</button></span></label>
       {check && (
         <ul className="study-checks" aria-label="Module checks">
           {check.checks.map((c) => (
@@ -311,7 +312,7 @@ function Editor({ record, catalog, writable, close, saved }: {
       {problem && <Banner tone="danger">{problem}</Banner>}
       <div className="study-actions end">
         <button type="button" className="btn" disabled={busy} onClick={() => { if (!dirty || window.confirm(DISCARD)) close(); }}>Cancel</button>
-        <button type="submit" className="btn primary" disabled={!canSave || !dirty}>{busy ? "Saving…" : `Save revision ${record ? record.revision + 1 : 1}`}</button>
+        <button type="submit" className="btn primary" disabled={!canSave || !dirty}>{operation === "save" ? "Saving…" : `Save revision ${record ? record.revision + 1 : 1}`}</button>
       </div>
     </form>
   );

@@ -123,8 +123,14 @@ try {
   const releaseReads = Promise.withResolvers();
   const replayEvidence = async (route) => {
     if (evidence === "held") await releaseReads.promise;
+    if (evidence === "staleHead" && new URL(route.request().url()).searchParams.get("part") === "line")
+      return route.fulfill({ status: 503, json: { error: "Temporarily unavailable" } });
     if (new URL(route.request().url()).searchParams.get("part") !== "generations") return route.continue();
     if (evidence === "outage") return route.fulfill({ status: 503, json: { error: "Temporarily unavailable" } });
+    if (evidence === "unreadable" || evidence === "staleHead") return route.fulfill({ status: 409, json: { error: "0/decision.json of this line is unreadable." } });
+    if (evidence === "missing") return route.fulfill({ json: {
+      ...snapshot, generations: [{ ...snapshot.generations[0], decision: null }], credit: null, gains: [],
+    } });
     const n = snapshot.n + (evidence === "older" ? -1 : evidence === "newer" ? 1 : 0);
     return route.fulfill({ json: { ...snapshot, n } });
   };
@@ -143,6 +149,31 @@ try {
   await line("awaiting_approval").waitFor();
   await revisions.locator("li[data-current]").waitFor();
   await noVerdict();
+  // An editor may decline if the decision file is missing or unreadable. The line still pins the verdict.
+  await refreshEvidence("missing");
+  await approval.getByText(/decision for this generation is unavailable/).waitFor();
+  const decline = button("Decline", approval);
+  await decline.waitFor();
+  await approval.getByText(/next generation still requires the original decision file/).waitFor();
+  assert.equal(await button("Approve promotion", approval).count(), 0);
+  const declineURL = on + "/api/rsi/lines/" + lineId + "/decline";
+  await page.route(declineURL, route => route.fulfill({ status: 409, json: { error: "Another editor already answered this approval." } }));
+  const [request] = await Promise.all([page.waitForRequest(declineURL), decline.click()]);
+  assert.deepEqual(request.postDataJSON(), { base_revision: snapshot.n });
+  assert.equal(request.headers()["x-dozo-rsi-config"], catalog.revision);
+  await page.getByText("Another editor already answered this approval.").waitFor();
+  await page.unroute(declineURL);
+  evidence = "unreadable";
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await approval.getByText(/decision.json of this line is unreadable/).waitFor();
+  await decline.waitFor();
+  assert.ok(await approval.evaluate(card => card.scrollWidth <= card.clientWidth + 1));
+  assert.equal(await button("Approve promotion", approval).count(), 0);
+  await refreshEvidence("staleHead");
+  await page.getByText(/Showing the last verified reading of this line/).waitFor();
+  await noVerdict();
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await refreshEvidence("current");
   await button("Approve promotion", approval).waitFor();
   // Both requests are still pending. Historical evidence stays mounted but cannot authorize a verdict.
