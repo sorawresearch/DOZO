@@ -407,7 +407,7 @@ export function Transcript({ events, liveFrom, partial, running, onDecide, onFor
   // and key of the run's first tool, so nothing moves while events arrive.
   // Thinking that comes between a run's tools is listed inside its line, so one task reads as one line.
   let run: { at: number; tools: Tool[]; thoughts: { seq: number; text: string }[]; live: boolean } | null = null;
-  const flush = () => { if (run) { blocks[run.at] = <Activity key={"t" + run.tools[0].seq} items={run.tools} thoughts={run.thoughts} live={run.live} />; run = null; } };
+  const flush = () => { if (run) { blocks[run.at] = <Activity key={"t" + run.tools[0].id} items={run.tools} thoughts={run.thoughts} live={run.live} />; run = null; } };
   let replies: RAEvent[] = [], asked: { provider: string; model: string } | undefined;
   const finishUsage = () => {
     if (nameOf && replies.length) {

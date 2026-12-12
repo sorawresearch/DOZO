@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 import copy
 import hashlib
 import http.client
+from ipaddress import ip_address
 import json
 import re
 import threading
@@ -70,6 +71,21 @@ class _NoRedirect(HTTPRedirectHandler):
             None. urllib then raises ``HTTPError`` with the 3xx status instead of issuing a second request.
         """
         return None
+
+
+def require_key_transport(url, key):
+    """Keep credentials off cleartext links outside this host."""
+    if not key:
+        return
+    parts = urlsplit(url)
+    if parts.scheme == "https" or parts.hostname == "localhost":
+        return
+    try:
+        if ip_address(parts.hostname).is_loopback:
+            return
+    except ValueError:
+        pass
+    raise ValueError("Use HTTPS for a Local server with an API key outside the loopback interface.")
 
 
 def _request(url, key, payload=None):
@@ -267,6 +283,10 @@ def _probe(endpoint, key):
             raise _Problem("The address is not an http or https URL.")
         if key and not (key.isascii() and key.isprintable()):
             raise _Problem("The saved key cannot be sent in an HTTP header.")
+        try:
+            require_key_transport(base, key)
+        except ValueError as error:
+            raise _Problem(str(error)) from None
         data = _listed(_request(base + "/models", key), "data")
         if data is None:
             raise _Problem("The server did not return a model list.")

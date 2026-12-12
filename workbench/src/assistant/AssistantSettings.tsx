@@ -73,6 +73,9 @@ function PlanStatus({ engine, allowed, admin, sources }: { engine: string; allow
 // A site administrator's choice of the accounts that may use one plan. Accounts the deployment profile lists stay on.
 function PlanAccounts({ app, shipped, chosen, accounts, busy, onChange }: { app: string; shipped: string[]; chosen: string[];
   accounts: Account[] | null | undefined; busy: boolean; onChange: (accounts: string[]) => void }) {
+  // A deleted account can still be in the saved grants. Disabled accounts remain in the directory.
+  const members = new Set(accounts?.map(a => a.user));
+  const current = chosen.filter(user => members.has(user));
   return <div className="ras-catalog">
     <div className="ras-catalog-head"><b>Who may use it</b></div>
     <small className="ras-provider-note">Site administrators choose. Open a plan only to the person whose plan is signed in, unless your organization has the provider's approval to share it.</small>
@@ -81,8 +84,8 @@ function PlanAccounts({ app, shipped, chosen, accounts, busy, onChange }: { app:
       : <div className="ras-catalog-list" role="group" aria-label={"Accounts that may use " + app}>
         {accounts.map(({ user, enabled }) => {
           const listed = shipped.includes(user);
-          return <label key={user}><input type="checkbox" aria-label={user} checked={listed || chosen.includes(user)} disabled={busy || listed}
-            onChange={e => onChange(e.target.checked ? [...chosen, user] : chosen.filter(x => x !== user))} />
+          return <label key={user}><input type="checkbox" aria-label={user} checked={listed || current.includes(user)} disabled={busy || listed}
+            onChange={e => onChange(e.target.checked ? [...current, user] : current.filter(x => x !== user))} />
             <span>{user}{listed ? " · deployment profile" : enabled ? "" : " · disabled"}</span></label>;
         })}
       </div>}
@@ -103,13 +106,28 @@ export default function AssistantSettings({ state }: { state: State }) {
   // The site's accounts, read only for a site administrator, who chooses who may use each plan.
   const admin = !!data?.plan_access;
   const [directory, setDirectory] = useState<Account[] | null | undefined>(undefined);
+  const [directoryStatus, setDirectoryStatus] = useState<"pending" | "ready" | "failed">("pending");
   const [planDraft, setPlanDraft] = useState<Record<string, string[]>>({});
   useEffect(() => {
-    if (!admin) { setDirectory(undefined); return; }
-    const controller = new AbortController();
-    readJson<Directory>("/api/admin/directory", { signal: controller.signal })
-      .then(next => setDirectory(next.accounts), () => { if (!controller.signal.aborted) setDirectory(last => last ?? null); });
-    return () => controller.abort();
+    if (!admin) { setDirectory(undefined); setDirectoryStatus("pending"); return; }
+    let pending: AbortController | undefined;
+    const refresh = async () => {
+      pending?.abort();
+      const controller = new AbortController();
+      pending = controller;
+      setDirectoryStatus("pending");
+      try {
+        const next = await readJson<Directory>("/api/admin/directory", { signal: controller.signal });
+        if (!controller.signal.aborted) { setDirectory(next.accounts); setDirectoryStatus("ready"); }
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        setDirectory(last => unavailableRead(cause) ? null : last ?? null);
+        setDirectoryStatus("failed");
+      }
+    };
+    void refresh();
+    window.addEventListener("dozo:directory-changed", refresh);
+    return () => { pending?.abort(); window.removeEventListener("dozo:directory-changed", refresh); };
   }, [admin]);
   // A "Set up" link names the provider whose card to show.
   const drafted = !!base;
@@ -272,7 +290,7 @@ export default function AssistantSettings({ state }: { state: State }) {
     : !!data.plans[p]?.allowed && !!sources?.plans[p]?.installed && ![null, "signed-out"].includes(sources.plans[p].sign_in);
   const providerCard = (p: string, info: Settings["providers"][string]) => {
           const k = data.keys[p], local = info.kind === "local", plan = info.kind === "plan", on = team.providers[p].enabled;
-          const ready = (info.kind === "hosted" || !sourceError) && verified(p, info);
+          const ready = (info.kind === "hosted" || (!checking && !sourceError)) && verified(p, info);
           const keyEndpoint = local && k?.set ? k.endpoint ?? data.workspace.values.providers[p].base_url : null;
           return <div key={p} id={"ras-provider-" + p} className={"ras-provider" + (on ? " on" : "")}>
             <header><span className={"ras-logo " + p}><ProviderMark provider={p} /></span><div><b>{info.label}</b><small>{info.api}</small></div>
@@ -284,7 +302,7 @@ export default function AssistantSettings({ state }: { state: State }) {
               <PlanStatus engine={p} allowed={!!data.plans[p]?.allowed} admin={!!data.plan_access} sources={sources} />
               <small className="ras-provider-note">Runs the {APPS[p]?.app ?? info.label} signed in on the Simulation Computer, under that account's plan and terms. RA does not price plan usage.</small>
               {data.plan_access && <PlanAccounts app={APPS[p]?.app ?? info.label} shipped={data.plan_access.profile[p] ?? []}
-                chosen={planDraft[p] ?? data.plan_access.accounts[p] ?? []} accounts={directory} busy={p in planDraft}
+                chosen={planDraft[p] ?? data.plan_access.accounts[p] ?? []} accounts={directory} busy={directoryStatus !== "ready" || p in planDraft}
                 onChange={accounts => void openPlan(p, accounts)} />}
             </>}
             {local ? <label className="ras-field">Server URL<Select className="input mono" aria-label="Local provider endpoint" disabled={!editor} value={team.providers.local.base_url ?? ""}
@@ -336,6 +354,7 @@ export default function AssistantSettings({ state }: { state: State }) {
       </Section>
 
       <Section id="plans" icon="star" title="Subscription plans" scope="workspace" note="Claude Code or Codex signed in on the Simulation Computer, under that account's plan and terms.">
+        {admin && directory && directoryStatus === "failed" && <Banner tone="warn">Accounts could not be refreshed. Reload the page before editing plan access.</Banner>}
         <div className="ras-providers">{Object.entries(data.providers).filter(([, info]) => info.kind === "plan").map(([p, info]) => providerCard(p, info))}</div>
       </Section>
 

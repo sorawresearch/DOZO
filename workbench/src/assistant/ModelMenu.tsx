@@ -19,8 +19,17 @@ type SourcesState = ReturnType<typeof useSources>;
 
 /** Retry once if another setting changed. A concurrent change to this model requires a fresh choice. */
 export async function saveChoice(host: ModelHost, choice: ModelChoice, signal: AbortSignal): Promise<Settings> {
-  const post = (doc: Settings) => ra.saveBatch({ account: { revision: doc.personal.revision,
-    values: { ...doc.personal.values, models: { ...doc.personal.values.models, [host.place]: choice } } } }, signal);
+  const post = async (doc: Settings) => {
+    try {
+      return await ra.saveBatch({ account: { revision: doc.personal.revision,
+        values: { ...doc.personal.values, models: { ...doc.personal.values.models, [host.place]: choice } } } }, signal);
+    } catch (cause) {
+      // A lost reply can follow a committed write. The host blocks turns on a failed read until Retry succeeds.
+      const status = (cause as { httpStatus?: number } | null)?.httpStatus;
+      if (!signal.aborted && (!status || status === 408 || status >= 500)) await host.load();
+      throw cause;
+    }
+  };
   const first = host.settings ?? await host.load();
   if (!first) throw new Error("Settings unavailable.");
   let next: Settings;
@@ -66,7 +75,7 @@ function setUp(provider: string, close?: () => void) {
 /** The line under the composer when the saved choice would be refused now. */
 export function ModelNotice({ host, sources }: { host: ModelHost; sources: SourcesState }): ReactNode {
   const choice = host.personal.values.models[host.place];
-  const reason = host.settings ? choiceReason(host.settings, sources.sources, choice, sources.error) : null;
+  const reason = host.settings ? choiceReason(host.settings, sources.sources, choice, sources.error, sources.checking) : null;
   if (!reason) return null;
   const label = host.settings!.providers[choice.provider]?.label ?? choice.provider;
   return <p className="ra-model-notice"><Icon name="warn" size={14} />{label}: {reason}.{host.settings!.editor && <> {setUp(choice.provider)}</>}</p>;
@@ -89,7 +98,8 @@ export function ModelButton({ host, sources }: { host: ModelHost; sources: Sourc
   const button = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
 
-  const reason = settings ? choiceReason(settings, sources.sources, choice, sources.error) : null;
+  const unavailable = (candidate: ModelChoice) => settings && choiceReason(settings, sources.sources, candidate, sources.error, sources.checking);
+  const reason = unavailable(choice);
   const opts = settings && !reason ? optionsOf(settings, sources.sources, choice) : null;
   const effort = choice.effort && opts?.efforts.includes(choice.effort) && choice.effort !== opts.effort_default ? choice.effort : null;
   const label = modelName(settings, sources.sources, choice) + (effort ? " · " + effortLabel(settings, effort) : "");
@@ -154,7 +164,7 @@ export function ModelButton({ host, sources }: { host: ModelHost; sources: Sourc
   }, [open, active, base, rows.length, sources.sources, room.height]);
 
   async function choose(next: ModelChoice) {
-    if (saving) return;
+    if (saving || unavailable(next)) return;
     close();
     setSaving(true);
     const scope = JSON.stringify(submissionScope());
@@ -212,15 +222,17 @@ export function ModelButton({ host, sources }: { host: ModelHost; sources: Sourc
               let under: string | undefined;
               return p.rows.filter(matches).map(row => {
                 const at = ++index;
+                const disabled = g.id === "hosted" ? null : unavailable(row.choice);
                 const heading = row.under && row.under !== under ? <span className="ra-model-under">{row.under}</span> : null;
                 under = row.under;
                 return <div key={p.provider + ":" + (row.choice.endpoint ?? "") + ":" + row.choice.model} style={{ display: "contents" }}>
                   {heading}
-                  <div role="option" id={base + at} aria-selected={row.current} className={"ra-model-row" + (at === active ? " active" : "")}
+                  <div role="option" id={base + at} aria-selected={row.current} aria-disabled={!!disabled || undefined} title={disabled ?? undefined}
+                    className={"ra-model-row" + (at === active ? " active" : "")}
                     onPointerMove={() => setActive(at)} onClick={() => void choose(row.choice)}>
                     <ProviderMark provider={p.provider} size={15} />
                     <span className="ra-model-name">{row.label}{row.label !== row.choice.model && <small className="mono">{row.choice.model}</small>}
-                      {row.note && <small>{row.note}</small>}</span>
+                      {row.note && <small>{row.note}</small>}{disabled && <small>{disabled}</small>}</span>
                     {row.current && <Icon name="check" size={15} />}
                   </div>
                 </div>;

@@ -85,6 +85,12 @@ try {
   assert.ok((await shortSearch.boundingBox()).y >= 0);
   await page.keyboard.press("Escape");
   assert.ok(await modelButton.evaluate(el => el === document.activeElement));
+  await page.setViewportSize({ width: 1280, height: 280 });
+  await main.getByLabel("Message").fill("A long draft\n".repeat(15));
+  const lastIdea = main.locator(".ra-idea").last();
+  await lastIdea.scrollIntoViewIfNeeded();
+  assert.ok(await lastIdea.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight), "a short window can reach the suggestions");
+  await main.getByLabel("Message").fill("");
   await page.setViewportSize({ width: 1440, height: 960 });
   await notice.getByRole("link", { name: "Set up" }).click();
   assert.equal(new URL(page.url()).searchParams.get("provider"), "anthropic");
@@ -234,6 +240,23 @@ try {
   assert.equal(redundantReads, 0, "the confirmed model save is sufficient");
   await page.unroute("**/api/ra/settings");
   assert.deepEqual((await settingsNow()).personal.values.models.chat, { provider: "anthropic", model: "claude-haiku-4-5" });
+  // The same mounted route must discard the old workspace's verified provider before the next read finishes.
+  const scope = page.getByRole("combobox", {name:"Active workspace"});
+  let releaseScope;
+  const scopeRead = new Promise(resolve => { releaseScope = resolve; });
+  await page.route("**/api/ra/settings", async route => { await scopeRead; await route.continue(); }, {times:1});
+  const requestedScope = page.waitForRequest("**/api/ra/settings");
+  await choose(scope, workspace === "reading" ? "legacy" : "reading");
+  await requestedScope;
+  try {
+    const draft = main.getByLabel("Message");
+    await draft.fill("Hold until this workspace loads");
+    assert.equal(await modelButton.count(), 0);
+    assert.ok(await main.getByRole("button", { name: "Send", exact: true }).isDisabled());
+  } finally { releaseScope(); }
+  await notice.getByText(/Turned off for this workspace/).waitFor();
+  await choose(scope, workspace);
+  await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor();
   // Settings shows the same choice.
   await main.locator(".ra-rail").getByRole("link", { name: "Assistant settings", exact: true }).click();
   assert.equal(await main.getByLabel("Full-page conversations model", { exact: true }).getAttribute("value"), "claude-haiku-4-5");
@@ -288,6 +311,22 @@ try {
   await page.locator(".toast").getByText("Choose a model enabled in the workspace's assistant settings.").waitFor();
   await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor();
   await page.unroute("**/api/ra/settings");
+  // A committed choice with an unreadable reply needs a successful reconciliation before sending.
+  await page.route("**/api/ra/settings", async route => {
+    if (route.request().method() === "GET") return route.fulfill({status:503, json:{error:"Reconciliation interrupted."}});
+    const response = await route.fetch();
+    assert.ok(response.ok());
+    await route.fulfill({status:200, contentType:"application/json", body:"{"});
+  });
+  await modelButton.click();
+  await menu.getByRole("option", { name: /Claude Sonnet 4\.6/ }).click();
+  await main.getByText("Reconciliation interrupted.").waitFor();
+  await main.getByLabel("Message").fill("Keep this until the choice is confirmed");
+  assert.ok(await main.getByRole("button", { name: "Send", exact: true }).isDisabled());
+  await page.unroute("**/api/ra/settings");
+  await main.getByRole("button", {name:"Retry", exact:true}).click();
+  await main.getByRole("button", { name: "Model: Claude Sonnet 4.6", exact: true }).waitFor();
+  await main.getByLabel("Message").fill("");
   // The same model ID on three endpoints; the second is not the workspace default.
   await modelButton.click();
   await group("Local").getByRole("option", { name: /lab-local/ }).nth(1).click();
@@ -308,10 +347,25 @@ try {
   await custom.getByText("custom", { exact: true }).waitFor();
   assert.equal(await group("Local").getByRole("option").count(), 4);
   const localDraft = main.getByLabel("Message");
-  await page.route("**/api/ra/sources", route => route.fulfill({status:503, json:{error:"Status unavailable."}}), {times:1});
+  let releaseCheck;
+  const heldCheck = new Promise(resolve => { releaseCheck = resolve; });
+  await page.route("**/api/ra/sources", async route => {
+    await heldCheck;
+    await route.fulfill({status:503, json:{error:"Status unavailable."}});
+  }, {times:1});
   await menu.getByRole("button", {name:"Check again"}).click();
+  try {
+    await menu.getByText("Checking the Simulation Computer…").waitFor();
+    await localDraft.fill("Wait for a fresh answer");
+    await localDraft.press("Enter");
+    assert.equal(await localDraft.inputValue(), "Wait for a fresh answer");
+    assert.ok(await custom.isDisabled());
+  } finally { releaseCheck(); }
   await menu.getByText("Status refresh failed.").waitFor();
   await custom.waitFor();
+  assert.ok(await custom.isDisabled());
+  assert.ok(await group("API providers").getByRole("option", {name:/Claude Haiku/}).isEnabled());
+  await localDraft.fill("");
   await page.route("**/api/ra/sources", route => route.fulfill({status:403, json:{error:"Access denied."}}), {times:1});
   await menu.getByRole("button", {name:"Check again"}).click();
   await group("Local").getByText("Status unavailable").waitFor();
@@ -441,6 +495,7 @@ try {
   assert.match(await proposed.locator("pre").innerText(), /lab-note.py/);
   await saveApproval.getByRole("button", { name: "Approve" }).click();
   await transcript.getByText("Lab note saved.").waitFor();
+  assert.ok(await proposed.locator("pre").isVisible(), "tool completion keeps the expanded arguments open");
   const receipt = transcript.getByRole("link", { name: /lab-note.py/ });
   const stored = await ctx.request.get(origin + await receipt.getAttribute("href"));
   assert.equal(stored.status(), 200);
@@ -738,6 +793,27 @@ try {
   const granted = await (await ctx.request.get(origin + "/api/ra/settings")).json();
   assert.deepEqual(granted.plan_access.accounts, { "claude-code": ["admin", "reader"], codex: [] });
   assert.equal(granted.plans["claude-code"].allowed, true);
+  // A directory update removed one grantee but only disabled another. Save exactly the surviving grants.
+  const directory = await (await ctx.request.get(origin + "/api/admin/directory")).json();
+  directory.accounts = directory.accounts.filter(a => a.user !== "reader").map(a => ({...a, enabled:false}));
+  directory.accounts.push({user:"new-member", enabled:true, admin:false});
+  await page.route("**/api/admin/directory", route => route.fulfill({json:directory}), {times:1});
+  await page.evaluate(() => window.dispatchEvent(new Event("dozo:directory-changed")));
+  const planWrite = page.waitForRequest("**/api/ra/plan-access");
+  await page.route("**/api/ra/plan-access", route => route.fulfill({json:granted}), {times:1});
+  await claudeAccounts.getByRole("checkbox", {name:"new-member"}).click();
+  assert.deepEqual((await planWrite).postDataJSON().accounts, ["admin", "new-member"]);
+  // A same-workspace demotion must immediately hide all grants, even if settings cannot be read.
+  await page.route("**/api/ra/settings", route => route.fulfill({status:503, json:{error:"Role refresh failed."}}), {times:1});
+  await page.evaluate(() => window.dispatchEvent(new Event("dozo:session-changed")));
+  await main.getByText("Role refresh failed.").waitFor();
+  assert.equal(await claudeAccounts.count(), 0);
+  await page.route("**/api/ra/settings", route => route.fulfill({json:{...granted, editor:false, plan_access:null}}), {times:1});
+  await main.getByRole("button", {name:"Retry", exact:true}).click();
+  await main.getByText("Workspace settings are read-only for viewers.").waitFor();
+  assert.equal(await plans.getByRole("checkbox").count(), 0);
+  await page.evaluate(() => window.dispatchEvent(new Event("dozo:session-changed")));
+  await claudeAccounts.getByRole("checkbox", {name:"reader"}).waitFor();
   assert.equal(saved.personal.values.launcher.side, "left");
   assert.equal(saved.personal.values.launcher.mark, "antenna");
   await main.locator('.ra-head .ra-mark[data-figure="antenna"]').waitFor();
@@ -897,10 +973,12 @@ try {
   await page.keyboard.press("Escape");
   await panel.waitFor({ state: "detached" });
   assert.ok(await details.evaluate(el => el === document.activeElement), "Escape returns focus to Details after the conversation becomes interactive");
-  await strip.getByRole("button", { name: "Show conversations", exact: true }).click();
+  await strip.getByRole("button", { name: "Show conversations", exact: true }).press("Enter");
+  assert.ok(await strip.getByRole("button", { name: "Hide conversations", exact: true }).evaluate(el => el === document.activeElement));
   assert.equal(Math.round((await strip.boundingBox()).width), Math.round(248 * step));
   await page.reload();
-  await strip.getByRole("button", { name: "Hide conversations", exact: true }).click();     // the choice was kept; now collapse again
+  await strip.getByRole("button", { name: "Hide conversations", exact: true }).press("Enter");     // the choice was kept; now collapse again
+  assert.ok(await strip.getByRole("button", { name: "Show conversations", exact: true }).evaluate(el => el === document.activeElement));
   assert.equal(await page.evaluate(() => localStorage.getItem("dozo.ra.rail")), '"collapsed"');
   await page.evaluate(() => localStorage.removeItem("dozo.ra.rail"));
 

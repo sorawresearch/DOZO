@@ -29,7 +29,7 @@ import sqlite3
 import threading
 import time
 
-from dozo.core.records import write_json
+from dozo.core.records import sync_directory, write_json
 from . import model_catalog, registry
 from .config import _bool, _choice, _int, home, profile, validate_text
 
@@ -620,6 +620,7 @@ def save_plan_access(root, expected, engine, accounts):
             write_json(path, grants)
         else:
             path.unlink(missing_ok=True)
+            sync_directory(path.parent)
     return plan_access(root)
 
 

@@ -337,7 +337,7 @@ Press **Enter** to send or **Shift+Enter** for a new line. In the window, **What
 
 ### Connect FLock
 
-FLock is enabled by default under **Settings → Providers**. A workspace editor can enable it again if needed. Enter the workspace's FLock API key in the FLock card and click **Save key**. The card shows a masked key hint. The gateway sends FLock requests to the fixed endpoint `https://api.flock.io/v1`.
+FLock is off in a new workspace. Under **Settings → Providers**, a workspace editor enters the FLock API key and clicks **Save key**. Once the gateway verifies the key and lists the available models, turn on **Use FLock**. The gateway sends requests to the fixed endpoint `https://api.flock.io/v1`.
 
 Check the FLock model IDs your workspace needs. Select **FLock** under **Full-page conversations**, **The window on a page**, or both. Choose each surface’s model and click **Save**.
 
@@ -365,7 +365,7 @@ Anthropic does not allow third-party products to offer claude.ai login or Claude
 
 ### Use a local model
 
-The deployment operator approves model servers on the Simulation Computer in `worker.local_endpoints`. The defaults are `http://127.0.0.1:8000/v1` for vLLM or SGLang, `http://127.0.0.1:11434/v1` for Ollama and `http://127.0.0.1:1234/v1` for LM Studio. The **Local** card lists each approved server, the kind of server found and how many models it serves. Click **Check again** after starting a server. An editor chooses the workspace's default server URL. A member can choose another approved server for each place.
+The deployment operator approves model servers on the Simulation Computer in `worker.local_endpoints`. The defaults are `http://127.0.0.1:8000/v1` for vLLM or SGLang, `http://127.0.0.1:11434/v1` for Ollama and `http://127.0.0.1:1234/v1` for LM Studio. The **Local** card lists each approved server, the kind of server found and how many models it serves. Click **Check again** after starting a server. An editor chooses the workspace's default server URL. A member can choose another approved server for each place. Use HTTPS for a server outside the loopback interface if it needs an API key. Plain HTTP still works for keyless discovery and for servers on localhost, 127.0.0.1 or ::1. Existing keys stay saved, but probes and model requests refuse to send them over remote HTTP.
 
 A local key is optional. It is stored for the server selected when it was saved and is sent only to that server. Ollama reports the window a model is loaded with and the thinking levels it documents. LM Studio reports the loaded or maximum context length. Other OpenAI-compatible servers report neither, so their window is unknown and they have no effort menu.
 
@@ -1211,7 +1211,7 @@ In **Scene editor → Real-to-World → Capture**, choose the tabletop cousin pr
 
 | Measurement | What to provide | What the result means |
 | --- | --- | --- |
-| Level slide | Separate straight, unforced releases on the same level surface. Each sample has time in seconds and signed position in metres. Put entire releases in either `fit` or `holdout`. | Full fit tracks determine the kinetic friction coefficient. With this coefficient fixed, only the first `initialization_samples` positions of each holdout track (default 3) determine its start position and speed. The remaining positions determine its prediction error in metres. |
+| Level slide | Separate straight, unforced releases on the same level surface. Each sample has time in seconds and signed position in metres. Put entire releases in either `fit` or `holdout`. | Full fit tracks determine the kinetic friction coefficient. If the object has stopped by the first sample after release, record more frequently. The stopping distance alone cannot determine deceleration, so the fit is refused. With this coefficient fixed, only the first `initialization_samples` positions of each holdout track (default 3) determine its start position and speed. The remaining positions determine its prediction error in metres. |
 | Passive bounce | Add a `bounce` dataset with independently filmed or simulated drops. Track bottom-to-surface clearance in metres from rest through the first rebound apex. | The fit estimates effective normal restitution. A separate CPU MuJoCo solver searches contact damping using only fitting drops and reports held-out rebound error in metres against the default contact. |
 | Pendulum | An independent passive rig measured in seconds and angle in radians. Supply at least four complete cycles per release and reserve an entire release for validation. | The fit estimates effective dynamic length from oscillation periods, with amplitude correction. Compare with an independently measured geometric length using optional `reference_length_m`. This result describes the pendulum fixture. |
 

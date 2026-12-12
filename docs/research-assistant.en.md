@@ -18,7 +18,7 @@ Press **Enter** to send or **Shift+Enter** for a new line. In the window, **What
 
 ### Connect FLock
 
-FLock is enabled by default under **Settings → Providers**. A workspace editor can enable it again if needed. Enter the workspace's FLock API key in the FLock card and click **Save key**. The card shows a masked key hint. The gateway sends FLock requests to the fixed endpoint `https://api.flock.io/v1`.
+FLock is off in a new workspace. Under **Settings → Providers**, a workspace editor enters the FLock API key and clicks **Save key**. Once the gateway verifies the key and lists the available models, turn on **Use FLock**. The gateway sends requests to the fixed endpoint `https://api.flock.io/v1`.
 
 Check the FLock model IDs your workspace needs. Select **FLock** under **Full-page conversations**, **The window on a page**, or both. Choose each surface’s model and click **Save**.
 
@@ -46,7 +46,7 @@ Anthropic does not allow third-party products to offer claude.ai login or Claude
 
 ### Use a local model
 
-The deployment operator approves model servers on the Simulation Computer in `worker.local_endpoints`. The defaults are `http://127.0.0.1:8000/v1` for vLLM or SGLang, `http://127.0.0.1:11434/v1` for Ollama and `http://127.0.0.1:1234/v1` for LM Studio. The **Local** card lists each approved server, the kind of server found and how many models it serves. Click **Check again** after starting a server. An editor chooses the workspace's default server URL. A member can choose another approved server for each place.
+The deployment operator approves model servers on the Simulation Computer in `worker.local_endpoints`. The defaults are `http://127.0.0.1:8000/v1` for vLLM or SGLang, `http://127.0.0.1:11434/v1` for Ollama and `http://127.0.0.1:1234/v1` for LM Studio. The **Local** card lists each approved server, the kind of server found and how many models it serves. Click **Check again** after starting a server. An editor chooses the workspace's default server URL. A member can choose another approved server for each place. Use HTTPS for a server outside the loopback interface if it needs an API key. Plain HTTP still works for keyless discovery and for servers on localhost, 127.0.0.1 or ::1. Existing keys stay saved, but probes and model requests refuse to send them over remote HTTP.
 
 A local key is optional. It is stored for the server selected when it was saved and is sent only to that server. Ollama reports the window a model is loaded with and the thinking levels it documents. LM Studio reports the loaded or maximum context length. Other OpenAI-compatible servers report neither, so their window is unknown and they have no effort menu.
 

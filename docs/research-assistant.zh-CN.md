@@ -18,7 +18,7 @@
 
 ### 连接 FLock
 
-**Settings → Providers** 默认启用 **FLock**。如果已关闭，工作区编辑者可以重新启用。由编辑者在 FLock 卡片中填入工作区使用的 FLock API 密钥，再点击 **Save key**。保存后，卡片会显示掩码提示。网关通过固定地址 `https://api.flock.io/v1` 访问 FLock。
+新工作区默认关闭 FLock。工作区编辑者在 **Settings → Providers** 的 FLock 卡片中输入 API 密钥，点击 **Save key**。网关验证密钥并列出可用模型后，打开 **Use FLock**。网关通过固定地址 `https://api.flock.io/v1` 访问 FLock。
 
 勾选工作区需要的 FLock 模型，再为独立聊天页（**Full-page conversations**）、页面浮窗（**The window on a page**）或两者选择 **FLock**。两个位置可以选择不同的已启用模型。点击 **Save** 保存。
 
@@ -46,7 +46,7 @@ effort 菜单只列出提供商为所选模型公布的级别。Anthropic 和 Op
 
 ### 使用本地模型
 
-平台部署人员在 `worker.local_endpoints` 中批准 Simulation Computer 上的模型服务。默认地址为：vLLM 或 SGLang 用 `http://127.0.0.1:8000/v1`，Ollama 用 `http://127.0.0.1:11434/v1`，LM Studio 用 `http://127.0.0.1:1234/v1`。**Local** 卡片列出每个已批准的服务、检测到的服务类型和提供的模型数量。启动服务后点击 **Check again**。编辑者选择工作区的默认服务地址，成员可以为每个位置另选一个已批准的服务。
+平台部署人员在 `worker.local_endpoints` 中批准 Simulation Computer 上的模型服务。默认地址为：vLLM 或 SGLang 用 `http://127.0.0.1:8000/v1`，Ollama 用 `http://127.0.0.1:11434/v1`，LM Studio 用 `http://127.0.0.1:1234/v1`。**Local** 卡片列出每个已批准的服务、检测到的服务类型和提供的模型数量。启动服务后点击 **Check again**。编辑者选择工作区的默认服务地址，成员可以为每个位置另选一个已批准的服务。非回环地址的服务若需要 API 密钥，请使用 HTTPS。无密钥探测以及 localhost、127.0.0.1 或 ::1 上的回环服务仍可使用 HTTP。已保存的密钥会保留，但探测和模型请求都不会通过远程 HTTP 发送这些密钥。
 
 本地密钥可不填。密钥保存时绑定当时选中的服务，只会发送给该服务。Ollama 报告模型加载时的窗口及其公布的思考级别。LM Studio 报告已加载或最大的上下文长度。其他 OpenAI 兼容服务两者都不报告，因此窗口显示为未知，也没有 effort 菜单。
 

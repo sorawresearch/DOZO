@@ -112,15 +112,20 @@ class ComputeTest(unittest.TestCase):
         self.assertIn("compute_remove", actions)
 
     def test_network_details_follow_machine_workspace_allocations(self):
+        import compute_api
+        interfaces = [{"name": "eth0", "mac": "00:11:22:33:44:55", "ips": ["192.0.2.7"]}]
+        self.enterContext(patch.object(compute_api.agent, "hardware", return_value={"interfaces": interfaces}))
         lab, other = self.member(), self.member("other", "another")
         _, join = self.manage({"action": "create_join", "name": "Bench", "kind": "server",
                                "rules": {"workspaces": ["lab"]}})
         _, machine = self.machine("/api/compute/agent/join", {"code": join["code"]})
-        interfaces = [{"name": "eth0", "mac": "00:11:22:33:44:55", "ips": ["192.0.2.7"]}]
         body = {"hardware": {"interfaces": interfaces}, "sample": SAMPLE}
         self.assertEqual(self.machine("/api/compute/agent/heartbeat", body, machine["key"])[0], 200)
         for token, expected in ((other, []), (lab, interfaces), (self.admin, interfaces)):
-            row = next(m for m in self.state(token)[1]["machines"] if m["id"] == machine["machine"])
+            rows = self.state(token)[1]["machines"]
+            local = next(m for m in rows if m["builtin"])
+            self.assertEqual(local["hardware"]["interfaces"], interfaces if token == self.admin else [])
+            row = next(m for m in rows if m["id"] == machine["machine"])
             self.assertEqual(row["hardware"]["interfaces"], expected)
 
     def test_gateway_close_stops_accounting_and_notification_pollers(self):

@@ -51,10 +51,11 @@ export function providerReason(settings: Settings, sources: SourcesRead, provide
 }
 
 /** Why a saved choice would be refused now, or null. A local model ID typed by hand is accepted. */
-export function choiceReason(settings: Settings, sources: SourcesRead, choice: ModelChoice, sourceError = ""): string | null {
+export function choiceReason(settings: Settings, sources: SourcesRead, choice: ModelChoice, sourceError = "", checking = false): string | null {
   const reason = providerReason(settings, sources, choice.provider);
   if (reason) return reason;
   const kind = settings.providers[choice.provider].kind;
+  if (kind !== "hosted" && checking) return "Checking model status";
   if (kind !== "hosted" && sourceError) return "Status unavailable";
   if (kind !== "hosted" && !sources) return "Checking model status";
   if (kind === "local") {

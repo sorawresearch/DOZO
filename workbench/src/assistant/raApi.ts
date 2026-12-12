@@ -221,9 +221,14 @@ export function useConversation(id: string | null) {
 export function useSettings(enabled = true) {
   const [data, setData] = useState<Settings | null>(null);
   const [error, setError] = useState("");
+  // A permission change can revoke plan access without changing the account or workspace.
+  // Retire callbacks held by outstanding writes as well as cancelling the active read.
+  const generation = useRef(0);
+  const [scope, setScope] = useState(0);
   const reader = useRef(Symbol());
   const pending = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
+    if (!enabled || generation.current !== scope) return;
     pending.current?.abort();
     const request = new AbortController();
     pending.current = request;
@@ -236,6 +241,15 @@ export function useSettings(enabled = true) {
         setError(cause instanceof Error ? cause.message : "Settings unavailable.");
       }
     }
+  }, [enabled, scope]);
+  useEffect(() => {
+    const changed = () => {
+      pending.current?.abort();
+      setData(null); setError("");
+      setScope(++generation.current);
+    };
+    window.addEventListener("dozo:session-changed", changed);
+    return () => window.removeEventListener("dozo:session-changed", changed);
   }, []);
   useEffect(() => {
     if (!enabled) { setData(null); setError(""); return; }
@@ -244,13 +258,17 @@ export function useSettings(enabled = true) {
       if ((event as CustomEvent).detail !== reader.current) void load();
     };
     window.addEventListener("dozo-ra-settings", refresh);
-    return () => { pending.current?.abort(); window.removeEventListener("dozo-ra-settings", refresh); };
+    return () => {
+      pending.current?.abort();
+      window.removeEventListener("dozo-ra-settings", refresh);
+    };
   }, [enabled, load]);
   const set = useCallback((next: Settings) => {
+    if (generation.current !== scope) return;
     pending.current?.abort(); setData(next); setError("");
     window.dispatchEvent(new CustomEvent("dozo-ra-settings", { detail: reader.current }));
-  }, []);
-  return { data, error, reload: load, set };
+  }, [scope]);
+  return { data, error, reload: load, set, scope };
 }
 
 /** Plan status and local servers for this account and workspace. A later check keeps the last answer on screen; a

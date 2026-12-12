@@ -210,7 +210,9 @@ class SettingsTest(unittest.TestCase):
         with patch.object(store, "profile", return_value=profile):
             self.assertTrue(store.plan_allowed(self.root, "codex", "ana"))
             self.assertTrue(store.plan_allowed(self.root, "codex", "alex"))
-        closed = store.save_plan_access(self.root, opened["revision"], "codex", [])
+        with patch.object(store, "sync_directory", wraps=store.sync_directory) as sync:
+            closed = store.save_plan_access(self.root, opened["revision"], "codex", [])
+            sync.assert_called_once_with(override.parent)
         self.assertEqual((closed["accounts"]["codex"], closed["revision"]), ([], first["revision"]))
         self.assertFalse(override.exists())
         self.assertFalse(store.plan_allowed(self.root, "codex", "alex"))

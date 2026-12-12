@@ -25,6 +25,7 @@ function groupOf(at: number) {
 }
 
 const RAIL = "dozo.ra.rail";
+const stateIcon = { idle: "clock", running: "running", done: "ok", failed: "fail", interrupted: "warn", stopped: "stop" } as const;
 
 export function Rail({ view, current, onOpen, list, listError, listDelayed, status, mark, figure, drawer, onDrawer }: {
   /** On a phone the rail is a drawer: whether it is open, and how it asks to open or close. */
@@ -42,7 +43,7 @@ export function Rail({ view, current, onOpen, list, listError, listDelayed, stat
   const follow = (e: { preventDefault: () => void }) => { e.preventDefault(); if (go(settingsLink.to)) onDrawer(false); };
   if (collapsed && !drawer) return <aside className="ra-rail collapsed" aria-label="Conversations">
     <div className="ra-head"><h1 className="visually-hidden">Research assistant</h1>
-      <button type="button" className="icon-btn" title="Show conversations" aria-label="Show conversations" onClick={() => collapse(false)}><Icon name="panel" size={16} /></button></div>
+      <button key="toggle" type="button" className="icon-btn" title="Show conversations" aria-label="Show conversations" onClick={() => collapse(false)}><Icon name="panel" size={16} /></button></div>
     <button type="button" className="icon-btn" title="New conversation" aria-label="New conversation" onClick={() => onOpen(null)}><Icon name="plus" size={16} /></button>
     <div className="ra-rail-foot"><a href={settingsLink.href} title={settingsLink.label} aria-label={settingsLink.label} onClick={follow}><Icon name={settingsLink.icon} size={16} /></a></div>
   </aside>;
@@ -54,7 +55,7 @@ export function Rail({ view, current, onOpen, list, listError, listDelayed, stat
       <span className="ra-tile sm" aria-hidden="true"><RAMark size={22} figure={figure} state={mark} /></span>
       <div className="ra-title"><h1>Research assistant</h1>
         {status && <small className={"ra-status " + (status.ready ? "ok" : "bad")}><i />{status.ready ? "Assistant ready" : status.message}</small>}</div>
-      <button type="button" className="icon-btn ra-rail-toggle" title="Hide conversations" aria-label="Hide conversations"
+      <button key="toggle" type="button" className="icon-btn ra-rail-toggle" title="Hide conversations" aria-label="Hide conversations"
         onClick={() => drawer ? onDrawer(false) : collapse(true)}><Icon name="panel" size={16} /></button>
     </div>
     <button type="button" className="btn ra-new" onClick={() => onOpen(null)}><Icon name="plus" size={16} />New conversation</button>
@@ -66,8 +67,8 @@ export function Rail({ view, current, onOpen, list, listError, listDelayed, stat
           [...(pinned.length ? [{ g: "Pinned", items: pinned }] : []), ...groups].map(({ g, items }) => <div key={g} className="ra-group">
             <span className="ra-group-head">{g}</span>
             {items.map(s => <a key={s.id} className="ra-session" aria-current={s.id === current ? "page" : undefined} href={"?c=" + s.id + "#assistant"}
-              title={s.title} onClick={e => { e.preventDefault(); onOpen(s.id); }}>
-              <i className={"dot " + s.state} />{s.title}</a>)}
+              title={s.title + " · " + s.state} aria-label={s.title + " · " + s.state} onClick={e => { e.preventDefault(); onOpen(s.id); }}>
+              <Icon name={stateIcon[s.state]} className={s.state} size={13} />{s.title}</a>)}
           </div>)}
       </div>
     </>}

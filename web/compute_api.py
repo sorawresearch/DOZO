@@ -99,8 +99,11 @@ def machines(reg, admin, config=None, *, workspace=None):
     if config is None:
         config = reg.config
     local = reg.latest(LOCAL)
+    hardware = reg.local_hardware
+    if hardware and not admin:
+        hardware = {**hardware, "interfaces": []}
     rows = [{"id": LOCAL, "name": site()["labels"]["research"], "kind": "server", "builtin": True, "status": _status(local, config),
-             "hardware": reg.local_hardware, "sample": local, "rules": {"accepts": ["training", "studies", "simulation"], "workspaces": "all",
+             "hardware": hardware, "sample": local, "rules": {"accepts": ["training", "studies", "simulation"], "workspaces": "all",
              "max_jobs": 1, "keep_free_gb": 0, "availability": "always", "note": "Runs this gateway."}, "paused": False, "revision": None,
              "created_by": None, "created_at": None, "last_seen": local["time"] if local else None}]
     for m in reg.machines():

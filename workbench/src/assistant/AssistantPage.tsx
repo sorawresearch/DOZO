@@ -4,6 +4,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { conversationMark } from "./RAMark";
 import { go, Rail } from "./Rail";
 import { usePoll } from "../data";
+import { useAuth } from "../auth";
 import { site } from "../site";
 import { Banner, Icon, Skeleton } from "../ui";
 import { useWorkbenchPrompt } from "../ui/useWorkbenchPrompt";
@@ -17,6 +18,11 @@ const AssistantSettings = lazy(() => import("./AssistantSettings"));
 function params() { return new URLSearchParams(location.search); }
 
 export default function AssistantPage() {
+  const { user, workspace } = useAuth();
+  return <AssistantWorkspace key={JSON.stringify([user, workspace])} />;
+}
+
+function AssistantWorkspace() {
   const [savingModel, setSavingModel] = useState(false);
   const [, setLoc] = useState(0);
   useEffect(() => {
@@ -115,7 +121,7 @@ export default function AssistantPage() {
       status={status} figure={data?.personal.values.launcher.mark} mark={data && !data.agent.ready ? "offline" : conversationMark(convo.state, convo.events)} />
     {view === "settings" ? <section className="ra-main ra-settings" aria-label="Assistant settings" inert={drawer}>
         <div className="ra-convo-head bare">{openRail}</div>
-        <Suspense fallback={<Skeleton height={320} />}><AssistantSettings state={settings} /></Suspense>
+        <Suspense fallback={<Skeleton height={320} />}><AssistantSettings key={settings.scope} state={settings} /></Suspense>
       </section> : <>
       <section className="ra-main" aria-label="Conversation" inert={drawer || (!!target && covers)}>
         {current && (!convo.error || !!convo.session) ? <ConversationHead rail={openRail} readOnly={!!listError || listDelayed || !!convo.error} session={current} onChanged={loadList}

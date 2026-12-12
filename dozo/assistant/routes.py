@@ -132,6 +132,7 @@ def turn(root, user, workspace, place, *, scripted=False):
         endpoint = choice.get("endpoint", default)
         store.check_endpoint(endpoint)
         key = store.local_key(root, workspace, endpoint, default)
+        local_servers.require_key_transport(endpoint, key)
         details = None if scripted else local_servers.describe(endpoint, model, key)
         opts = registry.options(spec, model, details or {})
         return team, personal, ModelRoute(

@@ -50,13 +50,12 @@
 .ra-group-head { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); padding: 6px 8px 4px; }
 .ra-session { display: block; padding: 7px 10px; border-radius: 8px; color: var(--muted); text-decoration: none; font-size: 13px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ra-session .dot { display: inline-block; margin-right: 8px; vertical-align: 1px; }
+.ra-session svg { display: inline-block; margin-right: 8px; vertical-align: -2px; }
 .ra-session:hover { background: var(--surface); }
 .ra-session[aria-current="page"] { background: var(--surface-raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent-dim); }
-.dot { width: 7px; height: 7px; border-radius: 999px; flex: none; background: var(--disabled); }
-.dot.running { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
-.dot.failed, .dot.interrupted { background: var(--danger); }
-.dot.stopped { background: var(--warn); }
+.ra-session .running { color: var(--accent); }
+.ra-session .failed, .ra-session .interrupted { color: var(--danger); }
+.ra-session .stopped { color: var(--warn); }
 .ra-empty-note { color: var(--faint); font-size: 13px; padding: 4px 8px; margin: 0; }
 .ra-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .ra-main.ra-settings { display: block; overflow: auto; padding: 24px 32px 96px; }
@@ -71,7 +70,7 @@
 .ra-conversation:not(.compact) .ra-composer { margin-bottom: 18px; flex: none; }
 .ra-conversation:not(.compact) > .ra-composer, .ra-conversation:not(.compact) > .banner { width: calc(100% - 48px); }
 /* A new conversation: the greeting, the composer and the suggestions sit together above the middle of the column. */
-.ra-conversation.new { justify-content: center; padding: 0 24px 16vh; }
+.ra-conversation.new { justify-content: safe center; overflow: auto; padding: 0 24px 16vh; }
 .ra-conversation.new .ra-scroll { flex: none; overflow: visible; padding: 0 0 20px; }
 .ra-conversation.new > .ra-composer, .ra-conversation.new > .banner { width: 100%; }
 .ra-welcome { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
@@ -267,6 +266,7 @@
 .ra-model-under { padding: 4px 8px 2px; font-size: 12px; color: var(--faint); font-family: var(--mono); }
 .ra-model-row { display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 4px 8px; border-radius: 8px; color: var(--text); font-size: 13px; cursor: pointer; }
 .ra-model-row.active { background: var(--surface-raised); }
+.ra-model-row[aria-disabled="true"] { color: var(--disabled); cursor: not-allowed; }
 .ra-model-row > svg { flex: none; color: var(--muted); }
 .ra-model-row[aria-selected="true"] > svg:last-child { color: var(--accent); }
 .ra-model-name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow: hidden; white-space: nowrap; }

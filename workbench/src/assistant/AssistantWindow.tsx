@@ -28,10 +28,14 @@ const IDEAS: Partial<Record<RouteId, string[]>> = {
 };
 
 export default function AssistantWindow({ page }: { page: RouteId }) {
-  const [savingModel, setSavingModel] = useState(false);
   const auth = useAuth();
-  const phone = usePhone();
   const storageKey = "dozo.ra.window." + JSON.stringify([auth.user, auth.workspace]);
+  return <WorkspaceWindow key={storageKey} page={page} storageKey={storageKey} />;
+}
+
+function WorkspaceWindow({ page, storageKey }: { page: RouteId; storageKey: string }) {
+  const [savingModel, setSavingModel] = useState(false);
+  const phone = usePhone();
   const [preferences, setPersonal] = useState<Scoped<PersonalValues> | null>(null);
   const [preferencesError, setPreferencesError] = useState(false);
   const launcherEnabled = page !== "assistant";
