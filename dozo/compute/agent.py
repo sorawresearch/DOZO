@@ -36,7 +36,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 KEY_FILE = Path.home() / ".config/dozo-agent/key.json"
 WORK_DIR = Path.home() / ".cache/dozo-agent"
 MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
@@ -341,6 +341,46 @@ def _log_size(log):
         return 0  # Setup may have failed before the recipe created a log.
 
 
+def _log_block(stream, state, offset, final):
+    # The offset counts gateway bytes. Reserve the tail until the original length is known.
+    limit = state["log_limit"]
+    prefix = limit - state.get("log_tail_reserve", 0)
+    if final is None or (final > limit and offset < prefix):
+        end, source = prefix, offset
+    else:
+        end, source = min(final, limit), offset + max(0, final - limit)
+    stream.seek(source)
+    return stream.read(max(0, min(256 << 10, end - offset)))
+
+
+def _pin_log(base, state):
+    """Freeze the gateway bytes if a helper still has the recipe's stdout open."""
+    try:
+        fd = os.open(base / "log.txt", os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return 0
+    with os.fdopen(fd, "rb") as stream:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            # Keep the live original for retention. Publish the bounded copy only
+            # through the journal after it is durable, even on interrupted setup.
+            size = os.fstat(fd).st_size
+            snapshot = base / "delivery.log"
+            snapshot.unlink(missing_ok=True)
+            with os.fdopen(os.open(snapshot, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+                while out.tell() < min(size, state["log_limit"]):
+                    block = _log_block(stream, state, out.tell(), size)
+                    if not block:
+                        raise ValueError("The study log ended while preparing delivery.")
+                    out.write(block)
+                out.flush()
+                os.fsync(out.fileno())
+                state["log_snapshot_bytes"] = out.tell()
+            return size
+        return os.fstat(fd).st_size
+
+
 def _retain_log(work, identity, log):
     """Keep the original across outbox cleanup, including retries after a lost receipt."""
     archive = work / "retained-logs"
@@ -500,6 +540,8 @@ class Runner(threading.Thread):
         state["phase"] = "executing"
         _save_state(self.journal, state)
         with os.fdopen(os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600), "wb") as stream:
+            # The lock follows stdout and stderr into helpers, even across an agent restart.
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
             child = subprocess.Popen([self.python, "-m", spec["module"], "--phase", spec["phase"], "--out", str(out),
                                       "--request", str(out / "request.json")], cwd=code, env=env, stdin=subprocess.DEVNULL,
                                      stdout=stream, stderr=subprocess.STDOUT, start_new_session=True, pass_fds=(lock.fileno(),))
@@ -523,23 +565,16 @@ class Runner(threading.Thread):
                     self._stop_child(child)
         return child.returncode, stopped
 
+    def _log_path(self, state):
+        return self.base / ("delivery.log" if "log_snapshot_bytes" in state else "log.txt")
+
     def _report(self, state):
         offset = state["log_offset"]
         block = b""
-        log = self.base / "log.txt"
+        log = self._log_path(state)
         if log.is_file():
             with log.open("rb") as stream:
-                # The offset always counts acknowledged bytes in the gateway copy. Reserve
-                # its end until the recipe exits so a retry reads the same final bytes.
-                limit = state["log_limit"]
-                prefix = limit - state.get("log_tail_reserve", 0)
-                final = state.get("log_bytes")
-                if final is None or (final > limit and offset < prefix):
-                    end, source = prefix, offset
-                else:
-                    end, source = min(final, limit), offset + max(0, final - limit)
-                stream.seek(source)
-                block = stream.read(max(0, min(256 << 10, end - offset)))
+                block = _log_block(stream, state, offset, state.get("log_snapshot_bytes", state.get("log_bytes")))
         body = {"log_offset": offset, "log_b64": base64.b64encode(block).decode("ascii")}
         try:
             body["progress"] = json.loads((self.base / "out/progress.json").read_text())
@@ -570,18 +605,19 @@ class Runner(threading.Thread):
             files[name] = {"size": path.stat().st_size, "sha256": sha}
         # Pin the source length before sending the first tail block, even if its reply is lost.
         state.update(phase="deliver", files=files, exit_code=rc, stopped=stopped, problem=problem,
-                     log_bytes=_log_size(self.base / "log.txt"))
+                     log_bytes=_pin_log(self.base, state))
         _save_state(self.journal, state)
 
     def _deliver(self, state):
-        log = self.base / "log.txt"
+        log = self._log_path(state)
         size = _log_size(log)
-        if size != state.setdefault("log_bytes", size):
+        original = state.setdefault("log_bytes", size)
+        if size != state.get("log_snapshot_bytes", original):
             raise ValueError("The study log size changed during delivery.")
         retention_error = None
-        if size > state["log_limit"]:
+        if original > state["log_limit"] or "log_snapshot_bytes" in state:
             try:
-                _retain_log(self.work, self.id, log)
+                _retain_log(self.work, self.id, self.base / "log.txt")
             except (OSError, ValueError) as error:
                 # Keep the only full copy in the outbox, but still publish the result.
                 retention_error = str(error)
@@ -616,7 +652,7 @@ class Runner(threading.Thread):
         finish["artifacts"] = {name: f["sha256"] for name, f in state["files"].items()}
         finish["runtime"] = state.get("runtime")
         if "log_tail_reserve" in state:
-            finish["log_bytes"] = size
+            finish["log_bytes"] = original
         payload = json.dumps(dict(run_id=self.id, **finish), sort_keys=True, separators=(",", ":")).encode()
         if _log_size(log) != size:
             raise ValueError("The study log size changed during delivery.")

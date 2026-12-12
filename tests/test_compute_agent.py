@@ -4,7 +4,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import patch
 
@@ -17,6 +20,77 @@ ORIN = ("12-01-2026 08:15:44 RAM 22400/62841MB (lfb 5x4MB) SWAP 0/31420MB CPU [2
 
 
 class AgentTest(unittest.TestCase):
+    def test_inherited_stdout_cannot_change_a_pending_delivery(self):
+        for limit, expected in ((8, b"01234589"), (16, b"0123456789")):
+            with self.subTest(limit=limit), TemporaryDirectory() as root:
+                runner = agent.Runner("gateway", "key", None, "study-run-" + "a" * 32, Path(root), sys.executable, .01)
+                runner.base.mkdir(parents=True)
+                runner.journal = runner.base / "delivery.json"
+                state = dict(server=runner.server, owner=hashlib.sha256(b"key").hexdigest(), log_limit=limit,
+                             log_tail_reserve=2, log_offset=0)
+                spec = dict(module="recipe", code={"sha256": "0" * 64}, parents={}, study_id="test",
+                            phase="test", params={}, seed_note="", needs_gpu=False)
+                code = Path(root) / "code"
+                code.mkdir()
+                (code / "recipe.py").write_text("""
+import subprocess, sys
+print("0123456789", end="", flush=True)
+subprocess.Popen([sys.executable, "helper.py"])
+""")
+                (code / "helper.py").write_text("""
+from pathlib import Path
+import time
+for _ in range(500):
+    if Path("append").exists():
+        print("XY", end="", flush=True)
+        Path("done").touch()
+        break
+    time.sleep(.01)
+""")
+                reports = []
+
+                def gateway(action, body):
+                    if action == "report":
+                        reports.append(base64.b64decode(body["log_b64"]))
+                        if len(reports) == 1:
+                            raise ConnectionError("Lost reply")
+                        return {"log_offset": body["log_offset"] + len(reports[-1])}
+                    self.assertEqual(action, "finish")
+                    self.assertEqual((body["exit_code"], body["log_bytes"]), (0, 10))
+                    payload = json.dumps(dict(run_id=runner.id, **body), sort_keys=True, separators=(",", ":"))
+                    return {"delivery_receipt": hashlib.sha256(payload.encode()).hexdigest()}
+
+                with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(15)"]) as unrelated:
+                    try:
+                        with (runner.base / "worker.lock").open("a") as lock, patch.object(agent, "_code", return_value=code), \
+                                patch.object(runner, "_report", return_value={}):
+                            rc, stopped = runner._execute(spec, state, lock)
+                        runner._queue_delivery(state, rc, stopped, None)
+                        with patch.object(runner, "_call", side_effect=gateway), self.assertRaises(ConnectionError):
+                            runner._deliver(state)
+                        (code / "append").touch()
+                        deadline = time.monotonic() + 5
+                        while not (code / "done").exists() and time.monotonic() < deadline:
+                            time.sleep(.01)
+                        self.assertEqual((runner.base / "log.txt").read_bytes(), b"0123456789XY")
+                        snapshot = runner.base / "delivery.log"
+                        self.assertEqual(snapshot.read_bytes(), expected)
+                        snapshot.write_bytes(expected + b"X")
+                        with patch.object(runner, "_call", side_effect=gateway), self.assertRaisesRegex(ValueError, "log size changed"):
+                            runner._deliver(json.loads(runner.journal.read_bytes()))
+                        snapshot.write_bytes(expected)
+                        retry = agent.Runner(runner.server, runner.key, None, runner.id, runner.work, sys.executable)
+                        with patch.object(retry, "_call", side_effect=gateway):
+                            retry.run()
+                        self.assertTrue(retry.result)
+                        self.assertEqual(reports[0], reports[1])
+                        self.assertEqual(b"".join(reports[1:]), expected)
+                        self.assertFalse(runner.base.exists())
+                        self.assertEqual((runner.work / "retained-logs" / (runner.id + ".log")).read_bytes(), b"0123456789XY")
+                        self.assertIsNone(unrelated.poll())
+                    finally:
+                        unrelated.terminate()
+
     def test_archive_failure_keeps_the_only_full_log_after_delivery(self):
         with TemporaryDirectory() as root:
             runner = agent.Runner("gateway", "key", None, "study-run-" + "a" * 32, Path(root), "python")

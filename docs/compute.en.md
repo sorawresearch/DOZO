@@ -95,6 +95,8 @@ The gateway accepts up to 64 MiB of log output per remote run. With agent 0.3.1 
 
 Agent 0.3.1 retains the entire oversized log at `<work>/retained-logs/<run-id>.log` before cleanup. This private directory uses hard links on the same filesystem as `<work>/runs`. Archive the file before removing it to reclaim space. Retained logs have no automatic expiry and consume free space outside the pending delivery budget.
 
+From agent 0.3.3, if a helper still has the log open when the recipe finishes, the agent freezes the gateway copy for delivery and retries. Later output stays in the original under `<work>/retained-logs/`, even for a small log.
+
 From agent 0.3.2, an archive failure still allows results to reach the gateway. After the receipt arrives, the worker keeps the complete log in `<work>/runs/<run-id>/log.txt` and records the archive error in `delivery.json`. Verify the receipt and archive the log before removing that run directory.
 
 `--outbox-bytes` sets the retained-run byte threshold for admitting new jobs (default 10 GiB, for example `--outbox-bytes 2147483648` for 2 GiB). The agent also reserves up to 1 GiB of free disk before starting more work. Results already produced stay available for delivery even above the threshold. Size the volume for active recipes as well as pending delivery.
