@@ -68,6 +68,24 @@ try {
   }
 
   await reset();
+  // A submission started in one tab must not follow a workspace or account switch during hashing.
+  for (const next of [identity(true, "lab-b"), {...initial, user:"other"}]) {
+    current = next;
+    const result = await page.evaluate(async () => {
+      const {submitRun} = await import("/src/runSubmission.ts");
+      const digest = crypto.subtle.digest.bind(crypto.subtle);
+      crypto.subtle.digest = async (...args) => { await window.refreshAuth(); return digest(...args); };
+      let sent = false;
+      const message = await submitRun("rsiLine", null, {title:"Scope test"}, async () => {
+        sent = true;
+        return {id:"rsi-line-" + "1".repeat(32)};
+      }).catch(error => error.message);
+      return {sent, message};
+    });
+    assert.equal(result.sent, false);
+    assert.match(result.message, /account or workspace changed/i);
+    await reset();
+  }
   const oldActivity = await hold("activity");
   await page.locator("#activity").click();
   await oldActivity.route;

@@ -18,10 +18,13 @@ async function storageSlot(descriptor: string) {
 
 /** An intent survives reload until its endpoint acknowledges a valid native run ID. */
 export async function submitRun<T>(kind: keyof typeof prefixes, revisions: unknown, body: object, send: (key: string) => Promise<T>): Promise<T> {
-  const descriptor = JSON.stringify([submissionScope(), kind, revisions, body], (_, value) =>
+  const scope = submissionScope();
+  const descriptor = JSON.stringify([scope, kind, revisions, body], (_, value) =>
     value && typeof value === "object" && !Array.isArray(value)
       ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
   const slot = await storageSlot(descriptor);
+  if (submissionScope().some((value, i) => value !== scope[i]))
+    throw Error("The active account or workspace changed. Review the submission and try again.");
   let key = pending.get(slot);
   if (!key) {
     try { key = sessionStorage.getItem(slot) ?? undefined; } catch { /* Storage disabled. */ }
