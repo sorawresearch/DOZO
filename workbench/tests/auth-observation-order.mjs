@@ -18,7 +18,12 @@ const vite = await createServer({
       import React from 'react'; import {createRoot} from 'react-dom/client';
       import {useAuth, refreshAuth, directoryChanged, signOut} from '/src/auth.ts';
       Object.assign(window,{refreshAuth,directoryChanged,signOut});
-      function Status(){const s=useAuth(); return React.createElement('output',{},[s.status,s.admin,s.workspace].join('/'));}
+      const AccessPage = location.search === '?accounts' && (await import('/src/access/AccessPage.tsx')).default;
+      function Status(){
+        const s=useAuth();
+        if (AccessPage && s.status === 'signed-in') return React.createElement(AccessPage);
+        return React.createElement('output',{},[s.status,s.admin,s.workspace].join('/'));
+      }
       createRoot(document.getElementById('root')).render(React.createElement(Status));
     `; },
   }],
@@ -28,8 +33,9 @@ try {
   await vite.listen();
   const origin = vite.resolvedUrls.local[0];
   browser = await chromium.launch({channel:"chrome"});
-  const page = await browser.newPage();
-  page.setDefaultTimeout(10000);
+  const context = await browser.newContext();
+  context.setDefaultTimeout(10000);
+  const page = await context.newPage();
   page.on("pageerror", error => console.error(error.message));
   const identity = (admin, workspace) => ({
     user:"operator", admin, workspace, workspaces:[{id:workspace, name:workspace, role:admin ? "editor" : "viewer"}],
@@ -38,8 +44,8 @@ try {
   const initial = identity(true, "lab-a");
   const reduced = identity(false, "lab-b");
   let current = initial;
-  await page.route("**/api/auth/**", route => route.fulfill({json:current}));
-  await page.route("**/auth-order", route => route.fulfill({contentType:"text/html", body:`
+  await context.route("**/api/auth/**", route => route.fulfill({json:current}));
+  await context.route(/\/auth-order(\?accounts)?$/, route => route.fulfill({contentType:"text/html", body:`
     <div id="root"></div><button id="activity">Record activity</button>
     <script>window.dozoSite={ui:{request_timeout_ms:10000,action_timeout_ms:10000,library_poll_ms:60000}}</script>
     <script type="module" src="${fixtureModule}"></script>`}));
@@ -154,6 +160,61 @@ try {
   await (await beforeLogout.route).fulfill({json:initial});
   await page.evaluate(() => window.pendingCheck);
   assert.equal(await status.textContent(),"signed-out/false/");
+
+  // Both tabs use the real directory notification and editor with an in-memory directory.
+  current = initial;
+  const peer = await context.newPage();
+  const accounts = ["scientist", "colleague"].map(user => ({user, admin:true, enabled:true}));
+  const writes = [];
+  await context.route("**/api/admin/directory", route => {
+    if (route.request().method() === "POST") {
+      const change = route.request().postDataJSON();
+      writes.push(change);
+      const account = accounts.find(a => a.user === change.user);
+      for (const key of ["enabled", "admin"]) if (key in change) account[key] = change[key];
+    }
+    return route.fulfill({json:{accounts, teams:[], workspaces:[], audit:[]}});
+  });
+  const row = (tab, user) => tab.locator("tbody tr").filter({hasText:user});
+  const manage = (tab, user) => row(tab, user).getByRole("button", {name:"Manage"}).click();
+  const save = tab => tab.getByRole("button", {name:"Save changes"}).click();
+  for (const tab of [page, peer]) await tab.goto(origin + "auth-order?accounts");
+  await manage(page, "scientist");
+  const draft = page.getByRole("dialog");
+  const password = "temporary fixture draft";
+  await draft.getByLabel("Reset password (optional)", {exact:true}).fill(password);
+  await draft.getByLabel("Confirm reset password", {exact:true}).fill(password);
+  await draft.getByLabel("Administrator privileges").uncheck();
+  await manage(peer, "colleague");
+  await peer.getByLabel("Account enabled").uncheck();
+  await save(peer);
+  await row(page, "colleague").getByText("Disabled").waitFor();
+  assert.equal(await draft.getByRole("status").count(), 0);
+  assert.equal(await draft.getByLabel("Administrator privileges").isChecked(), false);
+
+  await manage(peer, "scientist");
+  await peer.getByLabel("Account enabled").uncheck();
+  await save(peer);
+  await draft.getByText(/This account changed/).waitFor();
+  assert.equal(await draft.getByLabel("Account enabled").isChecked(), false);
+  assert.equal(await draft.getByLabel("Administrator privileges").isChecked(), false);
+  await save(page);
+  await draft.getByRole("button", {name:"Confirm change"}).click();
+  await draft.waitFor({state:"hidden"});
+  assert.deepEqual(writes.at(-1), {action:"update_account", user:"scientist", admin:false, password});
+
+  await row(peer, "scientist").getByText("Member").waitFor();
+  await manage(page, "scientist");
+  await manage(peer, "scientist");
+  await peer.getByLabel("Administrator privileges").check();
+  await save(peer);
+  await draft.getByText(/This account changed/).waitFor();
+  assert.equal(await draft.getByLabel("Administrator privileges").isChecked(), true);
+  await save(page);
+  await draft.waitFor({state:"hidden"});
+  assert.equal(writes.length, 4, "Saving an untouched draft must not write stale privileges");
+  await peer.close();
+  console.log("Account edits survived unrelated changes and preserved newer flags from a second tab.");
   console.log("Session and activity responses preserved the latest role and workspace in both orders, rechecked directory writes and respected revocation and logout.");
 } finally {
   await browser?.close();

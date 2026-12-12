@@ -8,6 +8,8 @@ Sign in with your operator account. Use the workspace picker in the sidebar befo
 
 Platform administrators create accounts and manage workspaces and memberships in [Account & access](/workbench/#access). Grant the role required for the person's work. For example, someone reviewing replays can use read access. Someone submitting jobs needs the appropriate write permission in the experiment's workspace. Verify the intended workspace after changing membership.
 
+If another tab changes the account you have open in **Manage**, the updated status or administrator checkbox appears with a warning. Review it before saving. The other fields keep your edits.
+
 ## Change a setting
 
 Open **Settings** in the sidebar. The workbench uses one dark palette and compact tables. Browser clock and notification preferences, shared defaults and administrative security settings have different scopes. Read the section label, edit the value, then use its save action. If closing prompts about unsaved edits, return to review the draft or explicitly discard it. Reopen the same section to check the saved value. Provider credentials for the assistant have their own settings under [Research Assistant](../research-assistant.en.md).

@@ -2,9 +2,9 @@ import { PasswordField, PasswordHint, verifyPasswordPair } from "./PasswordField
 import { useState } from "react";
 import { useAuth } from "../auth";
 import { Select } from "../ui/Select";
-import { EmptyState } from "../ui";
+import { Banner, EmptyState } from "../ui";
 import { ActionDialog, Field } from "./ActionDialog";
-import type { Directory, Mutation, WorkspaceRecord } from "./api";
+import type { Account, Directory, Mutation, WorkspaceRecord } from "./api";
 
 export type DirectoryTab = "Accounts" | "Teams" | "Workspaces" | "Audit log";
 type DialogState = {
@@ -19,6 +19,7 @@ type DialogState = {
     | "endSessions"
     | "resetFactor";
   id?: string;
+  initialFlags?: Pick<Account, "enabled" | "admin">;
   subject?: string;
   subjectType?: "user" | "team";
 };
@@ -128,7 +129,7 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
                         .join(", ") || "—"}
                     </td>
                     <td>
-                      <button className="btn sm" onClick={() => open({ type: "edit", id: a.user })}>
+                      <button className="btn sm" onClick={() => open({ type: "edit", id: a.user, initialFlags: a })}>
                         Manage
                       </button>
                     </td>
@@ -276,11 +277,15 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
             return Object.keys(change).length > 2 ? save(change) : Promise.resolve();
           }}
         >
+          {dialog.initialFlags && (dialog.initialFlags.enabled !== account.enabled || dialog.initialFlags.admin !== account.admin) && (
+            <Banner tone="warn">This account changed. Review its updated status and privileges before saving.</Banner>
+          )}
+          {/* Refresh only the flag that changed on the server, preserving the rest of the draft. */}
           <label>
-            <input name="enabled" type="checkbox" defaultChecked={account.enabled} disabled={account.deployment_managed} /> Account enabled
+            <input key={String(account.enabled)} name="enabled" type="checkbox" defaultChecked={account.enabled} disabled={account.deployment_managed} /> Account enabled
           </label>
           <label>
-            <input name="admin" type="checkbox" defaultChecked={account.admin} disabled={account.deployment_managed} /> Administrator privileges
+            <input key={String(account.admin)} name="admin" type="checkbox" defaultChecked={account.admin} disabled={account.deployment_managed} /> Administrator privileges
           </label>
           <PasswordField label="Reset password (optional)" name="password" required={false} />
           <PasswordField label="Confirm reset password" name="repeat" required={false} />
