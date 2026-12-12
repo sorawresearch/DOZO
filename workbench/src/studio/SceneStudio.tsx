@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorldTransferDialog } from "./WorldTransferDialog";
 import { graspTask, rememberTransfer } from "./worldTransfer";
 import { AssetThumbnail } from "./AssetThumbnail";
-import { Banner, Icon, type IconName } from "../ui";
+import { Banner, PanelPending, Icon, type IconName } from "../ui";
 import { recordHref } from "../research/api";
 import { AssetSourceDialog } from "./AssetSourceDialog";
 import { usePoll } from "../data";
@@ -11,7 +11,7 @@ import { site } from "../site";
 import { useWorkbenchPrompt } from "../ui/useWorkbenchPrompt";
 import { useSceneNavigationGuard } from "./sceneNavigation";
 import { SceneFilesDialog } from "./SceneFilesDialog";
-import { SceneRuns } from "./SceneRuns";
+import { SceneRuns, type SceneRunControls } from "./SceneRuns";
 import { SceneViewport } from "./SceneViewport";
 import {
   rememberStudio,
@@ -127,6 +127,7 @@ export default function SceneStudio() {
     [openLibrary, setOpenLibrary] = useState(false);
   const [transferOpen, setTransferOpen] = useState(() => entry.current.get("transfer") === "open");
   const [runFormVersion, remountRunForm] = useState(0);
+  const runControls = useRef<SceneRunControls>(null);
   const [query, search] = useState(""),
     [sourceFilter, filterSource] = useState("all"),
     [retry, refresh] = useState(0);
@@ -210,6 +211,11 @@ export default function SceneStudio() {
   );
   const readonly = !catalog?.operator,
     blocked = !!busy || readonly;
+  const hasRobot = objects.some(o => assets.some(a => a.id === o.asset_id && a.kind === "robot"));
+  const context = new URLSearchParams(location.search);
+  const recordingSetup = context.get("sceneMode") === "demonstrate";
+  const recordingStep = !hasRobot ? 1 : !saved || dirty ? 2 : 3;
+  const saveLabel = saved && (saved.file.head !== saved.id || changedFile) ? "Save a copy" : "Save scene";
   async function discard() {
     return !dirty || !!await ask({title:"Discard unsaved scene changes?", action:"Discard changes"});
   }
@@ -240,7 +246,7 @@ export default function SceneStudio() {
       setSaved(rec);
       setObjects(rec.objects);
       setSceneRun("");
-      rememberStudio(rec.id);
+      rememberStudio(rec.id, undefined, runControls.current?.demonstrating);
       entry.current = new URLSearchParams(location.search);
       tell("Scene version saved.");
     });
@@ -372,7 +378,7 @@ export default function SceneStudio() {
             <Icon name="folder" />
             Open scene
           </button>
-          <button className="btn" disabled={!!busy || !catalog}
+          <button className="btn" disabled={!!busy}
             onClick={() => {
               const query = new URLSearchParams(location.search);
               rememberTransfer(query.get("worldExperiment") || "", query.get("world") || "", true);
@@ -393,7 +399,7 @@ export default function SceneStudio() {
         </div>
       </header>
       {changedFile && dirty && !error && <Banner tone="warn">This file changed on the server. Save a copy to keep your draft, or open the current version from Scene files.</Banner>}
-      {(error || catalogError) && (
+      {(error || (catalog && catalogError)) && (
         <Banner
           tone="danger"
           action={
@@ -423,6 +429,38 @@ export default function SceneStudio() {
         <Banner icon="lock" tone="info">
           Read-only access to the scene library.
         </Banner>
+      )}
+      {!blocked && !archived && !sceneRun && !error && !catalogError && !context.has("sceneFamily") && !context.has("templateRevision") && (
+        <div className="studio-recording">
+          <Icon name="video" size={16} />
+          <span aria-live="polite" aria-atomic="true">
+            {recordingSetup && <strong>Demonstration setup · Step {recordingStep} of 3</strong>}
+            {recordingStep === 1 && (recordingSetup
+              ? <>Use <b>+</b> beside a robot in the <b>Asset library</b> to enable Demonstrations. Select <b>{saveLabel}</b>, then review the recording settings.</>
+              : <>To record a demonstration, place a robot from the Asset library and select <b>{saveLabel}</b>.</>)}
+            {recordingStep === 2 && (recordingSetup
+              ? <>Robot placed. Select <b>{saveLabel}</b> to continue to the recording settings.</>
+              : <>Choose <b>{saveLabel}</b> before recording a demonstration.</>)}
+            {recordingStep === 3 && <>Open <b>Demonstrations</b> in Scene simulation. Check the task, engine and robot, then select <b>Run simulation</b> to record.</>}
+          </span>
+          {recordingStep === 3 && (
+            <button type="button" className="btn sm" aria-controls="scene-simulation-settings"
+              onClick={() => runControls.current?.prepareDemonstration()}>
+              Set up a demonstration <Icon name="arrow-down" size={14} />
+            </button>
+          )}
+        </div>
+      )}
+      {!catalog && (
+        // The asset catalog feeds the three panels. Each keeps its title and waits, or fails with a retry, in its own body.
+        <div className="studio-layout">
+          {([["studio-assets", "Asset library"], ["studio-editor", "Scene canvas"], ["studio-tree", "Objects"]] as const).map(([panel, title]) => (
+            <section key={panel} className={"card " + panel} aria-label={title}>
+              <header><h2 className="h2">{title}</h2></header>
+              <PanelPending label="Loading the scene library…" error={catalogError} retry={() => refreshCatalog(n => n + 1)} />
+            </section>
+          ))}
+        </div>
       )}
       {catalog && (
         <>
@@ -680,6 +718,7 @@ export default function SceneStudio() {
             </aside>
           </div>
           <SceneRuns key={(saved?.id || "draft") + ":" + runFormVersion}
+            controls={runControls}
             sceneId={saved?.id || ""}
             catalog={catalog}
             objects={objects}
@@ -698,7 +737,7 @@ export default function SceneStudio() {
           />
         </>
       )}
-      {transferOpen && catalog && <WorldTransferDialog scene={saved} catalog={catalog} clean={!dirty && !archived}
+      {transferOpen && <WorldTransferDialog scene={saved} catalog={catalog} clean={!dirty && !archived}
         openExample={(layout) => {
           if (saved || dirty || blocked) return;
           if (!layout.objects.every(o => assets.some(a => a.id === o.asset_id && a.installed) && allowed(o))) {
@@ -760,7 +799,7 @@ export default function SceneStudio() {
             void perform("Opening scene", async () => {
               const rec = await sceneRequest<SceneRecord>(sceneApi + "/" + encodeURIComponent(id));
               applyScene(rec);
-              rememberStudio(rec.id);
+              rememberStudio(rec.id, undefined, !saved && runControls.current?.demonstrating);
             });
           }}
         />

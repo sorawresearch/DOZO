@@ -58,7 +58,7 @@ export async function publish({outDir, groups, pages, lang, labels}) {
   for (const {slug,title,html,toc} of sorted.values()) {
     const currentNav=nav.replace('href="'+slug+'.html"', 'aria-current="page" href="'+slug+'.html"');
     const article=html;
-    const anchor = h=>'<a href="#'+esc(encodeURIComponent(h.id))+'">'+esc(h.content)+'</a>';
+    const anchor = h=>'<a data-translation="'+esc(h.translation)+'" href="#'+esc(encodeURIComponent(h.id))+'">'+esc(h.content)+'</a>';
     const page='<!doctype html><html lang="'+lang+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'+iconLink+'<title>'+esc(title)+' · DOZO</title><link rel="stylesheet" href="../assets/reader.css"><script type="module" src="../assets/search.js"></script></head><body><header><a class="brand" href="start.html">DOZO <span>'+esc(labels.guide)+'</span></a><nav aria-label="Language"><a href="../en/'+slug+'.html" lang="en">English</a><a href="../zh-CN/'+slug+'.html" lang="zh-CN">'+esc(labels.language)+'</a></nav></header><main><aside class="topics"><label for="search">'+esc(labels.search)+'</label><input type="search" id="search" autocomplete="off"><div id="results" aria-live="polite" data-empty="'+esc(labels.none)+'" data-error="'+esc(labels.error)+'" data-pending="'+esc(labels.loading)+'"></div><nav id="topics" aria-label="'+esc(labels.topics)+'">'+currentNav+'</nav></aside><article><h1>'+esc(title)+'</h1>'+article+'</article><aside class="outline"><nav aria-label="'+esc(labels.onPage)+'"><h2>'+esc(labels.onPage)+'</h2>'+toc.map(anchor).join('')+'</nav></aside></main></body></html>';
     await writeFile(path.join(dir, slug + '.html'),page);
   }

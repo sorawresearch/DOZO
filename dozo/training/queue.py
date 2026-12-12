@@ -15,7 +15,7 @@ import uuid
 
 from dozo.data.integrity import IntegrityError, digest_json
 
-from dozo.core.research_config import ConfigChanged, recorded_settings, research_config
+from dozo.core.research_config import ArchivedConfigError, ConfigChanged, recorded_settings, research_config
 from .recipes import REGISTERED, recipe_catalog
 from . import gpu_devices, numerical_cuda
 from .checkpoints import default_card, dependency_message, edit_card, purge_receipt
@@ -173,11 +173,17 @@ class TrainingQueue:
             if not 1 <= row["epochs"] <= published["max_epochs"] or not 0 < row["learning_rate"] <= published["max_learning_rate"]:
                 raise IntegrityError("Stored training parameters conflict with the recorded settings.")
 
-    def _job(self, row, *, with_augmentation=False):
+    def _job(self, row, *, with_augmentation=False, summary=False):
         if row is None:
             raise KeyError("Unknown training job")
-        self._check_recorded_settings(row)
         job = dict(row)
+        try:
+            self._check_recorded_settings(row)
+        except ArchivedConfigError as exc:
+            if not summary:
+                raise
+            # A list can show the recorded queue state without offering unverifiable weights.
+            job["archive_error"] = str(exc)
         if "launch_settings" in job:
             job["launch_settings"] = json.loads(job["launch_settings"]) if job["launch_settings"] else None
         if job.get("request_id"):
@@ -208,7 +214,7 @@ class TrainingQueue:
             job["has_checkpoint"] = bool(job["has_checkpoint"])
         card = json.loads(job["checkpoint_card"]) if job.get("checkpoint_card") else default_card()
         job["checkpoint_card"] = card
-        if card["trashed"]:
+        if card["trashed"] or "archive_error" in job:
             job["has_checkpoint"] = False
         job["metrics"] = json.loads(job["metrics"])
         job.pop("checkpoint_sha256", None)
@@ -314,17 +320,12 @@ class TrainingQueue:
                 parent = db.execute("SELECT * FROM jobs WHERE id=?", (parent_job_id,)).fetchone()
                 if not parent or parent["state"] != "completed" or parent["recipe"] != recipe or not self._job(parent)["has_checkpoint"]:
                     raise ValueError("Fine-tuning requires a completed compatible parent checkpoint")
-                payload = self._verified_lineage(db, parent)
+                payload = self._verified_lineage(db, parent, child_version=version)
                 spec = REGISTERED[recipe]
                 if payload.get("schema") != spec.schema or payload.get("channel") != spec.channel:
                     raise ValueError("Parent checkpoint has an incompatible model schema or data channel")
                 if not spec.prepare_cuda:
                     raise ValueError("This recipe does not implement CUDA fine-tuning")
-                trained = set(payload["training_shards"])
-                # This contains provenance across every ancestor, including a grandparent
-                # whose source isn't even present in the immediate parent's dataset.
-                if trained.intersection(s["channel_sha256"] for s in version["sources"] if s["split"] == "validation"):
-                    raise ValueError("Validation overlaps training data in the parent checkpoint lineage; select a disjoint validation split")
             selected = None
             if gpu_indices is not None:
                 selected, = gpu_devices.allocation(gpu_devices.inventory(refresh=True), gpu_indices, None, distributed=False)
@@ -365,7 +366,16 @@ class TrainingQueue:
                                 "ORDER BY created_at DESC,id").fetchall()
             recent = db.execute(f"SELECT {PUBLIC_JOB} FROM jobs WHERE state NOT IN ('queued','running') "
                                 "AND updated_at >= ? ORDER BY updated_at DESC,id LIMIT ?", (since, recent_limit))
-            return [self._job(row) for row in (*active, *recent)]
+            return [self._job(row, summary=True) for row in (*active, *recent)]
+
+    def terminal_events(self, since):
+        """Observed completions and failures, including attempts superseded by a retry."""
+        with self._db() as db:
+            return [dict(row) for row in db.execute("""
+                SELECT j.id,j.recipe,j.epochs,e.attempt,e.at,e.state,e.detail
+                FROM job_events e JOIN jobs j ON j.id=e.job_id
+                WHERE e.event IN ('completed','failed') AND e.at>=? ORDER BY e.sequence
+            """, (since,))]
 
     def usage_attempts(self, cursor, since):
         """GPU claim intervals changed since the durable event cursor, plus all running claims."""
@@ -398,7 +408,7 @@ class TrainingQueue:
             return rows, last
 
     def _jobs(self, db, limit, clause="", bindings=()):
-        return [self._job(r) for r in db.execute(
+        return [self._job(r, summary=True) for r in db.execute(
             f"SELECT {PUBLIC_JOB} FROM jobs {clause} ORDER BY created_at DESC,id LIMIT ?", (*bindings, limit))]
 
     def get(self, job_id):
@@ -430,7 +440,7 @@ class TrainingQueue:
             raise IntegrityError(f"Checkpoint for {row['id']} failed verification. Check the training backup.") from exc
         return payload
 
-    def _verified_lineage(self, db, row):
+    def _verified_lineage(self, db, row, *, child_version=None):
         """Reconstruct training membership from all pinned datasets before reusing a model."""
         from dozo.data import DatasetStore
         store = DatasetStore(self.root, self.config)
@@ -456,22 +466,41 @@ class TrainingQueue:
             if not row or row["state"] != "completed" or row["recipe"] != result["recipe"]:
                 raise IntegrityError(f"Parent checkpoint {parent_id} is missing or incompatible.")
         trained = set()
+        sessions = set()
+
+        def session(version, source):
+            if source.get("group_origin") == "recorded_session":
+                return source["split_group"]
+            if source.get("group_origin") == "declared_session":
+                # Operator labels are local to one workspace dataset, across its split plans.
+                return version.get("origin_workspace"), version["name"], source["split_group"]
+
+        def overlaps(version):
+            return any(s["channel_sha256"] in trained or session(version, s) in sessions
+                       for s in version["sources"] if s["split"] == "validation")
+
         for checkpoint, version in reversed(ancestry):
-            validation = {s["channel_sha256"] for s in version["sources"] if s["split"] == "validation"}
-            if trained.intersection(validation):
-                raise IntegrityError("Parent training shards overlap a descendant validation split.")
-            trained.update(s["channel_sha256"] for s in version["sources"] if s["split"] == "train")
+            if overlaps(version):
+                raise IntegrityError(f"Validation for {checkpoint['job_id']} overlaps an ancestor's training shards or capture sessions.")
+            # Recorded session identities survive a new split plan. Legacy manifests only pin shards.
+            for source in version["sources"]:
+                if source["split"] == "train":
+                    trained.add(source["channel_sha256"])
+                    if (group := session(version, source)) is not None:
+                        sessions.add(group)
             if sorted(trained) != checkpoint.get("training_shards"):
                 raise IntegrityError(f"Checkpoint {checkpoint['job_id']} records inconsistent training shards.")
+        if child_version is not None and overlaps(child_version):
+            raise ValueError("Validation overlaps training data or a capture session in the parent checkpoint lineage. Choose a disjoint validation split.")
         return result
 
-    def checkpoint(self, job_id, *, for_admitted_job=False):
+    def checkpoint(self, job_id, *, for_admitted_job=False, child_version=None):
         with self._db() as db:
             db.execute("BEGIN")
             row = db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
             if not for_admitted_job and not self._job(row)["has_checkpoint"]:
                 raise KeyError(job_id)
-            return self._verified_lineage(db, row)
+            return self._verified_lineage(db, row, child_version=child_version)
 
     def checkpoint_bytes(self, job_id):
         """Return the exact stored UTF-8 payload after checking its model and training ancestry."""
@@ -520,12 +549,14 @@ class TrainingQueue:
             query = f"""SELECT {PUBLIC_JOB}, checkpoint_sha256, {descriptor},
                         (SELECT metrics FROM epochs WHERE job_id=jobs.id AND epoch=jobs.epoch) AS saved_metrics"""
             for row in db.execute(query + join + " WHERE " + where):
-                job = self._job(row)
+                job = self._job(row, summary=True)
                 identity = job["id"]
                 if row["saved_metrics"] is None or job["metrics"] != json.loads(row["saved_metrics"]):
                     raise IntegrityError(f"Stored metrics differ from the saved epoch for {identity}.")
                 size, file_sha = row["bytes"], row["sha256"]
-                if row["has_checkpoint"]:
+                if "archive_error" in job:
+                    size, files = None, []
+                elif row["has_checkpoint"]:
                     recipe = REGISTERED.get(job["recipe"])
                     contract = [identity, row["checkpoint_sha256"], [recipe.channel, recipe.schema] if recipe else None]
                     if size is None or row["seal"] != digest_json([contract, size, file_sha]):
@@ -544,13 +575,15 @@ class TrainingQueue:
                 blocked = dependency_message(child) if child else None
                 if child and include and not include(child):
                     blocked = "A dependent run requires the saved weights."
+                if "archive_error" in job:
+                    blocked = job["archive_error"]
                 rows.append({"id": identity, "kind": "dynamics", "label": REGISTERED[job["recipe"]].label if job["recipe"] in REGISTERED else job["recipe"],
-                             "inference_available": job["recipe"] in REGISTERED and REGISTERED[job["recipe"]].predict is not None,
+                             "inference_available": "archive_error" not in job and job["recipe"] in REGISTERED and REGISTERED[job["recipe"]].predict is not None,
                              "recipe": job["recipe"], "state": job["state"], "created_at": job["created_at"],
                              "saved_at": job["updated_at"], "parent_id": job["parent_job_id"],
                              "base_model": None, "dataset": job["version_id"], "files": files, "bytes": size,
                              "digest": row["checkpoint_sha256"], "card": job["checkpoint_card"],
-                             "purge_blocked": blocked,
+                             "purge_blocked": blocked, **({"archive_error": job["archive_error"]} if "archive_error" in job else {}),
                              "metrics": job["metrics"], "benchmarks": []})
             if cached and pending:
                 try:
@@ -695,7 +728,13 @@ class TrainingQueue:
                 return None
             db.execute("""UPDATE jobs SET state='running',attempts=attempts+1,worker_id=?,lease_until=?,updated_at=?
                 WHERE id=?""", (owner, now+self.config.training.lease_seconds, now, row[0]))
-            return self._job(db.execute("SELECT * FROM jobs WHERE id=?", (row[0],)).fetchone())
+            try:
+                return self._job(db.execute("SELECT * FROM jobs WHERE id=?", (row[0],)).fetchone())
+            except ArchivedConfigError as exc:
+                # Persist both events in the claim transaction before reporting the rejected job.
+                self._fail(db, owner, row[0], exc)
+                failure = exc
+        raise failure
 
     def save_epoch(self, owner, job, metrics, weights, training_shards):
         metrics = {**metrics, "recorded_at": time.time()}
@@ -732,5 +771,9 @@ class TrainingQueue:
 
     def fail(self, owner, job_id, error):
         with self._db(write=True) as db:
-            db.execute("""UPDATE jobs SET state='failed',updated_at=?,worker_id=NULL,lease_until=NULL,error=?
-                WHERE id=? AND state='running' AND worker_id=?""", (time.time(), str(error)[:1000], job_id, owner))
+            self._fail(db, owner, job_id, error)
+
+    @staticmethod
+    def _fail(db, owner, job_id, error):
+        db.execute("""UPDATE jobs SET state='failed',updated_at=?,worker_id=NULL,lease_until=NULL,error=?
+            WHERE id=? AND state='running' AND worker_id=?""", (time.time(), str(error)[:1000], job_id, owner))

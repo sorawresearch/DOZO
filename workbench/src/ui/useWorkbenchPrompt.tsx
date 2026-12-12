@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { Dialog } from "./index";
 
-type Question = { title: string; action: string; description?: string; initialName?: string; limit?: number };
+type Question = { title: string; action: string; description?: string; initialName?: string; limit?: number; label?: string };
 
 /** Browser confirm/prompt is suppressed inside the cross-origin Jetson iframe. */
 export function useWorkbenchPrompt() {
@@ -23,7 +23,7 @@ export function useWorkbenchPrompt() {
         disabled={question.initialName !== undefined && !value.trim()}>{question.action}</button>
     </>}>
     <form id={form} onSubmit={e => { e.preventDefault(); finish(question.initialName === undefined ? "yes" : value.trim()); }}>
-      {question.initialName !== undefined && <label className="field">New file name
+      {question.initialName !== undefined && <label className="field">{question.label ?? "New file name"}
         <input autoFocus value={value} maxLength={question.limit} onChange={e => setValue(e.target.value)} />
       </label>}
     </form>

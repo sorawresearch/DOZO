@@ -23,6 +23,11 @@ try {
   };
   const initial = await get();
   const workspace=hosts.research+"/workbench/?studio=scene#simulation";
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("dozo.preferences"))
+      localStorage.setItem("dozo.preferences", JSON.stringify({theme:"paper", density:"comfortable", clock:"utc"}));
+  });
   await page.goto(workspace);
   await page.getByLabel("Scene name",{exact:true}).fill("Retain this draft");
   await show(page);
@@ -31,25 +36,73 @@ try {
   await dialog(page).getByRole("button",{name:"Save node policy"}).click();
   await dialog(page).getByText("Node policy saved.",{exact:true}).waitFor();
   await button(page,"Research defaults").click();
-  await dialog(page).getByLabel("Workspace Epochs").fill("3");
-  await dialog(page).getByRole("button",{name:"Save workspace defaults"}).click();
-  await dialog(page).getByText("Workspace defaults saved.",{exact:true}).waitFor();
   const defaultsUrl = hosts.research+"/api/research/workspace-defaults";
-  assert.equal((await (await page.request.get(defaultsUrl)).json()).training.default_epochs,3);
+  const workspaceEpochs = dialog(page).getByLabel("Workspace Epochs");
+  await workspaceEpochs.fill("3");
+  await dialog(page).getByText("Unsaved changes",{exact:true}).waitFor();
+  await button(page,"Components").click();
+  assert.equal(await button(page,"Save changes").isEnabled(),true);
+  await page.evaluate(()=>history.back());
+  await page.getByRole("alertdialog").getByRole("button",{name:"Keep editing"}).click();
+  await button(page,"Research defaults").click();
+  assert.equal(await workspaceEpochs.inputValue(),"3");
+  await page.keyboard.press("Escape");
+  await page.getByRole("alertdialog").getByRole("button",{name:"Keep editing"}).click();
+  // A pending workspace PUT blocks closing and editing across the whole settings dialog.
+  const held = Promise.withResolvers();
+  const hold = route => route.request().method() === "PUT" ? held.resolve(route) : route.continue();
+  await page.route(defaultsUrl,hold);
+  await button(page,"Save changes").click();
+  const pending = await held.promise;
+  assert.ok(await button(page,"Close").last().isDisabled());
+  assert.ok(await workspaceEpochs.isDisabled());
+  await page.keyboard.press("Escape");
+  assert.ok(await dialog(page).isVisible());
+  await pending.continue();
+  await page.unroute(defaultsUrl,hold);
+  await dialog(page).getByText("Workspace defaults saved.",{exact:true}).waitFor();
+  await dialog(page).getByText("All changes saved",{exact:true}).waitFor();
+  const first = await (await page.request.get(defaultsUrl)).json();
+  assert.equal(first.training.default_epochs,3);
+  // An intervening workspace write must leave the stale draft visible for review.
+  await workspaceEpochs.fill("5");
+  const concurrent = await context.request.put(defaultsUrl, {
+    headers:{Origin:hosts.research, "X-Workcell-Action":"train", "X-Dozo-Config":first.revision},
+    data:{expected:first.workspace_revision,overrides:{default_epochs:4}},
+  });
+  assert.equal(concurrent.status(),200);
+  const stale = page.waitForResponse(r=>r.url()===defaultsUrl && r.request().method()==="PUT");
+  await button(page,"Save workspace defaults").click();
+  assert.equal((await stale).status(),409);
+  await dialog(page).getByText(/Defaults changed while you were editing/).waitFor();
+  assert.equal(await workspaceEpochs.inputValue(),"5");
+  assert.ok(await button(page,"Save changes").isDisabled());
+  await button(page,"Discard workspace edits").click();
+  await page.waitForFunction(()=>document.querySelector('[aria-label="Workspace Epochs"]')?.value==="4");
   // Clearing the field resumes inheritance for the site settings checks below.
   await dialog(page).getByLabel("Workspace Epochs").fill("");
   await dialog(page).getByRole("button",{name:"Save workspace defaults"}).click();
   await dialog(page).getByText("Workspace defaults saved.",{exact:true}).waitFor();
   assert.deepEqual((await (await page.request.get(defaultsUrl)).json()).overrides,{});
-  await button(page,"Devices & access").click();
-  for (const [name, state] of [["MuJoCo Studio","Disabled"],["USD / OpenCV","Enabled"],
-                               ["Assistant runtime","Disabled"],["Astra world tools","Disabled"]]) {
+  await button(page,"Components").click();
+  for (const [name, state] of [["MuJoCo Studio","Not installed"],["USD / OpenCV","Installed"],
+                               ["Assistant runtime","Not installed"],["World transfer station tools (Astra)","Not installed"],["RSI","Not installed"]]) {
     const row = dialog(page).locator(".settings-row").filter({has:page.getByText(name,{exact:true})});
     await row.getByText(state,{exact:true}).waitFor();
   }
+  // A disabled component names the deploy command that adds it to what is installed.
+  await dialog(page).getByLabel("Command that enables RSI").getByText("--research-components usd,rsi").waitFor();
+  // Components is read-only, so it offers no Save while nothing else is edited.
+  assert.equal(await dialog(page).getByRole("button",{name:"Save changes"}).count(),0);
   await button(page,"Preferences").click();
-  await dialog(page).getByRole("button",{name:"Paper",exact:true}).click();
-  assert.equal(await page.locator("html").getAttribute("data-theme"),"ink");
+  assert.equal(await dialog(page).getByRole("button", { name: /^(Paper|Ink|Match system|Comfortable|Compact)$/ }).count(), 0);
+  const appearance = () => page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement);
+    return [style.colorScheme, style.getPropertyValue("--row-h").trim()];
+  });
+  const fixed = await appearance();
+  assert.equal(fixed[0], "dark");
+  await button(page,"Local").click();
   await page.keyboard.press("Escape");
   await page.getByRole("alertdialog").getByRole("button",{name:"Keep editing"}).click();
   await page.mouse.click(2,2);
@@ -57,14 +110,15 @@ try {
   await page.evaluate(()=>history.back());
   await page.getByRole("alertdialog").getByRole("button",{name:"Keep editing"}).click();
   await button(page,"Save changes").click();
-  await page.waitForFunction(()=>document.documentElement.dataset.theme==="paper");
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem("dozo.preferences")).clock==="local");
+  assert.equal(await page.evaluate(() => "theme" in JSON.parse(localStorage.getItem("dozo.preferences"))), false);
   await button(page,"Close").last().click();
   await dialog(page).waitFor({state:"hidden"});
   assert.equal(page.url(),workspace);
   assert.equal(await page.getByLabel("Scene name",{exact:true}).inputValue(),"Retain this draft");
   await page.reload();
-  await page.waitForFunction(() => !!document.documentElement.dataset.theme);
-  assert.equal(await page.locator("html").getAttribute("data-theme"),"paper");
+  await page.getByLabel("Scene name",{exact:true}).waitFor();
+  assert.deepEqual(await appearance(),fixed);
   await peer.goto(hosts.research+"/workbench/#simulation");
   await openShared(peer); await openShared(page);
   const epoch=p=>dialog(p).getByLabel("Default epochs",{exact:true});
@@ -93,15 +147,15 @@ try {
   const localPeer=await context.newPage();
   await localPeer.goto(hosts.research+"/workbench/#settings");
   await button(page,"Preferences").click();await button(localPeer,"Preferences").click();
-  await button(page,"Ink").click();
-  await button(localPeer,"Comfortable").click();await button(localPeer,"Save changes").click();
+  await button(page,"UTC").click();
+  await dialog(localPeer).getByRole("switch",{name:"Checkpoint saved"}).click();await button(localPeer,"Save changes").click();
   await dialog(page).getByText("Saved preferences changed in another tab.",{exact:false}).waitFor();
   assert.equal(await button(page,"Save changes").isEnabled(),false);
   await button(page,"Use current preferences").click();
-  assert.equal(await button(page,"Comfortable").getAttribute("aria-pressed"),"true");
-  assert.equal(await button(page,"Paper").getAttribute("aria-pressed"),"true");
+  assert.equal(await dialog(page).getByRole("switch",{name:"Checkpoint saved"}).getAttribute("aria-checked"),"true");
+  assert.equal(await button(page,"Local").getAttribute("aria-pressed"),"true");
   // A browser storage failure after the shared commit reports which scope was saved.
-  await button(page,"Ink").click();await button(page,"Research defaults").click();
+  await button(page,"UTC").click();await button(page,"Research defaults").click();
   await epoch(page).fill(String(start+4));
   await page.evaluate(()=>{const put=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){
     if(key==="dozo.preferences")throw Error("Browser storage is unavailable");return put.call(this,key,value);

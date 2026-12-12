@@ -40,8 +40,8 @@ try {
   assert.equal(await progress.getAttribute("aria-valuenow"),null);
   assert.equal(await progress.evaluate(el=>getComputedStyle(el.querySelector("i")).animationName),"none");
   const sidebar=page.getByRole("navigation",{name:"Workspace"});
+  await sidebar.locator('a.nav-link[title="Research assistant"]').waitFor();
   const assistant=sidebar.getByRole("link",{name:"Research assistant"});
-  await assistant.waitFor();
   assert.ok(!seen.includes("/api/ra/settings") && !seen.includes("/api/ra/sessions"));
   releaseList();
   await table.getByRole("button",{name:/Manage /}).first().waitFor();
@@ -80,13 +80,15 @@ try {
   await assistant.click();
   await page.getByRole("heading",{name:"Research assistant",exact:true}).waitFor();
   await page.getByLabel("Message").waitFor();
+  assert.ok(!seen.includes("/api/ra/sources"), "sources wait for a model menu");
   assert.equal(await assistant.getAttribute("aria-current"),"page");
   assert.equal(await page.locator(".ra-fab").count(),0);
   await sidebar.getByRole("link",{name:"Checkpoints",exact:true}).click();
   await page.getByRole("button",{name:/^Research assistant/}).waitFor();
   await page.setViewportSize({width:390,height:844});
   await page.getByRole("button",{name:"Menu",exact:true}).click();
-  await page.getByRole("dialog",{name:"All pages"}).getByRole("link",{name:"Research assistant"}).click();
+  const menu=page.getByRole("dialog",{name:"All pages"});
+  await menu.getByRole("link",{name:"Research assistant"}).click();
   await page.getByLabel("Message").waitFor();
   assert.equal(await page.locator(".ra-fab").count(),0);
   assert.deepEqual(errors,[]);

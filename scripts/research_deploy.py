@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shlex
 import shutil
 import signal
 import sqlite3
@@ -144,6 +145,34 @@ def external_gpu_process(proc, project, root):
         return {"pid": int(proc.name), "reason": reason}
 
 
+def rsi_drain(root, owners=()):
+    """Ask for an RSI drain while a line can still admit a generation.
+
+    A line that is running or awaiting approval admits its next generation after the current one, and a
+    line named by a waiting or active owned run (``owners``) has one in flight. A ``line.json`` that cannot
+    be read counts as active, since it may still admit one. Draining stops admissions; the runs already
+    admitted are listed as live study runs and finish on their own.
+    """
+    base = root / "var/dozo/rsi"
+    if not research_components.enabled(root, "rsi") or (base / "drain.json").exists():
+        return []
+    named = set(owners)
+    for path in base.glob("*/rsi-line-*/line.json"):
+        try:
+            line = json.loads(path.read_bytes())
+            state, identity = line.get("state"), line.get("id")
+        except (OSError, ValueError, AttributeError):
+            state, identity = None, path.parent.name
+            named.add(identity)
+        if state in ("running", "awaiting_approval"):
+            named.add(identity)
+    if not named:
+        return []
+    count = len(named)
+    return [f"rsi: {count} line{'s' if count != 1 else ''} active; "
+            f"run python -m dozo.robot_learning.rsi.cli --root {shlex.quote(str(root))} drain"]
+
+
 def pending(root, external_gpu_root=None, gpu_report=None):
     base = root / "var/dozo"
     work = []
@@ -156,11 +185,16 @@ def pending(root, external_gpu_root=None, gpu_report=None):
                     for state, count in db.execute(f"SELECT state,count(*) FROM {table} GROUP BY state"):
                         if state in LIVE_STATES:
                             work.append(f"{table}: {count} {state}")
+    rsi_lines = set()
     for pattern in ("vla/runs/*/job.json", "scenes/runs/*/job.json", "world-study-jobs/campaign-*/job.json",
                     "studies/runs/study-run-*/job.json"):
         for path in base.glob(pattern):
-            if json.loads(path.read_bytes()).get("state") in LIVE_STATES:
+            job = json.loads(path.read_bytes())
+            if job.get("state") in LIVE_STATES:
                 work.append(path.parent.name)
+                if (job.get("owner") or {}).get("kind") == "rsi":
+                    rsi_lines.add(job["owner"].get("line"))
+    work.extend(rsi_drain(root, rsi_lines))
     # A camera preview or CPU-only simulation may not hold a GPU lease.
     launch_lock = root / "logs/web-simulation.lock"
     checks = [(launch_lock, "simulation publisher", fcntl.LOCK_SH)]
@@ -543,7 +577,7 @@ if __name__ == "__main__":
     cli.add_argument("action", choices=("preflight", "deploy"))
     cli.add_argument("root")
     cli.add_argument("stage", nargs="?", type=Path)
-    cli.add_argument("--research-components", metavar="SELECTION", help="core, full, or comma-separated studio,usd,assistant,astra")
+    cli.add_argument("--research-components", metavar="SELECTION", help="core, full, or comma-separated studio,usd,assistant,astra,rsi (rsi is never part of full)")
     cli.add_argument("--external-gpu-root", metavar="PROJECT", help="Allow positively attributed independent Python GPU scripts in this physical project")
     cli.add_argument("--backup-dir", type=Path, help="Private backup destination on this host")
     options = cli.parse_args()

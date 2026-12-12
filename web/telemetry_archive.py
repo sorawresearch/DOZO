@@ -135,18 +135,7 @@ class TelemetryArchive:
             data, status = {"error": "Invalid telemetry time window or cursor."}, 400
         except sqlite3.Error:
             data, status = {"error": "Telemetry archive unavailable."}, 503
-        body = json.dumps(data, allow_nan=False, separators=(",", ":")).encode()
-        handler.send_response(status)
-        handler.send_header("Content-Type", "application/json")
-        handler.send_header("Cache-Control", "no-store")
-        handler.send_header("Content-Length", str(len(body)))
-        handler.end_headers()
-        if handler.command == "HEAD":
-            return
-        try:
-            handler.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        return handler.json_reply(status, data)
 
     def start(self, sample):
         """One writer owned by the host service, independent of requests or connected tabs."""

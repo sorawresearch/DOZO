@@ -9,6 +9,7 @@ from contextlib import closing
 import fcntl
 from functools import lru_cache
 import hashlib
+import ipaddress
 import json
 import math
 from pathlib import Path
@@ -39,9 +40,11 @@ CREATE INDEX IF NOT EXISTS usage_end ON usage(end);
 """
 LOCAL = "simulation"
 NAME = re.compile(r"[^\x00-\x1f]{1,48}\Z")
+MAC = re.compile(r"[0-9a-f]{2}(?::[0-9a-f]{2}){5}\Z")
 PROFILE = CONFIG_DIR / "project/compute.json"
 EDITABLE = ("night_window", "scheduled")  # Placement rules an administrator may change from the Compute page.
 PLACED = ("studies",)  # Kinds of work DOZO places on registered machines itself.
+RECENT_S = 300  # Seconds of reports the live charts draw at the report interval.
 
 
 class Conflict(ValueError):
@@ -143,15 +146,27 @@ def clean_sample(raw, limit):
             "memory_total": _finite(raw.get("memory_total")), "load1": _finite(raw.get("load1")), "disks": disks, "gpus": gpus, "processes": procs}
 
 
+def _address(value):
+    try:
+        return str(ipaddress.ip_address(value)) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
 def clean_hardware(raw):
     if not isinstance(raw, dict):
         return {}
     text = lambda k, n: raw[k][:n] if isinstance(raw.get(k), str) else None
     gpus = [{"index": _finite(g.get("index")), "name": g.get("name")[:64] if isinstance(g.get("name"), str) else None, "memory_total": _finite(g.get("memory_total"))}
             for g in (raw.get("gpus") or [])[:16] if isinstance(g, dict)] if isinstance(raw.get("gpus"), list) else []
+    # Addresses describe the machine; the registry's machine ID stays its identity.
+    nics = [{"name": i["name"][:16] if isinstance(i.get("name"), str) else None,
+             "mac": i["mac"].lower() if isinstance(i.get("mac"), str) and MAC.fullmatch(i["mac"].lower()) else None,
+             "ips": [a for a in map(_address, i["ips"][:8]) if a] if isinstance(i.get("ips"), list) else []}
+            for i in raw["interfaces"][:8] if isinstance(i, dict)] if isinstance(raw.get("interfaces"), list) else []
     return {"agent": text("agent", 16), "hostname": text("hostname", 64), "os": text("os", 80), "cpu_model": text("cpu_model", 120),
             "cpu_count": _finite(raw.get("cpu_count"), 0, 4096), "memory_total": _finite(raw.get("memory_total")), "driver": text("driver", 32),
-            "cuda": text("cuda", 16), "jetson": raw.get("jetson") is True, "gpus": gpus}
+            "cuda": text("cuda", 16), "jetson": raw.get("jetson") is True, "gpus": gpus, "interfaces": nics}
 
 
 def clean_rules(raw, config):
@@ -176,35 +191,41 @@ def clean_rules(raw, config):
     return {"accepts": list(dict.fromkeys(accepts)), "workspaces": workspaces, "max_jobs": max_jobs, "keep_free_gb": keep, "availability": availability, "note": note.strip()}
 
 
+def fold(samples, t):
+    """One chart point: averages of the samples, maxima for memory."""
+    avg = lambda vals: round(sum(vals) / len(vals), 2) if vals else None
+    gpus = {}
+    for s in samples:
+        for g in s["gpus"]:
+            gpus.setdefault(g["index"], []).append(g)
+    return {"t": t, "cpu": avg([s["cpu_percent"] for s in samples if s["cpu_percent"] is not None]),
+            "mem": max((s["memory_used"] or 0 for s in samples), default=None),
+            "gpus": {str(i): {"util": avg([g["util"] for g in gs if g["util"] is not None]), "mem": max((g["memory_used"] or 0 for g in gs), default=None),
+                              "temp": avg([g["temperature"] for g in gs if g["temperature"] is not None]), "power": avg([g["power"] for g in gs if g["power"] is not None])}
+                     for i, gs in gpus.items()}}
+
+
 class History:
-    """Per-minute averages (maxima for memory) of the last `minutes` minutes."""
+    """Per-minute averages (maxima for memory) of the last `minutes` minutes, and every report of the last RECENT_S seconds."""
 
     def __init__(self, minutes):
         self.points = deque(maxlen=minutes)
+        self.recent = deque()
         self.minute, self.acc = None, []
 
     def add(self, sample):
         minute = int(sample["time"] // 60)
         if self.minute is not None and minute != self.minute:
-            self.points.append(self._fold())
+            self.points.append(fold(self.acc, self.minute * 60))
             self.acc = []
         self.minute = minute
         self.acc.append(sample)
-
-    def _fold(self):
-        avg = lambda vals: round(sum(vals) / len(vals), 2) if vals else None
-        gpus = {}
-        for s in self.acc:
-            for g in s["gpus"]:
-                gpus.setdefault(g["index"], []).append(g)
-        return {"t": self.minute * 60, "cpu": avg([s["cpu_percent"] for s in self.acc if s["cpu_percent"] is not None]),
-                "mem": max((s["memory_used"] or 0 for s in self.acc), default=None),
-                "gpus": {str(i): {"util": avg([g["util"] for g in gs if g["util"] is not None]), "mem": max((g["memory_used"] or 0 for g in gs), default=None),
-                                  "temp": avg([g["temperature"] for g in gs if g["temperature"] is not None]), "power": avg([g["power"] for g in gs if g["power"] is not None])}
-                         for i, gs in gpus.items()}}
+        self.recent.append(fold([sample], sample["time"]))
+        while sample["time"] - self.recent[0]["t"] > RECENT_S:
+            self.recent.popleft()
 
     def read(self):
-        return list(self.points) + ([self._fold()] if self.acc else [])
+        return list(self.points) + ([fold(self.acc, self.minute * 60)] if self.acc else [])
 
 
 class Registry:
@@ -329,10 +350,11 @@ class Registry:
         with self.lock:
             return self.live.get(machine)
 
-    def series(self, machine):
+    def series(self, machine, recent=False):
+        """Per-minute points of the last day, or with `recent` every report of the last RECENT_S seconds."""
         with self.lock:
             h = self.history.get(machine)
-            return h.read() if h else []
+            return (list(h.recent) if recent else h.read()) if h else []
 
     def change(self, machine, revision, *, name=None, rules=None, paused=None):
         with closing(self._db()) as db:

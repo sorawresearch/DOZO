@@ -2,6 +2,7 @@
 import { readJson, unavailableRead } from "../access/api";
 import { site } from "../site";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { sourcesStale } from "./models";
 
 export type Permission = "allow" | "ask" | "off";
 // effort is stored only when the member picked one; endpoint only for a local model on a non-default server.
@@ -41,6 +42,9 @@ export type Settings = {
     fetched_at: number | null; checked_at: number | null; error: string | null }>;
   registry: { efforts: { id: string; label: string }[]; providers: Record<string, { kind: ProviderKind; known: KnownModel[] }> };
   plans: Record<string, { allowed: boolean }>;
+  // Site administrators only: the accounts each plan is opened to, those the deployment profile lists, and the
+  // revision a change must name. null for everyone else.
+  plan_access: { revision: string; accounts: Record<string, string[]>; profile: Record<string, string[]> } | null;
   tools: { name: string; label: string; kind: "read" | "act"; description: string }[];
   agent: { ready: boolean; message: string | null; node_version: string | null; minimum_node_version: string };
   spent_today_usd: number;
@@ -63,6 +67,8 @@ export type Sources = {
   local: { endpoint: string; kind: "ollama" | "lmstudio" | "openai" | null; running: boolean;
     models: (ModelOptions & { id: string })[]; error: string | null; checked_at: number }[];
 };
+// undefined: not read yet; null: no read has succeeded.
+export type SourcesRead = Sources | null | undefined;
 export type SessionSummary = {
   id: string; title: string; origin: "page" | "window"; created_at: number; updated_at: number;
   state: TurnState | "idle"; model: string | null; pinned: boolean; messages: number;
@@ -99,21 +105,22 @@ export type Poll = {
 };
 export type PageContext = { label: string; items: string[]; url?: string; tables?: { caption: string; columns: string[]; rows: string[][] }[]; selection?: string };
 
-async function call<T>(path: string, body?: object): Promise<T> {
+async function call<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const init: RequestInit = body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json", "X-Workcell-Action": "assistant" }, body: JSON.stringify(body),
   };
-  return readJson<T>("/api/ra/" + path, init);
+  return readJson<T>("/api/ra/" + path, { ...init, signal });
 }
 
 export const ra = {
-  settings: () => call<Settings>("settings"),
+  settings: (signal?: AbortSignal) => call<Settings>("settings", undefined, signal),
   launcher: () => call<Scoped<PersonalValues>>("launcher"),
-  saveBatch: (changes: Partial<Record<"workspace" | "account", { values: object; revision: number }>>) =>
-    call<Settings>("settings", { changes }),
+  saveBatch: (changes: Partial<Record<"workspace" | "account", { values: object; revision: number }>>, signal?: AbortSignal) =>
+    call<Settings>("settings", { changes }, signal),
   setKey: (provider: string, key: string | null) => call<Settings>("keys", { provider, key }),
-  sources: () => call<Sources>("sources"),
+  sources: (signal?: AbortSignal) => call<Sources>("sources", undefined, signal),
   refreshModels: (provider: string) => call<Settings>("models/refresh", { provider }),
+  planAccess: (engine: string, accounts: string[], revision: string) => call<Settings>("plan-access", { engine, accounts, revision }),
   sessions: () => call<{ sessions: SessionSummary[]; running: string[] }>("sessions"),
   create: (title: string, origin: "page" | "window") => call<SessionSummary>("sessions", { title, origin }),
   poll: async (id: string, after: number, wait: number, signal: AbortSignal, revision: number | null) => {
@@ -198,34 +205,81 @@ export function useConversation(id: string | null) {
   // A token poll can return {events: [], cursor: 42, revision: 17, partial: ...}.
   // Keep the recorded rows stable until a durable event arrives or the session changes.
   const recorded = useMemo(() => fold(events), [events]);
-  return { events: recorded, state, partial, session, error, refresh };
+  // Both the transcript and Details use the same turn boundary. Sending a new message
+  // cannot restart an unfinished tool from a previous turn.
+  const liveFrom = useMemo(() => {
+    if (state !== "running") return recorded.length;
+    for (let i = recorded.length - 1; i >= 0; i--) if (recorded[i].type === "user") return i + 1;
+    return 0;
+  }, [recorded, state]);
+  return { events: recorded, liveFrom, state, partial, session, error, refresh };
 }
 
 export function useSettings(enabled = true) {
   const [data, setData] = useState<Settings | null>(null);
   const [error, setError] = useState("");
-  const generation = useRef(0);
+  const pending = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
-    const request = ++generation.current;
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
     try {
-      const next = await ra.settings();
-      if (request === generation.current) { setData(next); setError(""); return next; }
+      const next = await ra.settings(request.signal);
+      if (!request.signal.aborted) { setData(next); setError(""); return next; }
     } catch (cause) {
-      if (request === generation.current) {
+      if (!request.signal.aborted) {
         if (unavailableRead(cause)) setData(null);
         setError(cause instanceof Error ? cause.message : "Settings unavailable.");
       }
     }
   }, []);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) { setData(null); setError(""); return; }
     void load();
     window.addEventListener("dozo-ra-settings", load);
-    return () => { generation.current++; window.removeEventListener("dozo-ra-settings", load); };
+    return () => { pending.current?.abort(); window.removeEventListener("dozo-ra-settings", load); };
   }, [enabled, load]);
   const set = useCallback((next: Settings) => {
-    generation.current++; setData(next); setError("");
+    pending.current?.abort(); setData(next); setError("");
     window.dispatchEvent(new Event("dozo-ra-settings"));
   }, []);
   return { data, error, reload: load, set };
+}
+
+/** Plan status and local servers for this account and workspace. A later check keeps the last answer on screen; a
+ *  failed first read leaves null; a late answer from an earlier request or session is dropped. With auto the hook
+ *  reads on mount and again when the session changes; without it the hook only drops its answer then. */
+export function useSources(auto = false) {
+  const [sources, setSources] = useState<SourcesRead>(undefined);
+  const [checking, setChecking] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  const answeredAt = useRef<number | null>(null);
+  const load = useCallback(() => {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    setChecking(true);
+    ra.sources(controller.signal).then(next => {
+      if (controller.signal.aborted) return;
+      answeredAt.current = Date.now();
+      setSources(next);
+    }, cause => {
+      if (controller.signal.aborted) return;
+      if (unavailableRead(cause)) {
+        answeredAt.current = null;
+        setSources(null);
+      } else setSources(last => last ?? null);
+    }).finally(() => {
+      if (pending.current === controller) { pending.current = null; setChecking(false); }
+    });
+  }, []);
+  const loadIfStale = useCallback(() => { if (!pending.current && sourcesStale(answeredAt.current, Date.now())) load(); }, [load]);
+  useEffect(() => {
+    if (auto) load();
+    const cancel = () => { pending.current?.abort(); pending.current = null; };
+    const changed = () => { cancel(); answeredAt.current = null; setSources(undefined); setChecking(false); if (auto) load(); };
+    window.addEventListener("dozo:session-changed", changed);
+    return () => { cancel(); window.removeEventListener("dozo:session-changed", changed); };
+  }, [auto, load]);
+  return { sources, checking, load, loadIfStale };
 }

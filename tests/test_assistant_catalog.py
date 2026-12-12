@@ -10,6 +10,15 @@ from unittest.mock import patch
 from dozo.assistant import model_catalog, routes, store
 
 
+def start_with_providers_on(test):
+    """Start from a workspace that turned on the providers these tests use. Providers now ship off."""
+    defaults = store.profile()["workspace_defaults"]["providers"]
+    for name in ("anthropic", "openai", "flock", "claude-code", "codex"):
+        patcher = patch.dict(defaults[name], {"enabled": True})
+        patcher.start()
+        test.addCleanup(patcher.stop)
+
+
 class ProviderAPITest(unittest.TestCase):
     def test_fixed_endpoints_credentials_and_pages(self):
         profile = store.profile()
@@ -125,6 +134,7 @@ class WorkspaceCatalogTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         store.set_key(self.root, "editor", "lab", "flock", "first-fake-key")
+        start_with_providers_on(self)
 
     def refresh(self, models):
         with patch.object(model_catalog, "fetch", side_effect=models if isinstance(models, Exception) else None, return_value=models):

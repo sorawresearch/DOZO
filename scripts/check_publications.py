@@ -1,4 +1,4 @@
-"""Read-only inventory of legacy dataset/job grants with no published native record."""
+"""Read-only inventory of active research grants with no published native record."""
 import argparse
 from contextlib import closing
 import json
@@ -20,7 +20,7 @@ def inspect(root):
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pending_resources'").fetchone():
             pending = {(kind, key): state for kind, key, state in db.execute("SELECT kind,id,state FROM pending_resources")}
         rows = list(db.execute("SELECT kind,id,workspace FROM resources WHERE archived=0 "
-                               "AND kind IN ('dataset','training','scene-run','vla') ORDER BY kind,id"))
+                               "AND kind IN ('dataset','training','scene','scene-run','vla','run') ORDER BY kind,id"))
     unresolved = []
     for kind, key, workspace in rows:
         state = pending.get((kind, key))

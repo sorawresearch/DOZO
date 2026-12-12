@@ -32,6 +32,8 @@ Assets/
 /configs/project/.listener.local.lock
 /configs/project/compute.local.json
 /configs/project/.compute.local.lock
+/configs/assistant/plans.local.json
+/configs/assistant/.plans.local.lock
 !/workbench/public/assets/
 /workbench/public/assets/*
 !/workbench/public/assets/publishers/

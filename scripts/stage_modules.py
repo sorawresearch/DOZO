@@ -15,7 +15,7 @@ STATION_MODULES = {
     "dozo": ("__init__",),
     "dozo/robot_learning": ("__init__",),
     "dozo/robot_learning/robots": ("__init__", "ros_station", "station_motion"),
-    "dozo/core": ("__init__", "observation", "paths", "records"),
+    "dozo/core": ("__init__", "observation", "paths", "records", "service_logging"),
     "dozo/data": ("__init__", "integrity", "native"),
     "dozo/hardware": ("__init__",),
     "dozo/hardware/deployment": ("__init__", "physical_trial", "transfer", "station_protocol"),

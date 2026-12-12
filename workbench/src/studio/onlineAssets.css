@@ -95,7 +95,7 @@
   height: 214px;
   position: relative;
   border: 1px solid var(--stroke);
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--surface-2, var(--surface));
   display: grid;
   place-items: center;
@@ -173,7 +173,7 @@
 .asset-view-guide, .asset-view-error {
   background: var(--surface-raised);
   border: 1px solid var(--rule);
-  border-radius: 5px;
+  border-radius: 4px;
 }
 .asset-view-tools .icon-btn { width: 28px; height: 28px; }
 .asset-view-guide, .asset-view-error {

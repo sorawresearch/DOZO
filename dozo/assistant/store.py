@@ -18,20 +18,25 @@ profile defaults, and the old personal ``thinking`` level becomes each place's s
 """
 from contextlib import closing, contextmanager
 import copy
+import fcntl
+import hashlib
 import json
 import logging
-import os
+from pathlib import Path
 import re
 import secrets
 import sqlite3
 import threading
 import time
 
+from dozo.core.records import write_json
 from . import model_catalog, registry
 from .config import _bool, _choice, _int, home, profile, validate_text
 
 # A plan model id, as the plan tools accept it.
 PLAN_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}")
+# An account name, as the account directory accepts it.
+ACCOUNT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", re.ASCII)
 PERMISSIONS = ("allow", "ask", "off")
 _lock = threading.RLock()
 _catalog_requests = {}
@@ -405,6 +410,17 @@ def save_batch(root, user, workspace, changes):
     """
     if not isinstance(changes, dict) or not changes or changes.keys() - {"workspace", "account"}:
         raise ValueError("Choose personal or workspace settings.")
+    change = changes.get("workspace")
+    if isinstance(change, dict) and "values" in change:
+        # Checks reach model servers and plan tools, so they run before the lock; the revision check below
+        # still refuses a row that changed meanwhile. Turning a provider off needs no check.
+        values = validate("workspace", change["values"])
+        with _db(root) as db:
+            saved = _view("workspace", _row(db, "workspace", workspace, user))["values"]["providers"]
+        for provider, setting in values["providers"].items():
+            if setting["enabled"] and not saved.get(provider, {}).get("enabled") and \
+                    not provider_verified(root, user, workspace, provider, values):
+                raise ValueError(f"Verify {profile()['providers'][provider]['label']} before turning it on.")
     with _lock, _db(root) as db:
         db.execute("BEGIN IMMEDIATE")
         catalogs = provider_catalogs(root, workspace)
@@ -438,9 +454,9 @@ def save_batch(root, user, workspace, changes):
                     # A changed effort alone keeps the model the member already had.
                     if {**choice, "effort": None} != {**old_models[place], "effort": None}:
                         check_model(team, choice, catalogs)
-                        if kind(choice["provider"]) == "plan" and not plan_allowed(choice["provider"], user):
+                        if kind(choice["provider"]) == "plan" and not plan_allowed(root, choice["provider"], user):
                             raise ValueError(f"{profile()['providers'][choice['provider']]['label']} is not available "
-                                             "to your account. The deployment operator lists the accounts that may use it.")
+                                             "to your account. A site administrator can open it to you.")
             db.execute("""INSERT INTO settings VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(scope, workspace, account) DO UPDATE SET body=excluded.body, revision=excluded.revision,
                 updated_at=excluded.updated_at, updated_by=excluded.updated_by""",
@@ -459,8 +475,7 @@ def _bind_local_key(root, workspace, endpoint):
     Returns:
         None. A key that already names its server, or no key, is left as it is.
     """
-    with _lock:
-        stored = _read_keys(root)
+    with _key_update(root) as stored:
         entry = stored.get(workspace, {}).get("local")
         if entry and "endpoint" not in entry:
             entry["endpoint"] = endpoint
@@ -484,17 +499,125 @@ def check_endpoint(url):
         raise ValueError("Choose a local model endpoint allowed by the deployment profile.")
 
 
-def plan_allowed(engine, user):
-    """Whether the deployment operator lets one account use a subscription plan.
+def provider_verified(root, user, workspace, provider, values):
+    """Whether a provider has shown it works, so a workspace may turn it on.
 
     Args:
-        engine (str): ``"claude-code"`` or ``"codex"``.
-        user (str): Account id.
+        root: Research data root.
+        user (str): Account id of the editor. Plans must be open to this account.
+        workspace (str): Workspace id.
+        provider (str): A provider in ``profile()["providers"]``.
+        values (dict): The submitted workspace values. Local reads its server from them.
 
     Returns:
-        bool: True when ``user`` is listed in ``worker.plans[engine].accounts``. An empty list lets nobody use it.
+        bool: Hosted, the saved key fetched a model list. Local, the server answers. Plan, it is open to
+        ``user`` (``plan_allowed``) and its tool is installed and signed in on the Simulation Computer.
     """
-    return user in profile()["worker"].get("plans", {}).get(engine, {}).get("accounts", [])
+    from . import local_servers, plans
+
+    kind = profile()["providers"][provider]["kind"]
+    if kind == "hosted":
+        return provider_catalogs(root, workspace)[provider]["fetched_at"] is not None
+    if kind == "local":
+        url = values["providers"]["local"]["base_url"]
+        return bool(local_servers.scan([url], lambda endpoint: local_key(root, workspace, endpoint, url))[0]["running"])
+    state = plans.status(provider)
+    return plan_allowed(root, provider, user) and state["installed"] and state["sign_in"] not in (None, "signed-out")
+
+
+def plan_allowed(root, engine, user):
+    """Whether one account may use a subscription plan.
+
+    Args:
+        root: Research data root, which holds the administrator's grants (``plan_access``).
+        engine (str): ``"claude-code"`` or ``"codex"``.
+        user (str): Account id, compared exactly.
+
+    Returns:
+        bool: True when ``user`` is listed in the shipped ``worker.plans[engine].accounts`` or a site administrator
+        opened the plan to it. Both lists empty lets nobody use it.
+    """
+    shipped = profile()["worker"].get("plans", {}).get(engine, {}).get("accounts", [])
+    return isinstance(user, str) and (user in shipped or user in plan_access(root)["accounts"].get(engine, []))
+
+
+def plan_access_path(root):
+    """The site administrators' plan grants, beside the installed profile and preserved by releases.
+
+    Args:
+        root: Research data root, which is also the release root on the Simulation Computer.
+
+    Returns:
+        pathlib.Path: ``configs/assistant/plans.local.json``. Shape ``{engine: [account, ...]}``; an engine
+        nobody was given is left out, and the file is absent when no plan is open.
+    """
+    return Path(root) / "configs/assistant/plans.local.json"
+
+
+def plan_access(root):
+    """The accounts a site administrator opened each plan to, and the revision a change must name.
+
+    Args:
+        root: Research data root.
+
+    Returns:
+        dict: ``{"accounts": {engine: sorted list[str]}, "revision": str}`` with every plan engine of the profile.
+        ``revision`` is the SHA-256 of the canonical grants, so no file and an empty file share one revision.
+
+    Raises:
+        ValueError: ``plans.local.json`` is not an object of known engines with lists of account names.
+    """
+    engines = [p for p, spec in profile()["providers"].items() if spec["kind"] == "plan"]
+    try:
+        saved = json.loads(plan_access_path(root).read_bytes())
+    except FileNotFoundError:
+        saved = {}
+    if not isinstance(saved, dict) or set(saved) - set(engines) or \
+            not all(isinstance(v, list) and all(isinstance(a, str) for a in v) for v in saved.values()):
+        raise ValueError("configs/assistant/plans.local.json must map Claude Code or Codex to a list of account names.")
+    accounts = {engine: sorted(set(saved.get(engine, []))) for engine in engines}
+    canonical = json.dumps(accounts, sort_keys=True, separators=(",", ":")).encode()
+    return {"accounts": accounts, "revision": hashlib.sha256(canonical).hexdigest()}
+
+
+def save_plan_access(root, expected, engine, accounts):
+    """Replace the accounts one plan is open to when the caller read the current revision.
+
+    The caller is a site administrator and has checked that every account exists. The write holds a file lock,
+    so two administrators cannot both save over the same revision.
+
+    Args:
+        root: Research data root.
+        expected (str): The ``revision`` from ``plan_access`` that the change was made on.
+        engine (str): ``"claude-code"`` or ``"codex"``.
+        accounts (list[str]): Account names; duplicates are dropped. An empty list closes the plan to everyone
+            the profile does not list.
+
+    Returns:
+        dict: ``plan_access(root)`` after the write.
+
+    Raises:
+        ValueError: Unknown engine, or ``accounts`` is not a list of account names.
+        RuntimeError: ``expected`` is not the current revision.
+    """
+    if profile()["providers"].get(engine, {}).get("kind") != "plan":
+        raise ValueError("Choose Claude Code or Codex.")
+    if not isinstance(accounts, list) or len(accounts) > 1000 or \
+            not all(isinstance(a, str) and ACCOUNT.fullmatch(a) for a in accounts):
+        raise ValueError("Choose accounts by name.")
+    path = plan_access_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with (path.parent / ".plans.local.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        current = plan_access(root)
+        if expected != current["revision"]:
+            raise RuntimeError("Another administrator changed plan access. Reload and try again.")
+        grants = {k: v for k, v in {**current["accounts"], engine: sorted(set(accounts))}.items() if v}
+        if grants:
+            write_json(path, grants)
+        else:
+            path.unlink(missing_ok=True)
+    return plan_access(root)
 
 
 def record_spend(root, user, workspace, usd):
@@ -651,23 +774,17 @@ def check_model(team, choice, catalogs):
             raise ValueError("Choose a model enabled in the workspace's assistant settings.")
 
 
+@contextmanager
+def _key_update(root):
+    """Serialize the entire read, modify and replace across gateway processes."""
+    with _lock, (home(root) / ".keys.lock").open("a") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        yield _read_keys(root)
+
+
 def _write_keys(root, stored):
-    """Atomically replace ``keys.json`` with mode ``0600``.
-
-    Args:
-        root: Research data root.
-        stored (dict): Full secret document. The previous file is replaced
-            with ``os.replace`` of a sibling ``keys.tmp``.
-
-    Returns:
-        None.
-    """
-    path = _keys_path(root)
-    temp = path.with_suffix(".tmp")
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(stored, f)
-    os.replace(temp, path)
+    """Durably replace keys.json with a private file."""
+    write_json(_keys_path(root), stored)
 
 
 def set_key(root, user, workspace, provider, key, endpoint=None):
@@ -710,8 +827,7 @@ def set_key(root, user, workspace, provider, key, endpoint=None):
                     endpoint = _view("workspace", _row(db, "workspace", workspace, ""))["values"]["providers"][provider]["base_url"]
             endpoint = _base_url(endpoint)
             check_endpoint(endpoint)
-    with _lock:
-        stored = _read_keys(root)
+    with _key_update(root) as stored:
         team = stored.setdefault(workspace, {})
         if key is None:
             team.pop(provider, None)
@@ -794,8 +910,7 @@ def refresh_catalog(root, workspace, provider, *, expected_key=None, scheduled=F
         RuntimeError: A joined in-flight request is still running after 30 seconds.
     """
     _choice(provider, hosted(), "hosted provider")
-    with _lock:
-        stored = _read_keys(root)
+    with _key_update(root) as stored:
         entry = stored.get(workspace, {}).get(provider)
         if expected_key is not None and (not entry or entry["key"] != expected_key):
             return
@@ -825,8 +940,7 @@ def refresh_catalog(root, workspace, provider, *, expected_key=None, scheduled=F
             error = None
         except model_catalog.CatalogError as exc:
             error = str(exc)
-        with _lock:
-            stored = _read_keys(root)
+        with _key_update(root) as stored:
             entry = stored.get(workspace, {}).get(provider, {})
             catalog = entry.get("catalog", {})
             if catalog.get("request") != request:

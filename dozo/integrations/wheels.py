@@ -1,9 +1,12 @@
 """Immutable workspace wheel sets. Only the sandbox opens or installs the uploaded packages."""
 
 import base64
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 from functools import lru_cache
+from pathlib import Path
 import re
 
 from dozo.core.paths import CONFIG_DIR
@@ -116,8 +119,24 @@ def save(db, workspace, info, files):
     return True
 
 
-def remove(db, workspace, digest):
+@contextmanager
+def lease(db, workspace, digest, *, exclusive=False):
+    """Acquire under the catalog writer lock. A scene passes the shared descriptor to its worker."""
     get(db, workspace, digest)
+    database = Path(db.execute("PRAGMA database_list").fetchone()["file"])
+    path = database.parent / ("wheel-" + digest_json([workspace, digest]) + ".lock")
+    with path.open("a") as handle:
+        try:
+            mode = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+            fcntl.flock(handle, mode | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise catalog.Conflict("A running scene still requires this wheel set.") from None
+        yield handle.fileno()
+        if exclusive:
+            path.unlink()
+
+
+def remove(db, workspace, digest):
     if db.execute(
         "SELECT 1 FROM adapters WHERE workspace=? AND json_extract(metadata,'$.runtime_release')=? LIMIT 1",
         (workspace, PREFIX + digest),
@@ -125,6 +144,7 @@ def remove(db, workspace, digest):
         raise catalog.Conflict(
             "Registered adapter versions still reference this wheel set."
         )
-    db.execute(
-        "DELETE FROM wheel_sets WHERE workspace=? AND digest=?", (workspace, digest)
-    )
+    with lease(db, workspace, digest, exclusive=True):
+        db.execute(
+            "DELETE FROM wheel_sets WHERE workspace=? AND digest=?", (workspace, digest)
+        )

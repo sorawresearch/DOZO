@@ -1,6 +1,6 @@
 """Workspace-owned Real-to-World families and append-only simulation and transfer evidence."""
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import hashlib
 import json
 from pathlib import Path
@@ -9,6 +9,7 @@ import sqlite3
 import time
 
 from dozo.core.paths import CONFIG_DIR
+from dozo.data.integrity import IntegrityError
 from .assets import digest
 from .library import FileConflict
 from .store import SceneStore, text_value
@@ -74,6 +75,25 @@ def _dump(obj):
     return json.dumps(obj, allow_nan=False, sort_keys=True, separators=(",", ":"))
 
 
+def _database_path(root):
+    return Path(root) / "var/dozo/scenes/worlds/families.sqlite3"
+
+
+def matrix_checkpoints(root):
+    """All workspaces retain their preregistered weights, even before a native run exists."""
+    path = _database_path(root)
+    if not path.exists():
+        return set()
+    identities = set()
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)) as db:
+        for raw, checksum in db.execute("SELECT receipt,sha FROM world_events WHERE event='matrix'"):
+            receipt = json.loads(raw)
+            if digest(receipt) != checksum:
+                raise IntegrityError("Evaluation matrix failed its integrity check.")
+            identities.update(cell["checkpoint_id"] for cell in receipt["cells"])
+    return identities
+
+
 def selected_scene(family, world_id):
     # Reject failed preflights for the reference as well as for saved variants.
     world = next((item for item in family["worlds"] if item["id"] == world_id), None)
@@ -91,7 +111,7 @@ class WorldStore:
     def __init__(self, root, workspace, config_path=CONFIG):
         self.workspace = text_value(workspace, 128, "workspace")
         self.root = Path(root)
-        self.db_path = self.root / "var/dozo/scenes/worlds/families.sqlite3"
+        self.db_path = _database_path(self.root)
         self.profile = _load_profile(config_path)
 
     @contextmanager

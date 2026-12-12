@@ -105,5 +105,102 @@ class RegistryTests(unittest.TestCase):
         broken(lambda r: r.update(limitations=[3]))
 
 
+class ManagedStudyTests(unittest.TestCase):
+    def enable(self, root, names):
+        path = Path(root) / "var/dozo/releases/research-components.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"schema_version": 1, "enabled": names}))
+
+    def test_the_release_registers_the_managed_study(self):
+        entry = registry.registry()[0]["rsi-generation"]
+        self.assertEqual(entry["managed_by"], "rsi")
+        self.assertEqual([p["name"] for p in entry["parameters"]], ["line", "generation", "input_sha256"])
+
+    def test_catalog_lists_it_only_while_the_component_is_installed(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.assertNotIn("rsi-generation", registry.catalog(root, "lab")[0])
+            self.enable(root, ["studio"])
+            self.assertNotIn("rsi-generation", registry.catalog(root, "lab")[0])
+        with tempfile.TemporaryDirectory() as root:
+            self.enable(root, ["rsi"])
+            studies, _, revision = registry.catalog(root, "lab")
+            self.assertEqual(studies["rsi-generation"]["managed_by"], "rsi")
+            self.assertEqual(studies["rsi-generation"]["source"], "release")
+            self.assertEqual(revision, registry.registry()[2])
+
+    def test_only_rsi_can_manage_a_study(self):
+        document = copy.deepcopy(coin.registry())
+        document["studies"][0]["managed_by"] = "usd"
+        with self.assertRaises(ValueError):
+            registry.validate(document)
+        document["studies"][0]["managed_by"] = "rsi"
+        registry.validate(document)
+
+    def test_a_workspace_cannot_save_or_shadow_a_managed_study(self):
+        with tempfile.TemporaryDirectory() as root:
+            row = copy.deepcopy(coin.STUDY)
+            with self.assertRaises(ValueError):
+                registry.save_study(root, "lab", "ana", {**row, "managed_by": "rsi"}, None)
+            with self.assertRaises(ValueError):
+                registry.save_study(root, "lab", "ana", {**row, "id": "rsi-generation"}, None)
+            self.assertEqual(registry.workspace_studies(root, "lab"), {})
+
+
+class RevisionParameterTests(unittest.TestCase):
+    PARAM = {"name": "supervisor", "type": "rsi_revision", "default": "", "doc": "The revision to evaluate."}
+
+    def enable(self, root, names):
+        path = Path(root) / "var/dozo/releases/research-components.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"schema_version": 1, "enabled": names}))
+
+    def document(self, **changes):
+        document = copy.deepcopy(coin.registry())
+        document["studies"][0]["parameters"].append({**self.PARAM, **changes})
+        return document
+
+    def test_the_type_takes_only_an_empty_default_and_no_bounds_or_choices(self):
+        registry.validate(self.document())
+        for change in ({"default": "rsi-rev-" + "a" * 32}, {"default": "x"}, {"min": 0, "max": 1},
+                       {"choices": ["a"]}, {"unit": "s"}):
+            with self.assertRaises(ValueError, msg=change):
+                registry.validate(self.document(**change))
+        self.assertEqual(registry.check_value(self.PARAM, "rsi-rev-" + "b" * 32, 256), "rsi-rev-" + "b" * 32)
+        for value in ("rsi-rev-short", "../x", 3, None):
+            with self.assertRaises(ValueError, msg=value):
+                registry.check_value(self.PARAM, value, 256)
+
+    def test_a_release_entry_with_the_type_is_listed_only_while_rsi_is_installed(self):
+        entry = self.document()["studies"][0]
+        with tempfile.TemporaryDirectory() as root:
+            self.assertFalse(registry.listed(root, entry))
+            self.enable(root, [])
+            self.assertFalse(registry.listed(root, entry))
+            self.enable(root, ["rsi"])
+            self.assertTrue(registry.listed(root, entry))
+            self.assertTrue(registry.listed(root, coin.registry()["studies"][0]))
+
+    def test_the_catalog_hides_the_entry_while_rsi_is_off(self):
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "studies.json"
+            source.write_text(json.dumps(self.document()))
+            with patch.object(registry, "SOURCE", source):
+                self.assertNotIn("coin-flip", registry.catalog(root, "lab")[0])
+                self.enable(root, ["rsi"])
+                self.assertIn("coin-flip", registry.catalog(root, "lab")[0])
+
+    def test_a_workspace_saves_the_type_only_while_rsi_is_installed(self):
+        row = copy.deepcopy(coin.STUDY)
+        row["parameters"].append(dict(self.PARAM))
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaisesRegex(ValueError, "RSI is not installed."):
+                registry.save_study(root, "lab", "ana", row, None)
+            self.assertEqual(registry.workspace_studies(root, "lab"), {})
+            self.enable(root, ["rsi"])
+            self.assertEqual(registry.save_study(root, "lab", "ana", row, None), 1)
+            self.enable(root, [])
+            self.assertNotIn(row["id"], registry.catalog(root, "lab")[0])
+
+
 if __name__ == "__main__":
     unittest.main()

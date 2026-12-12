@@ -13,6 +13,7 @@ const catalogs: Record<string, string> = {
   "/api/research/config":"Site defaults", "/api/research/workspace-defaults":"Workspace defaults",
   "/api/scenes/templates":"Workspace task templates", "/api/ra/sessions":"Conversations",
   "/api/studies/catalog": "Studies", "/api/studies/runs": "Study runs",
+  "/api/rsi/catalog": "RSI catalog", "/api/rsi/lines": "RSI lines",
 };
 export function catalogLabel(url: string) {
   const address = new URL(url, location.href);
@@ -25,6 +26,7 @@ export function catalogLabel(url: string) {
   if (/^\/api\/scenes\/(?:files|runs|worlds)\/[^/]+$/.test(path)) return "Scene details";
   if (/^\/api\/(?:hub\/imports|integrations\/adapters)\/[^/]+$/.test(path)) return "Library details";
   if (/^\/api\/studies\/runs\/[^/]+$/.test(path)) return "Study run";
+  if (/^\/api\/rsi\/lines\/[^/]+$/.test(path)) return "RSI line";
 }
 export function includesLiveReadiness(url: string) {
   const address = new URL(url, location.href);
@@ -45,6 +47,8 @@ const affects: Record<string, string[]> = {
   runs:["runs", "data", "sim", "training", "arena"], sim:["runs", "data", "sim", "training", "arena"],
   launch:["runs", "data", "sim", "training", "arena"], research:["research", "training", "data"],
   studies:["studies"],
+  // An RSI write starts or cancels its generation runs, which Studies lists.
+  rsi:["rsi", "studies"],
 };
 export function relatedWrite(read: string, path?: string) {
   if (!path) return true;

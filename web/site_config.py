@@ -89,7 +89,7 @@ def validate_site(site):
     """Upgrade schema-v1 profiles in memory and reject invalid endpoints before use."""
     if not isinstance(site, dict):
         raise ValueError("Site settings must be a JSON object.")
-    site.setdefault("labels", {"research": "Research host", "workcell": "Workcell",
+    site.setdefault("labels", {"research": "Simulation Computer", "workcell": "Onboard Computer",
                                "camera": "Depth camera", "arm_A": "Arm channel A", "arm_B": "Arm channel B"})
     _keys(site["labels"], "research workcell camera arm_A arm_B")
     if any(not isinstance(label, str) or not label.strip() or label != label.strip()
@@ -220,6 +220,14 @@ def arm_feedback_window(settings):
     return max(2, 2 * settings["arms"]["query_interval_s"])
 
 
+def configured_devices(profile):
+    """The workcell devices this installation's site profile binds; the rest do not exist here."""
+    station = profile["network"]["workcell"]["enabled"]
+    ports = profile["arms"]["ports"]
+    return dict(workcell=station, camera=station and bool(profile["camera"]["serial"]),
+                arm_A=station and "arm_A" in ports, arm_B=station and "arm_B" in ports)
+
+
 def public_site(role):
     profile = site()
     net = profile["network"]
@@ -230,7 +238,8 @@ def public_site(role):
                   labels=profile["labels"], spatial_reference=profile["spatial_reference"], telemetry=profile["telemetry"],
                   arm_feedback_stale_s=arm_feedback_window(profile),
                   arm_supply_voltage_range_v=profile["arms"]["supply_voltage_range_v"],
-                  camera={key: camera[key] for key in ("width", "height", "remote_width", "remote_height", "publish_fps", "remote_fps")})
+                  camera={key: camera[key] for key in ("width", "height", "remote_width", "remote_height", "publish_fps", "remote_fps")},
+                  workcell_devices=configured_devices(profile))
     # A public revision must not fingerprint private USB identifiers or operator addresses.
     public["revision"] = hashlib.sha256(json.dumps(public, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return {"role": role, **public}

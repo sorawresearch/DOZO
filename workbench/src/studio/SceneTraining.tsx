@@ -72,7 +72,7 @@ export function SceneTraining({
   let hold = "";
   if (archived) hold = "Restore the scene file before starting training.";
   else if (draft || !sceneId) hold = "Save the scene before choosing its demonstrations.";
-  else if (!source) hold = "Run Record robot demonstrations to create training data for this scene revision.";
+  else if (!source) hold = "Run Demonstrations on this scene revision to create its training data.";
   else if (!operator || (index.data && !index.data.operator))
     hold = "Workspace editor access is required to start training.";
   else if (info.error || index.error) hold = info.error || index.error;

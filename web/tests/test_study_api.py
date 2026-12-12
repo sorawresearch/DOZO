@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 import fixture_study_coin_flip as coin
 from test_workspace_scope import Request, actor
+from dozo.core import research_components
 from dozo.robot_learning.evaluation import study_registry, study_runs
 from study_api import BASE, REVISION_HEADER, serve_studies
 from workspace_scope import authorize
@@ -179,6 +180,22 @@ class StudyApiTests(unittest.TestCase):
             fcntl.flock(lock, fcntl.LOCK_SH)
         self.assertEqual(self.finished(run.body["id"])["state"], "cancelled")
 
+    def test_a_study_rsi_starts_is_listed_only_with_its_component_and_never_launched_over_http(self):
+        release = json.loads((TESTS.parent / "configs/robot_learning/studies.json").read_text())
+        document = coin.registry()
+        document["studies"].append(next(row for row in release["studies"] if row["id"] == "rsi-generation"))
+        study_registry.SOURCE.write_text(json.dumps(document))
+        self.assertEqual(self.request(self.viewer, BASE + "/registry").body["release"], ["coin-flip"])
+        receipt = self.root / research_components.RECEIPT
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text(json.dumps({"schema_version": 1, "enabled": ["rsi"]}))
+        self.assertEqual(self.request(self.viewer, BASE + "/registry").body["release"], ["coin-flip", "rsi-generation"])
+        body = {"study_id": "rsi-generation", "phase": "generation", "params": {}}
+        for url in (BASE + "/runs", BASE + "/sweeps"):
+            refused = self.request(self.alice, url, {**body, "vary": {"generation": [0, 1]}} if url.endswith("sweeps") else body)
+            self.assertEqual((refused.status, refused.body["error"]), (400, "This study is started by RSI."))
+        self.assertEqual(self.request(self.alice, BASE + "/runs").body["runs"], [])
+
     def test_module_check_imports_and_reads_the_entry_point(self):
         good = self.request(self.alice, BASE + "/registry", {"action": "check", "module": "fixture_study_coin_flip"}).body
         self.assertTrue(good["ok"], good)
@@ -217,8 +234,14 @@ class StudyApiTests(unittest.TestCase):
         self.assertEqual(self.sweep(vary={"seed": list(range(17))}).status, 400)  # Over max_sweep_runs (16).
         self.assertEqual(self.sweep(vary={"nope": [1]}).status, 400)
         self.assertEqual(self.sweep(params={"seed": 4}).status, 400)  # Fixed and varied at once.
-        made = self.sweep()
+        key = "sweep-test-request"
+        made = self.sweep(request_id=key)
         self.assertEqual(made.status, 202, made.body)
+        replay = self.sweep(request_id=key)
+        self.assertEqual(replay.body["id"], made.body["id"])
+        self.assertEqual(replay.body["runs"], made.body["runs"])
+        self.assertEqual(self.sweep(request_id=key, max_parallel=1).status, 409)
+        self.assertEqual(len(study_runs.runs(self.root, "alpha")), 3)
         self.assertLessEqual(made.body["counts"].get("queued", 0) + made.body["counts"].get("running", 0), 2)
         self.assertEqual([r["params"]["seed"] for r in made.body["run_rows"]], [1, 2, 3])
         done = self.settle(made.body["id"])
@@ -249,6 +272,14 @@ class StudyApiTests(unittest.TestCase):
         self.assertEqual(self.request(self.viewer, base).body["notes"]["note"], "First pilot.")
         self.assertEqual(self.request(self.viewer, BASE + "/runs").body["runs"][0]["tags"], ["baseline"])
         self.assertNotIn("notes.json", done["artifact_sha256"])
+        draft = {"note": "Second draft", "tags": [], "base_revision": 0}
+        self.assertEqual(self.request(self.alice, base + "/notes", draft).status, 409)
+        self.assertEqual(self.request(self.viewer, base).body["notes"], saved.body)
+        draft["base_revision"] = saved.body["revision"]
+        second = self.request(self.alice, base + "/notes", draft)
+        self.assertEqual(second.body["revision"], 2)
+        self.assertEqual(self.request(self.alice, base + "/notes", draft).body, second.body)
+        self.assertTrue(self.request(self.viewer, base).body["log_available"])
         archive = self.request(self.viewer, base + "/archive.zip")
         self.assertEqual(archive.status, 200)
         with zipfile.ZipFile(io.BytesIO(archive.wfile.getvalue())) as bundle:
@@ -256,6 +287,12 @@ class StudyApiTests(unittest.TestCase):
             self.assertEqual(names, sorted(done["artifact_sha256"]))
             self.assertEqual(hashlib.sha256(bundle.read(f"{key}/flips.json")).hexdigest(), done["artifact_sha256"]["flips.json"])
         self.assertEqual(self.request(self.bob, base + "/archive.zip").status, 404)
+        note = study_runs.run_folder(self.root, key) / "notes.json"
+        for damaged in (dict(second.body, revision="invalid"), dict(second.body, tags=[{}])):
+            note.write_text(json.dumps(damaged))
+            self.assertIn("error", self.request(self.viewer, base).body["notes"])
+            self.assertEqual(self.request(self.alice, base + "/notes", draft).status, 409)
+            self.assertEqual(json.loads(note.read_bytes()), damaged)
         (study_runs.run_folder(self.root, key) / "flips.json").write_text("changed")
         self.assertEqual(self.request(self.viewer, base + "/archive.zip").status, 409)
 

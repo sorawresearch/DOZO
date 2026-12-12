@@ -2,17 +2,18 @@
 // Source: design/prototype/Arena.dc.html. Every filter, tab, sort and pick lives in the URL so Copy link reproduces the view.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Select } from "../../ui/Select";
+import { ResearchPlot, type PlotTheme } from "../../ui/ResearchPlot";
 import { EmptyState, Icon, Segmented } from "../../ui";
 import { navigateInApp } from "../../appNavigation";
 import { arenaWrite } from "./arenaApi";
 import ArenaLab from "./ArenaLab";
 import type { ArenaProps } from "./ArenaPage";
-import ArenaNav, { setComparePicks } from "./ArenaNav";
+import ArenaNav, { setComparePicks, useUrlState } from "./ArenaNav";
 import type { Computers, Family, Model, Published, Suite } from "./arenaApi";
 import {
-  arenaHref, arenaParams, boardFilters, aggregateSuite, eligible, needsReview, familyById, fit, fitRow, nativeStageHref, memoryText, paramsText,
-  publishedIndex, rankWithTies, scaleGradient, scoreColor, setArenaParams, sourceById, type Fit,
-  metricLabel, labMagnitude, labValue, sourceScore, suiteUnit,
+  arenaHref, arenaAttention, boardFilters, aggregateSuite, eligible, needsReview, familyById, fit, fitRow, nativeStageHref, memoryText, paramsText,
+  publishedIndex, rankWithTies, scaleGradient, sourceById, type Fit,
+  plural, metricLabel, labMagnitude, labValue, sourceScore, suiteUnit,
 } from "./arenaModel";
 import { FamilyMark, FitChip, FitGlyph, InputIcons, Prov, RankBadge, ScoreCell, StateChip, type CellMarks } from "./parts";
 import "./board.css";
@@ -34,20 +35,6 @@ const SIZES: { id: string; label: string; test: (b: number) => boolean }[] = [
 const INPUTS = [{ id: "wrist", label: "Wrist camera" }, { id: "proprio", label: "Proprioception" }] as const;
 const ARMS = [{ id: "single", label: "Single arm" }, { id: "bimanual", label: "Bimanual" }];
 
-/** The URL is the state: re-read it after our own writes and after in-app navigation. */
-function useUrlState() {
-  const [, bump] = useState(0);
-  useEffect(() => {
-    const changed = () => bump((n) => n + 1);
-    window.addEventListener("popstate", changed);
-    return () => window.removeEventListener("popstate", changed);
-  }, []);
-  const set = (update: Record<string, string | null>) => {
-    setArenaParams(update);
-    bump((n) => n + 1);
-  };
-  return [arenaParams(), set] as const;
-}
 function boardHref(update: Record<string, string | null>) {
   const url = new URL(location.href);
   for (const [k, v] of Object.entries(update)) if (v === null) url.searchParams.delete(k); else url.searchParams.set(k, v);
@@ -55,7 +42,6 @@ function boardHref(update: Record<string, string | null>) {
   url.hash = "arena";
   return url.pathname + url.search + url.hash;
 }
-const plural = (n: number, one: string, many = one + "s") => n + " " + (n === 1 ? one : many);
 const shortDate = (s: number) => new Date(s * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const fitOk = (f: Fit, strict: boolean) => (strict ? f === "fits" : f === "fits" || f === "tight" || f === "unclear");
 
@@ -214,6 +200,7 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
 
   // Compare picks.
   const picks = list("pick").filter((id) => models.some((m) => m.id === id)).slice(0, MAX_PICK);
+  const compareHref = arenaHref("compare", { models: picks.join(","), exact: "1", ...(!isDeploy && !isLab ? {benchmark: protoId} : {}) });
   const setPicks = (ids: string[]) => { set({ pick: ids.join(",") || null }); setComparePicks(ids); };
   const pick = (m: Model) => {
     const on = picks.includes(m.id), full = !on && picks.length >= MAX_PICK;
@@ -236,15 +223,7 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
     return e && eligible(e) ? [e.value] : [];
   }))]));
 
-  // Attention.
-  const missingEvidence = arena.published.filter(v => v.status === "unconfirmed" && !v.verification).length;
-  const unreachable = arena.sources.filter((s) => s.state === "unreachable").length;
-  const pendingCount = arena.pending.length;
-  const attention = [
-    missingEvidence && plural(missingEvidence, "score") + " without verified evidence",
-    pendingCount && plural(pendingCount, "change") + " to review",
-    unreachable && plural(unreachable, "source") + " unreachable",
-  ].filter(Boolean) as string[];
+  const { total: attentionCount, details: attention } = arenaAttention(arena);
 
   // KPI cards.
   const refAvgs = avg ? models.flatMap((m) => {
@@ -252,13 +231,13 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
     return e && eligible(e) ? [{ m, e }] : [];
   }).sort((a, b) => b.e.value - a.e.value) : [];
   const loraFits = models.map((m) => fitRow(m).simulation[1]);
-  const labBest = [...arena.lab].sort((a,b) => (b.at ?? 0) - (a.at ?? 0))[0];
+  const latestLab = [...arena.lab].sort((a,b) => (b.at ?? 0) - (a.at ?? 0))[0];
   const labLabel = (id: string) => arena.lab_suites.find((s) => s.id === id)?.label ?? id;
   const ckptLabel = (id: string) => arena.checkpoints.find((c) => c.id === id)?.label ?? id;
   const kpis = [
     {
       label: "Top comparable · " + (proto?.label ?? "") + " " + (avg?.label ?? ""), go: "Ranked", href: boardHref({ tab: protoId ?? null, group: "ranked", sort: null, dir: null }),
-      value: refAvgs[0] ? sourceScore(refAvgs[0].e.value, suiteUnit(avg)) : "—", color: refAvgs[0] ? scoreColor(refAvgs[0].e.value) : "var(--muted)",
+      value: refAvgs[0] ? sourceScore(refAvgs[0].e.value, suiteUnit(avg)) : "—", color: refAvgs[0] ? "var(--text)" : "var(--muted)",
       unit: refAvgs[0] ? refAvgs[0].m.name : "No comparable result yet",
       sub: refAvgs[1] ? "Next: " + refAvgs[1].m.name + " " + sourceScore(refAvgs[1].e.value, suiteUnit(avg)) : "", accent: "var(--warn)",
     },
@@ -269,17 +248,17 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
       sub: loraFits.filter((f) => f === "tight").length + " tight · " + loraFits.filter((f) => f === "unclear").length + " unclear (lower bound only)",
       accent: "var(--success)",
     },
-    labBest
+    latestLab
       ? {
-        label: "Latest lab measurement", go: "Lab", href: boardHref({ tab: "lab:" + labBest.suite }), value: labMagnitude(labBest.value, labBest.unit), color: "var(--accent)",
-        unit: labBest.unit || "%", sub: metricLabel(labBest.metric) + " · " + ckptLabel(labBest.checkpoint) + (labBest.episodes ? " · " + plural(labBest.episodes, "episode") : ""), accent: "var(--accent)",
+        label: "Latest lab measurement", go: "Lab", href: boardHref({ tab: "lab:" + latestLab.suite }), value: labMagnitude(latestLab.value, latestLab.unit), color: "var(--accent)",
+        unit: latestLab.unit || "%", sub: metricLabel(latestLab.metric) + " · " + ckptLabel(latestLab.checkpoint) + (latestLab.episodes ? " · " + plural(latestLab.episodes, "episode") : ""), accent: "var(--accent)",
       }
       : {
         label: "Latest lab measurement", go: "Training", href: location.pathname + "?view=runs#training", value: "—", color: "var(--muted)",
         unit: "No lab results yet", sub: "Run a benchmark on a checkpoint to place it here", accent: "var(--accent)",
       },
     {
-      label: "Needs attention", go: "Sources", href: arenaHref("sources"), value: String(missingEvidence + pendingCount + unreachable),
+      label: "Needs attention", go: "Sources", href: arenaHref("sources"), value: String(attentionCount),
       color: attention.length ? "var(--warn)" : "var(--success)", unit: attention.length ? "to check" : "No action needed",
       sub: attention.length ? attention.join(" · ") : "No source changes or evidence gaps", accent: attention.length ? "var(--danger)" : "var(--success)",
     },
@@ -294,7 +273,7 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
 
   return (
     <>
-      <ArenaNav arena={arena} refresh={refresh} active="leaderboards" description="Every result, ranked per benchmark. Official leaderboards first." />
+      <ArenaNav arena={arena} refresh={refresh} active="leaderboards" compareHref={picks.length ? compareHref : undefined} description="Every result, ranked per benchmark. Official leaderboards first." />
       {attention.length > 0 && (
         <a className="ab-attn" href={arenaHref("sources")}>
           <Icon name="warn" size={15} stroke={2} />
@@ -415,7 +394,10 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
           <>
             <div className="ab-note">
               <span className="ar-chip st-reading">Reference protocol</span>
-              <span>{proto?.reference} · Verified results on this protocol are ranked by reported score.</span>
+              <span>{proto?.reference}</span>
+              <span>{rankSuite?.label} · {Array.from(idx.values()).some(cells => cells.get(rankSuite?.id ?? "")?.official_rank)
+                ? "Publisher ranks cover the full published board."
+                : `Arena ranks cover ${ranks.size} ${comparable ? "verified reference" : "reported"} checkpoint scores before filters. ${comparable ? "" : "≠ marks another protocol."}`}</span>
             </div>
             <PublishedTable {...{ arena, models: visible, idx, suites, avgId: avg?.id ?? "", protoId, ranks, best, flat, comparable, fams, sources, pick, picks, set, setShowMissing, labLabel }} showMissing={showMissing ?? (!arena.full_list || !!q || !!seriesSel.length || !!famSel.length)}
               sort={p.get("sort")} asc={p.get("dir") === "asc"} label={proto?.label ?? ""} />
@@ -438,13 +420,13 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
           <span className="ab-tray-marks">{picks.map((id) => <FamilyMark key={id} family={fams.get(models.find((m) => m.id === id)!.family)} size={22} />)}</span>
           <span className="label ab-tray-names">{picks.map((id) => models.find((m) => m.id === id)!.name).join(" · ")}</span>
           <button type="button" className="btn sm" onClick={() => setPicks([])}>Clear</button>
-          <a className="btn primary" href={arenaHref("compare", { models: picks.join(","), benchmark: protoId })}><Icon name="compare" size={16} stroke={2} />Compare</a>
+          <a className="btn primary" href={compareHref}><Icon name="compare" size={16} stroke={2} />Compare</a>
         </div>
       )}
 
       {!isLab && !isDeploy && avg && visible.length > 0 && (
         <section className="ab-charts">
-          <FitScatter computers={computers} models={visible} idx={idx} avgId={avg.id} unit={suiteUnit(avg)} benchmark={protoId} fams={fams} label={(proto?.label ?? "") + " " + avg.label} />
+          <FitScatter sources={sources} computers={computers} models={visible} idx={idx} avgId={avg.id} unit={suiteUnit(avg)} benchmark={protoId} fams={fams} label={(proto?.label ?? "") + " " + avg.label} />
           <SuiteStrips benchmark={protoId} models={visible} idx={idx} suites={suites} fams={fams} label={proto?.label ?? ""} />
         </section>
       )}
@@ -505,7 +487,7 @@ function PublishedTable(props: {
   const val = (m: Model) => (sort === "params" ? m.params.value : idx.get(m.id)?.get(sort)?.value) ?? null;
   const order = (a: Model, b: Model) => {
     const va = val(a), vb = val(b);
-    return Number(isDev(a)) - Number(isDev(b)) || Number(va == null) - Number(vb == null) || (va == null || vb == null ? 0 : (asc ? va - vb : vb - va));
+    return Number(va == null) - Number(vb == null) || (va == null || vb == null ? 0 : (asc ? va - vb : vb - va));
   };
   const withResult = models.filter((m) => idx.has(m.id)).sort(order);
   const missing = models.filter((m) => !idx.has(m.id));
@@ -515,7 +497,7 @@ function PublishedTable(props: {
     const dev = e.protocol === "deviation" ? e.deviation || "another protocol" : null;
     const title = [
       sourceScore(e.value,e.metric_unit ?? suiteUnit(suite)), label + " " + suite.label,
-      e.third_party && "run by a third party", dev && "not ranked: " + dev,
+      e.third_party && "run by a third party", dev && "other protocol: " + dev,
       e.status === "unconfirmed" ? (e.verification ? "Verified publisher snapshot" : "Missing verified evidence") + " · source " + e.source : e.status === "changed" ? "Change to review · source " + e.source : "Confirmed · source " + e.source,
       src?.state === "unreachable" && "source unreachable",
     ].filter(Boolean).join(" · ");
@@ -560,7 +542,7 @@ function PublishedTable(props: {
     const dev = a?.protocol === "deviation" ? a.deviation || "another protocol" : null;
     return (
       <tr key={m.id} className={picks.includes(m.id) ? "picked" : undefined}>
-        <td><RankBadge rank={a?.official_rank ?? r?.rank} official={a?.official_rank != null} total={a?.ranked_entries} tied={!a?.official_rank && r?.tied} deviation={dev} medal={flat} /></td>
+        <td><RankBadge rank={a?.official_rank ?? r?.rank} official={a?.official_rank != null} total={a?.official_rank ? a.ranked_entries : ranks.size} tied={!a?.official_rank && r?.tied} deviation={dev} medal={flat} /></td>
         <td>{pick(m)}</td>
         <td className="ab-model">
           <a href={arenaHref("model", { model: m.id, benchmark: props.protoId })} title={m.name + " · " + m.summary}>
@@ -568,16 +550,16 @@ function PublishedTable(props: {
             <span><b>{m.name}</b><small>{m.series || m.summary}</small></span>
           </a>
         </td>
-        <td className="num mono">{paramsText(m.params.value)}</td>
-        <td><FitGlyph model={m} /></td>
-        <td><InputIcons inputs={m.inputs} /></td>
+        <td className="num mono" data-label="Params">{paramsText(m.params.value)}</td>
+        <td data-label="Fits · Sim / Onb"><FitGlyph model={m} /></td>
+        <td data-label="Inputs"><InputIcons inputs={m.inputs} /></td>
         {suites.map((s) => {
           const e = own?.get(s.id);
-          return <td key={s.id} className={"sc" + (s.id === avgId ? " avg" : "")}>{e ? <a className="ar-evidence" href={e.evidence_url || sources.get(e.source)?.url} target="_blank" rel="noreferrer" aria-label={m.name + " " + s.label + " " + sourceScore(e.value,e.metric_unit ?? suiteUnit(s)) + " · source " + e.source}>
+          return <td key={s.id} data-label={s.label + " · " + suiteUnit(s)} className={"sc" + (s.id === avgId ? " avg" : "")}>{e ? <a className="ar-evidence" href={e.evidence_url || sources.get(e.source)?.url} target="_blank" rel="noreferrer" aria-label={m.name + " " + s.label + " " + sourceScore(e.value,e.metric_unit ?? suiteUnit(s)) + " · source " + e.source}>
             <ScoreCell value={e.value} marks={marks(e, s)}/></a> : <ScoreCell value={null}/>}</td>;
         })}
-        <td>{inLab(m)}</td>
-        <td>{updated(m)}</td>
+        <td data-label="In the lab">{inLab(m)}</td>
+        <td data-label="Updated">{updated(m)}</td>
       </tr>
     );
   };
@@ -609,7 +591,7 @@ function PublishedTable(props: {
   const sortHead = (id: string, text: ReactNode, cls?: string) => <SortHead key={id} id={id} label={text} sort={sort} asc={asc} set={set} className={cls} />;
 
   return (
-    <div className="ab-scroll">
+    <div className="ab-scroll ab-published">
       <table className="ab-table">
         <thead>
           <tr>
@@ -723,93 +705,144 @@ function DeployTable({ computers, models, fams, pick, picks, sort: sortParam, as
   );
 }
 
-function useWidth<T extends HTMLElement>(initial: number) {
-  const ref = useRef<T>(null);
-  const [w, setW] = useState(initial);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    setW(el.clientWidth);
-    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return [ref, w] as const;
-}
+const memoryModes = [["inference", "Inference"], ["lora", "LoRA"], ["full", "Full"]] as const;
+type Mode = typeof memoryModes[number][0];
 
-type Mode = "inference" | "lora" | "full";
-function FitScatter({ computers, models, idx, avgId, unit, benchmark, fams, label }: { unit: string; benchmark: string; computers: Computers; models: Model[]; idx: Idx; avgId: string; fams: Map<string, Family>; label: string }) {
+function FitScatter({ computers, models, idx, avgId, unit, benchmark, fams, sources, label }: {
+  computers: Computers; models: Model[]; idx: Idx; avgId: string; unit: string; benchmark: string;
+  fams: Map<string, Family>; sources: ReturnType<typeof sourceById>; label: string;
+}) {
   const [mode, setMode] = useState<Mode>("inference");
-  const [box, w] = useWidth<HTMLDivElement>(560);
-  const H = 300, L = 34, R = 10, T = 12, B = 24, pw = Math.max(120, w - L - R), ph = H - T - B;
-  const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
-  const maxMemory = Math.max(128, ...models.map(m => m.memory[mode]?.gb ?? 0));
-  const exp = Math.ceil(Math.log2(maxMemory));
-  const X = (gb: number) => L + ((Math.log2(clamp(gb, 0.5, 2 ** exp)) + 1) / (exp + 1)) * pw;
-  const Y = (v: number) => T + ((100 - clamp(v, 0, 100)) / 100) * ph;
-  const pts = models.flatMap((m) => {
+  const modeLabel = memoryModes.find(([id]) => id === mode)![1];
+  const points = models.flatMap((m) => {
     const e = idx.get(m.id)?.get(avgId), mem = m.memory[mode];
     if (!e || !mem) return [];
-    return [{ m, e, mem, x: X(mem.gb), y: Y(e.value), r: 4 + 2.2 * Math.sqrt(m.params.value ?? 1), hollow: !eligible(e), color: fams.get(m.family)?.color ?? "#8e8980" }];
+    const reference = eligible(e);
+    return [{
+      m, e, mem, reference, href: arenaHref("model", {model: m.id, benchmark}),
+      status: reference ? "Verified reference" : e.protocol === "deviation" ? "Other protocol" : "Unverified reference",
+      score: sourceScore(e.value, e.metric_unit ?? unit),
+    }];
   });
-  // Frontier: the best comparable value at or below each memory, as a step line.
-  let frontier = "", top = -1;
-  for (const pt of pts.filter((x) => !x.hollow).sort((a, b) => a.mem.gb - b.mem.gb))
-    if (pt.e.value > top) {
-      frontier += frontier ? `H${pt.x}V${pt.y}` : `M${pt.x} ${pt.y}`;
-      top = pt.e.value;
-    }
-  if (frontier) frontier += `H${L + pw}`;
-  // Labels: first free spot around each dot, best values first.
-  type Box = { x: number; y: number; w: number; h: number };
-  const hit = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-  const placed: Box[] = [];
-  const labels = [...pts].sort((a, b) => b.e.value - a.e.value).map((pt) => {
-    const tw = pt.m.name.length * 6.3 + 4, th = 14, gap = pt.r + 4;
-    const tries: Box[] = [
-      { x: pt.x + gap, y: pt.y - th / 2, w: tw, h: th }, { x: pt.x - gap - tw, y: pt.y - th / 2, w: tw, h: th },
-      { x: pt.x - tw / 2, y: pt.y - gap - th, w: tw, h: th }, { x: pt.x - tw / 2, y: pt.y + gap, w: tw, h: th },
-      { x: pt.x + gap - 2, y: pt.y - gap - th + 2, w: tw, h: th }, { x: pt.x + gap - 2, y: pt.y + gap - 2, w: tw, h: th },
-      { x: pt.x - gap - tw + 2, y: pt.y - gap - th + 2, w: tw, h: th }, { x: pt.x - gap - tw + 2, y: pt.y + gap - 2, w: tw, h: th },
-    ];
-    const dots = pts.filter((o) => o !== pt).map((o) => ({ x: o.x - o.r, y: o.y - o.r, w: 2 * o.r, h: 2 * o.r }));
-    const ok = tries.find((b) => b.x >= L && b.x + b.w <= L + pw && b.y >= 0 && b.y + b.h <= T + ph && !placed.some((o) => hit(o, b)) && !dots.some((o) => hit(o, b))) ?? tries[0];
-    placed.push(ok);
-    return { pt, box: ok };
-  });
-  const xTicks = Array.from({length:exp + 2}, (_, i) => 2 ** (i-1)).filter((_,i) => pw >= 380 || i % 2 === 0 || i === exp + 1);
-  const simX = X(computers.simulation.gb), onbX = X(computers.onboard.gb);
+  const withoutMemory = models.filter(m => idx.get(m.id)?.has(avgId) && !m.memory[mode]);
+  const { simulation, onboard } = computers;
+  const budgets = [simulation.gb, onboard.gb, ...points.map(p => p.mem.gb)];
+  const minGB = 2 ** Math.floor(Math.log2(Math.min(0.5, ...budgets.filter(gb => gb > 0))));
+  const maxGB = 2 ** Math.ceil(Math.log2(Math.max(128, ...budgets)));
+  const scores = points.map(p => p.e.value);
+  const minScore = Math.min(0, ...scores), maxScore = Math.max(100, ...scores);
+
+  // At equal memory only the strongest verified result contributes a step.
+  const frontier: [number, number][] = [];
+  const verified = points.filter(p => p.reference).sort((a, b) => a.mem.gb - b.mem.gb || b.e.value - a.e.value);
+  for (const { mem, e } of verified) {
+    if (e.value > (frontier.at(-1)?.[1] ?? -Infinity)) frontier.push([Math.max(minGB, mem.gb), e.value]);
+  }
+  const last = frontier.at(-1);
+  if (last && last[0] < maxGB) frontier.push([maxGB, last[1]]);
+
+  const option = ({ color, scale, width }: PlotTheme) => {
+    const surface = color("--surface"), muted = color("--muted");
+    const axis = {
+      axisLine: { show: false }, axisTick: { show: false },
+      axisLabel: { color: muted, fontSize: 11 * scale, hideOverlap: true },
+    };
+    return {
+      grid: { top: 18 * scale, left: 38 * scale, right: 22 * scale, bottom: 28 * scale },
+      xAxis: {
+        ...axis, type: "log", logBase: 2, min: minGB, max: maxGB,
+        interval: 1, splitLine: { show: false },
+      },
+      yAxis: {
+        ...axis, type: "value", min: minScore, max: maxScore, interval: minScore === 0 && maxScore === 100 ? 25 : undefined,
+        splitLine: { lineStyle: { color: color("--chart-grid") } },
+      },
+      tooltip: {
+        trigger: "item", renderMode: "richText", confine: true,
+        backgroundColor: surface, borderColor: color("--rule"),
+        textStyle: { color: color("--text"), fontSize: 12 * scale },
+      },
+      series: [{
+        type: "scatter", name: label, symbol: "circle", z: 4,
+        label: {
+          show: points.length === 1 || width >= 360 * scale, formatter: "{b}", fontSize: 11 * scale,
+          width: Math.min(150 * scale, width * 0.33), overflow: "truncate",
+          textBorderColor: surface, textBorderWidth: 3 * scale,
+        },
+        labelLayout: { hideOverlap: true },
+        data: points.map(({ m, e, mem, reference, status, score }) => {
+          const hue = fams.get(m.family)?.color ?? color("--faint");
+          return {
+            name: m.name, value: [Math.max(minGB, mem.gb), e.value],
+            symbolSize: (8 + 4.4 * Math.sqrt(m.params.value ?? 1)) * scale,
+            itemStyle: {
+              color: reference ? hue : surface, borderColor: reference ? surface : hue,
+              borderWidth: 2 * scale, opacity: 1,
+            },
+            label: {
+              position: mem.gb > Math.sqrt(minGB * maxGB) ? "left" : "right",
+              color: reference ? color("--text") : muted,
+            },
+            tooltip: { formatter: () => [
+              m.name, modeLabel + " · " + memoryText(mem) + " (" + mem.kind + ")",
+              label + " · " + score, status + " · source " + e.source,
+            ].join("\n") },
+          };
+        }),
+      }, {
+        type: "line", name: "Best verified score", data: frontier, step: "end", silent: true,
+        showSymbol: false, lineStyle: { color: color("--accent"), width: 1.5 * scale, type: "dashed" },
+        markArea: {
+          silent: true, itemStyle: { color: color("--success"), opacity: 0.06 },
+          data: [[{ xAxis: minGB }, { xAxis: simulation.gb }]],
+        },
+        markLine: {
+          silent: true, symbol: "none", label: { show: false }, lineStyle: { type: "solid", width: 1.5 * scale },
+          data: [
+            { xAxis: simulation.gb, lineStyle: { color: color("--success") } },
+            { xAxis: onboard.gb, lineStyle: { color: color("--info") } },
+          ],
+        },
+      }],
+    };
+  };
+
   return (
     <div className="card ab-chart">
       <div className="ab-chart-head">
         <h2 className="h2">What fits our computers</h2>
-        <Segmented label="Memory for" value={mode} onChange={setMode} options={[["inference", "Inference"], ["lora", "LoRA"], ["full", "Full"]] as const} />
+        <Segmented label="Memory for" value={mode} onChange={setMode} options={memoryModes} />
       </div>
-      <span className="label">{label} against memory needed (GB) · dashed: best for its memory · hollow: outside ranking</span>
-      <div ref={box} className="ab-plot">
-        <svg width={L + pw + R} height={H} role="group" aria-label={"Scatter of " + label + " against memory needed for " + mode}>
-          <rect x={L} y={T} width={simX - L} height={ph} className="ab-zone" />
-          {[0, 25, 50, 75, 100].map((v) => (
-            <g key={v}>
-              <line x1={L} x2={L + pw} y1={Y(v)} y2={Y(v)} className="ab-grid" />
-              <text x={L - 6} y={Y(v) + 3} textAnchor="end" className="ab-axis">{v}</text>
-            </g>
-          ))}
-          {xTicks.map((g) => <text key={g} x={X(g)} y={H - 6} textAnchor="middle" className="ab-axis">{g}</text>)}
-          <line x1={simX} x2={simX} y1={T} y2={T + ph} className="ab-vline sim" />
-          <line x1={onbX} x2={onbX} y1={T} y2={T + ph} className="ab-vline onb" />
-          <text x={simX - 5} y={T + ph - 6} textAnchor="end" className="ab-vlabel sim">{computers.simulation.label} · {computers.simulation.capacity_gib} GiB</text>
-          <text x={onbX - 5} y={T + ph - 22} textAnchor="end" className="ab-vlabel onb">{computers.onboard.label} · {computers.onboard.capacity_gib} GiB</text>
-          {frontier && <path d={frontier} className="ab-frontier" />}
-          {pts.map((pt) => (
-            <a key={pt.m.id} href={arenaHref("model",{model:pt.m.id,benchmark})} aria-label={"Inspect " + pt.m.name}><circle cx={pt.x} cy={pt.y} r={pt.r} fill={pt.hollow ? "var(--surface)" : pt.color} stroke={pt.hollow ? pt.color : "var(--surface)"} strokeWidth={2}>
-              <title>{pt.m.name + " · " + memoryText(pt.mem) + " for " + mode + (pt.mem.kind === "estimated" ? " (estimated)" : "") + " · " + label + " " + sourceScore(pt.e.value,pt.e.metric_unit ?? unit) + (pt.hollow ? " · outside ranking" : "")}</title>
-            </circle></a>
-          ))}
-          {labels.map(({ pt, box: b }) => <text key={pt.m.id} x={b.x + 2} y={b.y + 11} className={"ab-dotlabel" + (pt.hollow ? " dim" : "")}>{pt.m.name}</text>)}
-        </svg>
-        {!pts.length && <span className="ab-plot-empty label">No visible model states memory for {mode}.</span>}
+      <span className="label">{label} ({unit}) against memory needed (GB, log scale). The dashed line shows the best verified score within each memory budget. Hollow dots fall outside the verified reference set.</span>
+      {withoutMemory.length > 0 && <span className="label">
+        {withoutMemory.length <= 3 ? withoutMemory.map(m => m.name).join(", ") : withoutMemory.length + " models"}
+        {withoutMemory.length === 1 ? " has" : " have"} a published score but no {modeLabel} memory estimate.
+      </span>}
+      <div className="ab-budgets label">
+        <span>{simulation.label} · {simulation.capacity_gib} GiB</span>
+        <span>{onboard.label} · {onboard.capacity_gib} GiB</span>
       </div>
+      {points.length ? <>
+        <ResearchPlot className="ab-plot" height={300} label={label + " (" + unit + ") against " + modeLabel + " memory (GB)"}
+          option={option} onClick={(index, series) => {
+            if (series === 0 && points[index]) navigateInApp(points[index].href);
+          }} />
+        <details className="ab-plot-data">
+          <summary>View chart data · {plural(points.length, "model")}</summary>
+          <table aria-label={modeLabel + " memory and published scores"}>
+            <thead><tr><th>Model</th><th>{modeLabel}</th><th>{label}</th></tr></thead>
+            <tbody>{points.map(({ m, e, mem, href, status, score }) => (
+              <tr key={m.id}>
+                <th scope="row"><a href={href}>{m.name}</a><small>{status}</small></th>
+                <td>{memoryText(mem)}<small>{mem.kind}</small></td>
+                <td><a href={e.evidence_url || sources.get(e.source)?.url} target="_blank" rel="noreferrer">
+                  {score}<small>Source {e.source}</small>
+                </a></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </details>
+      </> : <span className="label">No visible model has both a {label} score and {modeLabel} memory data.</span>}
     </div>
   );
 }
@@ -820,7 +853,7 @@ function SuiteStrips({ models, idx, suites, fams, label, benchmark }: { benchmar
   return (
     <div className="card ab-chart">
       <div className="ab-chart-head"><h2 className="h2">Published by suite</h2></div>
-      <span className="label">Each dot is one model's published {label} value · hollow: outside ranking · right: best comparable</span>
+      <span className="label">Each dot is one model's published {label} value. Hollow dots fall outside the verified reference set. The right column shows the best comparable score.</span>
       <div className="ab-strips">
         {suites.map((s) => {
           const vals = models.flatMap((m) => {
@@ -840,7 +873,7 @@ function SuiteStrips({ models, idx, suites, fams, label, benchmark }: { benchmar
                   prev = e.value;
                   const hollow = !eligible(e);
                   return (
-                    <a key={m.id} href={arenaHref("model",{model:m.id,benchmark})} aria-label={"Inspect " + m.name + " " + s.label} className={"dot" + (hollow ? " hollow" : "")} title={m.name + " · " + sourceScore(e.value,e.metric_unit ?? suiteUnit(s)) + (hollow ? " · outside ranking" : "")}
+                    <a key={m.id} href={arenaHref("model",{model:m.id,benchmark})} aria-label={"Inspect " + m.name + " " + s.label} className={"dot" + (hollow ? " hollow" : "")} title={m.name + " · " + sourceScore(e.value,e.metric_unit ?? suiteUnit(s)) + (hollow ? " · outside the verified reference set" : "")}
                       style={{ left: X(e.value), top: `calc(50% + ${offs[k % offs.length]}px)`, "--c": fams.get(m.family)?.color ?? "#8e8980" } as CSSProperties} />
                   );
                 })}

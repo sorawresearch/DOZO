@@ -31,6 +31,12 @@ type Props = {
 };
 const slug = "[a-z][a-z0-9_\\-]{0,47}";
 
+/** The header rows of the two directory tables, also shown while the directory is read. */
+export const directoryColumns = {
+  Accounts: <tr><th>Account</th><th>Role</th><th>Status</th><th>Teams</th><th /></tr>,
+  "Audit log": <tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th></tr>,
+};
+
 export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: Props) {
   const [dialog, open] = useState<DialogState | null>(null),
     [query, search] = useState("");
@@ -47,8 +53,11 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
   const account = accounts.find((row) => row.user === dialog?.id);
   const team = teams.find((row) => row.id === dialog?.id);
   const workspace = workspaces.find((row) => row.id === dialog?.id);
+  // A new grant offers members only: administrators already reach every workspace, and existing grants are edited in place.
   const principals =
-    kind === "user" ? accounts.filter((a) => a.enabled).map((a) => a.user) : teams.map((t) => t.id);
+    kind === "user"
+      ? accounts.filter((a) => a.enabled && !a.admin && !workspace?.users[a.user]).map((a) => a.user)
+      : teams.filter((t) => !workspace?.teams[t.id]).map((t) => t.id);
   const target = subject || principals[0];
   const availableMembers = accounts.filter((a) => a.enabled && !team?.members.includes(a.user));
   const close = () => open(null);
@@ -66,14 +75,7 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
     return (
       <div className="table-scroll">
         <table className="data-table" aria-label="Audit log">
-          <thead>
-            <tr>
-              <th>Time</th>
-              <th>Actor</th>
-              <th>Action</th>
-              <th>Target</th>
-            </tr>
-          </thead>
+          <thead>{directoryColumns["Audit log"]}</thead>
           <tbody>
             {audit.map((entry, i) => (
               <tr key={i}>
@@ -104,16 +106,8 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
       </div>
       {tab === "Accounts" ? (
         <div className="table-scroll">
-          <table className="data-table" aria-label="Accounts">
-            <thead>
-              <tr>
-                <th>Account</th>
-                <th>Role</th>
-                <th>Status</th>
-                <th>Teams</th>
-                <th />
-              </tr>
-            </thead>
+          <table className="data-table account-directory" aria-label="Accounts">
+            <thead>{directoryColumns.Accounts}</thead>
             <tbody>
               {accounts
                 .filter((a) => match(a.user))
@@ -126,6 +120,7 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
                     <td>{a.admin ? "Administrator" : "Member"}</td>
                     <td>{a.enabled ? "Active" : "Disabled"}</td>
                     <td>
+                      <span className="account-team-label" aria-hidden="true">Teams </span>
                       {teams
                         .filter((t) => t.members.includes(a.user))
                         .map((t) => t.name)
@@ -256,6 +251,7 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
                   title="Start with a lowercase letter; use lowercase letters, numbers, hyphens or underscores."
                 />
               </Field>
+              <small className="label">Starts with a lowercase letter, then lowercase letters, numbers, hyphens or underscores. The ID stays fixed; the name can change later.</small>
             </>
           )}
         </ActionDialog>

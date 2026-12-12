@@ -87,6 +87,7 @@ export type Job = {
   updated_at: number;
   metrics: Metrics | null;
   error: string | null;
+  archive_error?: string;
   has_checkpoint: boolean;
   checkpoint_card?: { trashed: boolean; purged?: boolean };
   config_revision?: string | null;
@@ -152,7 +153,9 @@ export function rememberSelection(
 ) {
   const key = page === "training" ? "job" : "version";
   const url = new URL(location.href);
+  const channel = page === "data" && !url.searchParams.has("source") && url.searchParams.get("channel");
   url.search = id ? new URLSearchParams({ [key]: id }).toString() : "";
+  if (channel) url.searchParams.set("channel", channel);
   history.replaceState(history.state, "", url);
 }
 export function timestamp(seconds: number | null | undefined) {
@@ -167,7 +170,7 @@ export function timestamp(seconds: number | null | undefined) {
 export function displayMetric(n?: number | null) {
   return n == null || !Number.isFinite(n)
     ? "—"
-    : Number(n.toPrecision(5)).toString();
+    : n !== 0 && Math.abs(n) < 1e-3 ? n.toExponential(3) : Number(n.toPrecision(5)).toString();
 }
 export function splitName(value: string) {
   return value === "train"
@@ -177,10 +180,19 @@ export function splitName(value: string) {
       : value;
 }
 
+export const datasetChannels: ReadonlyMap<string, string> = new Map([
+  ["grasp-telemetry-v1", "Grasp telemetry"],
+  ["robodojo-joint-control-v1", "Joint control"],
+]);
+
+export function sourceHint(channel: string) {
+  if (channel === "grasp-telemetry-v1") return "Use a completed Yellow cube grasp run in MuJoCo or Isaac Sim with a saved trajectory.";
+  if (channel === "robodojo-joint-control-v1") return "Use a completed RoboDojo run with recorded joint commands and measured arm states.";
+  return "Use completed simulation trajectories for numerical training.";
+}
+
 export function channelName(id: string) {
-  if (id === "grasp-telemetry-v1") return "Grasp telemetry";
-  if (id === "robodojo-joint-control-v1") return "Joint control";
-  return id;
+  return datasetChannels.get(id) ?? id;
 }
 
 export type Media = {

@@ -168,6 +168,24 @@ class VlaRunTests(unittest.TestCase):
         checkpoints.update(self.root,self.config,identity,{**body, "revision":2,"changes":{"trashed":False}})
         self.assertEqual(registry.checkpoint(folder)["artifact_digest"],entry["digest"])
 
+    def test_checkpoint_catalog_preserves_sealed_headline_and_protocol(self):
+        from dozo.training import checkpoints
+        parent = self.completed_fit()
+        child = self.submit({"kind": "benchmark", "suite": "task", "parent_id": parent})
+        report = {"kind": "offline", "samples": 3, "headline_metric": "translation_rmse",
+                  "config_revision": "a" * 64, "metrics": {"translation_rmse": 0.0}}
+
+        def score(args, directory, *_):
+            registry.write(directory / "benchmark.json", report)
+            return True
+
+        with patch.object(registry, "run_command", side_effect=score):
+            self.assertTrue(registry.execute(self.root, child["id"], sys.executable, []))
+        for _ in range(2):
+            entry, = checkpoints.index(self.root, self.config)
+            benchmark, = entry["benchmarks"]
+            self.assertEqual({key: benchmark[key] for key in report}, report)
+
     def test_persisted_projections_preserve_scope_files_and_seals(self):
         from dozo.training import checkpoints
         first = self.completed_fit()

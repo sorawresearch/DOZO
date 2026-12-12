@@ -2,6 +2,7 @@
 through the real pi agent worker with a scripted model, including approvals and role limits."""
 import copy
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import shutil
@@ -22,11 +23,67 @@ SCRIPT = [
 ]
 
 
+def start_with_providers_on(test):
+    """Start from a workspace that turned on the providers these tests use. Providers now ship off."""
+    defaults = store.profile()["workspace_defaults"]["providers"]
+    for name in ("anthropic", "openai", "flock", "claude-code", "codex"):
+        patcher = patch.dict(defaults[name], {"enabled": True})
+        patcher.start()
+        test.addCleanup(patcher.stop)
+
+
+def save_workspace_key(root, workspace, barrier):
+    barrier.wait(timeout=15)
+    for i in range(6):
+        store.set_key(root, "ana", workspace, "anthropic", f"fixture-key-{i}")
+
+
 class SettingsTest(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+
+    def test_providers_ship_off_and_turn_on_only_when_verified(self):
+        first = store.settings(self.root, "ana", "lab")["workspace"]
+        self.assertFalse(any(p["enabled"] for p in first["values"]["providers"].values()))
+        team = json.loads(json.dumps(first["values"]))
+        team["providers"]["flock"]["enabled"] = True
+        with self.assertRaisesRegex(ValueError, "^Verify FLock before turning it on\\.$"):
+            store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 0}})
+        with patch("dozo.assistant.model_catalog.fetch", return_value=["lab-flash"]):
+            store.set_key(self.root, "ana", "lab", "flock", "flock-key-0001")
+            store.refresh_catalog(self.root, "lab", "flock")
+        store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 0}})
+        # A provider that is already on stays on when its key goes away; other edits still save.
+        store.set_key(self.root, "ana", "lab", "flock", None)
+        team["tools"]["web_fetch"] = "off"
+        kept = store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 1}})
+        self.assertTrue(kept["workspace"]["values"]["providers"]["flock"]["enabled"])
+        team["providers"]["codex"]["enabled"] = True
+        with patch("dozo.assistant.store.plan_allowed", return_value=True), \
+             patch("dozo.assistant.plans.status", return_value={"installed": True, "version": "x", "sign_in": "signed-out"}):
+            with self.assertRaisesRegex(ValueError, "^Verify Codex"):
+                store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 2}})
+        with patch("dozo.assistant.store.plan_allowed", return_value=False), \
+             patch("dozo.assistant.plans.status", return_value={"installed": True, "version": "x", "sign_in": "chatgpt"}):
+            with self.assertRaisesRegex(ValueError, "^Verify Codex"):
+                store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 2}})
+        with patch("dozo.assistant.store.plan_allowed", return_value=True), \
+             patch("dozo.assistant.plans.status", return_value={"installed": True, "version": "x", "sign_in": "chatgpt"}):
+            store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 2}})
+        team["providers"]["local"]["enabled"] = True
+        url = team["providers"]["local"]["base_url"]
+        down = [{"endpoint": url, "kind": None, "running": False, "models": [], "error": "Not reachable.", "checked_at": 0}]
+        with patch("dozo.assistant.local_servers.scan", return_value=down):
+            with self.assertRaisesRegex(ValueError, "^Verify Local"):
+                store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 3}})
+        with patch("dozo.assistant.local_servers.scan", return_value=[{**down[0], "kind": "openai", "running": True, "error": None}]):
+            store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 3}})
+        # Turning a provider off never needs verification.
+        team["providers"]["flock"]["enabled"] = False
+        saved = store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 4}})
+        self.assertFalse(saved["workspace"]["values"]["providers"]["flock"]["enabled"])
 
     def test_launcher_figure_requires_complete_scoped_settings(self):
         values = store.personal_settings(self.root, "alex", "lab")["values"]
@@ -70,6 +127,7 @@ class SettingsTest(unittest.TestCase):
             store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 1}})
 
     def test_settings_saved_before_efforts_are_upgraded_when_read(self):
+        start_with_providers_on(self)
         defaults = store.profile()["personal_defaults"]
         old = {**json.loads(json.dumps(defaults)), "thinking": "off"}
         old["models"]["window"]["effort"] = "max"
@@ -95,6 +153,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(saved["personal"]["revision"], 5)
 
     def test_plans_open_only_to_listed_accounts(self):
+        start_with_providers_on(self)
         profile = json.loads(json.dumps(store.profile()))
         profile["worker"]["plans"]["codex"]["accounts"] = ["alex"]
         with patch.object(store, "profile", return_value=profile):
@@ -120,7 +179,49 @@ class SettingsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "takes no key"):
             store.set_key(self.root, "ana", "lab", "codex", "sk-anything")
 
+    def test_administrator_opens_a_plan_beside_the_shipped_profile(self):
+        start_with_providers_on(self)
+        override = self.root / "configs/assistant/plans.local.json"
+        first = store.plan_access(self.root)
+        self.assertEqual(first["accounts"], {"claude-code": [], "codex": []})
+        self.assertFalse(store.plan_allowed(self.root, "codex", "alex"))
+        opened = store.save_plan_access(self.root, first["revision"], "codex", ["alex", "alex"])
+        self.assertEqual(opened["accounts"], {"claude-code": [], "codex": ["alex"]})
+        self.assertEqual(json.loads(override.read_text()), {"codex": ["alex"]})
+        self.assertNotEqual(opened["revision"], first["revision"])
+        self.assertTrue(store.plan_allowed(self.root, "codex", "alex"))
+        for user in ("ana", "Alex", "alex ", "", None):
+            self.assertFalse(store.plan_allowed(self.root, "codex", user))
+        self.assertFalse(store.plan_allowed(self.root, "claude-code", "alex"))
+        # The grant admits the account's plan choice and its turn, as a profile listing does.
+        values = store.personal_settings(self.root, "alex", "lab")["values"]
+        values["models"]["chat"] = {"provider": "codex", "model": "gpt-6.2-sol"}
+        store.save_batch(self.root, "alex", "lab", {"account": {"values": values, "revision": 0}})
+        self.assertEqual(routes.turn(self.root, "alex", "lab", "chat")[2].plan, "codex")
+        # A second administrator who read the earlier revision changes nothing.
+        with self.assertRaisesRegex(RuntimeError, "changed plan access"):
+            store.save_plan_access(self.root, first["revision"], "codex", [])
+        for engine, accounts in (("gemini", []), ("codex", "alex"), ("codex", [7]), ("codex", ["bad name!"])):
+            with self.assertRaises(ValueError):
+                store.save_plan_access(self.root, opened["revision"], engine, accounts)
+        # The shipped list still opens a plan; the grant adds to it.
+        profile = json.loads(json.dumps(store.profile()))
+        profile["worker"]["plans"]["codex"]["accounts"] = ["ana"]
+        with patch.object(store, "profile", return_value=profile):
+            self.assertTrue(store.plan_allowed(self.root, "codex", "ana"))
+            self.assertTrue(store.plan_allowed(self.root, "codex", "alex"))
+        closed = store.save_plan_access(self.root, opened["revision"], "codex", [])
+        self.assertEqual((closed["accounts"]["codex"], closed["revision"]), ([], first["revision"]))
+        self.assertFalse(override.exists())
+        self.assertFalse(store.plan_allowed(self.root, "codex", "alex"))
+        with self.assertRaisesRegex(ValueError, "not available to your account"):
+            routes.turn(self.root, "alex", "lab", "chat")
+        override.write_text('{"codex": "alex"}')
+        with self.assertRaisesRegex(ValueError, "plans.local.json"):
+            store.plan_access(self.root)
+
     def test_hosted_route_resolves_the_documented_effort_and_window(self):
+        start_with_providers_on(self)
         store.set_key(self.root, "ana", "lab", "anthropic", "sk-ant-fixture")
         with patch.object(store, "check_model"):
             for choice, effort, window in (
@@ -195,6 +296,28 @@ class SettingsTest(unittest.TestCase):
             describe.assert_called_once_with(endpoint, "qwen3:8b", key)
             self.assertEqual((route.upstream, route.key, route.window, route.effort, route.api),
                              (endpoint, key, 32768, "high", "openai-completions"))
+
+    def test_independent_gateway_processes_preserve_other_workspace_keys(self):
+        ctx = multiprocessing.get_context("spawn")
+        barrier = ctx.Barrier(4)
+        names = [f"lab-{i}" for i in range(4)]
+        writers = [ctx.Process(target=save_workspace_key, args=(self.root, name, barrier)) for name in names]
+        try:
+            for writer in writers:
+                writer.start()
+            for writer in writers:
+                writer.join(30)
+                self.assertEqual(writer.exitcode, 0)
+        finally:
+            for writer in writers:
+                if writer.is_alive():
+                    writer.kill()
+                    writer.join()
+        path = store._keys_path(self.root)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(set(store._read_keys(self.root)), set(names))
+        for name in names:
+            self.assertEqual(store._read_keys(self.root)[name]["anthropic"]["key"], "fixture-key-5")
 
     def test_keys_are_write_only_and_per_workspace(self):
         status = store.set_key(self.root, "ana", "lab", "anthropic", "sk-ant-secret-3f9a")
@@ -278,6 +401,7 @@ class TurnTest(unittest.TestCase):
         env = patch.dict(os.environ, {"DOZO_RA_FAUX": str(script), "DOZO_RA_WORKER": str(WORKER)})
         env.start()
         self.addCleanup(env.stop)
+        start_with_providers_on(self)
         current = store.settings(self.root, "alex", "lab")
         self.team, self.personal = current["workspace"]["values"], current["personal"]["values"]
 

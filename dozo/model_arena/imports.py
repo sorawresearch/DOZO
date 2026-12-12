@@ -1,7 +1,7 @@
 """Workspace-owned leaderboards imported from a publisher export. Source bytes stay tied to each board."""
 
 from concurrent.futures import Future, TimeoutError as FutureTimeout
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from functools import lru_cache
 import hashlib
 import http.client
@@ -530,7 +530,7 @@ def _pending_preview(db, workspace, preview_id, table):
                       (workspace,preview_id,time.time()-settings()["preview_seconds"])).fetchone()
 
 
-def save(root, workspace, body, actor, models):
+def save(root, workspace, body, actor, models, *, ownership=nullcontext()):
     spec = _selection(body, models)
     preview_id = _text(body.get("preview_id"), "preview ID", 64)
     key = "import-" + preview_id
@@ -549,7 +549,7 @@ def save(root, workspace, body, actor, models):
         raw = item["raw"]
     # Keep the SQLite writer available while the isolated reader processes the frozen source.
     rows, missing, unscored_cells, mime, locator = _ranking(raw, spec, importing=True)
-    with _db(root) as db:
+    with ownership, _db(root) as db:
         db.execute("BEGIN IMMEDIATE")
         if existing := replay(db):
             return existing

@@ -61,10 +61,6 @@ def check_language(path, text):
                 continue
             elif not fence:
                 line = " ".join(m[2] for m in CODE_SPAN.finditer(line))
-        if path.suffix == ".md" and not fence:
-            # The language switch is printed in the reader's language.
-            line = re.sub(r"\[[^\]]+\]\([\w./-]+\.zh-CN\.md\)", "", line)
-            line = re.sub(r"<a\s+href=\"[\w./-]+\.zh-CN\.md\">[^<]+</a>", "", line)
         if contains_han(line):
             raise ValueError(f"{path.relative_to(ROOT)}:{number}: write project code and examples in English.")
 
@@ -132,6 +128,12 @@ def main():
             with Image.open(path) as image:
                 assert image.format == 'PNG', path
                 image.verify()
+            continue
+        if path.suffix == '.glb' and path.is_relative_to(frontend / 'src/login'):
+            # Sign-in scene models: binary glTF 2.0 whose header length matches the file.
+            data = path.read_bytes()
+            assert data[:4] == b'glTF' and int.from_bytes(data[4:8], 'little') == 2, path
+            assert int.from_bytes(data[8:12], 'little') == len(data), path
             continue
         if path.is_relative_to(frontend / 'tests/fixtures') and path.suffix == '.mp4':
             # The browser regression decodes the clip. Check its ISO media header here.
@@ -213,6 +215,12 @@ def main():
                 for lang in ('en', 'zh-CN'):
                     name = f"{guide}.{lang}.md"
                     assert (target/'docs'/name).read_bytes() == (ROOT/'docs'/name).read_bytes()
+            guides = target / "docs"
+            for guide in guides.rglob("*.md"):
+                for link in re.findall(r"\]\(([^ :()#]+\.md)(?:#[^)]*)?\)", guide.read_text()):
+                    chapter = (guide.parent / link).resolve()
+                    if chapter.is_relative_to(guides.resolve()):
+                        assert chapter.is_file(), (role, guide, link)
             if role == 'simulation':
                 check_research_notices(target)
                 for example in published_examples:

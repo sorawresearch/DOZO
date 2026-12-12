@@ -5,6 +5,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "web"), str(ROOT)]
@@ -14,7 +15,8 @@ from hardware_site_inventory import bind_site
 
 
 class SiteInventoryTest(unittest.TestCase):
-    def test_bind_once_without_enabling_arms_or_guessing_placement(self):
+    @patch("hardware_registry.initial_admission", return_value=dict(workcell=True, camera=True, arm_A=True, arm_B=True))
+    def test_bind_once_without_enabling_arms_or_guessing_placement(self, _site):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             accounts = Accounts(root)

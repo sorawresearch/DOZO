@@ -69,7 +69,8 @@ export function WorldTransferDialog({
   openWorld,
 }: {
   scene: SceneRecord | null;
-  catalog: Catalog;
+  /** Null while the scene library loads: the dialog opens at once and every write waits for it. */
+  catalog: Catalog | null;
   clean: boolean;
   close: () => void;
   openExample: (layout: ExampleLayout) => void;
@@ -99,6 +100,7 @@ export function WorldTransferDialog({
     scope.current = ctrl;
     return () => ctrl.abort();
   }, []);
+  const operator = !!catalog?.operator, revision = catalog?.revision ?? "";
   const auth = useAuth();
   const canPrepare = auth.status === "open" || auth.admin || Boolean(auth.access?.workcell_edit);
   const interval = site.ui.catalog_poll_ms;
@@ -132,7 +134,7 @@ export function WorldTransferDialog({
     runs.data?.runs.filter((r) => detail && world && eligibleEvaluation(r, sceneId, detail, world)) ?? [];
   const run = eligible.find((r) => r.id === runId) ?? eligible[0];
   const devices = usePoll<Library>(
-    tab === "transfer" && detail && canPrepare && catalog.operator ? libraryPath : null,
+    tab === "transfer" && detail && canPrepare && operator ? libraryPath : null,
     interval,
     rev,
     false,
@@ -152,7 +154,8 @@ export function WorldTransferDialog({
   const evaluated = Boolean(run && events.some((e) => e.event === "evaluation" && e.receipt.run_id === run.id));
   const prepared = events.filter((e) => e.event === "handover");
   const writable =
-    catalog.operator &&
+    !!catalog &&
+    operator &&
     !all.error &&
     !all.delayed &&
     !!all.lastRead &&
@@ -209,7 +212,7 @@ export function WorldTransferDialog({
     await perform(kind === "evaluation" ? "Recording evaluation" : "Preparing handover", async (signal) => {
       const family = await sceneRequest<Transfer>(
         path + "/" + kind,
-        catalog.revision,
+        revision,
         {
           revision: detail.revision,
           run_id: run.id,
@@ -227,7 +230,7 @@ export function WorldTransferDialog({
   const profile = all.data?.profile;
   const capture = detail?.capture;
   const pixel = capture?.target_pixel;
-  const canPlaceTarget = catalog.operator && !detail?.measured_parent && capture?.origin === "measured" &&
+  const canPlaceTarget = operator && !detail?.measured_parent && capture?.origin === "measured" &&
     capture.depth && capture.camera_serial && capture.calibration_id && capture.robot_device_id &&
     capture.base_registration && capture.base_from_color && pixel;
   const roles = detail ? detail.worlds.map(role) : [];
@@ -246,6 +249,27 @@ export function WorldTransferDialog({
       Boolean(training?.has_checkpoint)],
     transfer: [progress, detail.real_validation === "operator_reviewed"],
   } : { evidence: ["", false], worlds: ["", false], training: ["", false], transfer: ["", false] };
+  // The four steps are named before the experiment answers; their status lines fill in with it.
+  const steps = tabs.map(([key, label], i) => {
+    const [line, done] = stepStatus[key];
+    const state = tab === key ? "current" : done ? "done" : "todo";
+    return (
+      <button key={key} type="button" className={"wt-step " + state} aria-label={label}
+        aria-describedby={"wt-step-" + key} aria-current={tab === key ? "step" : undefined}
+        onClick={() => {
+          setTab(key);
+          rememberTransfer(id, worldId, true, key);
+        }}>
+        <span className="wt-step-mark" aria-hidden="true">
+          {state === "done" ? <Icon name="check" size={13} stroke={2.6} /> : <span className="mono">{i + 1}</span>}
+        </span>
+        <span className="wt-step-text">
+          <b>{label}</b>
+          <span id={"wt-step-" + key} className="label">{line}</span>
+        </span>
+      </button>
+    );
+  });
   const shown = detail?.worlds.filter((w) => filter === "all" || w.accepted === (filter === "accepted")) ?? [];
   const reserved = run && events.some((e) => e.event === "evaluation_reserved" && e.receipt.run_id === run.id);
   const receiver = detail ? stationProtocol(detail, device || detail.capture.robot_device_id) : undefined;
@@ -289,7 +313,7 @@ export function WorldTransferDialog({
                 if (await discard()) select(v);
               }}
             >
-              <option value="">{catalog.operator ? "New experiment" : "Choose an experiment"}</option>
+              <option value="">{operator ? "New experiment" : "Choose an experiment"}</option>
               {id && !all.data?.experiments.some((row) => row.id === id) && (
                 <option value={id}>{detail?.name || "Selected experiment"}</option>
               )}
@@ -300,7 +324,7 @@ export function WorldTransferDialog({
               ))}
             </Select>
           </label>
-          {catalog.operator && id && (
+          {operator && id && (
             <button className="btn" disabled={!!busy} onClick={async () => {
               if (await discard()) select("");
             }}>
@@ -338,8 +362,9 @@ export function WorldTransferDialog({
             {busy}…
           </p>
         )}
-        {!id &&
-          (catalog.operator ? (
+        {!id && !catalog && !all.error && <LoadingState label="Loading transfer settings…" />}
+        {!id && catalog &&
+          (operator ? (
             !scene || !clean ? (
               <div className="world-evaluation">
                 <h3>{!scene ? "Set up a reference scene" : "Save the reference scene"}</h3>
@@ -360,13 +385,13 @@ export function WorldTransferDialog({
                 key={scene.id}
                 scene={scene}
                 profile={profile}
-                revision={catalog.revision}
+                revision={revision}
                 disabled={!!busy || !writable}
                 onDirty={setDirty}
                 create={(build) =>
                   void perform("Creating transfer experiment", async (signal) => {
                     const payload = await build(signal);
-                    const result = await sceneRequest<Transfer>(transferPath, catalog.revision, payload, signal);
+                    const result = await sceneRequest<Transfer>(transferPath, revision, payload, signal);
                     if (!signal.aborted) {
                       select(result.id);
                       setConfirmed(result);
@@ -380,30 +405,12 @@ export function WorldTransferDialog({
           ) : (
             <p className="label">Select a saved experiment to inspect its evidence.</p>
           ))}
+        {id && (!detail || !world) && <nav className="wt-steps" aria-label="Transfer steps">{steps}</nav>}
         {id && !detail && !selected.error && <LoadingState label="Opening transfer experiment…" />}
         {id && detail && world && (
           <>
             <nav className="wt-steps" aria-label="Transfer steps">
-              {tabs.map(([key, label], i) => {
-                const [line, done] = stepStatus[key];
-                const state = tab === key ? "current" : done ? "done" : "todo";
-                return (
-                  <button key={key} type="button" className={"wt-step " + state} aria-label={label}
-                    aria-describedby={"wt-step-" + key} aria-current={tab === key ? "step" : undefined}
-                    onClick={() => {
-                      setTab(key);
-                      rememberTransfer(id, worldId, true, key);
-                    }}>
-                    <span className="wt-step-mark" aria-hidden="true">
-                      {state === "done" ? <Icon name="check" size={13} stroke={2.6} /> : <span className="mono">{i + 1}</span>}
-                    </span>
-                    <span className="wt-step-text">
-                      <b>{label}</b>
-                      <span id={"wt-step-" + key} className="label">{line}</span>
-                    </span>
-                  </button>
-                );
-              })}
+              {steps}
             </nav>
             {tab === "training" ? (
               <section className="wt-section" aria-label="Training step">
@@ -476,7 +483,7 @@ export function WorldTransferDialog({
                     <button className="btn primary" disabled={!!busy || !writable || !confirmedPixel}
                       onClick={() => perform("Creating measured reference", async (signal) => {
                         const result = await sceneRequest<{ family: Transfer }>(
-                          path + "/measured-reference", catalog.revision,
+                          path + "/measured-reference", revision,
                           { annotation: "cube_top_face_center", expected_revision: detail.revision }, signal);
                         if (!signal.aborted) {
                           select(result.family.id);
@@ -562,7 +569,7 @@ export function WorldTransferDialog({
                             perform("Saving world as a scene", async (signal) => {
                               const record = await sceneRequest<SceneRecord>(
                                 path + "/materialize",
-                                catalog.revision,
+                                revision,
                                 { world_id: world.id, revision: detail.revision },
                                 signal,
                               );
@@ -580,7 +587,7 @@ export function WorldTransferDialog({
               </section>
             ) : (
               <section className="wt-section" aria-label="Evaluation and handover step">
-                <EvaluationMatrix key={detail.id} family={detail} revision={catalog.revision} writable={writable} busy={!!busy} updated={setConfirmed} perform={perform} />
+                <EvaluationMatrix key={detail.id} family={detail} revision={revision} writable={writable} busy={!!busy} updated={setConfirmed} perform={perform} />
                 {detail.capture.origin === "measured" && <div>
                   <label className="field">Independent measured capture
                     <select value={checkFamily} onChange={e => setCheckFamily(e.target.value)}>
@@ -590,7 +597,7 @@ export function WorldTransferDialog({
                     </select>
                   </label>
                   <button className="btn" disabled={!writable || !checkFamily || !!busy} onClick={() => perform("position check", async signal => {
-                    const updated = await sceneRequest<Transfer>(transferPath + "/" + detail.id + "/position-check", catalog.revision,
+                    const updated = await sceneRequest<Transfer>(transferPath + "/" + detail.id + "/position-check", revision,
                       {revision: detail.revision, observation_family_id: checkFamily, annotation: "cube_top_face_center"}, signal);
                     if (!signal.aborted) setConfirmed(updated);
                   })}>Confirm top-face centre and check position</button>
@@ -695,7 +702,7 @@ export function WorldTransferDialog({
                       measured reference layout and accepted calibration for the selected arm and camera.
                     </p>
                     <p className="label">Station receiver · {receiver ? `v${receiver.max_handover_version} · ${receiver.supported_handover_versions.includes(2) ? "supports this handover" : "upgrade the receiver to support v2"}` : "Unknown · import a commissioning capability report to qualify a v2 handover."}</p>
-                    {canPrepare && catalog.operator && (
+                    {canPrepare && operator && (
                       <>
                         <label className="field">Commissioning capability report
                           <input type="file" accept=".json,application/json" disabled={!writable || !!busy}
@@ -705,7 +712,7 @@ export function WorldTransferDialog({
                               if (file) void perform("station capability report", async signal => {
                                 if (file.size > 8192) throw new Error("Station capability reports must fit within 8 KiB.");
                                 const protocol: unknown = JSON.parse(await file.text());
-                                const result = await sceneRequest<Transfer>(path + "/station-protocol", catalog.revision,
+                                const result = await sceneRequest<Transfer>(path + "/station-protocol", revision,
                                   {revision: detail.revision, protocol}, signal);
                                 if (!signal.aborted) setConfirmed(result);
                               });
@@ -786,7 +793,7 @@ export function WorldTransferDialog({
                         {waiting.created_at ? " prepared " + new Date(waiting.created_at * 1000).toLocaleString() : ""}
                       </p>
                     )}
-                    <PhysicalEpisodes key={detail.id} family={detail} path={path} revision={catalog.revision}
+                    <PhysicalEpisodes key={detail.id} family={detail} path={path} revision={revision}
                       canEdit={writable && canPrepare} busy={!!busy} maxBytes={profile?.limits.max_capture_bytes ?? 0}
                       perform={perform} updated={setConfirmed} />
                     {trials.map((e) => (
@@ -806,14 +813,14 @@ export function WorldTransferDialog({
                                 row.receipt.trial_id === e.receipt.trial_id,
                             )?.receipt
                           }
-                          canReview={catalog.operator && canPrepare}
+                          canReview={operator && canPrepare}
                           disabled={!writable || !!busy}
                           submit={(build) =>
                             perform("Recording physical assessment", async (signal) => {
                               const assessment = await build();
                               const family = await sceneRequest<Transfer>(
                                 path + "/physical-assessment",
-                                catalog.revision,
+                                revision,
                                 { revision: detail.revision, trial_id: e.receipt.trial_id, ...assessment },
                                 signal,
                               );
@@ -823,7 +830,7 @@ export function WorldTransferDialog({
                         />
                       </div>
                     ))}
-                    {prepared.length > 0 && canPrepare && catalog.operator && (
+                    {prepared.length > 0 && canPrepare && operator && (
                       <details>
                         <summary>Import operator trial</summary>
                         <p className="label">Select the JSON receipt written by the supervised station.</p>
@@ -846,7 +853,7 @@ export function WorldTransferDialog({
                               const report = JSON.parse(await trial.text());
                               const family = await sceneRequest<Transfer>(
                                 path + "/physical-trial",
-                                catalog.revision,
+                                revision,
                                 { revision: detail.revision, trial: report },
                                 signal,
                               );
@@ -877,9 +884,9 @@ export function WorldTransferDialog({
           </>
         )}
         <section className="wt-tools" aria-label="Related tools">
-          <ResearchStudies revision={catalog.revision} operator={catalog.operator} />
-          <PhysicsMeasurements revision={catalog.revision} operator={catalog.operator} />
-          {!id && catalog.operator && clean && <ObservationReconstruction revision={catalog.revision} disabled={!!busy || !writable} />}
+          {catalog && <ResearchStudies revision={revision} operator={operator} />}
+          {catalog && <PhysicsMeasurements revision={revision} operator={operator} />}
+          {!id && operator && clean && <ObservationReconstruction revision={revision} disabled={!!busy || !writable} />}
         </section>
       </div>
       {prompt}

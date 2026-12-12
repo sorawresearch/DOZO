@@ -2,8 +2,10 @@ import { useDeferredValue, useState } from "react";
 import { ActionDialog, Field } from "../access/ActionDialog";
 import { errorText, sizeLabel } from "../access/api";
 import { usePoll } from "../data";
+import { handbookHref } from "../handbookLinks";
+import { routeHref } from "../routes";
 import { site } from "../site";
-import { Banner, Dialog, EmptyState, StatusBadge } from "../ui";
+import { Banner, Dialog, EmptyState, PanelPending, StatusBadge } from "../ui";
 import { Select } from "../ui/Select";
 import {
   adaptersPath,
@@ -120,6 +122,7 @@ function InspectImport({
                 <h3>Verified files ({row.file_count})</h3>
                 <Field label="Find a file">
                   <input
+                    className="input"
                     value={filter}
                     placeholder="File name or path"
                     onChange={(e) => {
@@ -173,6 +176,7 @@ function InspectImport({
               <div className="int-stack">
                 <Field label="DOZO adapter manifest in this import">
                   <input
+                    className="input"
                     placeholder="adapter.json"
                     value={chosen}
                     onChange={(e) => choose(e.target.value)}
@@ -187,6 +191,12 @@ function InspectImport({
                     Register from import
                   </button>
                 </div>
+              </div>
+            )}
+            {row.kind === "dataset" && row.state === "ready" && (
+              <div className="int-next" role="note">
+                <span>Next: to fine-tune a foundation model on this dataset, choose the model under Foundation models and use Register a dataset.</span>
+                <a className="btn primary sm" href={routeHref("foundation")}>Open Foundation models</a>
               </div>
             )}
             {editable && (
@@ -229,10 +239,12 @@ function InspectImport({
 }
 
 export function HubImports({ registered }: { registered: () => void }) {
+  // A link that asks for a dataset import (?import=dataset) opens the import form with Dataset chosen.
+  const requested = new URLSearchParams(location.search).get("import") === "dataset";
   const [revision, reload] = useState(0),
-    [adding, add] = useState(false),
+    [adding, add] = useState(requested),
     [picked, pick] = useState<ImportRow | null>(null);
-  const [kind, setKind] = useState("model");
+  const [kind, setKind] = useState(requested ? "dataset" : "model");
   const { data, error, delayed } = usePoll<Imports>(
     importsPath,
     site.ui.launch_poll_ms,
@@ -251,7 +263,7 @@ export function HubImports({ registered }: { registered: () => void }) {
           </button>
         )}
       </div>
-      {(error || delayed) && <Banner tone="warn">{data ? "Showing the last verified imports." : error}</Banner>}
+      {(error || delayed) && data && <Banner tone="warn">Showing the last verified imports.</Banner>}
       {data && !data.imports.length && (
         <EmptyState icon="data" title="No imports yet">
           Choose a public model or dataset to download to this workspace on the
@@ -259,6 +271,7 @@ export function HubImports({ registered }: { registered: () => void }) {
         </EmptyState>
       )}
       <div className="int-list">
+        {!data && <PanelPending label="Loading imports…" error={error} retry={() => reload((n) => n + 1)} />}
         {data?.imports.map((item) => (
           <button className="int-row" key={item.id} onClick={() => pick(item)}>
             <span>
@@ -307,8 +320,11 @@ export function HubImports({ registered }: { registered: () => void }) {
               <option value="dataset">Dataset</option>
             </Select>
           </Field>
+          {kind === "dataset" && <p>Check the <a href={handbookHref("foundation", "en", "register-a-dataset-and-tune-a-run")}
+            target="_blank" rel="noreferrer">dataset format for your model</a> before downloading. Register the import under Foundation models.</p>}
           <Field label="Repository ID">
             <input
+              className="input"
               name="repository"
               required
               placeholder="organization/repository"
@@ -316,10 +332,11 @@ export function HubImports({ registered }: { registered: () => void }) {
             />
           </Field>
           <Field label="Branch, tag or commit">
-            <input name="revision" defaultValue="main" />
+            <input className="input" name="revision" defaultValue="main" />
           </Field>
           <Field label="File paths (optional)">
             <textarea
+              className="input"
               name="files"
               rows={4}
               placeholder="One exact repository path per line"

@@ -3,28 +3,11 @@
 from contextlib import contextmanager
 import hashlib
 import json
-from pathlib import Path
 import re
 from tempfile import SpooledTemporaryFile
 
+from dozo.core.records import IntegrityError, digest_json, file_hash as file_hash
 from .native import open_native
-
-
-def file_hash(path, algorithm="sha256", prefix=b""):
-    digest = hashlib.new(algorithm, prefix)
-    with Path(path).open("rb") as stream:
-        for block in iter(lambda: stream.read(8 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-class IntegrityError(RuntimeError):
-    """A persisted record disagrees with its independently stored identity or digest."""
-
-
-def digest_json(value):
-    raw = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
-    return hashlib.sha256(raw).hexdigest()
 
 
 def check_object(path, expected, chunk_bytes, output=None, heartbeat=None):

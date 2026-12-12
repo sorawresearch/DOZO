@@ -1,3 +1,6 @@
+import { displayMetric } from "../api";
+import { utcLabel } from "../trainingMetricSeries";
+
 export type Card = {
   revision: number;
   tags: string[];
@@ -34,6 +37,7 @@ export type Checkpoint = {
     url: string | null;
   }[];
   card: Card;
+  archive_error?: string;
   purge_blocked: string | null;
   metrics: Scores;
   benchmark_suites?: string[];
@@ -43,6 +47,8 @@ export type Checkpoint = {
     label: string;
     suite: string;
     kind: string;
+    headline_metric?: "translation_rmse" | "token_accuracy" | "success_rate";
+    config_revision?: string;
     saved_at: number;
     metrics: Scores;
     episodes: number | null;
@@ -64,6 +70,11 @@ export function bytes(n: number | null) {
   if (n < 2 ** 30) return (n / 2 ** 20).toFixed(1) + " MiB";
   return (n / 2 ** 30).toFixed(2) + " GiB";
 }
+export function inferenceJob(item?: Checkpoint) {
+  return item?.kind === "dynamics" && item.inference_available && item.state === "completed" && !item.card.trashed && item.dataset
+    ? { id: item.id, version_id: item.dataset }
+    : null;
+}
 export function checkpointTitle(r: Checkpoint) {
   return r.label + " · " + r.id.slice(-6);
 }
@@ -76,7 +87,7 @@ export function formatScore(key: string, value: number | null | undefined) {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
   if (/accuracy$|fraction$|success_rate$/.test(key))
     return (value * 100).toFixed(1) + "%";
-  return Number.isInteger(value)
-    ? value.toLocaleString()
-    : Number(value.toPrecision(4)).toString();
+  // Times in a metrics record are UNIX seconds; numbers read like the training pages.
+  if (/_at$/.test(key)) return utcLabel(value) + " UTC";
+  return Number.isInteger(value) ? value.toLocaleString() : displayMetric(value);
 }

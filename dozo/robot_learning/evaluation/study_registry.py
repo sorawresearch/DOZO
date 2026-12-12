@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import time
 
+from dozo.core import research_components
 from dozo.core.paths import CONFIG_DIR
 from dozo.core.records import write_json
 from dozo.core.research_config import ConfigChanged
@@ -24,7 +25,8 @@ from dozo.data.integrity import digest_json
 SOURCE = CONFIG_DIR / "robot_learning/studies.json"
 SLUG = re.compile(r"[a-z][a-z0-9_-]{0,47}")
 PARAMETER = re.compile(r"[a-z][a-z0-9_]{0,47}")
-TYPES = ("int", "float", "string", "choice")
+TYPES = ("int", "float", "string", "choice", "rsi_revision")
+REVISION_TYPE = "rsi_revision"  # A revision of an RSI line, pinned as an input file; only while RSI is installed.
 LIMITS = ("max_active_runs_per_study", "run_timeout_s", "max_request_bytes", "max_report_bytes",
           "max_artifact_files", "max_string_chars", "log_tail_bytes", "max_sweep_runs",
           "max_workspace_studies")
@@ -64,6 +66,8 @@ def _parameter(row, phases):
     scope = row.get("phases", [])
     if not isinstance(scope, list) or len(set(scope)) != len(scope) or any(p not in phases for p in scope):
         raise ValueError(f"Parameter {name} names an unknown phase.")
+    if kind == REVISION_TYPE and (set(row) & {"min", "max", "choices", "unit"} or row["default"] != ""):
+        raise ValueError(f"Parameter {name} is an RSI revision: its default is empty, with no range, choices or unit.")
     numeric = kind in ("int", "float")
     bounds = [bound in row for bound in ("min", "max")]
     if any(bounds) != numeric or all(bounds) != numeric or ("choices" in row) != (kind == "choice"):
@@ -99,6 +103,10 @@ def check_value(parameter, value, max_chars):
         _text(value, max_chars, name, empty=True)
         if "\n" in value or "\t" in value:
             raise ValueError(f"{name} must be a single line.")
+    elif kind == REVISION_TYPE:
+        from dozo.robot_learning.rsi import records  # Imported late: the RSI store imports this module.
+        if value != "" and not (isinstance(value, str) and records.REVISION_ID.fullmatch(value)):
+            raise ValueError(f"{name} must be an RSI revision ID.")
     elif value not in parameter["choices"]:
         raise ValueError(f"{name} must be one of {', '.join(parameter['choices'])}.")
     if kind in ("int", "float") and not parameter["min"] <= value <= parameter["max"]:
@@ -108,7 +116,9 @@ def check_value(parameter, value, max_chars):
 
 
 def _study(row):
-    _keys(row, {"id", "title", "description", "module", "needs_gpu", "phases", "parameters"}, {"gpu_memory_gb"}, "A registered study")
+    _keys(row, {"id", "title", "description", "module", "needs_gpu", "phases", "parameters"}, {"gpu_memory_gb", "managed_by"}, "A registered study")
+    if row.get("managed_by", "rsi") != "rsi":
+        raise ValueError("managed_by names a research component, which can only be rsi.")
     if not isinstance(row["id"], str) or not SLUG.fullmatch(row["id"]):
         raise ValueError("A study ID is a lowercase slug of at most 48 characters.")
     _text(row["title"], 120, "The study title")
@@ -205,6 +215,13 @@ def workspace_studies(root, workspace):
     return _load(_store(root, workspace))["studies"]
 
 
+def listed(root, entry):
+    """A study a research component launches, or one that takes an RSI revision, is listed only while RSI is installed."""
+    if any(p["type"] == REVISION_TYPE for p in entry["parameters"]) and not research_components.enabled(root, "rsi"):
+        return False
+    return "managed_by" not in entry or research_components.enabled(root, entry["managed_by"])
+
+
 def catalog(root, workspace):
     """Release studies and this workspace's current, unarchived studies: ``(studies, limits, revision)``.
 
@@ -212,12 +229,12 @@ def catalog(root, workspace):
     so a client holding an older catalog is refused before it starts a run.
     """
     studies, limits, revision = registry()
-    merged = {sid: {**entry, "source": "release"} for sid, entry in studies.items()}
+    merged = {sid: {**entry, "source": "release"} for sid, entry in studies.items() if listed(root, entry)}
     marks = []
     for sid, record in sorted(workspace_studies(root, workspace).items()):
         last = record["revisions"][-1]
         marks.append([sid, last["n"], record["archived"]])
-        if not record["archived"] and sid not in studies:
+        if not record["archived"] and sid not in studies and listed(root, last["entry"]):
             merged[sid] = {**last["entry"], "source": "workspace", "revision": last["n"], "author": last["author"], "saved_at": last["at"]}
     return merged, limits, digest_json({"release": revision, "workspace": marks}) if marks else revision
 
@@ -235,7 +252,11 @@ def save_study(root, workspace, actor, row, base_revision):
     (None for a new study); a different current revision is a conflict. Returns the current revision number."""
     if not isinstance(row, dict) or set(row) & set(META):
         raise ValueError("Send the study entry without catalog fields.")
+    if "managed_by" in row:
+        raise ValueError("Only the release can register a study that a research component launches.")
     entry = _study(row)
+    if not listed(root, entry):
+        raise ValueError("RSI is not installed.")
     release, limits, _ = registry()
     if entry["id"] in release:
         raise ValueError(f"The release already registers a study called {entry['id']}. Choose another ID.")

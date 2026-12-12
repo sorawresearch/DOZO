@@ -6,6 +6,7 @@ import ssl
 import time
 
 from dozo.model_arena import imports as arena_imports, jobs as arena_jobs, leaderboards as arena, papers as arena_papers, submissions
+from workspace_scope import ownership_write
 
 V1 = "/api/v1/arena/"
 MANAGE = "/api/arena/imports/"
@@ -210,23 +211,21 @@ def browser(h, path):
         if suffix == "jobs/upload":
             if h.headers.get_content_type() != "application/pdf":
                 raise ValueError("Use application/pdf.")
-            data = arena_jobs.create(
-                root,
-                w,
-                user,
-                {"source_url": unquote(h.headers.get("X-Arena-Source", ""))},
-                _raw(h, arena_imports.settings()["upload_pdf_bytes"]),
-            )
-            return h.json_reply(202, data)
-        body = _json(h)
+            body = {"source_url": unquote(h.headers.get("X-Arena-Source", ""))}
+            pdf = _raw(h, arena_imports.settings()["upload_pdf_bytes"])
+        else:
+            body, pdf = _json(h), None
         if suffix == "papers/save":
-            return h.json_reply(200, arena_papers.save(root, w, user, body))
-        if suffix == "jobs":
-            return h.json_reply(202, arena_jobs.create(root, w, user, body))
-        if suffix == "jobs/table":
-            return h.json_reply(
-                202, arena_jobs.select_table(root, w, body["id"], body["table"])
-            )
+            with ownership_write(h):
+                data = arena_papers.save(root, w, user, body)
+            return h.json_reply(200, data)
+        if suffix in ("jobs", "jobs/upload", "jobs/table"):
+            with ownership_write(h):
+                if suffix == "jobs/table":
+                    data = arena_jobs.select_table(root, w, body["id"], body["table"])
+                else:
+                    data = arena_jobs.create(root, w, user, body, pdf)
+            return h.json_reply(202, data)
         if suffix == "credentials/issue":
             return h.json_reply(201, submissions.issue(root, w, user, body["name"]))
         if suffix == "credentials/revoke":

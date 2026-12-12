@@ -24,6 +24,7 @@ from workbench_native import (CLI_ID, cli_folder, identify_cli,
 RUN = r"web-(isaac-grasp|mujoco|workcell|agentic|policy|preview)-[0-9a-f]{12}"
 
 RECORD_ID = rf"(?:{RUN}|{CLI_ID})"
+VIEWS = ("frame", "reference", "real", "left-wrist", "right-wrist", "hover")
 
 def simulator(preset):
     if preset in ("isaac-grasp", "workcell"):
@@ -328,6 +329,65 @@ def _change_membership(handler, root, run_id, action):
     return handler.json_reply(200, {"id": run_id, "trashed": action == "trash"})
 
 
+def decision_summary(path):
+    """Count complete decision events even if one log line was damaged during a restart."""
+    count, last = 0, None
+    with path.open("rb") as log:
+        for line in log:
+            if not line.endswith(b"\n"):
+                break
+            try:
+                event = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(event, dict) or event.get("event") != "decision":
+                continue
+            data = event.get("data")
+            if isinstance(data, dict) and isinstance(data.get("name"), str):
+                count += 1
+                last = data["name"]
+    return {"decisions": count, "last_tool": last}
+
+
+def _latest_observation(folder):
+    observations = folder / "sim/observations"
+    if not _within(folder, observations):
+        return None
+    try:
+        with os.scandir(observations) as entries:
+            latest = max((entry.name for entry in entries if entry.name.isascii() and entry.name.isdigit()
+                          and entry.is_dir(follow_symlinks=False)), key=int, default=None)
+    except (FileNotFoundError, NotADirectoryError, PermissionError):
+        return None
+    if latest is None:
+        return None
+    # Directory entries can be stale by the end of a scan. Recheck only the selected step.
+    path = observations / latest
+    return path if _stat(path, stat.S_ISDIR) else None
+
+
+def _run_views(folder, preset, resource):
+    latest = _latest_observation(folder)
+    if latest:
+        paths = {
+            "frame": latest / "cam_high.png",
+            "left-wrist": latest / "cam_left_wrist.png",
+            "right-wrist": latest / "cam_right_wrist.png",
+        }
+    elif preset == "workcell":
+        paths = {
+            "frame": folder / "sim/cloud-rgb.jpg",
+            "hover": folder / "sim/hover.jpg",
+            "real": folder / "real/cloud-rgb.jpg",
+            "reference": folder / "reference/cloud-rgb.jpg",
+        }
+    else:
+        paths = {"frame": folder / "observation.png"}
+    views = {key: path for key, path in paths.items()
+             if resource in ("status", key) and _within(folder, path) and path.is_file()}
+    return latest, views
+
+
 def serve_run(handler, url):
     root = handler.server.launch_root
     if root is None or not url.startswith("/api/runs"):
@@ -350,7 +410,7 @@ def serve_run(handler, url):
             handler.json_reply(503, {"error": "Simulation record storage is unavailable."})
         return True
     match = re.fullmatch(
-        rf"/api/runs/(?P<run_id>{RECORD_ID})/(?P<resource>status|configuration|recording|frame|replay|reference|real|left-wrist|right-wrist|hover|{'|'.join(ARTIFACTS)})",
+        rf"/api/runs/(?P<run_id>{RECORD_ID})/(?P<resource>status|configuration|recording|replay|{'|'.join(VIEWS)}|{'|'.join(ARTIFACTS)})",
         url,
     )
     if not match:
@@ -390,39 +450,23 @@ def serve_run(handler, url):
         if row is None:
             handler.send_error(404)
             return True
+        if resource == "status" or resource in VIEWS:
+            latest, views = _run_views(folder, row["preset"], resource)
     except IntegrityError as exc:
         handler.json_reply(409, {"error": str(exc)})
         return True
     except OSError:
         handler.json_reply(503, {"error": "Simulation record storage is unavailable."})
         return True
+    if resource in VIEWS:
+        if resource in views:
+            send_file(handler, views[resource])
+        else:
+            handler.send_error(404)
+        return True
     public = Path(handler.directory)
     preset = row["preset"]
-    observations = folder / "sim/observations"
-    latest = max((p for p in observations.glob("[0-9]*")
-                  if p.name.isascii() and p.name.isdigit() and _stat(p, stat.S_ISDIR)),
-                 key=lambda p: int(p.name), default=None) if _within(folder, observations) else None
     movie = folder / replay_name(preset)
-    views = {}
-    if latest:
-        views = {
-            key: latest / name
-            for key, name in (
-                ("frame", "cam_high.png"),
-                ("left-wrist", "cam_left_wrist.png"),
-                ("right-wrist", "cam_right_wrist.png"),
-            )
-        }
-    elif preset == "workcell":
-        views = {
-            "frame": folder / "sim/cloud-rgb.jpg",
-            "hover": folder / "sim/hover.jpg",
-            "real": folder / "real/cloud-rgb.jpg",
-            "reference": folder / "reference/cloud-rgb.jpg",
-        }
-    else:
-        views = {"frame": folder / "observation.png"}
-    views = {key: path for key, path in views.items() if _within(folder, path) and path.is_file()}
     # Some CLI controllers disconnected after the native recorder finalized its
     # MP4. A recorded process exit certifies that its encoder is no longer active.
     cleanup = folder / "sim/cleanup.json"
@@ -476,10 +520,7 @@ def serve_run(handler, url):
         else:
             handler.send_error(404)
     elif resource != "status":
-        if resource in views:
-            send_file(handler, views[resource])
-        else:
-            handler.send_error(404)
+        handler.send_error(404)
     else:
         event = (
             read(public / (preset + "-status.json"))
@@ -543,19 +584,9 @@ def serve_run(handler, url):
             from dozo.data import DatasetStore
             data["dataset_channel"] = DatasetStore.channel_for(row, folder)
         if preset == "agentic" and _file(folder / "turns.jsonl"):
-            # Count completed decisions, not observation rows or provider waits.
             try:
-                with (folder / "turns.jsonl").open() as log:
-                    decisions = [
-                        json.loads(row)["data"]["name"]
-                        for row in log
-                        if '"event": "decision"' in row and row.endswith("\n")
-                    ]
-                data.update(
-                    decisions=len(decisions),
-                    last_tool=decisions[-1] if decisions else None,
-                )
-            except (OSError, ValueError, KeyError):
+                data.update(decision_summary(folder / "turns.jsonl"))
+            except OSError:
                 pass
         handler.json_reply(200, data)
     return True

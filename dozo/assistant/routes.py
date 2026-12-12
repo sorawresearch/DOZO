@@ -120,9 +120,8 @@ def turn(root, user, workspace, place, *, scripted=False):
         raise ValueError("This provider is turned off in the workspace.")
     family = spec["kind"]
     if family == "plan":
-        if not store.plan_allowed(provider, user):
-            raise ValueError(f"{spec['label']} is not available to your account. The deployment operator lists the "
-                             "accounts that may use it.")
+        if not store.plan_allowed(root, provider, user):
+            raise ValueError(f"{spec['label']} is not available to your account. A site administrator can open it to you.")
         opts = registry.options(spec, model)
         return team, personal, ModelRoute(
             provider=provider, label=spec["label"], kind=family, api=registry.COMPLETIONS, model=model,

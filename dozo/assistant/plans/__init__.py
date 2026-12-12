@@ -5,8 +5,8 @@ The relay answers a plan route's OpenAI Chat Completions request with :func:`dec
 a reply or the RA tools to call; its own tools never run.
 
 The deployment operator names the command and the accounts that may use each plan in
-``worker.plans.<engine> = {"command": str, "accounts": [str]}`` of the assistant profile. An empty account list turns
-the plan off. ``DOZO_RA_TOOL_PATH``, when set (even to ``""``), replaces ``PATH`` in the search for the commands.
+``worker.plans.<engine> = {"command": str, "accounts": [str]}`` of the assistant profile. A site administrator can open
+a plan to more accounts from the workbench (``store.plan_access``). With both lists empty the plan is off. ``DOZO_RA_TOOL_PATH``, when set (even to ``""``), replaces ``PATH`` in the search for the commands.
 """
 import atexit
 from concurrent.futures import ThreadPoolExecutor
@@ -201,18 +201,19 @@ def clear_cache():
         _codex_models = None
 
 
-def allowed(engine, user):
-    """Whether the operator lets an account use a plan; the same rule as ``store.plan_allowed``.
+def allowed(root, engine, user):
+    """Whether an account may use a plan; the same rule as ``store.plan_allowed``.
 
     Args:
+        root: Research data root, which holds the site administrators' grants.
         engine (str): ``"claude-code"`` or ``"codex"``.
         user (str): Account name.
 
     Returns:
-        bool: True when ``user`` is listed exactly in ``worker.plans[engine].accounts``. An empty list allows
-        nobody.
+        bool: True when ``user`` is listed exactly in ``worker.plans[engine].accounts`` or a site administrator
+        opened the plan to it. Both lists empty allows nobody.
     """
-    return engine in ENGINES and isinstance(user, str) and store.plan_allowed(engine, user)
+    return engine in ENGINES and store.plan_allowed(root, engine, user)
 
 
 def _codex_list(command):

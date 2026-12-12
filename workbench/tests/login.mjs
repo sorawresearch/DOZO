@@ -53,6 +53,24 @@ try {
     assert.equal((await context.request.get(hosts.workcell + path)).status(), 404);
   }
   assert.equal(await page.getByRole("navigation").count(), 0);
+  const wordmark = await page.locator(".login-intro .brand b").evaluate((el) => [el.textContent, parseFloat(getComputedStyle(el).fontSize)]);
+  assert.deepEqual(wordmark, ["OZO", 34]);
+  const ink = await page.locator(".login-intro .brand").evaluate((el) => {
+    // The D's ink spans the capitals of OZO: its stem from cap height down to the baseline.
+    const b = el.querySelector("b"), svg = el.querySelector(".dozo-mark"), stem = svg.querySelector("path");
+    const probe = document.createElement("i");
+    probe.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+    b.appendChild(probe); const baseline = probe.getBoundingClientRect().top; probe.remove();
+    const cs = getComputedStyle(b), ctx = document.createElement("canvas").getContext("2d");
+    ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const box = svg.getBoundingClientRect(), k = box.height / 96, bb = stem.getBBox(), half = parseFloat(getComputedStyle(stem).strokeWidth) / 2;
+    return { top: box.top + (bb.y - half) * k, bottom: box.top + (bb.y + bb.height + half) * k,
+      capTop: baseline - ctx.measureText("Z").actualBoundingBoxAscent, baseline };
+  });
+  assert.ok(Math.abs(ink.top - ink.capTop) <= 1 && Math.abs(ink.bottom - ink.baseline) <= 1, JSON.stringify(ink));
+  // The card is centred in the right half of a wide window, beside the copy rather than against the edge.
+  const cardCentre = await form().evaluate((el) => { const r = el.getBoundingClientRect(); return r.x + r.width / 2; });
+  assert.ok(Math.abs(cardCentre - 1440 * 0.75) <= 24, `sign-in card centre at ${cardCentre}px, expected about ${1440 * 0.75}px`);
   assert.equal(await page.getByRole("link", { name: /register|sign up/i }).count(), 0);
   await button("Show password").click();
   assert.equal(await page.getByLabel("Password", { exact: true }).getAttribute("type"), "text");
@@ -93,7 +111,18 @@ try {
   await changeDialog.getByRole("button",{name:"Cancel",exact:true}).click();
   await securitySettings.getByRole("button",{name:"Close",exact:true}).last().click();
   const builtIn = page.getByRole("table", {name: "Accounts"}).getByRole("row").filter({hasText: "admin"});
-  await builtIn.getByRole("button", {name: "Manage"}).click();
+  const manage = builtIn.getByRole("button", {name: "Manage"});
+  const desktop = page.viewportSize();
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await manage.waitFor();
+    const name = await builtIn.locator("b").boundingBox(), action = await manage.boundingBox();
+    assert.ok(name.x >= 0 && name.x + name.width < action.x && action.x + action.width <= width);
+    assert.ok(name.y >= action.y && name.y < action.y + action.height);
+    assert.ok(await builtIn.evaluate(row => row.scrollWidth <= row.clientWidth + 1));
+  }
+  await page.setViewportSize(desktop);
+  await manage.click();
   const managed = page.getByRole("dialog", {name: "Manage admin", exact: true});
   assert.ok(await managed.getByRole("checkbox", {name: "Account enabled"}).isDisabled());
   assert.ok(await managed.getByRole("checkbox", {name: "Administrator privileges"}).isDisabled());
@@ -148,17 +177,21 @@ try {
   await dialog().getByLabel("Name", { exact: true }).fill("Trial lab");
   await dialog().getByLabel("ID", { exact: true }).fill("trial-lab");
   await dialog().getByRole("button", { name: "Create workspace" }).click();
-  await card("Trial lab").getByRole("button", { name: "Grant access", exact: true }).click();
-  await select("Principal type", "Team", dialog());
-  await select("Permission", "Editor · read and write", dialog());
-  await dialog().getByRole("button", { name: "Save access" }).click();
-  await button("Edit researchers access").waitFor();
+  // Directory edits in this tab recheck the other tab's identity without unmounting its scene.
   const studio = await context.newPage();
   await studio.goto(hosts.research + "/workbench/?studio=scene#simulation");
   const draftName = studio.getByLabel("Scene name", { exact: true });
   await draftName.fill("Keep this draft");
   const scopePicker = studio.getByRole("combobox", { name: "Active workspace" });
   const initialWorkspace = await scopePicker.innerText();
+  await card("Trial lab").getByRole("button", { name: "Grant access", exact: true }).click();
+  await select("Principal type", "Team", dialog());
+  await select("Permission", "Editor · read and write", dialog());
+  const checkedDirectory = studio.waitForResponse(r => r.url().endsWith("/api/auth/session") && r.ok());
+  await dialog().getByRole("button", { name: "Save access" }).click();
+  await button("Edit researchers access").waitFor();
+  await checkedDirectory;
+  assert.equal(await draftName.inputValue(), "Keep this draft");
   async function preserveDraft(action) {
     const decision = studio.waitForEvent("dialog").then(async (d) => {
       assert.match(d.message(), /unsaved scene changes/i);
@@ -285,7 +318,9 @@ try {
   await row.getByRole("button", { name: "Archive" }).waitFor();
   await file.waitFor();
 
-  await page.getByRole("link", { name: "Spatial", exact: true }).first().click();
+  // Without workcell access the sidebar has no workcell pages, and a direct address still explains why.
+  assert.equal(await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Spatial", exact: true }).count(), 0);
+  await page.goto(page.url().split("#")[0] + "#spatial");
   await page.getByRole("heading", { name: "Workcell access required" }).waitFor();
   assert.equal((await context.request.get(hosts.research + "/api/rgb.jpg")).status(), 403);
   await page.getByRole("link", { name: "Account & access" }).first().click();

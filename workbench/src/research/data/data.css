@@ -134,13 +134,12 @@
 }
 .ds-search.sm {
   height: 32px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--bg);
   flex-basis: 260px;
 }
 .ds-select {
-  appearance: auto;
-  padding-right: 8px;
+  max-width: 100%;
 }
 .ds-vselect {
   height: 26px;
@@ -154,7 +153,7 @@
 }
 .ds-picker .input {
   height: 32px;
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 0 8px;
   max-width: 320px;
 }
@@ -289,7 +288,7 @@
 }
 .ds-dcard-title h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: 16px;
   line-height: 24px;
   font-weight: 600;
   display: flex;
@@ -332,7 +331,7 @@
 }
 .ds-dcard-facts dd {
   margin: 0;
-  font-size: 17px;
+  font-size: 16px;
 }
 .ds-dcard-foot {
   display: flex;
@@ -409,6 +408,10 @@
   width: 16px;
   height: 16px;
 }
+.ds-run-session .input {
+  min-width: 132px;
+  height: 32px;
+}
 .ds-summary {
   flex: 1 0 300px;
   max-width: 380px;
@@ -451,7 +454,7 @@
   width: 100%;
   aspect-ratio: 4 / 3;
   padding: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--rule);
   overflow: hidden;
   background: repeating-linear-gradient(135deg, var(--surface-raised) 0 10px, var(--surface) 10px 20px);
@@ -608,7 +611,7 @@
   flex-direction: column;
   gap: 8px;
   border: 1px solid var(--rule);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-raised);
   padding: 12px 14px;
 }
@@ -618,7 +621,7 @@
   gap: 6px;
 }
 .ds-instruction {
-  font-size: 15px;
+  font-size: 14px;
   line-height: 22px;
 }
 .ds-values {
@@ -641,7 +644,7 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  font-size: 10px;
+  font-size: 11px;
 }
 .ds-actionrow {
   display: grid;
@@ -652,7 +655,7 @@
 .ds-actionbar {
   position: relative;
   height: 6px;
-  border-radius: 3px;
+  border-radius: 4px;
   background: var(--rule);
   display: block;
 }
@@ -669,7 +672,7 @@
   position: absolute;
   top: 0;
   height: 6px;
-  border-radius: 3px;
+  border-radius: 4px;
   background: var(--accent);
 }
 .ds-scrubber {
@@ -801,13 +804,13 @@
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--rule);
-  border-radius: 13px;
+  border-radius: 12px;
   background: var(--bg);
 }
 .ds-tool {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: var(--control-md);
+  height: var(--control-md);
+  border-radius: 8px;
   color: var(--muted);
   display: inline-flex;
   align-items: center;
@@ -829,7 +832,7 @@
 .ds-objectlabel .input {
   height: 32px;
   width: 150px;
-  border-radius: 10px;
+  border-radius: 8px;
 }
 .ds-overlay {
   position: absolute;
@@ -908,7 +911,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--surface-raised);
   border: 1px solid var(--rule);
   color: var(--muted);
@@ -931,7 +934,7 @@
   position: absolute;
   top: 6px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: currentColor;
   opacity: 0.4;
 }
@@ -943,7 +946,7 @@
   margin-left: -5px;
   background: currentColor;
   transform: rotate(45deg);
-  border-radius: 2px;
+  border-radius: 4px;
 }
 .ds-playhead {
   position: absolute;
@@ -951,7 +954,7 @@
   bottom: 8px;
   width: 2px;
   margin-left: -1px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: var(--text);
   pointer-events: none;
   left: calc(114px + (100% - 126px) * var(--f));
@@ -997,7 +1000,7 @@
   gap: 8px;
   padding: 4px 6px 4px 10px;
   border: 1px solid var(--rule);
-  border-radius: 10px;
+  border-radius: 8px;
 }
 .ds-object.on,
 .ds-segrow.on {
@@ -1018,7 +1021,7 @@
 .ds-swatch {
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: 4px;
   flex: none;
 }
 .ds-object .icon-btn,
@@ -1027,7 +1030,7 @@
   height: 28px;
 }
 .ds-segrow .input {
-  height: 30px;
+  height: var(--control-sm);
   border-radius: 8px;
   padding: 0 8px;
   font-size: 13px;
@@ -1225,8 +1228,92 @@
   .ds-cards {
     grid-template-columns: minmax(0, 1fr);
   }
-  .ds-search {
+  .ds-search,
+  .ds-builder .card-head > .ds-grow,
+  .ds-builder .ds-search.sm {
     flex: 1 1 100%;
+  }
+  /* Reflow each source in place so selection and keyboard focus survive a resize. */
+  .ds-runs,
+  .ds-runs tbody {
+    display: block;
+  }
+  .ds-runs thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .ds-runs tbody tr {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) minmax(0, 32%);
+    grid-template-areas:
+      "check task outcome"
+      ". method method"
+      "count count status"
+      "session session session";
+    gap: 4px 10px;
+    padding: 14px 16px;
+    border-top: 1px solid var(--rule);
+  }
+  .ds-runs tr[aria-selected="true"] {
+    background: var(--accent-soft);
+  }
+  .ds-builder .ds-table-card .ds-runs tbody tr td {
+    min-width: 0;
+    padding: 0;
+    height: auto;
+    border: 0;
+    background: transparent;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .ds-run-check { grid-area: check; }
+  .ds-run-task { grid-area: task; }
+  .ds-run-method { grid-area: method; }
+  .ds-run-outcome { grid-area: outcome; }
+  .ds-run-status { grid-area: status; }
+  .ds-run-count { grid-area: count; }
+  .ds-run-session { grid-area: session; }
+  .ds-runs input[type="checkbox"] {
+    width: 24px;
+    height: 24px;
+    margin: 0;
+  }
+  .ds-runs .ds-cell {
+    padding: 0;
+    gap: 4px;
+  }
+  .ds-run-task .ds-cell > span {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .ds-run-outcome,
+  .ds-run-status {
+    text-align: right;
+    font-weight: 500;
+  }
+  .ds-runs .ds-run-count {
+    text-align: left;
+  }
+  .ds-runs [data-label] {
+    margin-top: 6px;
+  }
+  .ds-runs [data-label]::before {
+    content: attr(data-label);
+    font: 400 12px/16px var(--sans);
+    color: var(--muted);
+    margin-right: 6px;
+  }
+  .ds-run-session {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+  .ds-run-session .input {
+    min-width: 0;
+    height: 38px;
   }
   .ds-arrow {
     transform: rotate(90deg);

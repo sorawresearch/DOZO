@@ -5,7 +5,6 @@ import { retryDelay } from "../catalogReads";
 import { useState, useEffect, useRef } from "react";
 import { Banner, Icon, PageHeader, Segmented, Skeleton, StatusBadge } from "../ui";
 import { Chart } from "../Charts";
-import { useThemeKey } from "../ui/useThemeKey";
 import { fmt, usePoll, type Metric, type Monitor } from "../data";
 type Mode = "rgb" | "depth";
 type Intrinsics = {
@@ -32,10 +31,13 @@ function Feed({
   mode,
   online,
   full,
+  pending = false,
 }: {
   mode: Mode;
   online: boolean;
   full: boolean;
+  /** The device settings or the first monitor reading have not answered: the camera is not known to be offline. */
+  pending?: boolean;
 }) {
   const [url, setUrl] = useState(""),
     [failed, setFailed] = useState(false),
@@ -139,7 +141,7 @@ function Feed({
         </>
       ) : (
         <span className="camera-placeholder" role="status">
-          {!online || failed ? "Camera unavailable" : "Connecting to camera…"}
+          {!pending && (!online || failed) ? "Camera unavailable" : "Connecting to camera…"}
           <small>
             {siteLabels.camera} · {mode === "rgb" ? "Color" : "Aligned depth"}
           </small>
@@ -167,7 +169,7 @@ function Quality({
     </Select>
   );
 }
-export function Camera({ online }: { online: boolean }) {
+export function Camera({ online, pending = false }: { online: boolean; pending?: boolean }) {
   const [mode, setMode] = useState<Mode>("rgb"),
     [full, setFull] = useState(false);
   return (
@@ -184,7 +186,7 @@ export function Camera({ online }: { online: boolean }) {
         />
         <Quality full={full} setFull={setFull} />
       </div>
-      <Feed key={mode + full} mode={mode} online={online} full={full} />
+      <Feed key={mode + full} mode={mode} online={online} full={full} pending={pending} />
       <a className="sensor-line" href="../#depth">
         <Icon name="depth" size={14} />
         Open depth camera
@@ -209,7 +211,6 @@ function rgb(hex: string) {
 }
 function Inspection({ sample }: { sample: Sample }) {
   const canvas = useRef<HTMLCanvasElement>(null),
-    theme = useThemeKey(),
     [xy, setXY] = useState<[number, number]>([
       Math.floor(sample.width / 2),
       Math.floor(sample.height / 2),
@@ -236,7 +237,7 @@ function Inspection({ sample }: { sample: Sample }) {
       frame.data[j + 3] = 255;
     });
     ctx.putImageData(frame, 0, 0);
-  }, [sample, theme]);
+  }, [sample]);
   const n = sample.pixels[xy[1] * sample.width + xy[0]];
   const left = ((xy[0] + 0.5) / sample.width) * 100,
     top = ((xy[1] + 0.5) / sample.height) * 100;
@@ -303,17 +304,23 @@ export function DepthCamera({
   last,
   rows = [],
   historyLive,
+  pending = false,
+  admitted = true,
 }: {
   monitor: Monitor | null;
   last: Monitor | null;
   rows?: Metric[];
   historyLive: boolean;
+  /** The first monitor reading has not answered. */
+  pending?: boolean;
+  /** The device settings include the camera. Its calibration is not requested before they say so. */
+  admitted?: boolean;
 }) {
   const [full, setFull] = useState(false),
     [sample, setSample] = useState<Sample | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const { data: cal, error: calError } = usePoll<Calibration>("/api/calibration", site.ui.calibration_poll_ms);
+  const { data: cal, error: calError } = usePoll<Calibration>(admitted ? "/api/calibration" : null, site.ui.calibration_poll_ms);
   const camera = last?.camera,
     online = !!monitor?.camera.online,
     metric = last?.metrics;
@@ -367,7 +374,7 @@ export function DepthCamera({
       <PageHeader eyebrow={siteLabels.camera} title="Depth camera">
         <StatusBadge
           status={online ? "online" : "offline"}
-          label={online ? "Live · " + fmt(camera?.age_s, 2) + " s" : monitor ? "Camera offline" : last ? "No signal · Last observed " + new Date(last.updated_unix_s * 1000).toLocaleTimeString("en-GB") : "Awaiting camera"}
+          label={online ? "Live · " + fmt(camera?.age_s, 2) + " s" : pending && !last ? "Connecting…" : monitor ? "Camera offline" : last ? "No signal · Last observed " + new Date(last.updated_unix_s * 1000).toLocaleTimeString("en-GB") : "Awaiting camera"}
         />
         <label className="quality-field">
           <span className="label">Preview quality</span>
@@ -383,7 +390,7 @@ export function DepthCamera({
               <Icon name="expand" size={14} />
             </button>
           </header>
-          <Feed key={String(full)} mode="rgb" online={online} full={full} />
+          <Feed key={String(full)} mode="rgb" online={online} full={full} pending={pending} />
         </section>
         <section className={"card depth-card" + (sample ? " frozen" : "")} aria-label="Aligned depth">
           <header className="depth-card-head">
@@ -409,7 +416,7 @@ export function DepthCamera({
           {sample ? (
             <Inspection sample={sample} />
           ) : (
-            <Feed key={String(full)} mode="depth" online={online} full={full} />
+            <Feed key={String(full)} mode="depth" online={online} full={full} pending={pending} />
           )}
         </section>
       </div>
@@ -459,8 +466,7 @@ export function DepthCamera({
             Calibration JSON
           </a>
         </div>
-        {cal ? (
-          <div className="table-scroll">
+        <div className="table-scroll">
             <table className="data-table">
               <thead>
                 <tr>
@@ -472,7 +478,11 @@ export function DepthCamera({
                 </tr>
               </thead>
               <tbody>
-                {(["color", "depth"] as const).map((k) => {
+                {!cal && <tr><td colSpan={6}>
+                  {calError ? <p className="calibration-empty label" role="status">Calibration unavailable · {calError}</p>
+                    : <div className="calibration-empty" aria-label="Loading calibration"><Skeleton width="60%" /><Skeleton width="45%" /></div>}
+                </td></tr>}
+                {cal && (["color", "depth"] as const).map((k) => {
                   const i = cal[k === "color" ? "color_intrinsics" : "depth_intrinsics"];
                   return (
                     <tr key={k}>
@@ -490,17 +500,7 @@ export function DepthCamera({
                 })}
               </tbody>
             </table>
-          </div>
-        ) : calError ? (
-          <p className="calibration-empty label" role="status">
-            Calibration unavailable · {calError}
-          </p>
-        ) : (
-          <div className="calibration-empty" aria-label="Loading calibration">
-            <Skeleton width="60%" />
-            <Skeleton width="45%" />
-          </div>
-        )}
+        </div>
       </section>
     </section>
   );

@@ -9,6 +9,18 @@ Open **Training → Foundation models**. Choose **Pre-training** or **Fine-tunin
 | π0.5 | Fine-tuning | The adapter starts from Physical Intelligence's JAX/Orbax checkpoint. Google Cloud Storage object generations pin the distributed model files. Data must match the selected openpi robot and normalization mapping. [Official openpi code and checkpoint table](https://github.com/Physical-Intelligence/openpi/tree/215abfb217dbac7d5f1273282331b9b1866c0479) · [Official base checkpoint](https://console.cloud.google.com/storage/browser/openpi-assets/checkpoints/pi05_base) |
 | WALL-OSS-1.0 | Catalog entry awaiting release | As of 25 November 2026 the publisher announced the full model and separately published RoboDojo Lite checkpoints. The exact flagship weights and a matching public training entry point could not be verified. The page links the distinct Lite releases. [Flagship announcement](https://x2robot.com/blogs/wall-oss-1-en/) · [Publisher model catalog](https://huggingface.co/x-square-robot) |
 
+### Register a dataset in the browser
+
+An editor of the workspace can register a downloaded dataset without a shell.
+
+1. Under **Integrations → Hub imports**, import the dataset repository with **Dataset** selected and wait for **Ready**.
+2. Open **Training → Foundation models**, choose the stage and model, then click **Register a dataset**.
+3. Choose the import. If the data sits in a subfolder of the repository, enter that path under **Folder inside the import**, for example `lerobot/libero`.
+4. Keep or change the suggested **Dataset ID** and **Label**. Edit **Training settings (JSON)**; **What each setting means** explains every key.
+5. Click **Register dataset**. The server compares every relative path, byte count and SHA-256 in the selected folder and its subfolders with the Hub import manifest. Missing, extra or changed files block registration. Re-import the pinned commit to repair the snapshot. If the files match, the training adapter checks the model's data format and settings. The server saves the dataset digest and settings and selects the new dataset in the form.
+
+A dataset ID keeps its meaning. Registering the same ID again with identical data and settings changes nothing; changed data or settings need a new ID. An import cannot be deleted while a registered dataset points into it. Datasets built from runs on the **Datasets** page train the in-app policies, not these foundation models.
+
 ### Prepare the research host
 
 Use the installed research Python from `/opt/dozo/current/runtime`. The preparation CLI checks out an immutable commit and downloads the files selected by the model registration. Separate training environments let the three native stacks use their own Torch, JAX, CUDA extensions and dataset readers. The run supervisor still owns GPU admission, deadlines, cancellation and workspace permissions. The operator's binding is the point where data becomes available to a workspace.

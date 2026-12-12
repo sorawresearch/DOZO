@@ -165,6 +165,39 @@ try {
   await form.waitFor({ state: "detached" });
   assert.equal(await button.count(), 0);
   await reader.close();
+
+  // A previous installation may still report an unconfigured base or a duplicate ID.
+  let armA = true, registered = ["arm_B"];
+  await page.route(research + "/workbench/site.js", async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, body: (await response.text()) +
+      `\nObject.assign(window.dozoSite.workcell_devices, {arm_A:${armA}, arm_B:false});`});
+  });
+  await page.route(research + "/api/monitor", route => route.fulfill({ json: {
+    updated_unix_s: Date.now() / 1000, camera: {online:false}, metrics: null,
+    arms: {arm_A:{online:false}, arm_B:{online:false}},
+    scene: {registered_arms: registered, T_world_color_optical:armA ? [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]] : null},
+  }}));
+  await page.goto(research + "/workbench/?panel=instruments");
+  await page.getByRole("tab", {name:"Arms", exact:true}).click();
+  await page.locator(".arm-cells .tone-warn").filter({hasText:"0 / 1 calibrated"}).waitFor();
+  registered = ["arm_A"];
+  await page.locator(".arm-cells .tone-success").filter({hasText:"1 / 1 calibrated"}).waitFor();
+  registered = ["arm_A", "arm_A", "arm_B"];
+  await page.getByRole("tab", {name:"Status", exact:true}).click();
+  await page.locator(".health-list").getByText("1 / 1 calibrated", {exact:true}).waitFor();
+  for (const configured of [true, false]) {
+    armA = configured;
+    await page.goto(research + "/workbench/?panel=scene");
+    await page.getByRole("button", {name:"Layers", exact:true}).click();
+    await page.locator(".scene-facts").getByText(armA ? "1 / 1 calibrated" : "No arms configured", {exact:true}).waitFor();
+    assert.equal(await page.getByRole("checkbox", {name:"Show estimated bases"}).count(), 0);
+    await page.getByRole("button", {name:"Device participation", exact:true}).click();
+    const settings = page.getByRole("dialog", {name:"Settings"});
+    await settings.getByText(armA ? "1 of 1 base calibrated" : "No arms configured", {exact:true}).waitFor();
+    await page.keyboard.press("Escape");
+    await settings.waitFor({state:"hidden"});
+  }
   console.log(
     "Verified calibration persistence, live role downgrade, workspace isolation and supervised request controls.",
   );

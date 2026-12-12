@@ -95,10 +95,14 @@ const medals = ["gold", "silver", "bronze"];
 export function RankBadge({ rank, tied, deviation, partial, medal, official, total, scope="Arena" }: { scope?: "Arena" | "Lab"; official?: boolean; total?: number; rank?: number; tied?: boolean; deviation?: string | null; partial?: boolean; medal?: boolean }) {
   if (deviation && (!rank || partial)) return <span className="ar-rank dev" title={"Not ranked: " + deviation}>≠</span>;
   if (!rank || partial) return <span className="ar-rank none" title="Not ranked">—</span>;
-  // Another protocol keeps its place with a mark, so every published model has a rank.
-  if (deviation) return <span className="ar-rank dev" title={scope + " rank " + rank + (total ? " of " + total : "") + " · other protocol: " + deviation}>{(tied ? "=" : "#") + rank}≠</span>;
-  const text = (tied ? "=" : medal ? "" : "#") + rank;
-  return <span className={"ar-rank " + (medal && rank <= 3 ? medals[rank - 1] : "")} title={(official ? "Publisher" : scope) + " rank " + rank + (total ? " of " + total : "") + (tied ? " · equal reported score" : "")}>{text}</span>;
+  const label = official ? "Publisher" : scope;
+  const title = label + " rank " + rank + (total ? " of " + total : "") + (tied ? " · equal reported score" : "") + (deviation ? " · other protocol: " + deviation : "");
+  return <span className="ar-rank-label" title={title}>
+    <small>{label}</small>
+    <span className={"ar-rank " + (deviation ? "dev" : medal && rank <= 3 ? medals[rank - 1] : "")}>
+      {tied ? "=" : "#"}{rank}{total ? "/" + total : ""}{deviation && "≠"}
+    </span>
+  </span>;
 }
 
 export function Gap({ gap }: { gap: number | null }) {
@@ -106,7 +110,8 @@ export function Gap({ gap }: { gap: number | null }) {
   return <span className={"ar-gap " + gapTone(gap)}><i />{(gap >= 0 ? "+" : "−") + Math.abs(gap).toFixed(1)}</span>;
 }
 
-export function Prov({ kind, source, evidence_url, source_revision }: Model["params"]) {
+export function Prov({ value, kind, source, evidence_url, source_revision }: Model["params"]) {
+  if (value == null) return <span className="label">Not stated</span>;
   const text = kind === "stated" ? "Stated" + (source ? " · " + source : "") : kind === "measured" ? "Measured" + (source ? " · " + source : "") : "Estimated";
   return evidence_url ? <a className={"ar-prov " + kind} href={evidence_url} target="_blank" rel="noreferrer" title={source_revision}>{text} ↗</a>
     : <span className={"ar-prov " + kind}>{text}</span>;

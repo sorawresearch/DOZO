@@ -15,13 +15,15 @@ export type Preferences = {
   quiet_hours: { enabled: boolean; start: string; end: string };
 };
 export type Counts = Record<Filter, number>;
-export type Listing = { items: Notification[]; counts: Counts; unread: Counts; latest: number; preferences: Preferences; revision: number };
+export type Listing = { items: Notification[]; next_after?: number | null; next_cursor?: string | null; counts: Counts; unread: Counts; latest: number; preferences: Preferences; revision: number };
 
 export const kinds: [Kind, string][] = [
   ["finished", "Run, sweep or training finished"], ["failed", "Run failed or stopped"],
   ["machine", "Machine stopped answering or came back"], ["review", "Review requested"],
 ];
 export const filters: [Filter, string][] = [["all", "All"], ["runs", "Runs"], ["compute", "Compute"], ["reviews", "Reviews"]];
+export const notificationScope = (auth: { admin?: boolean; workspaces: { id: string }[] }) =>
+  JSON.stringify([auth.admin, auth.workspaces.map(w => w.id).sort()]);
 export const route = "/api/notifications";
 /** Ask the poller to read now, for example after preferences change. */
 export const refreshEvent = "dozo:notifications-refresh";
@@ -33,6 +35,9 @@ export const listNotifications = (query: Record<string, string | number> = {}, s
 };
 export const markRead = (body: { ids: number[] } | { filter: Filter }) =>
   readJson<Pick<Listing, "unread" | "counts" | "latest"> & { marked: number }>(route + "/read", { method: "POST", headers: action, body: JSON.stringify(body) });
+/** The account's delivery preferences, read on their own so the Preferences panels do not wait for the list. */
+export const readPreferences = (signal?: AbortSignal) =>
+  readJson<{ preferences: Preferences; revision: number }>(route + "/preferences", { signal });
 export const savePreferences = (preferences: Preferences, revision: number) =>
   readJson<{ preferences: Preferences; revision: number }>(route + "/preferences", { method: "POST", headers: action, body: JSON.stringify({ preferences, revision }) });
 

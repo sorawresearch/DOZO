@@ -39,6 +39,8 @@ make lint PYTHON=python
 make test-python PYTHON=python
 ```
 
+Python 检查固定使用 `.python-version` 中的 3.12，换成其他小版本会提示并停止。不指定 `PYTHON` 时，使用 `make setup` 创建的 `.venv`。
+
 前端修改还需运行 `make setup` 和 `make test-browser`。双角色安装检查需要相应的上游源码、模型资源与构建产物。[运维指南](project-operations.zh-CN.md)说明了所需环境。提交说明应分开列出实际执行的检查、本机跳过的项目和已有的真机证据。
 
 开源准备还包括核对[第三方声明](../THIRD_PARTY.md)与实验材料公开范围。DOZO 自研部分采用 [Apache License 2.0](../LICENSE)。请把现场凭据、私有采集和本机设置保存在私有位置。

@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from dozo.data.integrity import file_hash
+from dozo.core.records import file_hash
 
 
 def execution_revision(package, module=None):

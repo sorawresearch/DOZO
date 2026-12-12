@@ -10,7 +10,7 @@ from dozo.core.records import write_json
 from dozo.core.research_config import ConfigChanged
 
 
-def submit(root, prefix, workspace, actor, key, request, folder_for, read, start):
+def submit(root, prefix, workspace, actor, key, request, folder_for, read, start, *, record_name="job.json"):
     if key is None:
         return start(None)
     if not isinstance(key, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{16,96}", key):
@@ -31,7 +31,7 @@ def submit(root, prefix, workspace, actor, key, request, folder_for, read, start
                 raise ConfigChanged("This request ID already belongs to a different submission.")
             identity = reservation["id"]
             folder = folder_for(identity)
-            if (folder / "job.json").is_file():
+            if (folder / record_name).is_file():
                 return read(folder)
             if reservation.get("published") or folder.exists():
                 raise ConfigChanged("The reserved run is incomplete or unavailable. Inspect it before submitting a new run.")

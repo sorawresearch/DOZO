@@ -3,7 +3,7 @@
 // its cells with a mark, unless variants are shown as rows. Lab checkpoints and imported names keep their own rows.
 import type { Arena, Checkpoint, Family, Model } from "./arenaApi";
 import type { ImportedBoard } from "./importTypes";
-import { aggregateSuite, arenaHref, eligible, labValue, metricLabel, needsReview, publishedIndex, rankWithTies, sourceById, suiteUnit } from "./arenaModel";
+import { aggregateSuite, arenaHref, eligible, labValue, metricLabel, needsReview, parameterSummary, pickResult, publishedIndex, rankWithTies, sourceById, suiteUnit } from "./arenaModel";
 import { labCohorts, latestLabMeasurements, rankLabCohort, runHref } from "./labResults";
 
 export type Band = "official" | "papers" | "lab" | "imported";
@@ -46,7 +46,7 @@ export type Row = {
   search: string;
 };
 
-export type Cell = { entry: Entry; via: string | null; rank?: { text: string; tied: boolean } };
+export type Cell = { entry: Entry; via: string | null; rank?: { scope: string; text: string } };
 
 export const checkpointKey = (id: string) => "ckpt:" + id;
 export const externalKey = (board: string, name: string) => "ext:" + JSON.stringify([board, name]);
@@ -56,7 +56,7 @@ export function bandOf(id: string): Band {
   return id.startsWith("lab:") ? "lab" : id.startsWith("import-") ? "imported" : id.startsWith("robodojo") ? "official" : "papers";
 }
 
-export function columnsFor(arena: Arena): Column[] {
+export function columnsFor(arena: Arena, sameProtocol = false): Column[] {
   const columns: Column[] = [];
   const sources = sourceById(arena);
   for (const [id, protocol] of Object.entries(arena.protocols)) {
@@ -64,6 +64,7 @@ export function columnsFor(arena: Arena): Column[] {
     const index = publishedIndex(arena, id);
     for (const suite of protocol.suites) {
       const primary = suite.id === aggregate?.id;
+      const boardParams: Record<string, string> = { tab: id, sort: suite.id, list: arena.full_list ? "full" : "tracked", ...(sameProtocol ? { reference: "1" } : {}) };
       // RoboDojo's success rate is shown inside its points cell, not as a column of its own.
       if (!primary && id.startsWith("robodojo") && suite.id === "success_rate") continue;
       const entries = new Map<string, Entry>();
@@ -80,7 +81,7 @@ export function columnsFor(arena: Arena): Column[] {
           deviation: score.protocol === "deviation" ? score.deviation || "Another evaluation protocol" : null,
           thirdParty: score.third_party, pending: needsReview(score) && !score.verification,
           publisherRank: score.official_rank, publisherTotal: score.ranked_entries,
-          href: arenaHref("board", { tab: id, sort: suite.id, ...(id.startsWith("robodojo") ? {task_model: model} : {}) }),
+          href: arenaHref("board", { ...boardParams, ...(id.startsWith("robodojo") ? {task_model: model} : {}) }),
           source: [src?.title ?? score.source, score.edition && "edition " + score.edition.slice(0, 10), score.source_revision?.replace("sha256 ", "snapshot ").slice(0, 17)].filter(Boolean).join(" · "),
           detail: [score.reported_model && "Entry “" + score.reported_model + "”", score.contributor && "run by " + score.contributor,
             success && "success " + fixed(success.value) + "%", score.protocol_note].filter(Boolean).join(" · ") || undefined,
@@ -89,7 +90,7 @@ export function columnsFor(arena: Arena): Column[] {
       columns.push({
         id: primary ? id : id + "/" + suite.id, label: protocol.label, band: bandOf(id), higher: true,
         metric: primary ? (suiteUnit(suite) === "points" ? "points · partial progress" : protocol.suites.length > 1 ? "average of " + (protocol.suites.length - 1) + " suites · " + suiteUnit(suite) : "average success · " + suiteUnit(suite)) : suite.label + " · " + suiteUnit(suite),
-        unit: suiteUnit(suite), href: arenaHref("board", { tab: id, sort: suite.id }), entries, boardSize,
+        unit: suiteUnit(suite), href: arenaHref("board", boardParams), entries, boardSize,
       });
     }
   }
@@ -145,14 +146,13 @@ export function rowsFor(arena: Arena, columns: Column[], options: { variantRows:
   const families = new Map(arena.families.map(f => [f.id, f]));
   const variants = new Map<string, Model[]>();
   for (const m of arena.models) if (m.parent_model) variants.set(m.parent_model, [...(variants.get(m.parent_model) ?? []), m]);
-  const paramsText = (m: Model) => m.params.value == null ? "parameters not stated" : (m.params.value < 1 ? Math.round(m.params.value * 1000) + "M" : Number(m.params.value.toFixed(1)) + "B");
   const modelRow = (m: Model, kind: Row["kind"]): Row => {
     const own = [{ key: m.id, name: m.name }];
     const kids = kind === "model" && !options.variantRows ? (variants.get(m.id) ?? []).map(v => ({ key: v.id, name: v.name })) : [];
     const family = families.get(m.family);
     return {
       key: m.id, name: m.name, kind, family, model: m, href: arenaHref("model", { model: m.id }),
-      sub: m.workspace_registration ? m.workspace_registration : kind === "entrant" ? m.summary : kind === "variant" ? "variant of " + (arena.models.find(p => p.id === m.parent_model)?.name ?? "") : paramsText(m) + (kids.length ? " · " + (kids.length + 1) + " checkpoints" : ""),
+      sub: m.workspace_registration ? m.workspace_registration : kind === "entrant" ? m.summary : kind === "variant" ? "variant of " + (arena.models.find(p => p.id === m.parent_model)?.name ?? "") : parameterSummary(m.params) + (kids.length ? " · " + (kids.length + 1) + " checkpoints" : ""),
       members: [...own, ...kids],
       search: [m.name, m.series, family?.name, ...kids.map(k => k.name)].join(" "),
     };
@@ -192,31 +192,22 @@ export function rowsFor(arena: Arena, columns: Column[], options: { variantRows:
   return groups;
 }
 
-/** The row's own result, otherwise its best variant's. */
-export function pick(row: Row, column: Column): { entry: Entry; via: string | null } | null {
-  let best: { entry: Entry; via: string | null } | null = null;
-  for (const [i, member] of row.members.entries()) {
-    const entry = column.entries.get(member.key);
-    if (!entry) continue;
-    if (i === 0) return { entry, via: null };
-    if (!best || (column.higher ? entry.value > best.entry.value : entry.value < best.entry.value)) best = { entry, via: member.name };
-  }
-  return best;
-}
-
 /** Cells with ranks. "all" ranks every result and marks other protocols; "same" ranks only comparable ones. */
 export function cellsFor(rows: Row[], columns: Column[], mode: "all" | "same") {
   const out = new Map<string, Map<string, Cell>>();
   for (const column of columns) {
-    const picked = rows.flatMap(row => { const p = pick(row, column); return p ? [{ row, ...p }] : []; });
+    const picked = rows.flatMap(row => {
+      const p = pickResult(row.members, m => column.entries.get(m.key), column.higher);
+      return p ? [{ row, entry: p.entry, via: p.member.key === row.key ? null : p.member.name }] : [];
+    });
     const ranked = rankWithTies(picked.filter(p => mode === "all" || p.entry.comparable).map(p => ({ id: p.row.key, value: p.entry.value })), column.higher);
     for (const p of picked) {
       const r = ranked.get(p.row.key);
       const e = p.entry;
-      const rank = e.publisherRank ? { text: "#" + e.publisherRank + (e.publisherTotal ? "/" + e.publisherTotal : ""), tied: false }
-        : e.importedRank ? { text: "#" + e.importedRank + "/" + e.publisherTotal, tied: false }
-        : e.lab ? (e.labRank ? { text: "#" + e.labRank + "/" + e.labTotal, tied: false } : undefined)
-        : r ? { text: (r.tied ? "=" : "#") + r.rank, tied: r.tied } : undefined;
+      const rank = e.publisherRank ? { scope: "Publisher", text: "#" + e.publisherRank + (e.publisherTotal ? "/" + e.publisherTotal : "") }
+        : e.importedRank ? { scope: "Workspace", text: "#" + e.importedRank + "/" + e.publisherTotal }
+        : e.lab ? (e.labRank ? { scope: "Lab", text: "#" + e.labRank + "/" + e.labTotal } : undefined)
+        : r ? { scope: "Arena", text: (r.tied ? "=" : "#") + r.rank + "/" + ranked.size } : undefined;
       const cells = out.get(p.row.key) ?? new Map<string, Cell>();
       cells.set(column.id, { entry: e, via: p.via, rank });
       out.set(p.row.key, cells);

@@ -8,17 +8,12 @@ export async function checkTrainingReader(
   { origin, parent, comparison, sim, held },
 ) {
   const address = new URL("/workbench/#training", origin);
-  // The in-page view tabs; the app sidebar repeats some of these names.
-  const nav = (name) =>
-    page
-      .getByRole("navigation", { name: "Training views" })
-      .getByRole("link", { name, exact: true });
   const urlHas = (key, value) =>
     page.waitForURL(
       (url) => url.hash === "#training" && url.searchParams.get(key) === value,
     );
   await page.goto(address.href);
-  await nav("About").focus();
+  await page.getByRole("link", { name: "About training", exact: true }).focus();
   await page.keyboard.press("Enter");
   await urlHas("view", "about");
   await page.goBack();
@@ -60,7 +55,7 @@ export async function checkTrainingReader(
     await benchmarks.getByText(/scored episodes succeeded/).count(),
     0,
   );
-  await nav("Metrics").click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Metrics", exact: true }).click();
   await urlHas("view", "metrics");
   const search = page
     .getByRole("searchbox", { name: "Filter metrics" })
@@ -113,7 +108,14 @@ export async function checkTrainingReader(
   await other.click();
   assert.equal(await other.getAttribute("aria-pressed"), "true");
   await axis("Time").click();
-  await detail.getByRole("img", { name: /elapsed/ }).waitFor();
+  const elapsed = detail.getByRole("img", { name: /elapsed/ });
+  await elapsed.locator("svg").waitFor();
+  const color = await elapsed.evaluate(el => getComputedStyle(el).getPropertyValue("--series-2").trim());
+  const isolated = elapsed.locator('svg path[fill="' + color + '"]');
+  await isolated.nth(1).waitFor();
+  assert.equal(await isolated.count(), 2, "sparse loss samples must remain visible across gaps");
+  await isolated.nth(1).hover();
+  await other.filter({ hasText: "5.5 · —" }).waitFor();
   await scale("Log").click();
   const smoothing = page.getByRole("slider", { name: "Smoothing" });
   await smoothing.focus();
@@ -162,7 +164,9 @@ export async function checkTrainingReader(
     0,
   );
   await page.keyboard.press("Escape");
-  await nav("Overview").click();
+  // On a phone the bottom bar's Training opens the overview; the other views are in the All pages menu.
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Training", exact: true }).click();
+  await page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
   assert.equal(
     await page
       .locator("html")

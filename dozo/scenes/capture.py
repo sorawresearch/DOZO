@@ -118,10 +118,10 @@ def record(folder, plan, backend):
     if mode == "policy":
         from .policy_rollout import run_policy
         return run_policy(folder, plan, backend)
-    task = configured_task(cfg) if mode in ('demonstrate', 'control') else None
+    task = configured_task(cfg) if mode in ('demonstrate', 'control', 'method') else None
     frames = cfg['demo_frames'] if task else cfg['preview_frames']
     episodes = cfg['episodes'] if task else [None]
-    if mode == 'control':
+    if mode in ('control', 'method'):
         episodes = episodes[:1]
     width, height = cfg['image_size_px']
     saved = []
@@ -143,7 +143,17 @@ def record(folder, plan, backend):
                 grasping = task is GraspYellowCube
                 if grasping:
                     from .grasp_expert import commands
-                    expert = commands(plan, backend)
+                    if mode == 'method':
+                        from itertools import repeat
+                        from .method_target import select
+                        decision, center = select(folder, plan, backend.frame())
+                        try:
+                            # Solve the reach before moving. An unreachable or missing target holds the home pose.
+                            expert = iter(list(commands(plan, backend, center))) if center else repeat(goal)
+                        except ValueError:
+                            center, expert = None, repeat(goal)
+                    else:
+                        expert = commands(plan, backend)
                     window = HoldWindow(plan, backend.grasp_sample())
                 if episode:
                     origin = backend.tcp()[:3, 3].copy()
@@ -158,7 +168,7 @@ def record(folder, plan, backend):
                     if episode:
                         # A complete smooth outward/return trajectory. Commands vary independently by episode seed.
                         if grasping:
-                            control = next(expert)
+                            control = np.array(next(expert))
                             if mode == 'control':
                                 control[-1] = plan['grasp']['motion']['open_jaw_rad']
                         else:
@@ -198,11 +208,11 @@ def record(folder, plan, backend):
                                'progress':total/(frames*len(episodes))})
                 if episode:
                     travel = float(np.linalg.norm(np.array(actions)[:,:3],axis=1).sum())
-                    if travel < cfg['min_observed_travel_m']:
+                    if mode != 'method' and travel < cfg['min_observed_travel_m']:
                         raise RuntimeError(f'Simulated arm travelled only {travel:.5f} m')
                     return_error = float(np.linalg.norm(offset))
                     evidence = window.metrics() if grasping else {'left_excursion_m': left_excursion, 'return_error_m': return_error}
-                    if mode == 'control':
+                    if mode in ('control', 'method'):
                         continue
                     if grasping and evidence['task_success'] is not True:
                         raise RuntimeError(f'Grasp demonstration failed native hold checks: {evidence}')
@@ -227,5 +237,7 @@ def record(folder, plan, backend):
                'render_fps':cfg['fps'],'frames':total,'image_size_px':[width,height],
                'task_id':task.id if task else None,'object_state_initial':first,'object_state_final':last,'objects':backend.summary,
                **({'metrics': evidence, 'control': 'open_jaw', 'target_id': plan['target_id']} if mode == 'control' else {}),
+               **({'metrics': evidence, 'target_id': plan['target_id'], 'decision': decision, 'selected_center_m': center,
+                   'method': {k: plan['method'][k] for k in ('id', 'digest')}} if mode == 'method' else {}),
                'episodes_recorded':len(saved),'physics_steps_in_intervals':total*(cfg['physics_hz']//cfg['fps']),
                'camera':camera_report(plan)})

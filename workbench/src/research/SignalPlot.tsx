@@ -1,207 +1,143 @@
-import { useEffect, useRef, useState } from "react";
-import uPlot from "uplot";
-import "uplot/dist/uPlot.min.css";
+import { useCallback, useState, type RefObject } from "react";
+import type { ECharts } from "echarts/core";
+import type { CustomSeriesOption, LineSeriesOption, ScatterSeriesOption } from "echarts/charts";
+import { ResearchPlot, type PlotTheme } from "../ui/ResearchPlot";
 import { displayMetric } from "./api";
+import { seriesColors } from "./trainingMetricSeries";
 
-// Choose precision from the tick spacing so two nearby joint angles have distinct labels.
-function tickLabels(ticks: (number | null)[]) {
-  // The log scale supplies null for minor ticks whose labels should be hidden.
-  const shown = ticks.filter(
-    (tick): tick is number => typeof tick === "number" && Number.isFinite(tick),
-  );
-  const step = shown.length > 1 ? Math.abs(shown[1] - shown[0]) : 1;
-  const magnitude = Math.max(0, ...shown.map(Math.abs));
-  const significant =
-    step > 0 && magnitude > 0
-      ? Math.max(
-          2,
-          Math.min(
-            15,
-            2 +
-              Math.floor(Math.log10(magnitude)) -
-              Math.floor(Math.log10(step)),
-          ),
-        )
-      : 3;
-  return ticks.map((n) =>
-    n == null || !Number.isFinite(n)
-      ? ""
-      : n === 0
-        ? "0"
-        : Math.abs(n) < 0.001
-          ? n.toExponential(significant - 1)
-          : String(Number(n.toPrecision(significant))),
-  );
+export type Sample = {
+  x: number;
+  shown: number | null;
+  raw?: number | null;
+  low?: number | null;
+  high?: number | null;
+};
+export type Trace = { label: string; color?: string; style?: "solid" | "dashed" | "dotted"; points: Sample[] };
+export const traceColor = (trace: Trace, i: number) => trace.color ?? seriesColors[i] ?? "--series-3";
+
+// A band is drawn only across consecutive complete intervals. Using the two recorded
+// bounds directly also works for negative values and intervals that straddle zero.
+function intervalBand(points: Sample[], color: string): CustomSeriesOption | null {
+  const data: number[][] = [];
+  const segments = new Map<number, number[][]>();
+  let segment: number[][] | undefined;
+  for (const { x, shown, low, high } of points) {
+    if (shown == null || low == null || high == null || low > high) {
+      segment = undefined;
+      continue;
+    }
+    if (!segment) {
+      segment = [];
+      segments.set(data.length, segment);
+    }
+    const point = [x, low, high];
+    segment.push(point);
+    data.push(point);
+  }
+  if (!data.length) return null;
+  return {
+    type: "custom", data, encode: { x: 0, y: [1, 2] }, silent: true, clip: true,
+    tooltip: { show: false }, z: 1,
+    renderItem({ dataIndex }, api) {
+      const rows = segments.get(dataIndex);
+      if (!rows) return;
+      const top = rows.map(([x, , hi]) => api.coord([x, hi]));
+      const bottom = rows.map(([x, lo]) => api.coord([x, lo])).reverse();
+      if (rows.length === 1) return {
+        type: "line", shape: { x1: top[0][0], x2: bottom[0][0], y1: top[0][1], y2: bottom[0][1] },
+        style: { stroke: color, lineWidth: 3, opacity: 0.55 },
+      };
+      return { type: "polygon", shape: { points: top.concat(bottom) }, style: { fill: color, opacity: 0.16 } };
+    },
+  };
 }
 
-/** Each series shares x coordinates. Null values represent absent measurements. */
-export function SignalPlot({
-  data,
-  series,
-  xLabel,
-  description,
-  wholeTicks = false,
-  defaultIndex,
-  height = 166,
-  trainingStyle = false,
-  logY = false,
-  raw,
-  unit,
-}: {
-  data: uPlot.AlignedData;
-  series: readonly string[];
+export function CurvePlot({ series, hidden, description, height, logY, wholeTicks, onInspect, chartRef }: {
+  series: readonly Trace[];
+  hidden: ReadonlySet<string>;
+  description: string;
+  height: number;
+  logY?: boolean;
+  wholeTicks?: boolean;
+  onInspect: (x: number | null) => void;
+  chartRef?: RefObject<ECharts | null>;
+}) {
+  const option = useCallback(({ color, width, scale }: PlotTheme) => {
+    const lines: (LineSeriesOption | CustomSeriesOption | ScatterSeriesOption)[] = [];
+    series.forEach((trace, i) => {
+      if (hidden.has(trace.label)) return;
+      const stroke = color(traceColor(trace, i)) || color("--accent");
+      const band = intervalBand(trace.points, stroke);
+      if (band) lines.push(band);
+      if (trace.points.length > 16) {
+        // A sparse observation between gaps has no line segment of its own.
+        const isolated = trace.points.flatMap(({ x, shown }, j, points) =>
+          shown != null && points[j - 1]?.shown == null && points[j + 1]?.shown == null ? [[x, shown]] : []);
+        if (isolated.length) lines.push({ type: "scatter", data: isolated, silent: true,
+          tooltip: { show: false }, symbolSize: 5 * scale, itemStyle: { color: stroke, opacity: 1 } });
+      }
+      lines.push({
+        type: "line", name: trace.label, smooth: false, connectNulls: false,
+        data: trace.points.map(({ x, shown }) => [x, shown]),
+        lineStyle: { color: stroke, width: 2 * scale, type: trace.style }, itemStyle: { color: stroke },
+        symbol: "circle", symbolSize: 5 * scale, showSymbol: trace.points.length <= 16,
+        emphasis: { disabled: true }, z: 3,
+      });
+    });
+    const axis = {
+      axisLine: { show: false }, axisTick: { show: false },
+      axisLabel: { color: color("--muted"), fontSize: 10.5 * scale, fontFamily: color("--mono"),
+        hideOverlap: true, margin: 7 * scale },
+    };
+    return {
+      grid: { left: 6 * scale, top: 10 * scale, bottom: 4 * scale, right: 12 * scale, outerBoundsMode: "same" },
+      xAxis: { ...axis, type: "value", scale: true, minInterval: wholeTicks ? 1 : undefined,
+        splitNumber: Math.max(2, Math.min(10, Math.floor(width / (72 * scale)))),
+        splitLine: { show: false }, axisLabel: { ...axis.axisLabel,
+          formatter: (n: number) => wholeTicks && !Number.isInteger(n) ? "" : String(n) } },
+      yAxis: { ...axis, type: logY ? "log" : "value", scale: true, splitNumber: height < 150 ? 3 : 5,
+        splitLine: { lineStyle: { color: color("--chart-grid") } },
+        axisLabel: { ...axis.axisLabel, formatter: (n: number) => Math.abs(n) > 0 && Math.abs(n) < 0.001 ? n.toExponential() : String(n) } },
+      tooltip: { trigger: "axis", showContent: false, renderMode: "richText",
+        axisPointer: { axis: "x", snap: true, lineStyle: { color: color("--muted"), type: "dashed" } } },
+      series: lines,
+    };
+  }, [series, hidden, height, wholeTicks, logY]);
+  if (series.every(trace => hidden.has(trace.label))) return (
+    <p className="tc-empty">All curves are hidden. Select a reading to show its curve.</p>
+  );
+  return <ResearchPlot label={description} height={height} className="tc-plot" chartRef={chartRef}
+    option={option} onInspect={onInspect} />;
+}
+
+/** Page of recorded transitions. The last state has no outgoing command. */
+export function SignalPlot({ series, xLabel, description }: {
+  series: Trace[];
   xLabel: string;
   description: string;
-  wholeTicks?: boolean;
-  defaultIndex?: number;
-  height?: number;
-  trainingStyle?: boolean;
-  logY?: boolean;
-  raw?: uPlot.AlignedData;
-  unit?: string;
 }) {
-  // Polling replaces run objects while keeping the labels. Rebuild the uPlot
-  // instance only when its shape or appearance changes, preserving hover during polling.
-  const seriesKey = JSON.stringify(series);
-  const host = useRef<HTMLDivElement>(null);
-  const chart = useRef<uPlot | null>(null);
-  const [themeChange, themeChanged] = useState(0);
   const [hover, point] = useState<number | null>(null);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
-  const currentHidden = useRef(hidden);
-  // Colours come from the theme tokens, so redraw when the theme changes.
-  useEffect(() => {
-    const changed = () => themeChanged((value) => value + 1);
-    const observer = new MutationObserver(changed);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    window.addEventListener("dozo-preferences", changed);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("dozo-preferences", changed);
-    };
-  }, []);
-  useEffect(() => {
-    if (!host.current) return;
-    const el = host.current,
-      style = getComputedStyle(el);
-    const color = (token: string) => style.getPropertyValue(token).trim();
-    const axis = {
-      stroke: color("--muted"),
-      grid: {
-        stroke: color("--chart-grid"),
-        width: 1,
-      },
-      ticks: { stroke: color("--rule") },
-      font: "11px 'JetBrains Mono', monospace",
-    };
-    const plot = new uPlot(
-      {
-        width: Math.max(1, el.clientWidth),
-        height,
-        legend: { show: false },
-        scales: {
-          y: { distr: logY ? 3 : 1 },
-          x: {
-            time: false,
-            range: (_p, min, max) =>
-              min === max ? [min - 0.5, max + 0.5] : [min, max],
-          },
-        },
-        padding: trainingStyle ? [10, 15, 0, 4] : undefined,
-        axes: [
-          {
-            ...axis,
-            label: trainingStyle ? undefined : xLabel,
-            labelSize: 20,
-            size: 29,
-            values: (_p, ticks) =>
-              ticks.map((t) =>
-                wholeTicks && !Number.isInteger(t) ? "" : displayMetric(t),
-              ),
-          },
-          {
-            ...axis,
-            size: trainingStyle ? 54 : 88,
-            values: (_p, ticks) => tickLabels(ticks),
-          },
-        ],
-        cursor: { y: false, drag: { x: false, y: false } },
-        series: [
-          {},
-          ...series.map((label, i) => ({
-            label,
-            show: !currentHidden.current.has(label),
-            stroke: color(i === 0 ? "--series-1" : "--series-2"),
-            width: trainingStyle ? 1.65 : 2,
-            points: { size: 4 },
-          })),
-        ],
-        hooks: { setCursor: [(p) => point(p.cursor.idx ?? null)] },
-      },
-      [[], ...series.map(() => [])],
-      el,
-    );
-    chart.current = plot;
-    const observer = new ResizeObserver(() =>
-      plot.setSize({ width: Math.max(1, el.clientWidth), height }),
-    );
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-      plot.destroy();
-      chart.current = null;
-    };
-  }, [seriesKey, xLabel, wholeTicks, height, trainingStyle, logY, themeChange]);
-  useEffect(() => {
-    chart.current?.setData(data);
-  }, [
-    data,
-    seriesKey,
-    xLabel,
-    wholeTicks,
-    height,
-    trainingStyle,
-    logY,
-    themeChange,
-  ]);
-  const index =
-    hover != null && hover < data[0].length
-      ? hover
-      : (defaultIndex ?? data[0].length - 1);
-  function toggle(i: number) {
-    const label = series[i];
-    const next = new Set(currentHidden.current);
+  const x = hover ?? series[0].points.at(-1)?.x;
+  function toggle(label: string) {
+    const next = new Set(hidden);
     if (next.has(label)) next.delete(label);
     else next.add(label);
-    currentHidden.current = next;
-    chart.current?.setSeries(i + 1, { show: !next.has(label) });
+    point(null);
     setHidden(next);
   }
   return (
     <div className="r-loss">
       <div className="r-losslegend">
-        <span>
-          {xLabel} {displayMetric(data[0][index])}
-        </span>
-        {series.map((label, i) => (
-          <button
-            key={label}
-            aria-label={label}
-            aria-pressed={!hidden.has(label)}
-            onClick={() => toggle(i)}
-          >
-            <span>{label}</span>{" "}
-            <b>
-              {displayMetric(data[i + 1][index])}
-              {data[i + 1][index] != null && unit ? " " + unit : ""}
-            </b>
-            {raw && raw[i + 1][index] != null && (
-              <small>raw {displayMetric(raw[i + 1][index])}</small>
-            )}
+        <span>{xLabel} {displayMetric(x)}</span>
+        {series.map(({ label, points }, i) => (
+          <button key={label} aria-label={label} type="button" aria-pressed={!hidden.has(label)}
+            onClick={() => toggle(label)} style={{ color: "var(" + traceColor(series[i], i) + ")" }}>
+            {label} <b>{displayMetric(points.find(p => p.x === x)?.shown)}</b>
           </button>
         ))}
       </div>
-      <div className="r-plot" ref={host} role="img" aria-label={description} />
+      <CurvePlot series={series} hidden={hidden} description={description} height={166} onInspect={point} />
     </div>
   );
 }

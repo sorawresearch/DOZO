@@ -36,12 +36,13 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 KEY_FILE = Path.home() / ".config/dozo-agent/key.json"
 WORK_DIR = Path.home() / ".cache/dozo-agent"
 MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
 FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*")
 RUN_ID = re.compile(r"study-run-[0-9a-f]{32}")
+HARDWARE_S = 600  # Addresses change with DHCP and VPNs, so the hardware is reported again this often.
 CODE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*(?:/[A-Za-z0-9_][A-Za-z0-9._-]*)*")
 
 
@@ -68,7 +69,8 @@ def _cpu_times():
     try:
         fields = Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:]
         values = [int(v) for v in fields]
-        return sum(values), values[3] + (values[4] if len(values) > 4 else 0)
+        # Guest and guest_nice (fields 9 and 10) are already counted in user and nice.
+        return sum(values[:8]), values[3] + (values[4] if len(values) > 4 else 0)
     except (OSError, ValueError, IndexError):
         return None
 
@@ -122,6 +124,27 @@ def parse_tegrastats(line):
             "power": int(power.group(1)) / 1000 if power else None, "power_limit": None, "shared_memory": True}
 
 
+def interfaces():
+    """Each network interface with its MAC and routable addresses, to tell machines apart; never an identity.
+
+    Container bridges and loopback are left out. Without iproute2 (some minimal images) nothing is reported.
+    """
+    try:
+        links = json.loads(_run(["ip", "-j", "addr", "show"]) or "[]")
+    except ValueError:
+        return []
+    out = []
+    for link in links:
+        name = link.get("ifname") or ""
+        if link.get("link_type") == "loopback" or name.startswith(("docker", "veth", "br-", "virbr")):
+            continue
+        mac = link["address"] if link.get("link_type") == "ether" and link.get("address", "").strip("0:") else None
+        ips = [a["local"] for a in link.get("addr_info", []) if a.get("scope") == "global" and a.get("local")]
+        if mac or ips:
+            out.append({"name": name[:16], "mac": mac, "ips": ips[:8]})
+    return out[:8]
+
+
 def hardware():
     cards = _smi("--query-gpu=index,uuid,name,memory.total,driver_version") or []
     cuda = None
@@ -143,9 +166,26 @@ def hardware():
     return {
         "agent": VERSION, "python": platform.python_version(), "hostname": socket.gethostname()[:64], "os": f"{platform.system()} {platform.release()}"[:80],
         "cpu_model": (model or platform.processor() or "")[:120], "cpu_count": os.cpu_count(), "memory_total": _meminfo()[1],
-        "driver": cards[0][4] if cards else None, "cuda": cuda, "jetson": jetson,
+        "driver": cards[0][4] if cards else None, "cuda": cuda, "jetson": jetson, "interfaces": interfaces(),
         "gpus": [{"index": _num(c[0], int), "uuid": c[1][:64], "name": c[2][:64], "memory_total": (_num(c[3], int) or 0) * 2**20} for c in cards],
     }
+
+
+def disk_paths(configured, root):
+    """The filesystem holding DOZO first, then each configured disk on another filesystem. Missing paths are skipped."""
+    mount = os.path.realpath(root)
+    while not os.path.ismount(mount):
+        mount = os.path.dirname(mount)
+    paths, devices = [], set()
+    for path in (mount, *configured):
+        try:
+            device = os.stat(path).st_dev
+        except OSError:
+            continue
+        if device not in devices:
+            devices.add(device)
+            paths.append(path)
+    return tuple(paths)
 
 
 class Sampler:
@@ -294,6 +334,34 @@ def _remove_delivered(path):
         print(f"Result cleanup will retry for {path.name}: {error}", file=sys.stderr)
 
 
+def _log_size(log):
+    try:
+        return log.stat().st_size
+    except FileNotFoundError:
+        return 0  # Setup may have failed before the recipe created a log.
+
+
+def _retain_log(work, identity, log):
+    """Keep the original across outbox cleanup, including retries after a lost receipt."""
+    archive = work / "retained-logs"
+    archive.mkdir(mode=0o700, exist_ok=True)
+    info = archive.lstat()
+    if archive.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("A private retained-logs directory is required to keep the full study log.")
+    target = archive / (identity + ".log")
+    with os.fdopen(os.open(log, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
+        os.fchmod(stream.fileno(), 0o600)
+        os.fsync(stream.fileno())
+        try:
+            os.link(log, target, follow_symlinks=False)
+        except FileExistsError:
+            pass  # A prior attempt may have published this exact file.
+        if not os.path.samestat(os.fstat(stream.fileno()), target.lstat()):
+            raise ValueError(f"Retained log conflict for {identity}. Local files preserved.")
+    _sync_directory(archive)
+    _sync_directory(work)
+
+
 def _pending(work, server, key):
     """Recover only runs belonging to this gateway and these machine credentials."""
     owner = hashlib.sha256(key.encode()).hexdigest()
@@ -376,6 +444,8 @@ class Runner(threading.Thread):
                     if spec.get("delivery") != "outbox-v1":
                         raise ValueError("Update the gateway to receive durable study results.")
                     state["log_limit"] = spec["max_log_bytes"]
+                    if "log_tail_reserve" in spec:
+                        state["log_tail_reserve"] = spec["log_tail_reserve"]
                     try:
                         rc, stopped = self._execute(spec, state, lock)
                     except (FileNotFoundError, PermissionError, ValueError, subprocess.SubprocessError) as error:
@@ -429,7 +499,7 @@ class Runner(threading.Thread):
         log, stopped = self.base / "log.txt", None
         state["phase"] = "executing"
         _save_state(self.journal, state)
-        with log.open("wb") as stream:
+        with os.fdopen(os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600), "wb") as stream:
             child = subprocess.Popen([self.python, "-m", spec["module"], "--phase", spec["phase"], "--out", str(out),
                                       "--request", str(out / "request.json")], cwd=code, env=env, stdin=subprocess.DEVNULL,
                                      stdout=stream, stderr=subprocess.STDOUT, start_new_session=True, pass_fds=(lock.fileno(),))
@@ -459,8 +529,17 @@ class Runner(threading.Thread):
         log = self.base / "log.txt"
         if log.is_file():
             with log.open("rb") as stream:
-                stream.seek(offset)
-                block = stream.read(max(0, min(256 << 10, state["log_limit"] - offset)))
+                # The offset always counts acknowledged bytes in the gateway copy. Reserve
+                # its end until the recipe exits so a retry reads the same final bytes.
+                limit = state["log_limit"]
+                prefix = limit - state.get("log_tail_reserve", 0)
+                final = state.get("log_bytes")
+                if final is None or (final > limit and offset < prefix):
+                    end, source = prefix, offset
+                else:
+                    end, source = min(final, limit), offset + max(0, final - limit)
+                stream.seek(source)
+                block = stream.read(max(0, min(256 << 10, end - offset)))
         body = {"log_offset": offset, "log_b64": base64.b64encode(block).decode("ascii")}
         try:
             body["progress"] = json.loads((self.base / "out/progress.json").read_text())
@@ -489,14 +568,22 @@ class Runner(threading.Thread):
             with path.open("rb") as stream:
                 sha = _digest_file(stream)
             files[name] = {"size": path.stat().st_size, "sha256": sha}
-        state.update(phase="deliver", files=files, exit_code=rc, stopped=stopped, problem=problem)
+        # Pin the source length before sending the first tail block, even if its reply is lost.
+        state.update(phase="deliver", files=files, exit_code=rc, stopped=stopped, problem=problem,
+                     log_bytes=_log_size(self.base / "log.txt"))
         _save_state(self.journal, state)
 
     def _deliver(self, state):
         log = self.base / "log.txt"
-        log_end = min(log.stat().st_size if log.exists() else 0, state["log_limit"])
+        size = _log_size(log)
+        if size != state.setdefault("log_bytes", size):
+            raise ValueError("The study log size changed during delivery.")
+        if size > state["log_limit"]:
+            _retain_log(self.work, self.id, log)
+        log_end = min(size, state["log_limit"])
         if not state.get("log_complete"):
             while True:
+                previous = state["log_offset"]
                 reply = self._report(state)
                 if reply.get("stop") and reply.get("log_offset") is None:
                     state["blocked"] = "Gateway closed the run before delivery. Local files are retained for inspection."
@@ -504,6 +591,8 @@ class Runner(threading.Thread):
                     raise ValueError(state["blocked"])
                 if state["log_offset"] >= log_end:
                     break
+                if state["log_offset"] <= previous:
+                    raise ValueError("The study log ended before its recorded length.")
             state["log_complete"] = True
             _save_state(self.journal, state)
         for name, file in state["files"].items():
@@ -521,10 +610,16 @@ class Runner(threading.Thread):
         finish = {key: state[key] for key in ("exit_code", "stopped", "problem")}
         finish["artifacts"] = {name: f["sha256"] for name, f in state["files"].items()}
         finish["runtime"] = state.get("runtime")
+        if "log_tail_reserve" in state:
+            finish["log_bytes"] = size
         payload = json.dumps(dict(run_id=self.id, **finish), sort_keys=True, separators=(",", ":")).encode()
+        if _log_size(log) != size:
+            raise ValueError("The study log size changed during delivery.")
         ack = self._call("finish", finish)
         if ack.get("delivery_receipt") != hashlib.sha256(payload).hexdigest():
             raise ValueError("The gateway did not acknowledge this delivery manifest.")
+        if _log_size(log) != size:
+            raise ValueError("The study log changed while awaiting the receipt. Keeping the local files.")
         return ack
 
     @staticmethod
@@ -570,14 +665,15 @@ def main(argv=None):
         saved = json.loads(args.key_file.read_text())
     except (OSError, ValueError):
         sys.exit("No saved key. Run once with --join <code> from Compute → Add a machine.")
-    sampler, interval, sent_hardware, runners = Sampler(tuple(args.disk or ["/"])), 2.0, False, {}
+    sampler, interval, hardware_at, runners = Sampler(tuple(args.disk or ["/"])), 2.0, 0.0, {}
     while True:
         body = {"sample": sampler.sample()}
-        if not sent_hardware:
+        if time.time() - hardware_at >= HARDWARE_S:
             body["hardware"] = hardware()
         try:
             reply = _post(args.server, "/api/compute/agent/heartbeat", body, saved["key"], args.ca)
-            interval, sent_hardware = float(reply.get("interval_s", interval)), True
+            interval = float(reply.get("interval_s", interval))
+            hardware_at = time.time() if "hardware" in body else hardware_at
             assignments = []
             if not args.no_jobs and not args.once:
                 args.work.mkdir(parents=True, exist_ok=True)

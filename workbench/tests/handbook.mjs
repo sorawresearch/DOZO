@@ -6,8 +6,21 @@ import { signInFixture } from "./gateway-login.mjs";
 
 const translation = JSON.parse(readFileSync(new URL("../../docs/handbook/labels.zh-CN.json",import.meta.url)));
 const catalog = JSON.parse(readFileSync(new URL("../handbook/catalog.json",import.meta.url)));
+const workspaceHeadings = lang => Array.from(
+  readFileSync(new URL("../../docs/handbook/workspace."+lang+".md",import.meta.url),"utf8").matchAll(/^## (.+)$/gm),
+  match => match[1]
+);
+const notificationTitle = workspaceHeadings("zh-CN")[workspaceHeadings("en").indexOf("Follow notifications")];
+assert.ok(notificationTitle);
 const installationDetails = /\/Users\/[^/\s]+\/|\/dev\/serial\/by-id\/usb-[^\s<"]+|https?:\/\/(?:10\.|192\.168\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/;
 const {research} = JSON.parse(process.argv[2]);
+async function checkOpenVLASetup(page, topicUrl) {
+  await page.goto(topicUrl("training"));
+  const setup = page.locator("article").getByRole("link", {name:/OpenVLA/}).first();
+  assert.equal(new URL(await setup.getAttribute("href"), page.url()).href, topicUrl("openvla-finetune"));
+  await setup.click();
+  await page.locator("article pre").filter({hasText:"openvla_prepare --config"}).waitFor();
+}
 const browser = await chromium.launch({channel:"chrome"});
 try {
   const context = await browser.newContext({viewport:{width:1450,height:900}});
@@ -42,6 +55,9 @@ try {
   assert.equal(await plain.locator("script[src], link[href^=http]").count(), 0);
   await plain.goto(articleUrl);
   await plain.getByRole("heading",{name:"Accounts and settings",exact:true}).waitFor();
+  for (const lang of ["en", "zh-CN"]) {
+    await checkOpenVLASetup(plain, topic => research+"/docs/"+lang+"/"+topic+".html");
+  }
   await jsFree.close();
 
   const page=await context.newPage(),errors=[],reads=[];
@@ -81,9 +97,40 @@ try {
   await page.locator("article h1").waitFor();
   await page.setViewportSize({width:390,height:840});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
-  await page.setViewportSize({width:1450,height:900});
+  async function checkNotificationSearch(results) {
+    await page.getByRole("searchbox").fill("notifications");
+    const heading = results.getByRole("link",{name:"Follow notifications",exact:true});
+    await heading.waitFor();
+    const excerpts = await results.getByRole("link").allTextContents();
+    assert.ok(excerpts.some(text=>/bell/i.test(text) && /notifications/i.test(text)), JSON.stringify(excerpts));
+    for (const text of excerpts) {
+      assert.doesNotMatch(text,/\*\*|`|---+\s*\|/);
+      assert.ok(text.length <= 112, text);
+    }
+    await heading.click();
+  }
+  async function checkAnchor(title) {
+    await page.getByRole("heading",{name:title,exact:true}).waitFor();
+    await page.waitForFunction(name=>{
+      const heading = document.querySelector("article :target");
+      if (heading?.textContent !== name) return false;
+      const rect = heading.getBoundingClientRect();
+      return rect.top >= document.querySelector("header").getBoundingClientRect().bottom && rect.bottom <= innerHeight;
+    },title,{timeout:5000});
+  }
+  for (const width of [390,1450]) {
+    await page.setViewportSize({width,height:width===390?840:900});
+    await page.goto(research+"/docs/en/start.html");
+    await checkNotificationSearch(page.locator("#results"));
+    await checkAnchor("Follow notifications");
+    await page.getByRole("link",{name:translation.language,exact:true}).click();
+    await checkAnchor(notificationTitle);
+    await page.getByRole("link",{name:"English",exact:true}).click();
+    await checkAnchor("Follow notifications");
+  }
   await signInFixture(context,research);
   for (const lang of ["en", "zh-CN"]) {
+    await checkOpenVLASetup(page, topic => research+"/workbench/?lang="+lang+"&topic="+topic+"#handbook");
     for (const slug of ["world-transfer", "world-learning"]) {
       const response = await api.get(research + "/workbench/handbook/" + lang + "/" + slug + ".json");
       assert.equal(response.status(), 200);
@@ -92,6 +139,10 @@ try {
   }
   await page.goto(research+"/workbench/?lang=en&topic=workspace#handbook");
   await page.getByRole("region",{name:"User guide",exact:true}).locator("article").waitFor();
+  await checkNotificationSearch(page.locator(".guide-index"));
+  await page.locator(".guide-bar a[lang='zh-CN']").click();
+  await page.locator(".guide-content").getByRole("heading",{name:notificationTitle,exact:true}).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("section"),notificationTitle);
   await page.goto(research+"/workbench/#arena");
   await page.getByRole("link",{name:"User guide",exact:true}).first().click();
   await page.waitForURL("**/docs/en/arena-overview.html");

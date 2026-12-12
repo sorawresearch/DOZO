@@ -1,4 +1,5 @@
 """Resolve published trainers and workspace-scoped, operator-registered native datasets."""
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 import hashlib
 import json
@@ -7,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from tempfile import NamedTemporaryFile
 
 from dozo.core.paths import CONFIG_DIR
 from dozo.robot_learning import registry as learning
@@ -99,7 +101,40 @@ def read_binding(root, workspace, model, stage, identity):
     return item
 
 
-def dataset_identity(folder):
+class BindingConflict(ValueError):
+    """A dataset ID that is already registered with different data or settings."""
+
+
+def register(root, workspace, model, stage, identity, label, folder, settings, *,
+             home=None, verify_files=None, publication=nullcontext()):
+    """Seal a dataset folder as a workspace binding for one model stage. An ID never changes meaning."""
+    if not isinstance(identity, str) or not ID.fullmatch(identity) or stage not in model["stages"] \
+            or not isinstance(label, str) or not label.strip():
+        raise ValueError("Choose a stable dataset ID, label and supported stage")
+    if not isinstance(settings, dict):
+        raise ValueError("Native settings must be a JSON object")
+    home = Path(home or options()["home"])
+    dest = binding_directory(root, workspace, model["id"], stage)
+    dest.mkdir(parents=True, exist_ok=True)
+    folder = Path(folder).resolve(strict=True)
+    document = dict(id=identity, label=label, model=model["id"], stage=stage, workspace=workspace,
+                    path=str(folder), settings=settings, digest=dataset_identity(folder, verify_files=verify_files))
+    adapter(model).validate(context(home, model, stage, document, dest, model["stages"][stage].get("min_gpus", 1)))
+    path = dest / (identity + ".json")
+    with NamedTemporaryFile(dir=dest, mode="w") as staged:
+        json.dump(document, staged, indent=2)
+        staged.flush()
+        os.fsync(staged.fileno())
+        with publication:
+            try:
+                os.link(staged.name, path)
+            except FileExistsError:
+                if json.loads(path.read_bytes()) != document:
+                    raise BindingConflict("This dataset ID is already registered with different data or settings. Choose a new ID.") from None
+    return document
+
+
+def dataset_identity(folder, *, verify_files=None):
     """Hash relative names and raw content; the same dataset copied to another mount keeps its identity."""
     if not folder.is_dir():
         raise ValueError("Dataset directory is unavailable")
@@ -109,6 +144,8 @@ def dataset_identity(folder):
             raise ValueError("Register a materialized dataset without symbolic links")
         if path.is_file():
             rows.append([path.relative_to(folder).as_posix(), path.stat().st_size, file_hash(path)])
+    if verify_files is not None:
+        verify_files(rows)
     if not rows:
         raise ValueError("Register a nonempty dataset")
     return content_id(rows)

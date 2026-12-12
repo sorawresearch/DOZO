@@ -5,7 +5,8 @@ const SettingsPage = lazy(() => import("./SettingsPage"));
 const openEvent = "dozo:open-settings";
 export const closeSettingsEvent = "dozo:close-settings";
 const marked = () => history.state?.dozoSettings === true;
-type EntrySection = "viewer" | "devices";
+export type EntrySection = "viewer" | "devices" | "components";
+const entrySection = (value: unknown): EntrySection => value === "devices" || value === "components" ? value : "viewer";
 const pushDialog = (section: EntrySection = "viewer") => history.pushState({ ...history.state, dozoSettings: true, dozoSettingsSection: section }, "", location.href);
 export const openSettings = (section: EntrySection = "viewer") => window.dispatchEvent(new CustomEvent(openEvent,{detail:section}));
 
@@ -21,14 +22,14 @@ export function normalizeSettingsLink(previous?: string) {
   if (query.has("job") || query.has("view") || query.has("chart")) url.hash = "training";
   else if (query.has("version")) url.hash = "data";
   else if (query.has("studio") || query.has("scene") || query.has("sceneRun")) url.hash = "simulation";
-  else url.hash = "spatial";
+  else url.hash = "home";
   history.replaceState(history.state, "", url);
   pushDialog();
 }
 
 export function SettingsHost() {
   const [open, setOpen] = useState(marked);
-  const [section, setSection] = useState<EntrySection>(history.state?.dozoSettingsSection === "devices" ? "devices" : "viewer");
+  const [section, setSection] = useState<EntrySection>(entrySection(history.state?.dozoSettingsSection));
   const shown = useRef(open);
   const origin = useRef(location.href);
   const focus = useRef<HTMLElement | null>(null);
@@ -40,7 +41,7 @@ export function SettingsHost() {
       origin.current = location.href;
       scroll.current = [window.scrollX, window.scrollY];
       focus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      const next = (event instanceof CustomEvent ? event.detail : history.state?.dozoSettingsSection) === "devices" ? "devices" : "viewer";
+      const next = entrySection(event instanceof CustomEvent ? event.detail : history.state?.dozoSettingsSection);
       setSection(next);
       if (!marked()) pushDialog(next);
       shown.current = true;

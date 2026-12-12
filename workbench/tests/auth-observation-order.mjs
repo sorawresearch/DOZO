@@ -100,6 +100,25 @@ try {
   assert.equal(await status.textContent(),"signed-in/false/lab-b");
 
   await reset();
+  // A directory notification keeps the editor mounted through revalidation.
+  // A reduction in access and an explicit revocation still take effect.
+  const directoryNotice = () => page.evaluate(() => {
+    const peer = new BroadcastChannel("dozo:identity");
+    peer.postMessage("directory-changed");
+    peer.close();
+  });
+  const directoryCheck = await hold("session");
+  await directoryNotice();
+  await directoryCheck.route;
+  assert.equal(await status.textContent(),"signed-in/true/lab-a");
+  await (await directoryCheck.route).fulfill({json:reduced});
+  await waitState("signed-in/false/lab-b");
+  const revokedDirectory = await hold("session");
+  await directoryNotice();
+  await (await revokedDirectory.route).fulfill({status:401,json:{signed_out:true}});
+  await waitState("signed-out/false/");
+
+  await reset();
   const revoked = await hold("activity");
   await page.locator("#activity").click();
   await revoked.route;

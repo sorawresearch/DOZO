@@ -1,4 +1,4 @@
-import { siteLabels } from "../site";
+import { configuredDevices, siteLabels, workcellConfigured } from "../site";
 import { useMemo } from "react";
 import { charts, rtxMetrics } from "../chartSpecs";
 import { Select } from "../ui/Select";
@@ -20,15 +20,18 @@ type Source = {id:string; label:string; metrics:string[]};
 export function useMonitoringSources() {
   const {instances} = useDeviceParticipation();
   return useMemo(() => {
+    // The Simulation Computer comes first; workcell sources exist only when the site profile configures them.
     const sources: Source[] = [
-      {id:"workcell", label:siteLabels.workcell, metrics:onboardMetrics},
       {id:"research", label:siteLabels.research, metrics:researchMetrics},
-      {id:"camera", label:siteLabels.camera, metrics:cameraMetrics},
-      {id:"arm_A", label:siteLabels.arm_A, metrics:armMetrics("arm_A")},
-      {id:"arm_B", label:siteLabels.arm_B, metrics:armMetrics("arm_B")},
+      ...([
+        {id:"workcell", label:siteLabels.workcell, metrics:onboardMetrics},
+        {id:"camera", label:siteLabels.camera, metrics:cameraMetrics},
+        {id:"arm_A", label:siteLabels.arm_A, metrics:armMetrics("arm_A")},
+        {id:"arm_B", label:siteLabels.arm_B, metrics:armMetrics("arm_B")},
+      ] as Source[]).filter(source => configuredDevices[source.id as keyof typeof configuredDevices]),
     ];
     const names = {...archiveNames};
-    for (const instance of instances) {
+    for (const instance of workcellConfigured ? instances : []) {
       const metric = devicePrefix + instance.id;
       names[metric] = instance.name + " readings";
       const source = sources.find(item => item.id === instance.observation);
@@ -58,13 +61,13 @@ export function metricGroups(catalog:MonitoringCatalog, sourceId:string) {
   const source = catalog.sources.find(row => row.id === sourceId);
   if (source) return [{name:source.label, metrics:source.metrics}];
   const instanceMetrics = Object.keys(catalog.names).filter(id => instanceForMetric(id) !== null);
+  const has = (id:string) => catalog.sources.some(row => row.id === id);
+  const peripherals = catalog.sources.filter(row => row.id === "camera" || row.id === "arm_A" || row.id === "arm_B");
   return [
-    {name:siteLabels.workcell + " telemetry", metrics:onboardMetrics},
     {name:siteLabels.research, metrics:researchMetrics},
-    {name:catalog.sources.find(row => row.id === "camera")!.label, metrics:cameraMetrics},
-    ...catalog.sources.filter(row => row.id === "arm_A" || row.id === "arm_B")
-      .map(row => ({name:row.label, metrics:armMetrics(row.id)})),
-    {name:"Sensors & motion", metrics:combinedMetrics},
+    ...(has("workcell") ? [{name:siteLabels.workcell + " telemetry", metrics:onboardMetrics}] : []),
+    ...peripherals.map(row => ({name:row.label, metrics:row.id === "camera" ? cameraMetrics : armMetrics(row.id)})),
+    ...(peripherals.length ? [{name:"Sensors & motion", metrics:combinedMetrics}] : []),
     ...(instanceMetrics.length ? [{name:"Registered hardware", metrics:instanceMetrics}] : []),
   ];
 }

@@ -9,6 +9,18 @@
 | π0.5 | 微调 | 使用 Physical Intelligence 发布的 JAX/Orbax 权重，每个文件固定到 Google Cloud Storage 的对象版本。输入按所选机器人的观测、动作与归一化协议组织。[openpi 代码和权重表](https://github.com/Physical-Intelligence/openpi/tree/215abfb217dbac7d5f1273282331b9b1866c0479) · [官方基础权重](https://console.cloud.google.com/storage/browser/openpi-assets/checkpoints/pi05_base) |
 | WALL-OSS-1.0 | 目录中标注待发布 | 截至 2026 年 11 月 25 日，发布方已介绍完整型号，并单独公开 RoboDojo Lite 权重。目前尚未核实完整型号的官方公开权重和匹配的训练代码。页面单列 Lite 的正式名称与来源。[官方发布公告](https://x2robot.com/blogs/wall-oss-1-en/) · [发布方模型库](https://huggingface.co/x-square-robot) |
 
+### 在网页上登记数据集
+
+工作区编辑者无需登录主机即可登记已下载的数据集。
+
+1. 在 **Integrations → Hub imports** 选择 **Dataset** 导入数据集仓库，等待状态变为 **Ready**。
+2. 打开 **Training → Foundation models**，选好阶段和模型，点击 **Register a dataset**。
+3. 选择该导入。如果数据位于仓库的子目录中，在 **Folder inside the import** 填写该路径，例如 `lerobot/libero`。
+4. 保留或修改建议的 **Dataset ID** 和 **Label**，再编辑 **Training settings (JSON)**。**What each setting means** 逐项说明每个参数。
+5. 点击 **Register dataset**。服务器会对照 Hub 导入清单，逐一核对所选目录和子目录中每个文件的相对路径、字节数和 SHA-256。文件缺失、多出或内容变化都会阻止登记。请重新导入原先固定的提交来修复快照。文件一致后，训练适配器会检查模型要求的数据格式和参数。服务器保存数据集摘要和参数，并在表单中选中新数据集。
+
+数据集 ID 的含义保持不变。用相同数据和参数再次登记同一 ID 不会产生变化；数据或参数改变时需要新 ID。导入中有已登记的数据集时不能删除该导入。**Datasets** 页面由运行记录生成的数据集用于平台内的策略训练，不用于这些基础模型。
+
 ### 准备主机和数据
 
 下面以小米的公开示范为例。先在研究主机上以研究环境的 Python 检查来源，按该模型配置里的环境安装说明准备独立运行环境，再登记数据。训练页面只向当前工作区展示已登记的原生数据集。

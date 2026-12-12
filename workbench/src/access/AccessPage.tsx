@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { useAuth, directoryChanged } from "../auth";
 import { Banner, PageHeader, useToast } from "../ui";
+import { LoadingState, LoadingTableRow } from "../ui/LoadingState";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
 import { EffectivePermissions } from "./EffectivePermissions";
-import { DirectoryPanel, type DirectoryTab } from "./DirectoryPanel";
+import { DirectoryPanel, directoryColumns, type DirectoryTab } from "./DirectoryPanel";
 import { Authenticator } from "./Authenticator";
 import { ResourcesPanel } from "./ResourcesPanel";
 import { readJson, unavailableRead, errorText, postJson, type Directory, type Mutation } from "./api";
@@ -21,6 +22,11 @@ export default function AccessPage() {
     [revision, reload] = useState(0);
   const [resourceEvents, setEvents] = useState<Directory["audit"]>([]),
     [eventError, eventFailed] = useState("");
+  useEffect(() => {
+    const refresh = () => reload(v => v + 1);
+    window.addEventListener("dozo:directory-changed", refresh);
+    return () => window.removeEventListener("dozo:directory-changed", refresh);
+  }, []);
   useEffect(() => {
     if (!auth.admin || tab !== "Audit log") return;
     const controller = new AbortController();
@@ -74,7 +80,9 @@ export default function AccessPage() {
       if (unavailableRead(e)) { setDirectory(null); fail(errorText(e)); }
       throw e;
     }
-    directoryChanged();
+    // Administrators have access independently of grants and team membership.
+    const ownAccount = change.user === auth.user && change.action !== "set_team_member";
+    directoryChanged(ownAccount || change.action === "delete_workspace");
     toast({ tone: "success", title: "Directory updated" });
   }
   return (
@@ -142,9 +150,14 @@ export default function AccessPage() {
             currentUser={auth.user!}
             save={save}
           /></fieldset>
-        ) : (
-          !error && <p role="status">Loading directory…</p>
-        )}
+        ) : !error && (tab === "Accounts" || tab === "Audit log" ? (
+          <div className="table-scroll">
+            <table className="data-table" aria-label={tab}>
+              <thead>{directoryColumns[tab]}</thead>
+              <tbody><LoadingTableRow columns={tab === "Accounts" ? 5 : 4} label="Loading directory…" /></tbody>
+            </table>
+          </div>
+        ) : <LoadingState label="Loading directory…" />)}
       </section>
       {permissions && auth.access && <EffectivePermissions access={auth.access}
         workspace={auth.workspaces.find(w => w.id === auth.workspace)?.name} close={() => showPermissions(false)} />}

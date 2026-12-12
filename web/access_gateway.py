@@ -29,10 +29,12 @@ LEGACY_PREVIEW_PATHS = frozenset((
 ))
 # Route families are public knowledge. Their records and operations are resolved after authorization.
 RESEARCH_API_FAMILIES = frozenset((
-    "access", "admin", "arena", "auth", "calibrations", "compute", "data", "hardware", "hub", "integrations",
-    "isaac-grasp", "launch", "mujoco", "notifications", "ra", "research", "runs", "scenes", "sim", "studies", "tasks", "training",
-    "v1", "workcell", "workcell-controls",
+    "access", "admin", "arena", "auth", "calibrations", "compute", "data", "hardware", "home", "hub", "integrations",
+    "isaac-grasp", "launch", "mujoco", "notifications", "ra", "research", "rsi", "runs", "scenes", "sim", "studies", "tasks",
+    "training", "v1", "workcell", "workcell-controls",
 ))
+# A family of an opt-in research component is unknown, before any session check, while it is not installed.
+COMPONENT_FAMILIES = {"rsi": "rsi"}
 
 WORKCELL = frozenset(
     (
@@ -53,8 +55,8 @@ WORKCELL = frozenset(
 )
 WRIST_REQUEST = re.compile(r"/api/workcell-controls/([0-9a-f]{32})/(prepare|cancel|feedback)\Z")
 TASK_IMAGE = re.compile(r"/api/tasks/[a-f0-9]{32}/(?:sim|real)\.jpg\Z")
-# The robot model and the error-page stills are public so a signed-out or session-ended page can draw its scene.
-PUBLIC_BUILD_FILE = re.compile(r"/workbench/(?:index\.html|site\.js|assets/[\w.-]+\.(?:js|css|woff2)|model/(?:roarm\.urdf|(?:base_link|gripper_link|link[1-5])\.stl)|errors/\w+\.webp)\Z")
+# The robot models and the error-page stills are public so the sign-in page and a session-ended page can draw their scenes.
+PUBLIC_BUILD_FILE = re.compile(r"/workbench/(?:index\.html|site\.js|assets/[\w.-]+\.(?:js|css|woff2|glb)|model/(?:roarm\.urdf|(?:base_link|gripper_link|link[1-5])\.stl)|errors/\w+\.webp)\Z")
 PASS_HEADERS = ("Range", "If-None-Match", "Accept-Encoding", "X-Workcell-Action")
 RESPONSE_HEADERS = {
     "content-type",
@@ -71,6 +73,17 @@ RESPONSE_HEADERS = {
     "x-depth-time",
 }
 MUTATIONS = {"POST", "PUT", "DELETE", "PATCH"}
+
+
+def family_installed(h, family):
+    component = COMPONENT_FAMILIES.get(family)
+    if component is None:
+        return True
+    from dozo.core.research_components import enabled
+    try:
+        return enabled(getattr(h.server, "launch_root", None), component)
+    except (OSError, TypeError, ValueError):
+        return False  # no installation root or an unreadable receipt switches nothing on
 
 
 def is_public_build_file(path):
@@ -329,6 +342,11 @@ def relay_workcell(h, actor):
     """Dispatch an authorized read or table refit to the configured workcell."""
     from workcell_admission import CAMERA_ROUTES, blocked_device
 
+    from hardware_registry import initial_admission
+
+    if not initial_admission()["workcell"]:
+        return _json_result(h, 409, {"error": "No Onboard Computer is configured for this installation.",
+                                     "code": "workcell_not_configured"})
     url = urlsplit(h.path)
     path = url.path
     admission = _policy(h)
@@ -520,7 +538,7 @@ def allow(h):
     if role == "research":
         if path == "/api" or path.startswith("/api/"):
             family = path.removeprefix("/api/").partition("/")[0]
-            if not workcell_path and family not in RESEARCH_API_FAMILIES:
+            if not workcell_path and (family not in RESEARCH_API_FAMILIES or not family_installed(h, family)):
                 return reply(h, 404, "Unknown research route.")
         else:
             if not (navigation or path in LEGACY_PREVIEW_PATHS or is_public_build_file(path)
@@ -589,6 +607,12 @@ def allow(h):
             return reply(h, 404, "Unknown research route.")
         from notification_api import serve as serve_notifications
         serve_notifications(h, path, actor)
+        return False
+    if path.startswith("/api/home/"):
+        if role != "research":
+            return reply(h, 404, "Unknown research route.")
+        from home_api import serve as serve_home
+        serve_home(h, path, actor)
         return False
     if path == "/api/hub/imports" or path.startswith("/api/hub/imports/"):
         if role != "research":

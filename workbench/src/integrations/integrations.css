@@ -1,11 +1,14 @@
+/* The same frame as every other page (.page): full width, its header on the shared 64 px bar. */
 .int-page {
-  width: min(100%, 1180px);
-  margin: 0 auto;
-  padding: clamp(16px, 3vw, 36px);
+  min-width: 0;
+  padding: 0 32px 56px;
   box-sizing: border-box;
   display: grid;
-  gap: 22px;
+  gap: 20px;
   align-content: start;
+}
+@media (max-width: 719px) {
+  .int-page { padding: 0 16px 96px; }
 }
 .int-page > .seg {
   justify-self: start;
@@ -34,6 +37,22 @@
 }
 .int-toolbar > .primary {
   margin-left: auto;
+}
+.int-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-inner);
+}
+.int-next > span {
+  flex: 1 1 260px;
+}
+.int-toolbar > .input {
+  flex: 0 1 260px;
+  min-width: 200px;
 }
 .int-toolbar label {
   display: flex;
@@ -86,7 +105,7 @@
   background: var(--bg);
   color: inherit;
   border: 1px solid var(--stroke);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 8px;
   font-family: var(--mono, monospace);
   resize: vertical;
@@ -99,7 +118,7 @@
   padding: 10px;
   background: var(--bg);
   border: 1px solid var(--stroke);
-  border-radius: 5px;
+  border-radius: 4px;
 }
 .int-stack details > summary {
   cursor: pointer;

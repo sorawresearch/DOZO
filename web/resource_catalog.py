@@ -70,15 +70,58 @@ def native_published(root, category, key):
             if path.is_file():
                 with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as native:
                     return native.execute(f"SELECT 1 FROM {table} WHERE id=?", (key,)).fetchone() is not None
+            return False
+        if category == "scene" and re.fullmatch(r"scene-[0-9a-f]{64}", key):
+            # SceneLibrary publishes the file head last. Reading the atomic index
+            # directly avoids both the scene writer lock and legacy index creation.
+            path = Path(root) / "var/dozo/scenes/files.json"
+        elif category == "run" and re.fullmatch(r"web-[a-z-]+-[0-9a-f]{12}", key):
+            # The launch pin and empty log can both precede the per-run report.
+            path = Path(root) / "logs" / (key + ".json")
         elif category in ("vla", "scene-run") and re.fullmatch(r"(?:vla|scene-run)-[0-9a-f]{32}", key):
             base = "vla" if category == "vla" else "scenes"
             path = Path(root) / "var/dozo" / base / "runs" / key / "job.json"
-            if path.is_file() and not path.is_symlink():
-                item = json.loads(path.read_bytes())
-                return isinstance(item, dict) and item.get("id") == key
+        else:
+            return False
+        if path.is_file() and not path.is_symlink():
+            item = json.loads(path.read_bytes())
+            if category == "scene" and isinstance(item, dict):
+                item = item.get(key)
+            return isinstance(item, dict) and item.get("id") == key
     except (ValueError, FileNotFoundError):
         return False
     return False
+
+
+def _workspace_records(root, workspace):
+    """Check the stores whose records carry their own workspace instead of a catalog grant."""
+    from dozo.robot_learning.evaluation import study_registry, study_runs
+    from dozo.robot_learning.rsi import store as rsi
+
+    if any((root / "var/dozo/foundation/bindings" / workspace).glob("*/*/*.json")):
+        return True
+    if study_registry.workspace_studies(root, workspace) or rsi.has_lines(root, workspace):
+        return True
+    for relative, tables in (
+        ("arena/leaderboards.sqlite3", ("boards", "papers", "agent_submissions", "agent_artifacts", "import_jobs")),
+        ("scenes/worlds/families.sqlite3", ("families", "physics_fits")),
+        ("world-studies/registry.sqlite3", ("studies",)),
+        ("settings/versions.sqlite3", ("versions",)),
+    ):
+        path = root / "var/dozo" / relative
+        if not path.is_file():
+            continue
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            existing = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for table in tables:
+                if table not in existing:
+                    continue
+                # Ignore finished preview history and training preferences.
+                condition = {"import_jobs": " AND state IN ('queued','reading')",
+                             "versions": " AND kind='simulation'"}.get(table, "")
+                if db.execute(f"SELECT 1 FROM {table} WHERE workspace=?{condition} LIMIT 1", (workspace,)).fetchone():
+                    return True
+    return study_runs.has_records(root, workspace)
 
 
 class ResourceCatalog:
@@ -121,12 +164,17 @@ class ResourceCatalog:
                 yield db
 
     def has_resources(self, workspace):
-        with self.db() as db:
-            return (
-                db.execute("SELECT 1 FROM resources r WHERE workspace=? AND NOT EXISTS(SELECT 1 FROM pending_resources p "
-                           "WHERE p.kind=r.kind AND p.id=r.id AND p.state='failed') LIMIT 1", (workspace,)).fetchone()
-                is not None
-            )
+        try:
+            # Retirement holds the authority writer lock. Never wait on a publisher
+            # that may need it. An in-flight reservation still protects its workspace.
+            self.reconcile_publications(workspace=workspace)
+            with self.db() as db:
+                if db.execute("SELECT 1 FROM resources r WHERE workspace=? AND NOT EXISTS(SELECT 1 FROM pending_resources p "
+                              "WHERE p.kind=r.kind AND p.id=r.id AND p.state='failed') LIMIT 1", (workspace,)).fetchone():
+                    return True
+            return _workspace_records(self.root, workspace)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            raise ValueError("Could not verify ownership of saved research records. Check the stores before retirement.") from exc
 
     @contextmanager
     def ownership_write(self, workspace, owner, actor, *, assignment=False):
@@ -146,13 +194,14 @@ class ResourceCatalog:
 
     @contextmanager
     def publishing(self, kind, identity, workspace, user):
-        try:
-            with self._publication_lock(kind, identity) as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
-                self.record(kind, identity, workspace, user, preparing=True)
+        with self._publication_lock(kind, identity) as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.record(kind, identity, workspace, user, preparing=True)
+            try:
                 yield
-        finally:
-            self.reconcile_publications(kind, identity)
+            finally:
+                # Publish the grant before releasing the lock to a concurrent list reader.
+                self._finish_publication(kind, identity)
 
     def reconcile_publications(self, kind=None, identity=None, workspace=None, *, wait=False):
         """A reservation denies reads until its native transaction or run record is visible."""
@@ -166,16 +215,19 @@ class ResourceCatalog:
                     fcntl.flock(lock, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
                     continue
-                exists = native_published(self.root, category, key)
-                with self.db(True) as db:
-                    if exists:
-                        db.execute("DELETE FROM pending_resources WHERE kind=? AND id=?", (category, key))
-                    else:
-                        changed = db.execute("UPDATE pending_resources SET state='failed' WHERE kind=? AND id=? "
-                                             "AND state='preparing'", (category, key)).rowcount
-                        if changed:
-                            grant = db.execute("SELECT workspace FROM resources WHERE kind=? AND id=?", (category, key)).fetchone()
-                            self.event(db, "system", "publication_failed", category, key, grant["workspace"])
+                self._finish_publication(category, key)
+
+    def _finish_publication(self, category, key):
+        exists = native_published(self.root, category, key)
+        with self.db(True) as db:
+            if exists:
+                db.execute("DELETE FROM pending_resources WHERE kind=? AND id=?", (category, key))
+            else:
+                changed = db.execute("UPDATE pending_resources SET state='failed' WHERE kind=? AND id=? "
+                                     "AND state='preparing'", (category, key)).rowcount
+                if changed:
+                    grant = db.execute("SELECT workspace FROM resources WHERE kind=? AND id=?", (category, key)).fetchone()
+                    self.event(db, "system", "publication_failed", category, key, grant["workspace"])
 
     @staticmethod
     def _grant(row):

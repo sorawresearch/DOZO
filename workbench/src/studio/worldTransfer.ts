@@ -171,6 +171,8 @@ export function rememberTransfer(experiment: string, world: string, open: boolea
     else url.searchParams.delete(key);
   }
   history.replaceState(history.state, "", url);
+  // The sidebar marks World transfer while its dialog is open. A replaced address is not a navigation.
+  window.dispatchEvent(new CustomEvent("dozo:world-transfer", { detail: open }));
 }
 
 export function asBase64(file: File | null): Promise<string | undefined> {

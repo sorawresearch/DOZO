@@ -165,28 +165,47 @@ def _installed_policy(python, distribution, version, key, interval):
         return False
 
 
+_READINESS_ISSUES = {
+    "gpu_undetected": "No CUDA GPU detected on the research host.",
+    "gpu_busy": "All CUDA GPUs are busy or reserved. Wait for a free GPU.",
+    "interpreter": "Training interpreter missing or not executable.",
+    "trainer": "OpenVLA trainer missing.",
+    "weights_manifest": "OpenVLA base weight manifest missing.",
+    "libero_demos": "One or more configured LIBERO demonstrations are missing.",
+    "runtime": "No policy runtime is ready. Check the recipe catalog.",
+}
+
+
+def unavailable(issues):
+    """Only publish known conditions. Worker paths and probe output stay on the host."""
+    codes = [code for code in _READINESS_ISSUES if code in issues] or ["runtime"]
+    return {"ready": False, "issues": codes, "message": " ".join(_READINESS_ISSUES[code] for code in codes)}
+
+
 def readiness(profile, config):
     spec = learning.policy_spec(config, "finetune")
-    if not os.access(profile["python"], os.X_OK):
-        return {"ready": False, "message": f"Training interpreter unavailable for {spec['id']}"}
+    interpreter = Path(profile["python"])
+    issues = []
+    if not interpreter.is_file() or not os.access(interpreter, os.X_OK):
+        issues.append("interpreter")
+    if spec["id"] == "openvla":
+        if not (PACKAGE / "dozo/robot_learning/policies/vla/openvla/openvla_finetune.py").is_file():
+            issues.append("trainer")
+        if not (Path(config["checkpoint"]) / "dozo-source.json").is_file():
+            issues.append("weights_manifest")
+        if config.get("input") != "scene_demonstrations":
+            root = Path(config["dataset_root"])
+            if not all((root / (task + "_demo.hdf5")).is_file() for task in config["tasks"]):
+                issues.append("libero_demos")
+        return unavailable(issues) if issues else {"ready": True, "message": "OpenVLA runtime files are present."}
+    if issues:
+        return unavailable(issues)
     if "distribution" in spec:
         ready = _installed_policy(profile["python"], spec["distribution"], spec["version"], spec["id"],
                                   int(time.monotonic() // profile["execution"]["inventory_cache_s"]))
         return {"ready": ready, "message": "Policy runtime installed" if ready else
                 f"Install {spec['distribution']}=={spec['version']} in the selected training interpreter"}
-    if spec["id"] != "openvla":
-        return {"ready": True, "message": "Bundled policy trainer available"}
-    if not (PACKAGE / "dozo/robot_learning/policies/vla/openvla/openvla_finetune.py").is_file():
-        return {"ready": False, "message": "The OpenVLA trainer is not installed"}
-    base = Path(config["checkpoint"])
-    if not (base / "dozo-source.json").is_file():
-        return {"ready": False, "message": "Waiting for verified OpenVLA base weights"}
-    if config.get("input") == "scene_demonstrations":
-        return {"ready": True, "message": "OpenVLA weights are installed"}
-    required = [Path(config["dataset_root"]) / (task + "_demo.hdf5") for task in config["tasks"]]
-    if not all(path.is_file() for path in required):
-        return {"ready": False, "message": "One or more configured LIBERO demonstrations are missing"}
-    return {"ready": True, "message": "OpenVLA weights and demonstration files are installed"}
+    return {"ready": True, "message": "Bundled policy trainer available"}
 
 
 def run_path(root, identity):
@@ -356,10 +375,19 @@ def overview(root, operator, gpu_status=None, *, include=None):
         spec = learning.policy_spec(protocol, "finetune")
         recipe.update(policy_id=spec["id"], multi_gpu="multi_gpu" in spec["capabilities"],
                       readiness=readiness(profile, protocol))
-    status = next((r["readiness"] for r in public["recipes"] if r["readiness"]["ready"]), public["recipes"][0]["readiness"])
+    checks = [recipe["readiness"] for recipe in public["recipes"]]
+    status = next((check for check in checks if check["ready"]), None)
     devices = gpu_devices.available(root, gpu_devices.inventory())
-    if status["ready"] and not any(d["ready"] for d in devices):
-        status = {"ready": False, "message": "No available CUDA GPU."}
+    issues = []
+    if not any(d["ready"] for d in devices):
+        issues.append("gpu_busy" if devices else "gpu_undetected")
+    if status is None:
+        # A LIBERO-only prerequisite must never become a scene or world blocker.
+        blockers = [set(check.get("issues", ())) for check in checks]
+        common = set.intersection(*blockers) if blockers else set()
+        issues.extend(common or ["runtime"])
+    if issues:
+        status = unavailable(issues)
     return dict(operator=operator, revision=rev, foundation_models=profile.get("foundation_models", []), metrics=profile["metrics"], **public,
                 execution={**profile["execution"], "default_gpu_index": profile["gpu_index"], "devices": devices,
                            "ddp_available": len(devices) > 1 and gpu_devices.supports_ddp(profile["python"])},

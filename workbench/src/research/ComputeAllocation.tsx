@@ -31,7 +31,7 @@ export function useComputeAllocation(execution: VlaIndex["execution"], allowDist
     && (!timed || (Number.isInteger(wall) && wall >= 1 && wall <= execution.max_wall_time_s)));
   const request: ComputeRequest = execution ? {gpu_indices:selected, ...(timed ? {wall_time_s:wall} : {})} : {};
   const controls = execution && (
-    <fieldset className="field">
+    <fieldset className="field compute-allocation">
       <legend>Compute allocation</legend>
       <label htmlFor={id + "-mode"}>Execution mode</label>
       <Select id={id + "-mode"} value={multi ? "ddp" : "single"} onValueChange={mode => {
@@ -61,10 +61,13 @@ export function useComputeAllocation(execution: VlaIndex["execution"], allowDist
       {timed && <><label htmlFor={id + "-time"}>Wall time limit (seconds)</label>
       <input id={id + "-time"} type="number" className="input mono" min={1} max={execution.max_wall_time_s} step={1}
         value={limit ?? execution.default_wall_time_s} onChange={e => setLimit(e.target.value)} /></>}
-      {!valid && <span className="field-error">{!available.length ? (minimumMemory ? "No free GPU meets this recipe's memory requirement." : "No free GPU detected.") :
-        insufficientMemory ? `Selected GPUs provide ${selectedGiB.toFixed(1)} GiB. This recipe requires at least ${totalMemoryGiB.toLocaleString(undefined, {maximumFractionDigits: 2})} GiB in total.` :
+      {!valid && <span className="field-error">{!available.length ? (!cards.length ? "The Simulation Computer reports no CUDA GPU, so this training cannot run on this installation."
+        : minimumMemory ? "No free GPU meets this recipe's memory requirement." : "Every GPU on the Simulation Computer is busy. Try again when one is free.") :
+        insufficientMemory ? `This recipe needs ${totalMemoryGiB.toLocaleString(undefined, {maximumFractionDigits: 1})} GiB of GPU memory and the selected `
+          + `${selected.length === 1 ? "GPU has" : "GPUs have"} ${selectedGiB.toFixed(1)} GiB. `
+          + (canDistribute && available.length > selected.length ? "Add GPUs under Multi-GPU, or choose another model." : "Choose another model or stage.") :
         timed ? "Review available devices and the wall time limit." : "Choose one available GPU."}</span>}
     </fieldset>
   );
-  return { controls, valid, request, label:selected.length ? "GPU " + selected.join(", ") : "GPU runner" };
+  return { controls, valid, request, edited: distributed || chosen !== null || limit !== null, label:selected.length ? "GPU " + selected.join(", ") : "GPU runner" };
 }

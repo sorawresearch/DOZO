@@ -8,9 +8,10 @@ from .assets import digest
 def fit_sliding(observations, settings):
     """Fit one Coulomb coefficient across releases; use holdout motion only for scoring.
 
-    For each release the first three positions initialize speed at t=0. A trial
-    predicts every subsequent position up to and beyond the stopping point. Each
-    track gets equal weight regardless of its sampling rate.
+    Fit releases use their full tracks to estimate position and speed with
+    independent deceleration. Holdout releases use the frozen coefficient and
+    only their initialization samples to predict the unobserved suffix.
+    Each release gets equal weight regardless of its sampling rate.
     """
     import numpy as np
     from scipy.optimize import minimize_scalar
@@ -26,6 +27,31 @@ def fit_sliding(observations, settings):
         raise ValueError("Use at least two independent releases and include fit and holdout splits.")
     tracks, fingerprints, names = [], set(), set()
     prefix = settings["initialization_samples"]
+    gravity, bounds = settings["gravity_m_s2"], settings["friction_range"]
+
+    def residual(t, x, v0, a):
+        effective_t = np.minimum(t, v0 / a)
+        return x - (v0*effective_t - 0.5*a*effective_t**2)
+
+    def fit_state(t, x, a=None):
+        def best(a):
+            # Beyond this speed every predicted step exceeds its sampled step, so a faster release only fits worse.
+            fastest = float(np.max(np.diff(x)/np.diff(t) + 0.5*a*(t[1:] + t[:-1])))
+            # The variance leaves the start position free, since the first sample is as noisy as the rest.
+            return minimize_scalar(lambda v: float(np.var(residual(t, x, v, a))), bounds=(0.0, fastest),
+                                   method="bounded", options={"xatol":1e-9})
+        if a is None:
+            own = minimize_scalar(lambda a: best(a).fun, bounds=[gravity*mu for mu in bounds], method="bounded",
+                                  options={"xatol":1e-7})
+            if not own.success:
+                raise ValueError("The release fit did not converge.")
+            a = own.x
+        velocity = best(a)
+        if not velocity.success:
+            raise ValueError("The initial speed fit did not converge.")
+        v0 = float(velocity.x)
+        return v0, float(np.mean(residual(t, x, v0, a)))
+
     for row in rows:
         if not isinstance(row, dict) or set(row) != {"id", "split", "time_s", "position_m"}:
             raise ValueError("Each release needs an ID, split, time_s and signed position_m.")
@@ -56,26 +82,24 @@ def fit_sliding(observations, settings):
         raise ValueError("Reserve independent releases for fitting and validation.")
 
     def score(track, mu):
-        name, split, t, x = track
-        a = mu * settings["gravity_m_s2"]
-        initial_t = t[1:prefix]
-        v0 = float(initial_t @ (x[1:prefix] + 0.5*a*initial_t**2) / (initial_t @ initial_t))
-        effective_t = np.minimum(t, max(v0, 0.0) / a)
-        predicted = v0*effective_t - 0.5*a*effective_t**2
-        return float(np.mean((x[prefix:] - predicted[prefix:])**2)), v0
+        name, _, t, x = track
+        v0, start = states[name]
+        return float(np.mean((residual(t, x, v0, mu*gravity)[prefix:] - start)**2))
 
     fitting = [track for track in tracks if track[1] == "fit"]
-    bounds = settings["friction_range"]
-    solution = minimize_scalar(lambda mu: sum(score(q, mu)[0] for q in fitting)/len(fitting),
+    states = {name: fit_state(t, x) for name, _, t, x in fitting}
+    solution = minimize_scalar(lambda mu: sum(score(q, mu) for q in fitting)/len(fitting),
                                bounds=bounds, method="bounded", options={"xatol":1e-7})
     if not solution.success:
         raise ValueError("The slide fit did not converge.")
     mu = float(solution.x)
     per_track = []
     for track in tracks:
-        error, v0 = score(track, mu)
-        per_track.append(dict(id=track[0], split=track[1], samples=len(track[2]), initial_speed_m_s=v0,
-                              scored_samples=len(track[2])-prefix, rmse_m=math.sqrt(error)))
+        name, split, t, x = track
+        if split == "holdout":
+            states[name] = fit_state(t[:prefix], x[:prefix], mu*gravity)
+        per_track.append(dict(id=name, split=split, samples=len(t), initial_speed_m_s=states[name][0],
+                              scored_samples=len(t)-prefix, rmse_m=math.sqrt(score(track, mu))))
     by_split = {s: math.sqrt(np.mean([r["rmse_m"]**2 for r in per_track if r["split"] == s]))
                 for s in ("fit", "holdout")}
     # A boundary optimum suggests a mismatch between the selected contact model and observations.
@@ -85,7 +109,7 @@ def fit_sliding(observations, settings):
                 source=source, sliding_friction=mu, fit_rmse_m=float(by_split["fit"]),
                 holdout_rmse_m=float(by_split["holdout"]), per_trajectory=per_track,
                 accepted=bool(accepted), acceptance_rmse_m=settings["max_track_rmse_m"],
-                initialization_samples=prefix, gravity_m_s2=settings["gravity_m_s2"])
+                initialization_samples=prefix, gravity_m_s2=gravity)
 
 
 def fit_bounce(observations, settings, root=None):

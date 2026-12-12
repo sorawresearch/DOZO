@@ -1,3 +1,4 @@
+import { navigateInApp } from "../appNavigation";
 import { useEffect, useState } from "react";
 import type { FoundationStage } from "./vlaApi";
 
@@ -11,8 +12,7 @@ export type TrainingRoute = {
   group: string;
   chart: string;
   version: string;
-  /** "new" opens the launch page inside Manage runs. */
-  launch: string;
+  launch: "" | "new" | "scene";
 };
 
 export function parseTrainingRoute(search: string): TrainingRoute {
@@ -20,7 +20,8 @@ export function parseTrainingRoute(search: string): TrainingRoute {
   const job = p.get("job") || "",
     version = p.get("version") || "";
   const requested = p.get("view");
-  const launch = p.get("launch") === "new" ? "new" : "";
+  const action = p.get("launch");
+  const launch = action === "new" || action === "scene" ? action : "";
   const view: TrainingView = launch
     ? "runs"
     : requested === "overview" ||
@@ -88,10 +89,7 @@ export function useTrainingRoute() {
     const search = routeSearch(next);
     const url = trainingUrl(search);
     if (url.href === location.href) return;
-    history.pushState(history.state, "", url);
-    // The app shell follows popstate to highlight the matching sidebar entry.
-    window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
-    setRoute(next);
+    navigateInApp(url);
   }
   return { route, navigate };
 }

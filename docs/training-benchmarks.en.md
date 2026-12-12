@@ -2,9 +2,13 @@
 
 Select a publisher model under **Training → Foundation models** to see supported pre-training and fine-tuning recipes. [Foundation training guide](foundation-training.en.md)
 
-Open **Experiments → Training** on the research host workbench. The research host stores the model, training data, jobs and evaluations. Software training and benchmarks can run with the Jetson offline.
+Open **Training → Overview** on the research host workbench. The research host stores the model, training data, jobs and evaluations. Software training and benchmarks can run with the Jetson offline.
 
 ## Select training hardware and a time limit
+
+Open **Training → Manage runs → Recipes** to check the research host before launching. A free CUDA GPU and the files for the selected recipe are separate requirements. If all GPUs are busy or reserved, wait for a free card. If the host reports no CUDA GPU, ask its administrator to check GPU visibility with `nvidia-smi` under the service account.
+
+For missing runtime files, give the research host administrator the recipe ID and the messages on its card. The administrator can follow the [OpenVLA setup instructions](../dozo/robot_learning/policies/vla/openvla/openvla-finetune.en.md) to check the executable Python environment selected by `vla-monitor.json`, restore the bundled trainer if missing, and run `openvla_prepare` with the matching `finetune.json` to prepare the base weights and their manifest. Only the LIBERO recipe also checks for the configured demonstration files. Scene Studio and world transfer use their own demonstrations. The catalog checks file presence. The worker verifies the pinned artifacts when loading them. A workspace editor can submit once the requirements are met.
 
 1. Sign in to the research workbench with edit access to the destination workspace. Open **Training → Manage runs → Fine-tune OpenVLA** and choose a training recipe. For a Scene Studio recipe, select a completed demonstration run from that scene.
 2. Under **Training parameters → Compute allocation**, choose **Execution mode**, a **GPU device** or the participating GPUs, and the **Wall time limit (seconds)**. The card index and name come from the research host. The same controls appear in Scene Studio and in the benchmark dialog according to the workload.
@@ -38,9 +42,11 @@ Open **Training → Overview** for the latest OpenVLA run. The notices show UTC 
 
 Under **Robot benchmarks**, select a suite to see its aggregate and per-task scores. The overview reads the latest evaluation attempt for each selected checkpoint and suite. Click the corresponding **Report** to see which trials were scored. The native simulation suite measures task completion. The held-out suite measures agreement with demonstration actions. Each displayed score keeps its own denominator.
 
-**Compare** shows up to three checkpoint reports. A held-out score receives a directional change only when the dataset and normalization digests match. Normalized action error and gripper agreement also require valid predictions on every frame. Simulation scores require the same recorded protocol and complete episode coverage. Use **Benchmarks** to inspect each checkpoint’s raw task matrix and the latest complete report’s paired comparison with its own base.
+**Compare** shows up to three checkpoint reports. Hover over a task to read the grouped bars. Success rates use a 0–100% axis. Translation error uses native controller units. Check the labels below the bars for partial results, unscored attempts and tasks that have no run. A held-out score receives a directional change only when the dataset and normalization digests match. Normalized action error and gripper agreement also require valid predictions on every frame. Simulation scores require the same recorded protocol and complete episode coverage. Use **Benchmarks** to inspect each checkpoint’s raw task matrix and the latest complete report’s paired comparison with its own base.
 
 Under **Training curves**, hover for the recorded value and click a legend to hide or restore that trace. **Metrics** adds group navigation, search and an expanded chart with its definition and per-run statistics. **Step** uses optimizer updates for OpenVLA. CPU jobs use **Epoch**. **Time** uses elapsed trainer seconds when recorded. **Log** plots positive values. Smoothing displays an exponential moving average independently for each run. Set it to zero for raw curves. **Copy chart link** opens the same metric and checkpoints from another browser with lab access. [Live overview](/workbench/#training)
+
+The arrows beside the latest readings show the change since the first plotted value. Each run keeps its own recorded times. Missing measurements break the line and restart smoothing. A dot marks an isolated measurement. If several readings share a timestamp, hover to see them in recording order. In an expanded chart, select **SVG** to save the visible curves with the current scale and legend. Research charts load Apache ECharts on demand. Live device charts use uPlot.
 
 **Manage runs** contains the launch forms, full library, cancellations, checkpoint downloads and benchmark replays. Existing links containing only a job ID still open its full record. [Manage runs](/workbench/?view=runs#training)
 

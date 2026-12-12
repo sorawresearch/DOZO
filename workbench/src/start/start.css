@@ -1,0 +1,205 @@
+/* In the Monitoring header row, so it never changes the height of the instrument overlay. */
+.setup-banner { display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 28px; padding: 0 12px;
+  border: 1px solid var(--stroke); border-radius: 999px; background: var(--surface-raised); font-size: 12px; white-space: nowrap; }
+.setup-banner a { font-weight: 600; }
+.start-page .setup-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; max-width: 880px; }
+.setup-item { padding: 16px; border: 1px solid var(--stroke); border-radius: 12px; background: var(--surface); }
+.setup-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.setup-head strong { font-size: 14px; }
+.setup-item p { margin: 8px 0; color: var(--muted); font-size: 13px; }
+.setup-item pre { margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: var(--bg); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.setup-item a { font-size: 13px; font-weight: 600; }
+
+/* Home: sections of widgets each account arranges. A section is a grid of four columns and 120 px rows: S spans 1 x 1,
+   M 2 x 2 and L 4 x 2. Dense packing fills holes, so the drawn order can differ slightly from the stored order, which the
+   keyboard and screen readers follow. Below 1100 px of page width the grid has two columns, on a phone one. */
+.home-page { container: home-page / inline-size; }
+.home-page .page-tools { margin-inline-start: auto; }
+.home-section { display: flex; flex-direction: column; gap: 10px; min-width: 0; border-radius: var(--radius-container); }
+.home-section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; min-height: 32px; }
+.home-section h2 { margin: 0; min-width: 0; font-size: 16px; line-height: 22px; font-weight: 600; overflow-wrap: anywhere; }
+.home-section h2 .input { width: 240px; max-width: 100%; height: 32px; padding: 0 10px; border-radius: var(--radius-inner); font: inherit; }
+.home-section-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-inline-start: auto; }
+.home-section-tools .btn { margin-inline-start: 4px; }
+.home-section-empty { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; margin: 0; padding: 0 16px; text-align: center;
+  border: 1px dashed var(--rule); border-radius: var(--radius-container); }
+.home-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 120px; grid-auto-flow: row dense; gap: 12px; }
+
+/* A widget is a card with a header row (title, then "View all" or the edit toolbar); an S widget reads like a tile. */
+.home-widget { grid-column: span 1; grid-row: span 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+  border: 1px solid var(--rule); border-radius: var(--radius-container); background: var(--surface); }
+.home-widget[data-size="M"] { grid-column: span 2; grid-row: span 2; }
+.home-widget[data-size="L"] { grid-column: span 4; grid-row: span 2; }
+.home-grid:not(:has(.home-handle)) .home-widget[data-widget="running"][data-size="L"]:has(.home-empty) { grid-row: span 1; }
+.home-widget-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
+.home-widget h3 { flex: 1 1 0; min-width: 0; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-more { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 12px; line-height: 20px; color: var(--faint); text-decoration: none; }
+.home-more:hover { color: var(--accent); }
+.home-widget-body { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px 16px; }
+.home-widget[data-size="S"] .home-widget-head { padding: 12px 16px 0; border-bottom: 0; }
+.home-widget[data-size="S"] h3 { font-size: 13px; font-weight: 500; color: var(--muted); }
+.home-widget[data-size="S"] .home-widget-body { padding: 4px 16px 12px; }
+
+/* Edit mode: dashed outlines, a compact toolbar in each widget header, and the dragged widget lifted. */
+.home-page.editing .home-section { outline: 1px dashed var(--stroke); outline-offset: 6px; }
+.home-page.editing .home-widget { border-style: dashed; border-color: var(--stroke); }
+.home-page.editing .home-widget[data-size="S"] .home-widget-head { padding-top: 8px; }
+.home-toolbar { display: flex; align-items: center; gap: 4px; flex: none; }
+.home-toolbar .icon-btn { width: 28px; height: 28px; }
+.home-toolbar .seg { padding: 2px; flex-wrap: nowrap; }
+.home-toolbar .seg > button { height: 22px; padding: 0 8px; font-size: 12px; }
+.home-handle { cursor: grab; touch-action: none; }
+.home-widget.lifted { position: relative; z-index: 1; transform: translateY(-2px); border-style: solid; border-color: var(--accent);
+  box-shadow: var(--shadow-pop); }
+.home-widget.lifted .home-handle { cursor: grabbing; color: var(--accent); }
+
+.home-add-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.home-add-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 12px;
+  border-radius: var(--radius-inner); text-align: start; }
+.home-add-list button:hover { background: var(--rule-soft); }
+.home-add-list strong { font-size: 14px; line-height: 20px; color: var(--text); }
+
+@container home-page (min-width: 960px) {
+  [data-section="get-started"] .home-grid:has(> [data-size="M"] + [data-size="M"] + [data-size="M"]:last-child:nth-child(3)) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+@media (min-width: 720px) {
+  body:has(.ra-fab) .home-widget-head:has(.home-more) { padding-inline-end: 60px; }
+}
+@container home-page (max-width: 959px) {
+  .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-widget[data-size="L"] { grid-column: span 2; }
+}
+@media (max-width: 719px) {
+  .home-grid { grid-template-columns: minmax(0, 1fr); }
+  .home-widget:is([data-size="M"], [data-size="L"]) { grid-column: span 1; grid-row: span 2; }
+}
+
+/* The Start from and Closed-loop tools cards and the This workspace tiles inside their widgets. */
+.home-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; padding: 16px; border: 1px solid var(--rule);
+  border-radius: var(--radius-container); background: var(--surface); }
+.home-card[data-installed="false"] { background: none; border-style: dashed; }
+.home-card-head { display: flex; align-items: center; gap: 8px; width: 100%; }
+.home-card-head strong { font-size: 14px; }
+.home-card-head .label { margin-inline-start: auto; }
+.home-card p { margin: 0; flex: 1; display: flex; flex-direction: column; gap: 8px; color: var(--muted); font-size: 13px; line-height: 18px; }
+.home-suggest { color: var(--text); }
+.home-card-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.home-area { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 16px;
+  border: 1px solid var(--rule); border-radius: var(--radius-container); background: var(--surface); }
+.home-area a { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; line-height: 20px; font-weight: 600;
+  color: var(--text); text-decoration: none; }
+.home-area a svg { color: var(--faint); }
+.home-area:hover { border-color: var(--stroke); }
+.home-area:hover a, .home-area:hover a svg { color: var(--accent); }
+/* The whole tile opens its page. */
+.home-area a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.home-area:has(a:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.home-area p { margin: 0; color: var(--muted); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.home-area[data-state="off"] { background: none; border-style: dashed; }
+.home-area[data-state="off"] :is(a, p) { color: var(--faint); }
+.home-area[data-state="unavailable"] p { color: var(--warn); }
+
+/* Home widgets: the body under each widget's header. S fills a 120 px cell, M and L two rows (252 px) with the header.
+   A body never scrolls sideways; lists and tables cut to what fits and hide the rest. */
+.home-body { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; overflow: hidden; font-size: 13px; line-height: 18px;
+  container-type: inline-size; }
+.home-body > .btn { align-self: flex-start; }
+.home-body .btn { max-width: 100%; overflow: hidden; }
+.home-body p { margin: 0; }
+.home-clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-failed { color: var(--warn); }
+.home-loading { display: flex; flex-direction: column; gap: 8px; }
+.home-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.home-empty p, .home-muted { color: var(--muted); }
+.home-empty p, .home-note, .home-body > .home-suggest { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.home-body > .home-suggest { -webkit-line-clamp: 5; }
+.home-tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.home-tile b, .home-counts b { font-size: 24px; line-height: 30px; font-weight: 600; letter-spacing: -0.02em; }
+.home-note { color: var(--faint); font-size: 12px; line-height: 16px; }
+
+.home-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; min-width: 0; }
+.home-rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; padding: 7px 0; border-top: 1px solid var(--rule); }
+.home-rows > li:first-child, .home-rows.wide > li:nth-child(6) { border-top: 0; padding-top: 0; }
+.home-rows.wide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(5, auto); grid-auto-flow: column; column-gap: 24px; }
+.home-row-title { flex: 1 1 0; }
+.home-row-title svg { margin-inline-end: 6px; vertical-align: -3px; color: var(--muted); }
+.home-row-title a, .home-table a { color: var(--text); text-decoration: none; }
+.home-row-title a:hover, .home-table a:hover { color: var(--accent); }
+.home-rows > li[data-strong] .home-row-title { font-weight: 600; }
+.home-rows > li > .label { flex: 0 1 auto; max-width: 50%; }
+.home-rows > li > :is(.badge, .home-card-links) { flex: none; margin: 0; max-width: 100%; }
+.home-rows > li:has(.home-card-links) .home-row-title { flex-basis: 155px; }
+/* Leave the trailing action clear of the desktop launcher as a card scrolls under it. */
+@media (min-width: 720px) {
+  @container (width > 420px) {
+    body:has(.ra-fab) .home-rows > li:has(.home-card-links) { padding-inline-end: 50px; }
+  }
+}
+@container (max-width: 420px) {
+  .home-rows > li:has(.home-card-links) { padding-block: 5px; }
+  .home-rows > li:has(.home-card-links) .home-row-title { flex-basis: auto; }
+  .home-rows > li > .home-card-links { flex-basis: 100%; gap: 6px; }
+  .home-rows > li > .home-card-links .btn { padding-inline: 7px; }
+}
+@media (max-width: 719px) {
+  .home-grid:not(:has(.home-handle)) { grid-auto-rows: minmax(120px, auto); }
+  .home-grid:not(:has(.home-handle)) .home-widget[data-widget="next"][data-size="M"] { grid-row: span 1; }
+  .home-widget[data-widget="next"] :is(.home-body, .home-widget-body) { flex: auto; min-height: min-content; }
+  .home-rows > li .home-row-title { flex-basis: 140px; white-space: normal; overflow-wrap: anywhere; }
+  .home-widget:has(.home-card-links) .home-body { flex: auto; overflow: visible; }
+  .home-widget:has(.home-card-links) .home-widget-body { flex: auto; min-height: min-content; }
+}
+.home-bar { display: block; flex-basis: 100%; height: 4px; border-radius: 999px; background: var(--rule); overflow: hidden; }
+.home-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.home-cell-bar { display: flex; align-items: center; gap: 6px; overflow: hidden; }
+.home-cell-bar .home-bar { flex: 1; min-width: 0; }
+.home-cell-bar .label { flex: none; }
+
+.home-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.home-table th { padding: 0 8px 6px 0; text-align: start; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--faint); }
+.home-table td { height: 30px; padding: 0 8px 0 0; border-top: 1px solid var(--rule); }
+.home-table :is(th, td) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-table :is(th, td):first-child { width: 30%; }
+.home-table a { font-weight: 500; }
+
+.home-split { flex: 1; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; min-height: 0; }
+.home-figure { margin: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; }
+.home-spark { display: block; width: 100%; height: 48px; }
+.home-split .home-spark { flex: 1; height: auto; min-height: 48px; }
+.home-spark path { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.home-spark .s1, .home-key.s1::before { stroke: var(--success); background: var(--success); }
+.home-key::before { content: ""; display: inline-block; width: 10px; height: 2px; margin-inline-end: 4px; vertical-align: middle; background: var(--accent); }
+
+.home-tone { --tone: var(--faint); color: var(--tone); }
+.home-tone[data-tone="success"] { --tone: var(--success); }
+.home-tone[data-tone="danger"] { --tone: var(--danger); }
+.home-tone[data-tone="warn"] { --tone: var(--warn); }
+.home-tone:is([data-tone="accent"], [data-tone="info"]) { --tone: var(--accent); }
+.dot.home-tone { margin-inline-end: 6px; vertical-align: 1px; background: var(--tone); }
+
+/* This workspace: M is a 2 x 2 grid of counts, L four tiles with their detail line. */
+.home-counts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.home-counts.wide { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.home-counts .home-area { gap: 2px; padding: 8px 12px; }
+/* Next step L: the four stages, marked by state. */
+.home-stages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.home-stages li { display: flex; flex-direction: column; min-width: 0; padding-top: 6px; border-top: 2px solid var(--rule); }
+.home-stages li[data-state="done"] { border-top-color: var(--success); }
+.home-stages li[data-state="unavailable"] { border-top-color: var(--warn); }
+.home-stages li[data-state="off"] { border-top-style: dashed; }
+/* Start from and Closed-loop tools: S links, L the cards in one row. */
+.home-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.home-links li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-links a { font-weight: 600; }
+.home-cardgrid { flex: 1; list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; min-height: 0; }
+.home-cardgrid .home-card { padding: 12px; overflow: hidden; }
+.home-cardgrid .home-card-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-cardgrid .home-card p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+/* A narrow L body keeps the first four table columns and draws its four tiles or stages two by two. */
+@container (max-width: 600px) {
+  .home-table :is(th, td):nth-child(n+5) { display: none; }
+  .home-counts.wide, .home-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

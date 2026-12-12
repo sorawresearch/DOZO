@@ -8,7 +8,7 @@ import {
   useMetricChartOptions,
   type MetricRun,
 } from "./TrainingMetricBrowser";
-import { fractionLabel, numberLabel } from "./TrainingMetrics";
+import { fractionLabel, numberLabel } from "./format";
 import { TaskDialog, TrialList, baseScore, benchmarkScoreLabel, benchmarkScoreText, suiteScore } from "./VlaEvaluation";
 import { clockLabel, utcLabel } from "./trainingMetricSeries";
 import type { BenchmarkEntry, ReaderRun } from "./trainingReaderData";
@@ -314,7 +314,7 @@ function SuiteTable({
                   {offline
                     ? `${numberLabel(e.result.samples, 0)} held-out frames · ${numberLabel(e.result.episodes, 0)} / ${numberLabel(e.result.planned_episodes, 0)} episodes evaluated`
                     : `${numberLabel(e.result.successes, 0)} / ${numberLabel(e.result.episodes, 0)} scored episodes succeeded · ${numberLabel(e.result.planned_episodes, 0)} planned`}
-                  {` · ${e.result.errors} ${e.result.errors === 1 ? "error" : "errors"}`}
+                  {` · ${numberLabel(e.result.errors)} ${e.result.errors === 1 ? "error" : "errors"}`}
                 </span>
               ))}
           </span>
@@ -330,10 +330,10 @@ function SuiteTable({
             {fractionLabel(scores.primary)}
           </span>
           <span role="cell" className="num mono">
-            {offline ? numberLabel(total.samples) : numberLabel(total.metrics.mean_episode_steps, 0)}
+            {offline ? numberLabel(total.samples) : numberLabel(total.metrics?.mean_episode_steps, 0)}
           </span>
           <span role="cell" className="num mono">
-            {total.metrics.mean_inference_ms != null ? numberLabel(total.metrics.mean_inference_ms, 0) + " ms" : "—"}
+            {total.metrics?.mean_inference_ms != null ? numberLabel(total.metrics.mean_inference_ms, 0) + " ms" : "—"}
           </span>
         </div>
       )}
@@ -411,7 +411,7 @@ function feedLines(primary: ReaderRun, history: MetricRun["history"], children: 
           (report
             ? report.kind === "offline"
               ? ` · ${benchmarkScoreLabel(report)} ${benchmarkScoreText(report)}`
-              : ` · ${report.successes ?? 0} / ${report.episodes} succeeded`
+              : ` · ${numberLabel(report.successes)} / ${numberLabel(report.episodes)} succeeded`
             : ""),
         tag: short(child.id),
         strong: true,
@@ -650,7 +650,7 @@ export function TrainingOverview({
           })
         ) : (
           <div className="card">
-            <EmptyState icon="curve" title="No training curves yet">
+            <EmptyState icon="curve" title="No training curves yet" action={<a className="btn primary" href={routeHref("jobs")}>Open Manage runs</a>}>
               Curves appear when a run publishes its metric definitions and step log.
             </EmptyState>
           </div>
@@ -676,7 +676,7 @@ export function TrainingOverview({
               ))}
             </ul>
           </div>
-          <div className="card to-list" aria-label="Trials" role="region">
+          {showBenchmarks && <div className="card to-list" aria-label="Trials" role="region">
             {trialSource && trialTask ? (
               <>
                 <div className="to-list-head">
@@ -711,7 +711,7 @@ export function TrainingOverview({
                 </p>
               </>
             )}
-          </div>
+          </div>}
         </section>
       )}
       <TaskDialog

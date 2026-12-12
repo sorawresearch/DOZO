@@ -129,8 +129,12 @@ import dozo.model_arena
 assert callable(dozo.assistant.sessions) and callable(dozo.assistant.settings)
 assert dozo.model_arena.registry()["models"]
 for module in ("dozo.hardware.deployment.transfer", "dozo.robot_learning.policies.vla.openvla.openvla_actions",
-               "dozo.robot_learning.world_models.transitions", "dozo.robot_learning.policies.agentic_robotics"):
+               "dozo.robot_learning.world_models.transitions", "dozo.robot_learning.policies.agentic_robotics",
+               "dozo.robot_learning.rsi"):
     assert Path(import_module(module).__file__).is_relative_to(Path(sys.argv[1]) / "dozo")
+from dozo.robot_learning.rsi import plugins, profile
+for entry in profile.load()["plugins"]:
+    plugins.load_evaluator(plugins.load(entry))
 assert {entry.name for entry in Path(sys.argv[1]).iterdir()} == {"dozo"}
 assert {entry.name for entry in (Path(sys.argv[1]) / "dozo").glob("*.py")} == {"__init__.py"}
 """
@@ -279,9 +283,10 @@ assert not any(find_spec(name) for name in ("dozo.robot_learning.policies", "doz
                 with self.subTest(adapter=adapter):
                     source = root / adapter
                     shutil.copytree(repo / "examples/adapters" / adapter, source)
-                    subprocess.run([sys.executable, "-m", "pip", "wheel", "--no-cache-dir", "--no-index",
-                                    "--no-deps", "--no-build-isolation", "--wheel-dir", root, source],
-                                   cwd=root, check=True, capture_output=True)
+                    # Use the adapters' declared build backend directly. The uv environment need not ship pip.
+                    subprocess.run([sys.executable, "-c",
+                                    "import sys, setuptools.build_meta as backend; backend.build_wheel(sys.argv[1])", root],
+                                   cwd=source, check=True, capture_output=True)
                     prefix = distribution + ("-1.1.0" if adapter == "joint-task" else "-1.0.0")
                     with ZipFile(root / f"{prefix}{build}-py3-none-any.whl") as wheel:
                         metadata = wheel.read(f"{prefix}.dist-info/METADATA").decode()

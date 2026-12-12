@@ -42,6 +42,20 @@ def roarm():
         return archive({p.name: p.read_bytes() for p in sorted(model.iterdir())})
 
 
+README = """# Menagerie
+## Menagerie Models
+### Arms
+| Preview | Name | DoFs | License |
+|:---:|---|---|---|
+| <a href='https://live.mujoco.org/?model=github:lab/menagerie/main/universal_robots_ur5e/scene.xml'><img src='assets/universal_robots_ur5e-ur5e.png' width=120></a> | UR5e | 6 | [BSD-3-Clause](universal_robots_ur5e/LICENSE) |
+### Quadrupeds
+| Preview | Name | DoFs | License |
+|:---:|---|---|---|
+| <a href='https://live.mujoco.org/?model=github:lab/menagerie/main/unitree_go2/scene.xml'><img src='assets/unitree_go2-go2.png' width=120></a> | Unitree Go2 | 12 | [BSD-3-Clause](unitree_go2/LICENSE) |
+"""
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 24
+
+
 class FakeGitHub:
     """A public repository with one MJCF model folder at a fixed commit."""
 
@@ -174,9 +188,48 @@ class HardwareLibraryTest(unittest.TestCase):
         self.assertEqual(self.request(body=self.entry(id="other"), headers={"X-Workcell-Action": "access"})[0], 403)
         self.assertEqual(self.request(body=self.entry(id="other"), headers={"X-Dozo-Workspace": "elsewhere"})[0], 409)
         self.assertEqual(self.request()[1]["devices"][0]["identifier"], "serial 1")
+        # The Devices and Sources tabs read their own part, which matches the whole library for each reader.
+        a = self.research.accounts
+        a.manage("admin", {"action": "create_account", "user": "editor", "password": "portable editor secret"})
+        a.manage("admin", {"action": "grant_workspace", "id": "workcell", "subject_type": "user", "subject": "editor", "role": "editor"})
+        editor = a.sign_in("editor", "portable editor secret")["token"]
+        a.select_workspace(editor, "workcell")
+        for token in (self.admin, outsider, editor):
+            whole = self.request(token=token)[1]
+            status, devices = self.request(BASE + "?part=devices", token=token)
+            self.assertEqual(status, 200)
+            self.assertEqual((devices["devices"], devices["can_edit"], devices["counts"]), (whole["devices"], whole["can_edit"], whole["counts"]))
+            self.assertEqual(devices["models"], [{"id": e["id"], "name": e["name"]} for e in whole["entries"]])
+            status, linked = self.request(BASE + "?part=sources", token=token)
+            self.assertEqual(status, 200)
+            self.assertEqual((linked["sources"], linked["suggested_sources"], linked["uploads"]),
+                             (whole["sources"], whole["suggested_sources"], sum(not e["source"] for e in whole["entries"])))
+            self.assertNotIn("entries", devices | linked)
+        self.assertEqual(whole["counts"], {"entries": 1, "devices": 1, "sources": 0})
+        self.assertEqual(self.request(BASE + "?part=entries")[0], 400)
+        a.manage("admin", {"action": "create_account", "user": "stranger", "password": "portable stranger secret"})
+        a.manage("admin", {"action": "create_workspace", "id": "lab", "name": "Lab"})
+        a.manage("admin", {"action": "grant_workspace", "id": "lab", "subject_type": "user", "subject": "stranger", "role": "editor"})
+        stranger = a.sign_in("stranger", "portable stranger secret")["token"]
+        a.select_workspace(stranger, "lab")
+        self.assertEqual(self.request(token=stranger)[0], 403)
+        self.assertEqual(self.request(BASE + "?part=devices", token=stranger)[0], 403)
+        self.assertEqual(self.call(self.research, BASE + "?part=sources")[0], 401)
+
+    def test_menagerie_catalog_rows_and_package_picture(self):
+        rows = sources.parse_catalog(README)
+        self.assertEqual([(r["folder"], r["name"], r["section"], r["dofs"], r["license"]) for r in rows],
+                         [("universal_robots_ur5e", "UR5e", "Arms", 6, "BSD-3-Clause"),
+                          ("unitree_go2", "Unitree Go2", "Quadrupeds", 12, "BSD-3-Clause")])
+        self.assertEqual(rows[0]["preview"], "assets/universal_robots_ur5e-ur5e.png")
+        self.assertEqual(sources.parse_catalog("# no table"), [])
+        self.assertEqual(packages.picture(["ur5e.xml", "ur5e.png", "assets/tex.png", "a.jpg"], "ur5e.xml"), "ur5e.png")
+        self.assertEqual(packages.picture(["scene.xml", "assets/tex.png"], "scene.xml"), None)
 
     def test_github_source_link_browse_import_and_provenance(self):
         fake = FakeGitHub()
+        fake.files = {**FakeGitHub.files, "README.md": README.encode(), "arm/arm.png": PNG,
+                      "assets/universal_robots_ur5e-ur5e.png": PNG}
         with patch.object(sources, "open_url", fake.open):
             link = dict(action="link_source", kind="github", repository="https://github.com/lab/menagerie", revision="main", label="")
             status, state = self.request(body=link)
@@ -185,16 +238,33 @@ class HardwareLibraryTest(unittest.TestCase):
             self.assertEqual((source["commit"], source["label"]), (fake.commit, "menagerie"))
             self.assertEqual(self.request(body=link)[0], 409)
             status, listing = self.request(f"{BASE}/sources/{source['id']}")
-            self.assertEqual([(e["name"], e["type"]) for e in listing["entries"]], [("arm", "folder"), ("README.md", "file")])
+            self.assertEqual([(e["name"], e["type"]) for e in listing["entries"]],
+                             [("arm", "folder"), ("assets", "folder"), ("README.md", "file")])
+            status, catalog = self.request(f"{BASE}/sources/{source['id']}/catalog")
+            self.assertEqual(status, 200, catalog)
+            self.assertEqual(len(catalog["entries"]), 2)
+            first = catalog["entries"][0]
+            self.assertEqual((first["folder"], first["category"], first["kind"], first["maker"]),
+                             ("universal_robots_ur5e", "Robot arm", "Arm", "Universal Robots"))
+            image = f"{BASE}/sources/{source['id']}/image?path="
+            code, headers, body = self.call(self.research, image + "assets/universal_robots_ur5e-ur5e.png", token=self.admin)
+            self.assertEqual((code, headers["Content-Type"], body), (200, "image/png", PNG))
+            self.assertIn("must-revalidate", headers["Cache-Control"])
+            self.assertEqual(self.call(self.research, image + "assets/universal_robots_ur5e-ur5e.png", token=self.admin,
+                                       headers={"If-None-Match": headers["ETag"]})[0], 304)
+            self.assertEqual(self.call(self.research, image + "README.md", token=self.admin)[0], 400)
+            self.assertEqual(self.call(self.research, image + "../x.png", token=self.admin)[0], 400)
+            self.assertEqual(self.call(self.research, image + "assets/universal_robots_ur5e-ur5e.png", token=self.member(False))[0], 403)
             status, state = self.request(body=dict(action="import", source=source["id"], path="arm"))
             self.assertEqual(status, 200, state)
             package = state["package"]
             self.assertEqual((package["format"], package["entry"]), ("MJCF", "scene.xml"))
-            self.assertEqual(sorted(f["path"] for f in package["files"]), ["assets/base.stl", "scene.xml"])
+            self.assertEqual(sorted(f["path"] for f in package["files"]), ["arm.png", "assets/base.stl", "scene.xml"])
             self.assertEqual({c["id"]: c["status"] for c in package["checks"]}["meshes"], "pass")
             status, state = self.request(body=self.entry(package=package["id"], source={"id": source["id"], "path": "arm"}))
             self.assertEqual(state["entries"][0]["source"], {"kind": "github", "repository": "lab/menagerie",
                                                              "commit": fake.commit, "path": "arm"})
+            self.assertEqual(state["entries"][0]["package"]["picture"], "arm.png")
             fake.files["arm/scene.xml"] = fake.files["arm/scene.xml"].replace(b"arm", b"ARM", 1)  # Same size, other bytes.
             status, error = self.request(body=dict(action="import", source=source["id"], path="arm"))
             self.assertEqual(status, 400)

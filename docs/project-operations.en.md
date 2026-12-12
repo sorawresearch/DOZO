@@ -14,7 +14,15 @@ This guide covers the two-host DOZO installation, the route from a saved scene t
 | Web handlers and Jetson processes | The research host hosts the workbench, sign-in and research APIs under `web/`. It owns simulator and training state and retrieves physical observations from the Jetson. The scene policy interface sends commands to a simulated articulation on the research host. |
 | Deployment and long-lived files | The common logical install root is `/opt/dozo/current`. Role overlays manage authored code, web assets, defaults and manuals. Installed receipts live in `var/dozo/releases/`. Model caches, downloaded assets, recordings, job state and operator research overrides have independent lifetimes. |
 
+## Trace a failed request
+
+In the browser Network tab, copy the response header `X-Request-ID`. The gateway generates a fresh ID for each HTTP request. Find the same `request_id` with `journalctl -u dozo-sim-viewer -o cat --since "15 minutes ago" | grep -F 'REQUEST_ID'`. A completed request records its route family, method, HTTP status, outcome and elapsed milliseconds. Use `wait_ms` for the wait until headers are parsed, `handler_ms` for processing until the response status is chosen and `duration_ms` for processing including transmission. Connection admission and TLS setup happen before request IDs exist. For numerical job failures use the job ID with `journalctl -u dozo-training`.
+
+Gateway and training services write one JSON event per line to stderr. The host journal controls retention and rate limits. The formatter preserves exception type and up to eight module, function and line references. Keep messages free of credentials, prompts, query strings, private paths and raw exception text. The account audit trail and experiment evidence have separate retention rules. See [remote study logs](compute.en.md) for the size limit and where to find a retained original.
+
 ## Build, test and release
+
+When reporting an issue, include the request ID, time, workspace and relevant run ID. A response status alone cannot confirm that the entire body reached the client. Check the outcome for a disconnect or timeout.
 
 
 Publish the complete research platform from the intended checkout with one command. For a terminal sudo prompt append `--sudo-interactive`. The deployer builds and seals the UI and handbook, bundles the assistant worker, installs the runtime dependencies, creates and restores a backup, compares protected state, activates the release and checks the live HTTPS entry. Read the [agent deployment guide](agent-deployment.en.md) for requirements, receipt fields and retries.
@@ -25,20 +33,22 @@ python3 scripts/deploy_project.py simulation --deploy
 
 To inspect the target before deployment, use `--preflight`. The manual staging and recovery procedure follows below. In a development checkout, run `make test` and `make check` to exercise the offline suites and repository checks.
 
-A new research host defaults to all four optional components. For a gateway that schedules remote jobs, select `core` during preflight and deployment. A new core installation runs the HTTPS gateway and CPU training service. Both the builder and a new host still need the standard workbench build and core research dependencies.
+A new research host defaults to the four standard optional components. The opt-in `rsi` component is never part of the default or of `full`. For a gateway that schedules remote jobs, select `core` during preflight and deployment. A new core installation runs the HTTPS gateway and CPU training service. Both the builder and a new host still need the standard workbench build and core research dependencies.
 
 ```bash
 python3 scripts/deploy_project.py simulation --preflight --research-components core
 python3 scripts/deploy_project.py simulation --deploy --research-components core
 ```
 
-Use `full` or a comma-separated selection of `studio` (MuJoCo and the Studio listener), `usd` (OpenUSD and OpenCV), `assistant` (Node worker) and `astra` (pinned world tools). Each explicit selection replaces the previous set. Omitting the option retains the deployed selection. Older installations default to full. For example, `--research-components studio,usd` enables those two components. An upgrade retains existing environments, data and account settings. The candidate installs and probes the selected runtimes before exchanging the release. A failed check restores the previous service set. **Settings → Devices & access** shows the published selection.
+Use `full` or a comma-separated selection of `studio` (MuJoCo and the Studio listener), `usd` (OpenUSD and OpenCV), `assistant` (Node worker), `astra` (pinned world tools) and `rsi` (recursive self-improvement, opt-in). RSI is not part of `full`, and a missing receipt does not enable it. It is installed only when named. `--research-components full,rsi` is not valid. Use `studio,usd,assistant,astra,rsi` to enable everything. Each explicit selection replaces the previous set. Omitting the option retains the deployed selection. Older installations default to the four standard components. For example, `--research-components studio,usd` enables those two components. An upgrade retains existing environments, data and account settings. The candidate installs and probes the selected runtimes before exchanging the release. A failed check restores the previous service set. **Settings → Devices & access** shows the published selection.
 
 A research deployment normally requires an idle GPU. If another project is running independent Python GPU jobs, identify its physical directory explicitly. Run the same command with `--deploy` after reviewing `gpu_processes.exempt`, `gpu_processes.blocking` and `pending_work`. Each exempt PID must have its working directory and Python entry script inside that project. An ambiguous process, DOZO service, job or held DOZO lease still blocks publication. The deployment leaves external jobs running.
 
 ```bash
 python3 scripts/deploy_project.py simulation --preflight --external-gpu-root /srv/experiments/other-training
 ```
+
+With `rsi` installed, `pending_work` also holds the line `rsi: <n> lines active; run python -m dozo.robot_learning.rsi.cli --root <root> drain` while an RSI line is Running or Awaiting approval or a generation run is live, and `--deploy` refuses to continue. Run the `drain` command that line names on the research host. It admits no new generation: each line records its current one and waits. Repeat the preflight until `pending_work` lists no generation run, then deploy. The gateway of the new release removes the marker when it starts. To call off the release instead, run the same command with `undrain`. [RSI releases](rsi.en.md#code-changes-and-releases)
 
 The separate `jetson` role is for device-service changes. A research host platform release uses the existing account database and requires no Jetson installation.
 
@@ -88,4 +98,4 @@ The [recovery regression](../tests/test_research_recovery.py) exercises these ap
 
 Preflight, publication and backup check for installations that stored experiment runs beneath a source checkout. A partial migration can leave those runs on disk even after the old Python package and release receipt have been removed. If this check stops the operation, keep the original installation intact. Stop its writers and use the backup tool from that installed release. Restore to a separate directory and verify its manifest. Copy each native run into the new installation’s `var/runs/`, preserving run IDs, nested directories and bytes. Retain the sealed backup and original receipts. Verify replay hashes, account access, dataset paths and checkpoint bindings on the migrated copy before switching services. Historical configuration or records containing absolute paths may need an explicit site-specific mapping.
 
-To audit older installations, run `python3 scripts/check_publications.py --root /path/to/install` from your checkout. It lists active dataset and job grants whose native object is missing, together with pending or failed publications; it changes no records. Current failed publications are recorded in the administrator audit log.
+To audit older installations, run `python3 scripts/check_publications.py --root /path/to/install` from your checkout. It checks active dataset, training, VLA, scene, scene-run and web simulation grants. It reports missing native records and pending or failed publications without changing them. Check the scene file index or the per-run report before repairing a legacy grant. A launch plan or empty log alone cannot establish that a run was published. Current failed publications are recorded in the administrator audit log.

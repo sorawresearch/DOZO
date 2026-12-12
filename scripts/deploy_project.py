@@ -363,6 +363,9 @@ def check_runtime_layout(root):
     receipt = root / "var/dozo/releases/simulation.json"
     if receipt.is_file():
         for rel in json.loads(receipt.read_text())["files"]:
+            # The isolated Studio interpreter ships two policy modules without a package root.
+            if rel in ("mujoco/dozo/core/node_policy.py", "mujoco/dozo/core/records.py"):
+                continue
             parts = Path(rel).parts
             if len(parts) >= 3 and parts[1] == "dozo" and parts[0] not in ("runtime", "var") and rel.endswith(".py"):
                 raise ValueError(message)
@@ -508,7 +511,7 @@ def main():
     action.add_argument("--deploy", action="store_true", help="Install or update the complete research platform with protected maintenance")
     action.add_argument("--preflight", action="store_true", help="Inspect research host, dependencies, pending jobs and service state")
     args.add_argument("--sudo-interactive", action="store_true", help="Open a remote terminal for sudo authentication during --deploy")
-    args.add_argument("--research-components", metavar="SELECTION", help="core, full or comma-separated studio,usd,assistant,astra for research preflight/deploy")
+    args.add_argument("--research-components", metavar="SELECTION", help="core, full or comma-separated studio,usd,assistant,astra,rsi (rsi is never part of full) for research preflight/deploy")
     args.add_argument("--external-gpu-root", metavar="PROJECT", help="Allow verified independent Python GPU scripts during research maintenance")
     args.add_argument("--backup-dir", metavar="DIRECTORY", help="Private directory on the research host for this deployment backup and verified restore")
     options = args.parse_args()

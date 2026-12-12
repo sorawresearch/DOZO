@@ -103,7 +103,8 @@ def launch(root, scope, recording, prior=None, transfer=None):
             fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ConfigChanged("The research GPU is reserved by another run.") from None
-        gpu, = gpu_devices.allocation(gpu_devices.inventory(refresh=True), [0], 0, distributed=False)
+        index = gpu_devices.simulation_index()
+        gpu, = gpu_devices.allocation(gpu_devices.inventory(refresh=True), [index], index, distributed=False)
         python = root / ".mujoco-venv/bin/python"
         if not all(p.is_file() for p in (python, root / ".openvla-venv/bin/python", root / "bin/codex")):
             raise ValueError("Install the native simulator, CUDA learner and vision agent on the research host.")

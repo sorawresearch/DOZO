@@ -2,11 +2,15 @@
 
 ## Establish a dataset version
 
+A numerical job requires a saved version. If there are no eligible runs, open Simulation and record a supported run. Scene Studio demonstrations go directly to the scene recipe in Training. For a compatible external dataset, use **Import from Hub**, then register the completed import for a model and stage under **Foundation models**.
+
 In [Datasets](/workbench/#data) select eligible recordings, choose a split and create a version. Open its sample preview. Check observation and action dimensions against the policy, confirm camera availability and keep episodes from a single trial in one split. Save the exact version in the training configuration. [Dataset versions and sampling](../data-training.en.md) explains numerical and image-based inputs.
 
 The dataset list reads version summaries. Opening a version shows indexed episode facts. For older versions, selecting an episode loads its recorded timing and instruction. Pair, signal and annotation previews request the transition page at the playhead. Its first read verifies and indexes the selected recording. Later seeks read the required verified blocks. Training and export still verify the full pinned inputs.
 
 ## Annotate an episode
+
+Annotation and Augmentation keep the version you opened when another version arrives. The URL identifies that version. If prompted to discard unsaved labels, decline to return to your draft.
 
 Open [Annotation](/workbench/#annotation), select the version and an episode in the queue. Inspect the frame at the playhead, apply the label schema, adjust segments or boxes and use **Save and next**. If a gripper disappears behind the object and the outcome is uncertain, flag the episode for review. Reopen the episode to check its saved status.
 

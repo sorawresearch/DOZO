@@ -2,7 +2,9 @@
 
 Session routes (signed-in members; changes need a platform administrator):
   GET  /api/compute/state                 machines with their latest sample, and the jobs of every queue
-  GET  /api/compute/machines/<id>/history per-minute history of the last day
+       ?part=machines                      the machines and the page settings, without reading any queue
+       ?part=jobs                          the jobs, and which process on this host each running job holds
+  GET  /api/compute/machines/<id>/history per-minute history of the last day; ?window=recent every report of the last five minutes
   GET  /api/compute/usage?days=7|14|30    GPU-hours by day, workspace and machine; add format=csv for a file
   POST /api/compute/machines              create_join · update · pause · remove · hold
   POST /api/compute/settings              save the night window and scheduled kinds against their revision
@@ -17,12 +19,14 @@ Machine routes (no browser session; the machine key or a join code):
   GET  /api/compute/agent/code/<sha256>.tar.gz               the code bundle a run names
 """
 from collections import Counter
+from concurrent.futures import Future
 import csv
 from datetime import date, timedelta
 import gzip
 import hashlib
 from importlib.machinery import PathFinder
 import io
+import logging
 import os
 from pathlib import Path
 import re
@@ -61,7 +65,7 @@ def registry(server):
         if reg is None:
             reg = server.compute_registry = Registry(server.launch_root)
             reg.local_hardware = agent.hardware()
-            sampler = agent.Sampler(tuple(reg.config["local_disks"]))
+            sampler = agent.Sampler(agent.disk_paths(reg.config["local_disks"], server.launch_root))
 
             def listening():
                 try:
@@ -77,14 +81,15 @@ def registry(server):
                     if not missed:
                         try:
                             reg.record(LOCAL, sampler.sample())
-                        except Exception:  # A failed reading must not stop later ones.
-                            pass
+                        except Exception as exc:  # A failed reading must not stop later ones.
+                            logging.getLogger(__name__).warning("Local compute sample failed (%s)", type(exc).__name__)
                         if time.time() - accounted >= 60:
                             accounted = time.time()
                             try:
                                 account_jobs(reg, server.launch_root)
-                            except Exception:  # The next minute accounts what this one missed.
-                                pass
+                                reg.local_hardware = agent.hardware()  # Addresses change with DHCP and VPNs.
+                            except Exception as exc:
+                                logging.getLogger(__name__).warning("Compute accounting refresh failed (%s)", type(exc).__name__)
                     time.sleep(reg.config["heartbeat_s"])
 
             if listening():
@@ -98,15 +103,17 @@ def _status(sample, config, paused=False):
     return "paused" if paused else "online"
 
 
-def machines(reg, admin):
+def machines(reg, admin, config=None):
+    if config is None:
+        config = reg.config
     local = reg.latest(LOCAL)
-    rows = [{"id": LOCAL, "name": "Simulation Computer", "kind": "server", "builtin": True, "status": _status(local, reg.config),
+    rows = [{"id": LOCAL, "name": "Simulation Computer", "kind": "server", "builtin": True, "status": _status(local, config),
              "hardware": reg.local_hardware, "sample": local, "rules": {"accepts": ["training", "studies", "simulation"], "workspaces": "all",
              "max_jobs": 1, "keep_free_gb": 0, "availability": "always", "note": "Runs this gateway."}, "paused": False, "revision": None,
              "created_by": None, "created_at": None, "last_seen": local["time"] if local else None}]
     for m in reg.machines():
         sample = reg.latest(m["id"])
-        rows.append({**m, "builtin": False, "status": _status(sample, reg.config, m["paused"]), "sample": sample,
+        rows.append({**m, "builtin": False, "status": _status(sample, config, m["paused"]), "sample": sample,
                      "last_seen": sample["time"] if sample else m["last_seen"], "created_by": m["created_by"] if admin else None})
     return rows
 
@@ -124,26 +131,19 @@ def account_jobs(reg, root):
     reg.account(jobs(root, config, numerical=attempts), numerical_cursor=(before, cursor))
 
 
-def jobs(root, config, *, numerical=None):
-    """Every queue's active and recent jobs, each with where it runs and what it asked for."""
-    root, out, hours = Path(root), [], config["recent_jobs_h"]
+def _scan_jobs(root, hours, numerical=None):
+    """Collect native records without applying any account or workspace permissions."""
+    root, out = Path(root), []
     try:
         from dozo.robot_learning.evaluation import study_registry, study_runs
         studies = study_registry.registry()[0]
-        folder = study_runs.directory(root)
-        for path in folder.glob("study-run-*/job.json") if folder.is_dir() else []:
-            if not study_runs.RUN_ID.fullmatch(path.parent.name) or path.parent.is_symlink():
-                continue
-            try:
-                row = study_runs.status(path.parent)
-            except (OSError, ValueError, KeyError):
-                continue
+        for folder, row in study_runs.run_records(root, include_linked_root=True):
             waiting = row["state"] == study_runs.WAITING  # Admitted and pinned; starts when its sweep or study has room.
             if row["state"] not in study_runs.ACTIVE and not waiting and not _recent(row.get("finished_at"), hours):
                 continue
             entry = studies.get(row["study_id"], {})
             phase = next((p["title"] for p in entry.get("phases", []) if p["id"] == row["phase"]), row["phase"])
-            progress = study_runs.read_progress(path.parent) if row["state"] == "running" else None
+            progress = study_runs.read_progress(folder) if row["state"] == "running" else None
             out.append({"id": row["id"], "source": "study", "kind": "Study", "title": f'{row.get("title") or row["study_id"]} · {phase}',
                         "workspace": row["workspace"], "owner": row.get("actor"), "state": "queued" if waiting else row["state"], "created_at": row["created_at"],
                         "started_at": row.get("started_at"), "finished_at": row.get("finished_at"), "progress": progress,
@@ -196,6 +196,40 @@ def jobs(root, config, *, numerical=None):
                         "requests": {"gpus": 1, "note": "exclusive GPU lease"}, "machine": LOCAL, "gpu_index": None, "href": "#runs"})
     except (OSError, ValueError, KeyError, ImportError):
         pass
+    return out
+
+
+def jobs(root, config, *, numerical=None):
+    """Accounting and placement always need a new scan."""
+    return _assign_jobs(root, _scan_jobs(root, config["recent_jobs_h"], numerical))
+
+
+def dashboard_jobs(server, config):
+    """Share only an in-flight scan. Re-read grants and order a private copy per request."""
+    hours = config["recent_jobs_h"]
+    with _lock:
+        pending = getattr(server, "dashboard_scans", None)
+        if pending is None:
+            pending = server.dashboard_scans = {}
+        scan = pending.get(hours)
+        if scan is None:
+            scan = pending[hours] = Future()
+            owner = True
+        else:
+            owner = False
+    if owner:
+        try:
+            scan.set_result(_scan_jobs(server.launch_root, hours))
+        except BaseException as error:
+            scan.set_exception(error)
+            raise
+        finally:
+            with _lock:
+                del pending[hours]
+    return _assign_jobs(server.launch_root, [row.copy() for row in scan.result()])
+
+
+def _assign_jobs(root, out):
     native = [(j, "run" if j["source"] == "simulation" else j["source"])
               for j in out if j["source"] in ("training", "vla", "simulation") and j.get("id")]
     if native:
@@ -333,9 +367,19 @@ def bundle(root, module):
             continue
         for f in sorted(path.rglob("*")):
             parts = f.relative_to(path).parts
-            if (f.suffix in (".py", ".json") and f.is_file() and not f.is_symlink() and not SECRET.search(f.name)
-                    and not any(x.startswith(".") or x in ("__pycache__", "node_modules") for x in parts)):
-                files.append((f"{name}/{f.relative_to(path).as_posix()}", f))
+            if (f.suffix not in (".py", ".json") or not f.is_file() or SECRET.search(f.name)
+                    or f.name == "workbench.overrides.json"
+                    or any(x.startswith(".") or x in ("__pycache__", "node_modules") for x in parts)):
+                continue
+            source = f
+            if f.is_symlink():
+                # A deployed profile may name a curated example. Ship its bytes at the profile path.
+                source = f.resolve(strict=True)
+                if (path != CONFIG_DIR or f.suffix != ".json" or source.suffix != ".json"
+                        or not source.is_relative_to((CONFIG_DIR.parent / "examples").resolve())
+                        or SECRET.search(source.name) or source.name == "workbench.overrides.json"):
+                    continue
+            files.append((f"{name}/{f.relative_to(path).as_posix()}", source))
     buffer = io.BytesIO()
     with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as packed, tarfile.open(fileobj=packed, mode="w", format=tarfile.GNU_FORMAT) as tar:
         for name, path in files:
@@ -373,22 +417,35 @@ def redact(rows, actor):
     return projected
 
 
-def attach_processes(machine_rows, job_rows, admin=False):
-    """Project each process into this response without modifying shared telemetry."""
+def process_jobs(machine_rows, job_rows):
+    """The running job each process on this host belongs to, keyed by its process ID."""
     ids = [j["id"] for j in job_rows if j["state"] in ("running", "starting") and j.get("id")]
+    owners = {}
+    for machine in machine_rows:
+        if machine["id"] != LOCAL or not ids or not machine["sample"]:
+            continue
+        for process in machine["sample"]["processes"]:
+            try:
+                cmd = Path(f"/proc/{process['pid']}/cmdline").read_bytes().decode(errors="replace")
+            except OSError:
+                continue
+            job = next((i for i in ids if i in cmd), None)
+            if job:
+                owners[str(process["pid"])] = job
+    return owners
+
+
+def attach_processes(machine_rows, job_rows, admin=False, owners=None):
+    """Project each process into this response without modifying shared telemetry.
+    Without job rows, a process is unattributed and a non-administrator sees no label: the jobs read attributes it."""
+    owners = process_jobs(machine_rows, job_rows) if owners is None else owners
     for machine in machine_rows:
         sample = machine["sample"]
         if not sample:
             continue
         processes = []
         for process in sample["processes"]:
-            job = None
-            if machine["id"] == LOCAL and ids:
-                try:
-                    cmd = Path(f"/proc/{process['pid']}/cmdline").read_bytes().decode(errors="replace")
-                    job = next((i for i in ids if i in cmd), None)
-                except OSError:
-                    pass
+            job = owners.get(str(process["pid"])) if machine["id"] == LOCAL else None
             p = {**process, "job": job}
             if not admin and job is None:
                 p.update(label=None, name=None)
@@ -470,11 +527,22 @@ def serve(h, path, actor):
             raise PermissionError("Sign in again.")
         admin = bool(current.get("admin"))
         if path == "/api/compute/state" and h.command in ("GET", "HEAD"):
-            rows, config = machines(reg, admin), reg.config
-            job_rows = redact(jobs(h.server.launch_root, config), current)
-            attach_processes(rows, job_rows, admin)
+            # The Machines and Jobs panels read their own part, so neither waits on the other.
+            part = parse_qs(urlsplit(h.path).query).get("part", [""])[0]
+            if part not in ("", "machines", "jobs"):
+                raise ValueError("Read part=machines, part=jobs or the whole state.")
+            config = reg.config
+            rows = machines(reg, admin, config)
+            body = {"can_manage": admin, "now": time.time()}
+            if part != "machines":
+                job_rows = redact(dashboard_jobs(h.server, config), current)
+                owners = process_jobs(rows, job_rows)
+                body["jobs"] = job_rows
+                if part == "jobs":
+                    return h.json_reply(200, {**body, "processes": owners})
+            attach_processes(rows, [] if part else job_rows, admin, {} if part else owners)
             authority, moment = gateway_ca(h.server.launch_root), time.localtime()
-            return h.json_reply(200, {"machines": rows, "jobs": job_rows, "can_manage": admin, "now": time.time(), "hold": reg.hold(),
+            return h.json_reply(200, {**body, "machines": rows, "hold": reg.hold(),
                                       "clock": {"weekday": moment.tm_wday, "hour": moment.tm_hour, "minute": moment.tm_min},
                                       "ca_fingerprint": authority["fingerprint"] if authority else None,
                                       "config": {**{k: config[k] for k in ("heartbeat_s", "offline_after_s", "join_code_ttl_s", "kinds", "accepts",
@@ -514,7 +582,8 @@ def serve(h, path, actor):
             return h.json_reply(200, {"config": {k: saved[k] for k in ("night_window", "scheduled", "revision")}})
         match = HISTORY.fullmatch(path)
         if match and h.command in ("GET", "HEAD"):
-            return h.json_reply(200, {"machine": match.group(1), "points": reg.series(match.group(1))})
+            recent = parse_qs(urlsplit(h.path).query).get("window") == ["recent"]
+            return h.json_reply(200, {"machine": match.group(1), "points": reg.series(match.group(1), recent)})
         if path == "/api/compute/machines" and h.command == "POST":
             if h.headers.get("X-Workcell-Action") != ACTION:
                 return h.json_reply(403, {"error": "Use the Compute page to change machines."})
@@ -682,10 +751,11 @@ def _serve_job(h, reg, path):
                 raise ValueError("Send progress and log output.")
             return h.json_reply(200, study_runs.remote_report(root, machine, run, body.get("progress"), body.get("log"), body.get("log_offset"), body.get("log_b64")))
         problem = body.get("problem")
-        if set(body) - {"exit_code", "stopped", "problem", "artifacts", "runtime"} or body.get("stopped") not in (None, "cancelled", "timeout") \
+        if set(body) - {"exit_code", "stopped", "problem", "artifacts", "runtime", "log_bytes"} or body.get("stopped") not in (None, "cancelled", "timeout") \
                 or problem is not None and (not isinstance(problem, str) or len(problem) > 300):
             raise ValueError("Send the exit code, stopped when the gateway asked the run to stop, and a short problem when the agent failed.")
-        job = study_runs.remote_finish(root, machine, run, body.get("exit_code"), body.get("stopped"), problem or None, body.get("artifacts"), body.get("runtime"))
+        job = study_runs.remote_finish(root, machine, run, body.get("exit_code"), body.get("stopped"), problem or None,
+                                       body.get("artifacts"), body.get("runtime"), body.get("log_bytes"))
         return h.json_reply(200, {"state": job["state"], "reason": job["reason"], "message": job.get("message"),
                                   "delivery_receipt": job["remote"].get("delivery_receipt")})
     except (KeyError, FileNotFoundError):

@@ -16,6 +16,20 @@ from dozo.robot_learning.training.publisher import assets, native_metrics, regis
 
 
 class FoundationTraining(unittest.TestCase):
+    def test_cli_can_still_bind_a_local_dataset_without_a_hub_import(self):
+        from dozo.robot_learning.training.publisher.__main__ import main
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            folder = root / "episodes"
+            folder.mkdir()
+            (folder / "samples").write_bytes(b"native data")
+            args = ["publisher", "--root", str(root), "bind", "pi05", "--stage", "finetune",
+                    "--workspace", "lab", "--id", "local", "--label", "Local", "--dataset", str(folder)]
+            with patch.object(sys, "argv", args), patch.object(registry, "adapter"), patch("builtins.print"):
+                main()
+            binding = registry.read_binding(root, "lab", "pi05", "finetune", "local")
+            self.assertEqual((binding["path"], binding["digest"]), (str(folder), registry.dataset_identity(folder)))
+
     def test_registration_matrix(self):
         models = registry.models()
         self.assertEqual({m: set(v["stages"]) for m, v in models.items()}, {

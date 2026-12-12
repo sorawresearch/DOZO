@@ -1,24 +1,25 @@
 // Two to four models side by side on published benchmark results, hardware fit and specifications.
 // Source: design/prototype/ArenaCompare.dc.html.
 import { navigateInApp } from "../../appNavigation";
-import { useState, type ReactNode } from "react";
-import { EmptyState, Icon, useToast } from "../../ui";
+import { useEffect, useState, type ReactNode } from "react";
+import { EmptyState, Icon, Segmented, useToast } from "../../ui";
+import { ResearchPlot } from "../../ui/ResearchPlot";
 import { Select } from "../../ui/Select";
 import type { ArenaProps } from "./ArenaPage";
-import ArenaNav, { comparePicks, setComparePicks } from "./ArenaNav";
+import ArenaNav, { comparePicks, setComparePicks, useUrlState } from "./ArenaNav";
 import type { Model, Published, Suite } from "./arenaApi";
 import {
-  aggregateSuite, sourceScore, suiteUnit, eligible, needsReview, benchmarkId, arenaHref, arenaParams, familyById, fit, fitLabel, memoryText, paramsText, publishedIndex, setArenaParams, sourceById, type Fit,
+  aggregateSuite, sourceScore, suiteUnit, eligible, needsReview, comparisonFor, arenaHref, arenaParams, familyById, fit, fitLabel, memoryText, parameterSummary, paramsText, setArenaParams, sourceById, type Fit,
 } from "./arenaModel";
-import { FamilyMark, FitChip, InputIcons, Prov, RankBadge, SourceId } from "./parts";
-import { HW_ROWS, armsText, inputsText, monthText, referenceRanks } from "./ArenaModelPage";
+import { FamilyMark, FitChip, InputIcons, Prov, RankBadge, SourceId, StateChip } from "./parts";
+import { HW_ROWS, armsText, inputsText, monthText, referenceRanks, when } from "./ArenaModelPage";
 import "./pages.css";
 
 const MAX = 4;
 // When two selected models share a family colour, later ones take the next unused series colour.
 const SPARE = ["#6FB1D6", "#6FC2B2", "#E090A8", "#A5B1FF", "#D8C07E", "#E39A72"];
 
-type Entry = { model: Model; color: string; lib: Map<string, Published> | undefined };
+type Entry = { model: Model; checkpoint: Model; color: string; lib: Map<string, Published> | undefined; summary?: Published };
 type Verdict = { text: string; leader: string | null; behind: string[]; tied: string[] };
 
 export function verdict(vals: { name: string; value: number }[], unit = "%"): Verdict {
@@ -31,6 +32,66 @@ export function verdict(vals: { name: string; value: number }[], unit = "%"): Ve
 }
 
 const list = (names: string[]) => (names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
+
+function referenceScore(entry: Entry, suite: Suite) {
+  const score = entry.lib?.get(suite.id);
+  const unit = suiteUnit(suite);
+  return score && eligible(score) && (unit === "%" || unit === "points") && (score.metric_unit ?? unit) === unit
+    && Number.isFinite(score.value) && score.value >= 0 && score.value <= 100 ? score : undefined;
+}
+
+function SuiteHeatmap({ entries, suites, sources }: {
+  entries: Entry[]; suites: Suite[]; sources: ReturnType<typeof sourceById>;
+}) {
+  const columns = entries.map((_, i) => "ABCD"[i]);
+  const left = 96, top = 32;
+  const palette = ["--scale-1", "--scale-2", "--scale-3"];
+  return <>
+    <span className="arc-legend label">
+      {entries.map((e, i) => <span key={e.model.id}><b>{columns[i]}</b> {e.checkpoint.name}</span>)}
+    </span>
+    <span className="label">Verified reference scores only. A dash means no comparable score. Select a score to open its source.</span>
+    {[...new Set(suites.map(suiteUnit))].map(unit => {
+      const group = suites.filter(s => suiteUnit(s) === unit);
+      const cells = group.flatMap((suite, y) => entries.map((entry, x) => ({
+        x, y, suite, entry, score: referenceScore(entry, suite),
+      })));
+      const data = cells.flatMap(({ x, y, score }) => score ? [[x, y, score.value]] : []);
+      if (!data.length) return <span className="label" key={unit}>No comparable scores in {unit}.</span>;
+      return <div key={unit} role="group" aria-label={`Suite scores (${unit})`} style={{ overflowX: "auto" }}>
+        <span className="arc-legend label"><span>
+          {sourceScore(0, unit)}
+          <i className="mx-scale" style={{ width: "7.5rem", background: `linear-gradient(90deg, ${palette.map(v => "var(" + v + ")").join(", ")})` }} />
+          {sourceScore(100, unit)}
+        </span></span>
+        <div style={{ position: "relative", minWidth: (left + columns.length * 52) / 16 + "rem" }}>
+          <ResearchPlot label={`Suite heatmap (${unit})`} height={top + group.length * 44} option={({ color, scale }) => ({
+            grid: { left: left * scale, top: top * scale, right: 0, bottom: 0, outerBoundsMode: "none" },
+            xAxis: { type: "category", position: "top", data: columns, axisLine: { show: false }, axisTick: { show: false },
+              axisLabel: { interval: 0, color: color("--text"), fontWeight: 600 } },
+            yAxis: { type: "category", inverse: true, data: group.map(s => s.label), axisLine: { show: false }, axisTick: { show: false },
+              axisLabel: { interval: 0, color: color("--text"), width: (left - 10) * scale, overflow: "break" } },
+            visualMap: { show: false, min: 0, max: 100, dimension: 2, inRange: { color: palette.map(color) } },
+            series: [{ type: "heatmap", data, silent: true, itemStyle: { borderColor: color("--surface"), borderWidth: 3 * scale } }],
+          })} />
+          {/* Native links keep each source keyboard accessible. Missing cells have no heatmap value. */}
+          <div className="mono" style={{ display: "grid", position: "absolute", inset: `${top / 16}rem 0 0 ${left / 16}rem`,
+            gridTemplateColumns: `repeat(${columns.length}, 1fr)`, gridTemplateRows: `repeat(${group.length}, 1fr)`, fontSize: "0.75rem" }}>
+            {cells.map(({ entry, suite, score }) => {
+              const key = entry.model.id + "/" + suite.id;
+              const name = entry.checkpoint.name + " · " + suite.label;
+              const style = { display: "grid", placeItems: "center", color: "var(--text)", outlineOffset: "-3px" };
+              if (!score) return <span key={key} style={style} aria-label={name + " · no comparable score"}>—</span>;
+              const tip = name + " · " + sourceScore(score.value, unit) + " · source " + score.source;
+              return <a key={key} style={style} title={tip} aria-label={tip} href={score.evidence_url || sources.get(score.source)?.url}
+                target="_blank" rel="noreferrer">{score.value}</a>;
+            })}
+          </div>
+        </div>
+      </div>;
+    })}
+  </>;
+}
 
 export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
   const toast = useToast();
@@ -45,27 +106,31 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
   const update = (next: string[]) => {
     setIds(next);
     setArenaParams({ models: next.join(",") });
-    setComparePicks(next);
   };
   const families = familyById(arena);
-  const benchmark = benchmarkId(arena, arenaParams().get("benchmark"));
+  const [params, setParams] = useUrlState();
+  const heatmap = params.get("plot") === "heatmap";
+  const exact = params.get("exact") === "1";
+  const selected = ids.flatMap(id => arena.models.find(m => m.id === id) ?? []);
+  const requested = params.get("benchmark");
+  const { benchmark, entries: resolved } = comparisonFor(arena, selected, requested, exact);
+  useEffect(() => setComparePicks(ids, requested === benchmark ? requested : null, exact), [ids, requested, benchmark, exact]);
+  const compareHref = (value: string) => arenaHref("compare", { models: ids.join(","), benchmark: value, ...(exact ? { exact: "1" } : {}), ...(heatmap ? { plot: "heatmap" } : {}) });
   const protocol = arena.protocols[benchmark];
   const aggregate = aggregateSuite(protocol);
-  const index = publishedIndex(arena, benchmark);
   const used = new Set<string>();
-  const entries: Entry[] = ids.map((id) => {
-    const model = arena.models.find((m) => m.id === id)!;
-    let color = families.get(model.family)?.color ?? SPARE[0];
+  const entries: Entry[] = resolved.map(entry => {
+    let color = families.get(entry.model.family)?.color ?? SPARE[0];
     if (used.has(color.toUpperCase())) color = SPARE.find((c) => !used.has(c.toUpperCase())) ?? color;
     used.add(color.toUpperCase());
-    return { model, color, lib: index.get(id) };
+    return { ...entry, color };
   });
   const others = arena.models.filter((m) => !ids.includes(m.id));
 
   const header = (
-    <><ArenaNav arena={arena} refresh={refresh} active="compare" description="Two to four models side by side on one benchmark." />
+    <><ArenaNav arena={arena} refresh={refresh} active="compare" compareHref={compareHref(benchmark)} description="Two to four models side by side on one benchmark." />
     <div className="page-header arc-top">
-      <h2 className="arc-h">Compare</h2><Select value={benchmark} aria-label="Comparison benchmark" onValueChange={v => navigateInApp(arenaHref("compare", {models: ids.join(","), benchmark:v}))}>
+      <h2 className="arc-h">Compare</h2><Select value={benchmark} aria-label="Comparison benchmark" onValueChange={v => navigateInApp(compareHref(v))}>
         {Object.entries(arena.protocols).map(([id, proto]) => <option key={id} value={id}>{proto.label}</option>)}
       </Select>
       {entries.map((e) => (
@@ -84,7 +149,7 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
         </Select>
       </span>
       <span className="spacer" />
-      <button type="button" className="btn" onClick={() => navigator.clipboard?.writeText(location.href).then(() => toast({ tone: "success", title: "Link copied" }), () => toast({ tone: "danger", title: "Could not copy the link" }))}>
+      <button type="button" className="btn" onClick={() => navigator.clipboard?.writeText(new URL(compareHref(benchmark), location.href).href).then(() => toast({ tone: "success", title: "Link copied" }), () => toast({ tone: "danger", title: "Could not copy the link" }))}>
         <Icon name="link" size={16} />Copy link
       </button>
     </div></>
@@ -101,30 +166,30 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
     );
 
   const suites: Suite[] = protocol?.suites ?? [];
-  const { ranks } = referenceRanks(arena,benchmark);
+  const { ranks, count } = referenceRanks(arena,benchmark);
   const sources = sourceById(arena);
-  const head = (e: Entry) => e.lib?.get(aggregate?.id ?? "");
-  const comparable = (e: Entry) => eligible(head(e));
 
   // Protocol banner, from the published values themselves.
-  const shared = entries.filter((e) => comparable(e));
-  const third = entries.filter((e) => comparable(e) && head(e)!.third_party);
-  const deviating = entries.filter((e) => head(e)?.protocol === "deviation");
-  const missing = entries.filter((e) => !head(e));
-  const toCheck = entries.reduce((n, e) => n + [...(e.lib?.values() ?? [])].filter(needsReview).length, 0);
+  const shared = entries.filter(e => eligible(e.summary));
+  const third = shared.filter(e => e.summary?.third_party);
+  const deviating = entries.filter(e => e.summary?.protocol === "deviation");
+  const missing = entries.filter(e => !e.summary);
+  const scores = entries.flatMap(e => [...(e.lib?.values() ?? [])]);
+  const toCheck = scores.filter(needsReview).length;
+  const problems = arena.sources.filter(s => (s.state === "unreachable" || s.state === "changed") && scores.some(p => p.source === s.id));
 
   const rows = suites.map((s) => {
     const vals = entries.flatMap((e) => {
-      const p = e.lib?.get(s.id);
-      return p && eligible(p) ? [{ name: e.model.name, value: p.value }] : [];
+      const p = referenceScore(e, s);
+      return p ? [{ name: e.checkpoint.name, value: p.value }] : [];
     });
     return { suite: s, verdict: verdict(vals,suiteUnit(s)) };
   });
-  const color = (name: string) => entries.find((e) => e.model.name === name)?.color;
+  const color = (name: string) => entries.find((e) => e.checkpoint.name === name)?.color;
 
   const notes = entries.flatMap(e => {
-    const wins = rows.filter(r => r.verdict.leader === e.model.name).map(r => r.suite.label);
-    return wins.length ? [{c:e.color, h:e.model.name, t:"Highest reported score on " + list(wins) + "."}] : [];
+    const wins = rows.filter(r => r.verdict.leader === e.checkpoint.name).map(r => r.suite.label);
+    return wins.length ? [{c:e.color, h:e.checkpoint.name, t:"Highest reported score on " + list(wins) + "."}] : [];
   });
   // Specifications
   const spec: { k: string; v: (e: Entry) => ReactNode; text: (e: Entry) => string }[] = [
@@ -136,12 +201,12 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
     {
       k: "Published source",
       v: (e) => {
-        const p = head(e);
+        const p = e.summary;
         if (!p) return <span className="ar-muted">None</span>;
         const s = sources.get(p.source);
         return <a className="arp-src" href={p.evidence_url || s?.url} target="_blank" rel="noreferrer" title={s?.title}><SourceId id={p.source} /><span>{p.third_party ? "Third-party run" : "Self-reported"}</span></a>;
       },
-      text: (e) => (head(e)?.source ?? "") + String(head(e)?.third_party),
+      text: (e) => (e.summary?.source ?? "") + String(e.summary?.third_party),
     },
     { k: "Lab checkpoints", v: (e) => String(arena.checkpoints.filter((c) => c.base_model === e.model.id).length), text: (e) => String(arena.checkpoints.filter((c) => c.base_model === e.model.id).length) },
   ];
@@ -161,20 +226,28 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
         <Icon name="info" size={16} />
         <div>
           {shared.length > 0 && (
-            <span><b>{shared.length === entries.length ? "Same protocol for all " + entries.length + ":" : `${list(shared.map((e) => e.model.name))} share the reference protocol:`}</b>{" "}
-              <span className="arp-muted">{protocol?.reference}.</span></span>
+            <span><b>Reference protocol · {shared.length} of {entries.length} selected results</b>{" "}
+              <span className="arp-muted">{protocol?.reference}</span></span>
           )}
-          {third.length > 0 && <span className="arp-muted">{third.map((e) => `${e.model.name}'s published numbers are a third-party run (source ${head(e)!.source}).`).join(" ")}</span>}
-          {deviating.length > 0 && <span className="arp-muted">{deviating.map((e) => `${e.model.name} is not compared on rank: ${head(e)!.deviation}.`).join(" ")}</span>}
+          {shared.length < entries.length && <span className="arp-muted">
+            Overview ranks reported scores. Compare ranks only verified reference results for this benchmark.
+          </span>}
+          {third.length > 0 && <span className="arp-muted">{third.map(e => `${e.checkpoint.name} was evaluated by a third party (source ${e.summary!.source}).`).join(" ")}</span>}
+          {deviating.length > 0 && <span className="arp-muted">{deviating.map(e => `${e.checkpoint.name} uses another protocol and is excluded from the verdict. ${e.summary!.deviation ?? ""}`).join(" ")}</span>}
           {missing.length > 0 && <span className="arp-muted">{list(missing.map((e) => e.model.name))} {missing.length > 1 ? "have" : "has"} no published {protocol?.label} result.</span>}
           {toCheck > 0 && <span className="arp-warn">{toCheck} reported scores have changed or need evidence review.</span>}
+          {problems.map(s => <span key={s.id} className="arc-source-state">
+            <StateChip state={s.state} />
+            <a href={arenaHref("sources", {tab: "all", source: s.id})}>Source {s.id} · {s.title}</a>
+            <span>Showing saved scores. {s.note}</span>
+          </span>)}
         </div>
       </section>
 
       <section className="arc-cards" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(${entries.length > 3 ? 220 : 260}px, 1fr))` }}>
         {entries.map((e) => {
-          const p = e.lib?.get(aggregate?.id ?? "");
-          const r = ranks.get(e.model.id);
+          const p = e.summary;
+          const r = ranks.get(e.checkpoint.id);
 
           const sim = HW_ROWS.filter((h) => h.computer === "simulation");
           return (
@@ -182,12 +255,14 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
               <span className="arc-stripe" style={{ background: `linear-gradient(90deg, ${e.color}, ${e.color}00)` }} />
               <div className="arc-card-head">
                 <FamilyMark model={e.model} family={families.get(e.model.family)} size={36} />
-                <span className="arc-name"><a href={arenaHref("model", { model: e.model.id, benchmark })}>{e.model.name}</a><span className="label">{families.get(e.model.family)?.name} · {paramsText(e.model.params.value)}</span></span>
-                <RankBadge rank={p?.official_rank ?? r?.rank} official={p?.official_rank != null} total={p?.ranked_entries} tied={!p?.official_rank && r?.tied} deviation={p?.deviation} />
+                <span className="arc-name"><a href={arenaHref("model", { model: e.model.id, benchmark })}>{e.model.name}</a><span className="label">{families.get(e.model.family)?.name} · {parameterSummary(e.model.params)}</span></span>
+                <RankBadge rank={p?.official_rank ?? r?.rank} official={p?.official_rank != null} total={p?.official_rank ? p.ranked_entries : count} tied={!p?.official_rank && r?.tied} deviation={p?.deviation} />
               </div>
+              {e.checkpoint.id !== e.model.id && <span className="label">Scores from <a href={arenaHref("model", {model: e.checkpoint.id, benchmark})}>{e.checkpoint.name}</a> · Specs for {e.model.name}</span>}
               <div className="arc-nums">
                 <span><span className="label">{aggregate?.label ?? "Reported score"}</span>
                   <span className="mono arc-big" style={{ color: e.color }}>{p ? sourceScore(p.value,p.metric_unit ?? suiteUnit(aggregate)) : "—"}</span>
+                  {p && (p.edition || p.checked_at) && <span className="label">{p.edition ? "Edition " + p.edition.slice(0, 10) : "Evidence checked " + when(p.checked_at)}</span>}
                   {p && needsReview(p) && <span className="arp-warn label">Review source</span>}
                 </span>
                 <span><span className="label">Memory to run</span>
@@ -209,11 +284,15 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
       <section className="card arp-card">
         <div className="arp-head wrap">
           <h2 className="h2">Suite by suite</h2>
+          <Segmented label="Suite chart" value={heatmap ? "heatmap" : "points"}
+            options={[["points", "Points"], ["heatmap", "Heatmap"]] as const}
+            onChange={value => setParams({ plot: value === "heatmap" ? value : null })} />
           <span className="spacer" />
-          <span className="arc-legend label">{entries.map((e) => <span key={e.model.id}><i style={{ background: e.color }} />{e.model.name}</span>)}</span>
+          {!heatmap && <span className="arc-legend label">{entries.map((e) => <span key={e.model.id}><i style={{ background: e.color }} />{e.checkpoint.name}</span>)}</span>}
         </div>
-        <span className="label">Scores use a 0–100 axis. Units are shown for each suite. Rankings use verified reference scores. Open a point to inspect its source.</span>
-        <div className="table-scroll">
+        {heatmap ? <SuiteHeatmap entries={entries} suites={suites} sources={sources} /> : <>
+        <span className="label">Publisher ranks cover the full published board. Arena ranks cover verified reference checkpoints in the current model list. Each verdict compares only the selected reference scores. Open a point to inspect its source.</span>
+        <div className="arc-plot-wrap">
           <div className="arc-plot">
             {rows.map(({ suite: s, verdict: v }) => (
               <div key={s.id} className={"arc-plot-row" + (s.id === "average" ? " avg" : "")}>
@@ -222,10 +301,10 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
                   {entries.map((e, i) => {
                     const p = e.lib?.get(s.id);
                     if (!p) return null;
-                    const tip = `${e.model.name} · ${sourceScore(p.value,p.metric_unit ?? suiteUnit(s))}${p.deviation ? " · other protocol" : ""}${needsReview(p) ? " · review source" : ""}`;
+                    const tip = `${e.checkpoint.name} · ${sourceScore(p.value,p.metric_unit ?? suiteUnit(s))}${p.deviation ? " · other protocol" : ""}${needsReview(p) ? " · review source" : ""}`;
                     return <a key={e.model.id} href={p.evidence_url || sources.get(p.source)?.url} target="_blank" rel="noreferrer"
                       className="arc-score-point" style={{ left: p.value + "%", top: i * 24, color: e.color }} title={tip} aria-label={tip + " · source " + p.source}>
-                      <i style={{ backgroundColor: eligible(p) ? e.color : "var(--surface)" }} />
+                      <i style={{ backgroundColor: referenceScore(e, s) ? e.color : "var(--surface)" }} />
                     </a>;
                   })}
                 </span>
@@ -237,6 +316,7 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
             </div>
           </div>
         </div>
+        </>}
       </section>
 
       <section className="arp-two">

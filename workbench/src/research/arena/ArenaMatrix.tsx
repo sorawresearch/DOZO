@@ -1,11 +1,11 @@
 // The arena's landing page: every model against the benchmarks that matter.
 // Source: design/prototype/ArenaMatrix.dc.html. Columns: ArenaColumns.tsx. Data: matrixData.ts.
-import { useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { EmptyState, Icon, Segmented } from "../../ui";
 import type { ArenaProps } from "./ArenaPage";
 import type { MatrixPreferences } from "./arenaApi";
-import { arenaHref, fitRow, needsReview } from "./arenaModel";
-import ArenaNav, { setComparePicks, useComparePicks } from "./ArenaNav";
+import { arenaAttention, arenaHref, fitRow } from "./arenaModel";
+import ArenaNav, { setComparePicks, useCompareSelection, useUrlState } from "./ArenaNav";
 import ArenaColumns from "./ArenaColumns";
 import { BANDS, cellsFor, columnsFor, rowsFor, scaler, suggestMatches, tone, toneGradient, type Band, type Cell, type Column, type Row } from "./matrixData";
 import { FamilyMark } from "./parts";
@@ -24,12 +24,23 @@ const ago = (at: number | null | undefined) => {
 };
 
 type Hover = { row: Row; column: Column; cell: Cell; x: number; y: number };
+const rankLabel = ({ rank }: Cell) => rank ? rank.scope + " rank " + rank.text.replace("/", " of ") : "not ranked";
 
 export default function ArenaMatrix({ arena, refresh }: ArenaProps) {
+  // Keep the score on this history entry so Back can reveal it on both scroll axes.
+  const [anchor] = useState(() => history.state?.arenaScore);
+  const returnScore = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (!anchor) return;
+    const frame = requestAnimationFrame(() => returnScore.current?.scrollIntoView({ block: "center", inline: "center" }));
+    return () => cancelAnimationFrame(frame);
+  }, [anchor]);
   const [drawer, setDrawer] = useState(false);
   const [saved, setSaved] = useState<{ base: string; next: MatrixPreferences } | null>(null);
   const prefs = saved && saved.base === arena.matrix.revision ? saved.next : arena.matrix;
-  const all = useMemo(() => columnsFor(arena), [arena]);
+  const [params, setParams] = useUrlState();
+  const mode = params.get("reference") === "1" ? "same" : "all";
+  const all = useMemo(() => columnsFor(arena, mode === "same"), [arena, mode]);
   const shown = useMemo(() => {
     const byId = new Map(all.map(c => [c.id, c]));
     // Bands keep their order; the chosen order applies within each band.
@@ -37,17 +48,16 @@ export default function ArenaMatrix({ arena, refresh }: ArenaProps) {
       .sort((a, b) => ORDER.indexOf(a.band) - ORDER.indexOf(b.band));
   }, [all, prefs.visible_benchmarks]);
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<"all" | "same">("all");
   const [colour, setColour] = useState<"column" | "absolute">("column");
   const [resultFilter, setHasResult] = useState<boolean | null>(null);
   const hasResult = resultFilter ?? arena.full_list;
-  const [variantRows, setVariantRows] = useState(false);
+  const [variantRows, setVariantRows] = useState(Boolean(anchor?.variantRows));
   const [hideEntrants, setHideEntrants] = useState(false);
   const entrants = arena.full_list && !hideEntrants;
   const [publishers, setPublishers] = useState<string[]>([]);
   const [fitOn, setFitOn] = useState("");
   const [hover, setHover] = useState<Hover | null>(null);
-  const picks = useComparePicks();
+  const { picks, href: compareHref } = useCompareSelection(variantRows);
 
   const groups = useMemo(() => rowsFor(arena, shown, { variantRows, entrants }), [arena, shown, variantRows, entrants]);
   const everyRow = useMemo(() => groups.flatMap(g => g.rows), [groups]);
@@ -76,11 +86,11 @@ export default function ArenaMatrix({ arena, refresh }: ArenaProps) {
     const ours = rows.filter(p => { const m = arena.models.find(x => x.id === p.model); return m && arena.tracked_models.includes(m.id); })
       .sort((a, b) => a.official_rank! - b.official_rank!)[0];
     const name = (id: string | undefined) => arena.models.find(m => m.id === id)?.name ?? "";
-    return { id, label: arena.protocols[id].label.replace("RoboDojo ", ""), size: rows[0]?.ranked_entries ?? 0, edition: rows[0]?.edition,
+    const offline = rows.some(p => arena.sources.some(s => s.id === p.source && s.state === "unreachable"));
+    return { id, offline, label: arena.protocols[id].label.replace("RoboDojo ", ""), size: rows[0]?.ranked_entries ?? 0, edition: rows[0]?.edition,
       leader: leader && { name: name(leader.model), value: leader.value }, best: ours && { name: name(arena.models.find(m => m.id === ours.model)?.parent_model ?? ours.model), rank: ours.official_rank!, total: ours.ranked_entries! } };
   });
-  const toReview = arena.pending.length;
-  const unconfirmed = arena.published.filter(needsReview).length;
+  const attention = arenaAttention(arena);
   const lastPull = Math.max(0, ...arena.sources.map(s => s.checked_at ?? 0));
   const labCount = new Set(arena.lab.map(r => r.checkpoint)).size;
   const matches = suggestMatches(arena);
@@ -93,13 +103,14 @@ export default function ArenaMatrix({ arena, refresh }: ArenaProps) {
   const bandSpans = ORDER.map(b => ({ band: b, span: shown.filter(c => c.band === b).length })).filter(b => b.span);
 
   return <div className="mx-page">
-    <ArenaNav arena={arena} refresh={refresh} active="overview"
+    <ArenaNav arena={arena} refresh={refresh} active="overview" compareHref={compareHref}
       description="Open a benchmark for its results or select models to compare." />
 
     <section className="mx-cards" aria-label="Summary">
-      {board.length > 0 && <a className="card mx-featured" href={arenaHref("board", { tab: board[0].id })}>
+      {board.length > 0 && <a className="card mx-featured" href={arenaHref("board", { tab: board[0].id, ...(mode === "same" ? { reference: "1" } : {}) })}>
         <span className="mx-featured-head"><Icon name="star" size={18} /><b>RoboDojo · featured</b>
           <span className="label">{board[0].edition && "edition " + new Date(board[0].edition).toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " · "}{board.map(b => b.size + " " + b.label.toLowerCase()).join(" · ")} entries</span></span>
+        {board.some(b => b.offline) && <span className="label warn">Source unreachable · Showing saved scores</span>}
         <span className="mx-featured-lead">{board[0].leader && <span className="mono">{Number(board[0].leader.value.toFixed(1))}</span>}
           <span>{board.filter(b => b.leader).map(b => b.leader!.name + " leads " + b.label + (b === board[0] ? "" : " (" + Number(b.leader!.value.toFixed(1)) + ")")).join(" · ")}</span></span>
         <span className="label">Highest tracked model: {board.filter(b => b.best).map(b => b.best!.name + " #" + b.best!.rank + " of " + b.best!.total + " in " + b.label).join(", ") || "none ranked yet"}</span>
@@ -109,9 +120,9 @@ export default function ArenaMatrix({ arena, refresh }: ArenaProps) {
       <button type="button" className="card mx-stat" onClick={() => setDrawer(true)}><span className="label">Columns shown</span>
         <span className="mx-stat-v"><b className="mono accent">{shown.length}</b><span>of {all.length} · {prefs.visible_benchmarks === prefs.default_benchmarks || JSON.stringify(prefs.visible_benchmarks) === JSON.stringify(prefs.default_benchmarks) ? "lab default" : "my view"}</span></span>
         <span className="label">{shown.map(c => c.label).filter((l, i, a) => a.indexOf(l) === i).join(", ")}. Add more in Columns.</span></button>
-      <a className="card mx-stat" href={arenaHref("sources", toReview ? { tab: "review" } : {})}><span className="label">Needs attention</span>
-        <span className="mx-stat-v"><b className="mono warn">{toReview || unconfirmed}</b><span>{toReview ? "to review" : "to confirm"}</span></span>
-        <span className="label">{unconfirmed} values not yet confirmed · {lastPull ? "pulled " + ago(lastPull) : "not pulled yet"}</span></a>
+      <a className="card mx-stat" href={arenaHref("sources")}><span className="label">Needs attention</span>
+        <span className="mx-stat-v"><b className="mono warn">{attention.total}</b><span>{attention.total ? "to check" : "No action needed"}</span></span>
+        <span className="label">{attention.total ? attention.details.join(" · ") : lastPull ? "Last pulled " + ago(lastPull) : "Not pulled yet"}</span></a>
     </section>
 
     <section className="card mx-card" aria-labelledby="arena-matrix-heading">
@@ -125,7 +136,7 @@ export default function ArenaMatrix({ arena, refresh }: ArenaProps) {
       </header>
       <div className="mx-controls">
         <span className="label">Ranks</span>
-        <Segmented label="Ranks" value={mode} onChange={setMode} options={[["all", "All results, protocol marked"], ["same", "Same protocol only"]] as const} />
+        <Segmented label="Ranks" value={mode} onChange={value => setParams(value === "same" ? { view: "matrix", reference: "1" } : { view: null, reference: null })} options={[["all", "All results, protocol marked"], ["same", "Same protocol only"]] as const} />
         <span className="label">Colour</span>
         <Segmented label="Colour" value={colour} onChange={setColour} options={[["column", "Within column"], ["absolute", "0–100"]] as const} />
         <span className="spacer" />
@@ -147,6 +158,7 @@ export default function ArenaMatrix({ arena, refresh }: ArenaProps) {
       {rowCount === 0 ? <EmptyState icon="search" title="No matching models">Adjust the search or filters to see other rows.</EmptyState> :
         <div className="mx-scroll" tabIndex={0} role="region" aria-label="Benchmark matrix, scroll horizontally for more columns" onScroll={() => setHover(null)}>
           <table className="mx-table" aria-labelledby="arena-matrix-heading" style={{ "--cols": shown.length } as CSSProperties}>
+            <colgroup><col className="mx-model-col" /><col span={shown.length} /><col className="mx-add-col" /></colgroup>
             <thead>
               <tr className="mx-bands"><td />{bandSpans.map(({ band, span }) => <th key={band} colSpan={span} scope="colgroup" style={{ "--band": BANDS[band].color } as CSSProperties}>
                 <span><Icon name={BANDS[band].icon} size={16} /><b>{BANDS[band].label}</b><small>{BANDS[band].detail}</small></span></th>)}<td /></tr>
@@ -176,17 +188,21 @@ export default function ArenaMatrix({ arena, refresh }: ArenaProps) {
                     const color = tone(k);
                     const e = cell.entry;
                     const marks = [e.deviation && "other protocol: " + e.deviation, cell.via && "result of " + cell.via, e.thirdParty && "run by a third party", e.pending && "not yet confirmed"].filter(Boolean).join(" · ");
-                    const rankWord = e.publisherRank ? "Publisher rank " : e.importedRank ? "Workspace rank " : e.lab ? "Lab rank " : "Arena rank ";
                     return <td key={c.id} className={hover?.column.id === c.id ? "lane" : undefined}>
                       <a className={"mx-cell" + (e.lab ? " lab" : "") + (e.deviation ? " dev" : "") + (k >= 0.999 ? " best" : "")}
+                        ref={anchor?.row === row.key && anchor?.column === c.id ? returnScore : undefined}
+                        onClick={ev => {
+                          if (!e.external && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey)
+                            history.replaceState({ ...history.state, arenaScore: { row: row.key, column: c.id, variantRows } }, "");
+                        }}
                         href={e.href} target={e.external ? "_blank" : undefined} rel={e.external ? "noreferrer" : undefined}
                         style={{ "--c": color, background: e.thirdParty ? `repeating-linear-gradient(135deg, ${color}66 0 3px, ${color}2E 3px 6px)` : `linear-gradient(160deg, ${color}D9, ${color}73)` } as CSSProperties}
-                        aria-label={[row.name, c.label + " " + c.metric, e.text + " " + c.unit, cell.rank ? rankWord + cell.rank.text.replace("/", " of ") : "not ranked", marks, e.source, e.detail].filter(Boolean).join(" · ")}
+                        aria-label={[row.name, c.label + " " + c.metric, e.text + " " + c.unit, rankLabel(cell), marks, e.source, e.detail].filter(Boolean).join(" · ")}
                         onMouseEnter={ev => { const r = ev.currentTarget.getBoundingClientRect(); setHover({ row, column: c, cell, x: r.left, y: r.bottom }); }}
                         onFocus={ev => { const r = ev.currentTarget.getBoundingClientRect(); setHover({ row, column: c, cell, x: r.left, y: r.bottom }); }}
                         onMouseLeave={() => setHover(null)} onBlur={() => setHover(null)}>
                         <strong>{e.text}</strong>
-                        {cell.rank && <small className={e.publisherRank ? "pub" : undefined}>{cell.rank.text}</small>}
+                        {cell.rank && <small className={e.publisherRank ? "pub" : undefined}>{cell.rank.scope} {cell.rank.text}</small>}
                         <i className="bar" style={{ width: Math.max(4, k * 100) + "%" }} />
                         {e.deviation && <b className="mk" aria-hidden="true">≠</b>}
                         {cell.via && <i className="via" aria-hidden="true" />}
@@ -215,7 +231,7 @@ export default function ArenaMatrix({ arena, refresh }: ArenaProps) {
       <div className="mx-legend label">
         <span>{colour === "column" ? "Colour within each column" : "Colour on 0–100"} <span className="mono">low</span><i className="mx-scale" style={{ background: toneGradient }} /><span className="mono">best</span></span>
         <span><span className="mono gold">#5/14</span>publisher's rank</span>
-        <span><span className="mono">#2</span>arena rank among {mode === "all" ? "all results" : "same-protocol results"}</span>
+        <span><span className="mono">#2/5</span>Arena rank among {mode === "all" ? "all" : "verified reference"} {variantRows ? "checkpoint" : "grouped model"} scores before filters</span>
         <span><span className="mono warn">≠</span>{mode === "all" ? "other protocol, ranked with a mark" : "other protocol, not ranked"}</span>
         <span><i className="mx-key via" />result of a variant</span>
         <span><i className="mx-key hatch" />run by a third party</span>
@@ -229,7 +245,7 @@ export default function ArenaMatrix({ arena, refresh }: ArenaProps) {
     {picks.length > 0 && <div className="mx-tray" role="region" aria-label="Models to compare">
       <span>{picks.length} of 4 selected</span><span className="label">{pickedNames.join(" · ")}</span>
       <button type="button" className="btn sm" onClick={() => setComparePicks([])}>Clear</button>
-      {picks.length >= 2 && <a className="btn primary" href={arenaHref("compare", { models: picks.join(",") })}><Icon name="compare" size={16} />Compare</a>}
+      {picks.length >= 2 && <a className="btn primary" href={compareHref}><Icon name="compare" size={16} />Compare</a>}
     </div>}
 
     {drawer && <ArenaColumns arena={arena} columns={all} preferences={prefs} close={() => setDrawer(false)}
@@ -248,14 +264,10 @@ function headCount(c: Column, rows: Row[], cells: Map<string, Map<string, Cell>>
 function HoverCard({ hover: { row, column, cell, x, y } }: { hover: Hover }) {
   const e = cell.entry;
   const left = Math.min(x, innerWidth - 340), top = y + 8 + 260 > innerHeight ? y - 300 : y + 8;
-  const rank = e.publisherRank ? "Publisher rank #" + e.publisherRank + (e.publisherTotal ? " of " + e.publisherTotal : "")
-    : e.importedRank ? "Workspace rank #" + e.importedRank + " of " + e.publisherTotal
-    : e.lab ? (e.labRank ? "Lab rank #" + e.labRank + " of " + e.labTotal : "Not ranked in the lab")
-    : cell.rank ? "Arena rank " + cell.rank.text + (e.deviation ? " · other protocol" : "") : "Not ranked: other protocol";
   return <div className="mx-hover" role="tooltip" style={{ left, top }}>
     <div className="mx-hover-head"><FamilyMark family={row.family} model={row.model} size={24} /><b>{row.name}</b><span className="label">· {column.label}</span></div>
     <div className="mx-hover-value"><span className="mono">{e.text}</span><span className="label">{column.unit}{e.detail?.match(/success [0-9.]+%/) ? " · " + e.detail.match(/success [0-9.]+%/)![0] : ""}</span></div>
-    <span className={"ar-chip" + (e.publisherRank ? " gold" : "")}><Icon name="podium" size={14} />{rank}</span>
+    <span className={"ar-chip" + (e.publisherRank ? " gold" : "")}><Icon name="podium" size={14} />{rankLabel(cell)}</span>
     {cell.via && <span className="mx-hover-text">Shown on {row.name}'s row as its variant {cell.via}.</span>}
     {e.deviation && <span className="mx-hover-text warn">≠ {e.deviation}</span>}
     {e.detail && <span className="mx-hover-text">{e.detail.replace(/ · success [0-9.]+%/, "")}</span>}

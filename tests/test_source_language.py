@@ -13,6 +13,12 @@ class SourceLanguageTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "example.ts:2:"):
                     check_language(ROOT / "example.ts", "const n = 1;\n// " + label)
 
+    def test_english_manual_keeps_language_links_in_english(self):
+        label = chr(0x4e2d) + chr(0x6587)
+        for link in (f"[{label}](manual.zh-CN.md)", f'<a href="manual.zh-CN.md">{label}</a>'):
+            with self.subTest(link=link), self.assertRaisesRegex(ValueError, "manual.en.md:1:"):
+                check_language(ROOT / "manual.en.md", link)
+
     def test_technical_unicode_ranges_and_archived_text_are_preserved(self):
         check_language(ROOT / "example.ts", "const formula = 'Δt × σ';")
         endpoints = [json.dumps(chr(i))[1:-1] for i in (0x4e00, 0x9fff)]

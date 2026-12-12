@@ -2,7 +2,7 @@
 
 ## 第一次运行仿真实验
 
-打开 **Simulation → Scene editor → World transfer**。使用工作区编辑者账号录示范、微调 OpenVLA，再检验它能否在新布局中抓起黄色积木并持稳。两台机械臂都可以保持断开。
+在侧边栏 Loops 分组中打开 **World transfer**，或打开 **Simulation → Scene editor → World transfer**。使用工作区编辑者账号录示范、微调 OpenVLA，再检验它能否在新布局中抓起黄色积木并持稳。两台机械臂都可以保持断开。
 
 1. 在空白 **Scene editor** 中点击 **World transfer → Load example layout**。编辑器会显示一台 RoArm-M3 和地面上的黄色积木。给场景命名，点击 **Save scene**。如需保留已有场景，先点 **New scene**。
 2. 再次打开 **World transfer**。在 **New experiment** 下点击 **Use simulated capture**，保留默认变体数，再点 **Create transfer experiment**。示例加载的是该布局在 MuJoCo 中实际渲染的彩色图和对齐深度图，相机位姿和目标像素都来自仿真。[采集来源](/docs/examples/world-transfer/provenance.txt) · [原始彩色图](/docs/examples/world-transfer/rgb.png) · [完整采集文件](/docs/examples/world-transfer/capture.json)
@@ -56,6 +56,8 @@ World transfer 是一个分四步的对话框：**Capture**、**Worlds**、**Tra
 
 示范控制器可以读取仿真物体状态。OpenVLA 的输入是执行前的 RGB 和任务指令。每段数据的 RGB 为 `[T,H,W,3]`，对应动作是 `[T,7]`，前三维是世界系 TCP 位移（米），中间三维是旋转增量（弧度），末维是二值夹爪指令。真机回读的是六个关节实测值。[Scene Studio 手册](scene-studio.zh-CN.md)
 
+工作区编辑者可向 `/api/scenes/runs` 发送 POST 请求，指定 `mode` 为 `method`、`method` 为 `visual-target`，并提供引擎、场景 ID、家族 ID 和世界 ID，运行仅用于仿真的视觉目标选择试验。黄方块任务需要已标定的采集相机。配置的视觉模型接收仿真渲染的 RGB 图像并选出像素，仿真器将像素投影到方块顶面。首次运行前将 `sealed_evaluation` 设为 `true`，即可按世界与方法摘要预留封存试验。相同组合一旦用于开发试跑，便无法再封存。完成后通过 `/api/scenes/worlds/{family_id}/evaluation` 提交家族版本、世界 ID 和运行 ID 登记结果。此类试验不能交接到真机。
+
 ## 准备真机交接
 
 工作站工作区编辑者或平台管理员可以为具体机械臂准备交接包。选中设备实例、仿真评测与已验收的标定，查看包内的阻塞原因。包记录相机、检查点、世界坐标变换、动作限制和各项证据摘要。实际执行要求对应模拟评测通过、实测深度表面吻合、标定与设备一致、设备已接入且现场控制站已完成配置。当前可对接的已验收标定是 Arm A 与 D455。仿真中移动过的积木适合检验鲁棒性。交给真机前，还须在与当前实物布局对应的实测参考场景中评测同一个冻结检查点。
@@ -80,7 +82,7 @@ World transfer 是一个分四步的对话框：**Capture**、**Worlds**、**Tra
 | `max_worlds`、`max_offset_m` | 32、0.15 米 | 可请求的最大变体数及各方向偏移上限。 |
 | `max_capture_bytes`、`max_image_pixels` | 4 MiB、4,194,304 | RGB 与深度原始文件的合计字节数，以及单张图像像素数上限。 |
 | `support_tolerance_m`、`clearance_m` | 各 0.001 米 | 支撑高度允许误差，以及台边或障碍物的间隙。 |
-| `surface_match_tolerance_m` | 0.008 米 | 目标表面测量点允许偏离积木表面的最大距离。 |
+| `surface_match_tolerance_m` | 0.008 米 | 目标表面测量点到积木朝向相机各面的最大允许距离。落在积木内部或背后的点同样按这些面计算。 |
 | `reach_min_m`、`reach_max_m` | 0.075 至 0.45 米 | 基座到目标的粗略可达范围，具体动作和接触交给原生引擎验证。 |
 | `max_steps`、`max_frame_bytes`、`max_observation_age_s` | 32、4 MiB、3 秒 | 真机步数、单帧字节数、发出动作时的最大图像年龄。单步试验将步数设为 1。 |
 | `max_translation_m`、`max_rotation_rad`、`max_joint_step_rad` | 0.005 米、0.04 弧度、0.08 弧度 | 单步平移和旋转向量的模长上限，以及独立的关节变化上限。 |
@@ -96,7 +98,7 @@ World transfer 借鉴 Real2Worlds2Real 对观测、世界变体、冻结策略�
 
 | 测量 | 如何准备数据 | 结果如何解读 |
 | --- | --- | --- |
-| 水平滑动 | 让物体在同一水平面上自由直线滑行。每条轨迹包含以秒为单位的时间和以米为单位的有符号位移。以整次释放为单位划分 `fit` 和 `holdout`。 | 每次释放的前三个位置用于估计初速。系统在拟合集上估计动摩擦系数，并报告独立留出轨迹的位置误差，单位为米。 |
+| 水平滑动 | 让物体在同一水平面上自由直线滑行。每条轨迹包含以秒为单位的时间和以米为单位的有符号位移。以整次释放为单位划分 `fit` 和 `holdout`。 | 用拟合集的完整轨迹估计动摩擦系数。固定该系数后，每条留出轨迹仅用前 `initialization_samples` 个位置（默认 3 个）估计起点和初速，其余位置用于计算预测误差，单位为米。 |
 | 自由落体反弹 | 添加独立释放的 `bounce` 数据。从静止释放开始，记录物体底部距支撑面的高度，单位为米，直到观察到首次反弹的最高点。 | 系统估计有效法向恢复系数。MuJoCo 另用原生接触求解器在拟合释放上搜索阻尼，并报告留出反弹高度的误差及默认接触参数的对照结果。 |
 | 单摆 | 独立记录自由摆动装置，每条含秒和角度弧度。每次释放至少记录四个完整周期，留出整次独立释放用于验证。 | 系统对摆幅修正后，以周期估计有效摆长，可用 `reference_length_m` 记录单独实测的几何长度并比较。此结果属于该单摆装置。 |
 

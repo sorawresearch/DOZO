@@ -28,6 +28,20 @@ export function needsReview(score: Published) {
   return score.status === "changed" || (score.status !== "confirmed" && !score.verification);
 }
 
+export const plural = (n: number, one: string, many = one + "s") => n + " " + (n === 1 ? one : many);
+
+export function arenaAttention(arena: Arena) {
+  const missingEvidence = arena.published.filter(v => v.status === "unconfirmed" && !v.verification).length;
+  const unreachable = arena.sources.filter((s) => s.state === "unreachable").length;
+  const pendingCount = arena.pending.length;
+  const attention = [
+    missingEvidence && plural(missingEvidence, "score") + " without verified evidence",
+    pendingCount && plural(pendingCount, "change") + " to review",
+    unreachable && plural(unreachable, "source") + " unreachable",
+  ].filter(Boolean) as string[];
+  return { total: missingEvidence + pendingCount + unreachable, details: attention };
+}
+
 export function benchmarkId(arena: Arena, candidate: string | null) {
   return candidate && Object.hasOwn(arena.protocols, candidate) ? candidate : Object.keys(arena.protocols)[0] ?? "";
 }
@@ -101,6 +115,11 @@ export function paramsText(v: number | null) {
   return v < 1 ? Math.round(v * 1000) + "M" : (Math.round(v * 10) / 10).toString().replace(/\.0$/, "") + "B";
 }
 
+/** Short labels do not have a separate provenance column. */
+export function parameterSummary({ value, kind }: Model["params"]) {
+  return value == null ? "Parameters not stated" : paramsText(value) + (kind === "estimated" ? " estimated" : "");
+}
+
 /** Published values for one benchmark, indexed by model and suite. */
 export function publishedIndex(arena: Arena, benchmark: string) {
   const index = new Map<string, Map<string, Published>>();
@@ -115,6 +134,43 @@ export function publishedIndex(arena: Arena, benchmark: string) {
   }
   return index;
 }
+
+/** A grouped row prefers its own result, then its best variant in registry order. */
+export function pickResult<M, T extends { value: number }>(members: M[], read: (member: M) => T | undefined, higher = true) {
+  let best: { member: M; entry: T } | undefined;
+  for (const member of members) {
+    const entry = read(member);
+    if (!entry) continue;
+    if (member === members[0]) return { member, entry };
+    if (!best || (higher ? entry.value > best.entry.value : entry.value < best.entry.value)) best = { member, entry };
+  }
+  return best;
+}
+
+export function comparisonFor(arena: Arena, models: Model[], requested: string | null, exact: boolean) {
+  // Never use an explicitly selected variant as a second result on its parent's card.
+  const candidates = models.map(model => exact || model.parent_model || models.some(m => m.parent_model === model.id)
+    ? [model] : [model, ...arena.models.filter(m => m.parent_model === model.id)]);
+  const resolve = (benchmark: string) => {
+    const suite = aggregateSuite(arena.protocols[benchmark])?.id ?? "";
+    const index = publishedIndex(arena, benchmark);
+    const entries = candidates.map(members => {
+      const model = members[0];
+      const result = pickResult(members, m => index.get(m.id)?.get(suite));
+      // Keep one evaluated checkpoint for the entire suite breakdown.
+      const checkpoint = result?.member ?? model;
+      return { model, checkpoint, lib: index.get(checkpoint.id), summary: result?.entry };
+    });
+    return { benchmark, entries, comparable: entries.filter(e => eligible(e.summary)).length, reported: entries.filter(e => e.summary).length };
+  };
+  if (requested && Object.hasOwn(arena.protocols, requested)) return resolve(requested);
+  const ids = Object.keys(arena.protocols);
+  const visible = arena.matrix.visible_benchmarks.map(id => id.split("/")[0]).filter(id => ids.includes(id));
+  // Prefer a shared reference protocol, then coverage, then the user's column order.
+  return [...new Set([...visible, ...ids])].map(resolve).sort((a, b) =>
+    b.comparable - a.comparable || b.reported - a.reported)[0] ?? resolve("");
+}
+
 export function sourceById(arena: Arena) {
   return new Map(arena.sources.map((s) => [s.id, s]));
 }
@@ -137,6 +193,8 @@ export function arenaParams() {
 }
 export function arenaHref(view: ArenaView, params: Record<string, string> = {}) {
   const p = new URLSearchParams({ ...(view === "matrix" || (view === "board" && Object.keys(params).length > 0) ? {} : { view }), ...params });
+  const population = arenaParams().get("list");
+  if ((population === "full" || population === "tracked") && !p.has("list")) p.set("list", population);
   const q = p.toString();
   return location.pathname + (q ? "?" + q : "") + "#arena";
 }

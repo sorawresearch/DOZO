@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from dozo.core.paths import CONFIG_DIR
+from dozo.core.records import write_json
 
 CONFIG_PATH = CONFIG_DIR / "simulation/grasp.json"
 
@@ -101,9 +102,7 @@ def grasp_revision(settings):
 def archive_grasp_settings(directory, settings):
     """Publish the effective plan before initializing physics, also for failed runs."""
     revision = grasp_revision(settings)
-    pending = directory / "grasp-config.tmp"
-    pending.write_text(json.dumps(settings, indent=2, sort_keys=True) + "\n")
-    pending.replace(directory / "grasp-config.json")
+    write_json(directory / "grasp-config.json", settings, mode=0o644, sort_keys=True)
     return revision
 
 

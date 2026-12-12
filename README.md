@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://dozo.soraw.si"><strong>dozo.soraw.si</strong></a>
-  · <a href="README.zh-CN.md">中文</a>
+  · <a href="README.zh-CN.md">Chinese</a>
   · <a href="docs/handbook/start.en.md">Handbook</a>
   · <a href="docs/architecture.en.md">Architecture</a>
   · <a href="CONTRIBUTING.md">Contributing</a>

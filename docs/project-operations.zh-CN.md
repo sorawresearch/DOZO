@@ -14,7 +14,15 @@
 | HTTP 服务与 Jetson | 研究主机的 `web/` 提供研究 API，并保存仿真和训练状态。研究主机提供网页和登录，并向 Jetson 设备服务请求相机和机械臂观测。场景模型测试下发的关节指令只作用于研究主机的仿真模型。 |
 | 安装与持久文件 | 两台主机的统一安装路径为 `/opt/dozo/current`。按角色部署项目源代码、网页、默认配置和手册。发布清单位于 `var/dozo/releases/`。下载的资产、模型缓存、采集录像、作业数据库和操作员配置独立保存。 |
 
+## 追踪失败请求
+
+在浏览器网络面板中复制响应头 `X-Request-ID`。网关为每个 HTTP 请求生成独立编号。执行 `journalctl -u dozo-sim-viewer -o cat --since "15 minutes ago" | grep -F 'REQUEST_ID'`，将占位符替换为该编号，即可找到带有相同 `request_id` 的记录。请求结束时记录路由类别、方法、HTTP 状态、结果和耗时（毫秒）。`wait_ms` 表示读取请求头之前和解析请求头所用的时间，`handler_ms` 表示解析完毕至确定响应状态的处理时间，`duration_ms` 还包括发送响应的时间。连接准入和 TLS 握手发生在分配请求编号之前。排查数值训练失败时，用任务编号查 `journalctl -u dozo-training`。
+
+网关和训练服务将 JSON 事件逐行写到标准错误流，保留时间和限速由主机日志服务管理。异常记录包含异常类型和最多八个模块、函数及行号。日志消息中不得写入凭据、提示词、查询参数、私有路径或异常原文。账户审计和实验记录分别保留。远程研究日志的大小限制和原件位置见[算力说明](compute.zh-CN.md)。
+
 ## 构建、测试和发布
+
+报告问题时请注明请求 ID、时间、工作区和相关的运行标识。响应状态码无法确认客户端已接收全部内容。请查看 outcome 字段，确认是否发生断连或超时。
 
 
 从要发布的源码目录执行以下一条命令。系统会构建工作台、中英文手册和研究助手，安装后端和运行依赖，备份并恢复核验现有数据，再切换服务并校验线上 HTTPS 页面。
@@ -31,13 +39,15 @@ python3 scripts/deploy_project.py simulation --preflight --research-components c
 python3 scripts/deploy_project.py simulation --deploy --research-components core
 ```
 
-`full` 启用全部组件，也可用逗号组合 `studio`（MuJoCo 和 Studio 监听服务）、`usd`（OpenUSD 和 OpenCV）、`assistant`（Node 助手）及 `astra`（锁定版本的世界工具）。每次显式选择都替换上一组选项。省略该参数时沿用已发布的选择，尚无组件记录的旧安装按完整版处理。例如 `--research-components studio,usd` 启用这两项。升级保留既有环境、数据和账户。候选版本安装并检查所选组件，通过后切换服务；验收失败时恢复原服务集合。在 **Settings → Devices & access** 可查看已发布的启用状态。
+`full` 启用全部组件，也可用逗号组合 `studio`（MuJoCo 和 Studio 监听服务）、`usd`（OpenUSD 和 OpenCV）、`assistant`（Node 助手）、`astra`（锁定版本的世界工具）及 `rsi`（递归自我改进，需显式启用）。`full` 不包含 RSI，缺少组件记录时也不会启用它，只有显式写出 `rsi` 才会安装。`--research-components full,rsi` 无效，请使用 `studio,usd,assistant,astra,rsi`。每次显式选择都替换上一组选项。省略该参数时沿用已发布的选择，尚无组件记录的旧安装按四个标准组件处理。例如 `--research-components studio,usd` 启用这两项。升级保留既有环境、数据和账户。候选版本安装并检查所选组件，通过后切换服务；验收失败时恢复原服务集合。在 **Settings → Devices & access** 可查看已发布的启用状态。
 
 研究主机默认要求 GPU 空闲。若另一项目正在独立运行 Python GPU 任务，可以显式指定其物理目录。检查预检返回的 `gpu_processes.exempt`（已确认的外部进程）、`gpu_processes.blocking`（阻止发布的进程）和 `pending_work`，然后在同一命令中把 `--preflight` 替换为 `--deploy`。每个获准继续运行的进程，其工作目录和 Python 入口脚本均须位于指定项目内。归属不明的进程、运行中的 DOZO 作业、DOZO 服务占用的 GPU 或未释放的 DOZO 租约仍会阻止发布。外部任务继续运行。
 
 ```bash
 python3 scripts/deploy_project.py simulation --preflight --external-gpu-root /srv/experiments/other-training
 ```
+
+安装了 `rsi` 时，只要有 RSI line 处于 Running 或 Awaiting approval，或有代运行仍在进行，`pending_work` 中还会出现 `rsi: <n> lines active; run python -m dozo.robot_learning.rsi.cli --root <root> drain` 这一行，`--deploy` 也会拒绝继续。请在研究主机上运行该行给出的 `drain` 命令。此后不再接纳新的一代：每条 line 记录当前这一代，然后等待。重复预检，直到 `pending_work` 中不再列出代运行，再执行部署。新版本的网关启动时会删除该标记。若要取消发布，用 `undrain` 运行同一命令。[RSI 发布](rsi.zh-CN.md#代码变化与发布)
 
 独立的 `jetson` 角色用于更新设备服务。仅更新研究主机平台会沿用现有账号数据库，无需在 Jetson 上执行部署。
 
@@ -87,4 +97,4 @@ python3 "$stage/overlay/deploy/research_backup.py" restore "$backup" "$recovery_
 
 预检、发布和备份会识别将实验记录存放在源码目录中的旧安装。即使旧 Python 包和发布清单已被删除，磁盘上仍可能保留旧实验。遇到此项提示时，请保留原安装，停止所有写入，并使用该安装对应版本的备份工具。将备份还原到独立目录并验证清单，再将各条原生运行记录复制到新安装的 `var/runs/`，保留原运行标识、目录层级及文件内容。保存封存的备份及原始发布清单。在迁移副本上验证回放哈希、账户访问、数据集路径和检查点绑定后，再切换服务。历史配置或记录中的绝对路径可能需要按现场实际位置建立映射。
 
-从源码目录运行 `python3 scripts/check_publications.py --root /path/to/install` 可只读核对旧安装。输出包括缺少原生对象的授权，以及准备中或失败的发布。新版的发布失败也记入管理员审计日志。
+从源码目录运行 `python3 scripts/check_publications.py --root /path/to/install` 可只读核对旧安装。检查覆盖数据集、训练、VLA、场景、场景运行和网页仿真授权，列出缺少原生记录的授权及准备中或失败的发布。修复历史授权前请核对场景文件索引或单次运行报告。仅凭启动计划或空日志无法确认运行已经发布。新版的发布失败也记入管理员审计日志。

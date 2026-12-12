@@ -1,6 +1,6 @@
 # Set up DOZO from a clean checkout
 
-[中文版](agent-deployment.zh-CN.md) · [Site fields](site-setup.en.md) · [Recovery and upgrades](project-operations.en.md)
+[Chinese edition](agent-deployment.zh-CN.md) · [Site fields](site-setup.en.md) · [Recovery and upgrades](project-operations.en.md)
 
 Use this runbook from the repository root. A Mac or Linux build machine can rehearse the gateway. The complete research installation uses an x86-64 Ubuntu host running systemd. One research installation owns the gateway, Studio and training service names on that OS. Use a separate VM for a second full installation on an occupied host.
 

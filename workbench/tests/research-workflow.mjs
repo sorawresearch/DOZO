@@ -1,7 +1,8 @@
-import { choose } from "./controls.mjs";
+import { choose, selectedValue } from "./controls.mjs";
 // Browser regression against the actual dataset registry, job queue and CPU worker in a disposable deployment.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
 
 const { origin, ids } = JSON.parse(process.argv[2]);
@@ -26,6 +27,91 @@ try {
     await page.request.get(origin + "/api/research/config")
   ).json();
   page.on("pageerror", (err) => errors.push(err.message));
+  await page.goto(origin + "/workbench/?view=runs#training");
+  const trainingInputs = page.locator(".tl-main");
+  await trainingInputs.getByText("Train on this version", {exact:true}).waitFor();
+  assert.match(await trainingInputs.getByRole("link", {name:"Foundation models"}).getAttribute("href"), /\?view=foundation#training$/);
+  await trainingInputs.getByRole("link", {name:"scene training"}).click();
+  await page.getByRole("link", {name:"Record a demonstration in Scene Studio"}).waitFor();
+  await page.goBack();
+  await page.getByRole("link", {name:"OpenVLA setup guide"}).click();
+  await page.locator(".guide-content #reproduce-the-runtime").waitFor();
+  assert.match(await page.locator(".guide-content").textContent(), /openvla_prepare/);
+  await page.goBack();
+  const trainingCatalog = page.getByRole("dialog", {name:"Recipe catalog"});
+  const channelFilter = page.getByRole("combobox", {name:"Data channel", exact:true});
+  const graspChannel = "grasp-telemetry-v1", jointChannel = "robodojo-joint-control-v1";
+  for (const [label, channel] of [["Grasp telemetry", graspChannel], ["Joint control", jointChannel]]) {
+    await page.getByRole("button", {name:"Recipes", exact:true}).click();
+    const recipe = trainingCatalog.locator(".tl-catalog-item").filter({hasText:"Dataset channel · " + label});
+    await recipe.getByRole("link", {name:"Open Datasets"}).click();
+    await page.getByRole("heading", {name:"Build a dataset from runs"}).waitFor();
+    await page.getByText(channel === graspChannel ? /Yellow cube grasp run in MuJoCo or Isaac Sim/ : /RoboDojo run with recorded joint commands/).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("channel"), channel);
+    assert.equal(await selectedValue(channelFilter), channel);
+    await page.reload();
+    assert.equal(await selectedValue(channelFilter), channel);
+    await page.locator("header").getByRole("button", { name: "Create dataset", exact: true }).click();
+    const builder = page.getByRole("form", { name: "Create dataset" });
+    const preferred = builder.getByRole("combobox", { name: "Data channel" });
+    assert.equal(await selectedValue(preferred), channel);
+    assert.ok(await preferred.isEnabled(), "A recipe suggests a channel without locking a new draft");
+    await builder.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.goBack();
+  }
+  await page.goto(origin + "/workbench/?view=runs&launch=new#training");
+  await page.locator('label.tl-recipe').filter({hasText: "state-transition-linear"}).click();
+  await page.getByRole("link", {name: "Create a dataset version"}).waitFor();
+  assert.ok(await page.getByRole("button", {name: "Queue job"}).isDisabled());
+  assert.equal(await page.locator(".tl-ready").count(), 0);
+  await page.getByRole("link", {name: "Create a dataset version"}).click();
+  const sceneLink = page.getByRole("link", {name: "scene training", exact: true});
+  await sceneLink.waitFor();
+  assert.match(await sceneLink.getAttribute("href"), /launch=scene#training$/);
+  await sceneLink.click();
+  await page.getByRole("link", {name: "Record a demonstration in Scene Studio"}).waitFor();
+  assert.ok(await page.getByRole("button", {name:"Start fine-tuning"}).isDisabled());
+  // A new draft between two real history entries must survive cancelled traversal both ways.
+  await page.goBack();
+  const createDataset = page.locator("header").getByRole("button", {name:"Create dataset", exact:true});
+  await createDataset.click();
+  const draft = page.getByRole("form", {name:"Create dataset", exact:true});
+  const cancelDraft = draft.getByRole("button", {name:"Cancel", exact:true});
+  const discardDataset = page.getByRole("dialog", {name:"Discard unsaved dataset changes?"});
+  await draft.getByLabel("Search eligible runs").fill("filter only");
+  await cancelDraft.click();
+  await createDataset.click();
+  const source = draft.getByRole("checkbox").first();
+  await source.check();
+  async function keepDataset(action, type = "confirm") {
+    const url = page.url();
+    const response = page.waitForEvent("dialog").then(async dialog => {
+      const message = dialog.message();
+      await dialog.dismiss();
+      assert.equal(dialog.type(), type);
+      if (type === "confirm") assert.match(message, /Discard unsaved dataset changes/);
+    });
+    await Promise.all([response, action()]);
+    await page.waitForFunction(expected => location.href === expected, url);
+    await draft.waitFor();
+  }
+  await keepDataset(() => page.evaluate(() => history.back()));
+  await keepDataset(() => page.evaluate(() => history.forward()));
+  await keepDataset(() => page.evaluate(() => location.reload()), "beforeunload");
+  await keepDataset(() => page.getByRole("link", {name:"Run history", exact:true}).first().click());
+  await keepDataset(async () => assert.equal(await page.evaluate(() =>
+    window.dispatchEvent(new Event("dozo:before-account-change", {cancelable:true}))), false));
+  assert.ok(await source.isChecked());
+  await draft.getByRole("button", {name:"Back to Datasets"}).click();
+  await discardDataset.getByRole("button", {name:"Cancel"}).click();
+  assert.ok(await source.isChecked());
+  await source.uncheck();
+  await cancelDraft.click();
+  await createDataset.click();
+  await draft.getByLabel("Dataset name", {exact:true}).fill("Unsaved draft");
+  await cancelDraft.click();
+  await discardDataset.getByRole("button", {name:"Discard changes"}).click();
+  await createDataset.waitFor();
   await page.goto(
     origin +
       "/workbench/?run=" +
@@ -34,20 +120,91 @@ try {
   );
   await page.getByRole("link", { name: "Create dataset from run" }).click();
   let builder = page.getByRole("form", { name: "Create dataset" });
-  await builder
-    .getByLabel("Dataset name", { exact: true })
-    .fill("Grasp calibration");
+  const datasetName = builder.getByLabel("Dataset name", { exact: true });
+  await datasetName.fill("Temporary name");
+  const library = page.getByRole("link", {name:"Datasets", exact:true}).first();
+  await keepDataset(() => library.click());
+  assert.equal(await datasetName.inputValue(), "Temporary name");
+  await Promise.all([page.waitForEvent("dialog").then(dialog => dialog.accept()), library.click()]);
+  await createDataset.waitFor();
+  await page.goBack();
+  assert.equal(await datasetName.inputValue(), "");
+  await datasetName.fill("Grasp calibration");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const heading = builder.getByRole("heading", { name: "Source runs" });
+  assert.ok((await heading.boundingBox()).width > 100, "Source heading must fit on mobile");
+  await builder.getByRole("checkbox").first().waitFor();
+  await builder.locator(".ds-run-count").filter({hasText:"On save"}).first().waitFor();
+  await builder.locator(".ds-run-status").filter({hasText:"Unversioned"}).first().waitFor();
+  assert.ok(await builder.locator(".ds-runs").evaluate(table => {
+    const container = table.parentElement;
+    const {left, right} = container.getBoundingClientRect();
+    return container.scrollWidth <= container.clientWidth && left >= 0 && right <= innerWidth &&
+      [...table.tBodies[0].rows].every(row =>
+        ["input[type=checkbox]", ".ds-run-task", ".ds-run-outcome", ".ds-run-session input",
+          ".ds-run-method", ".ds-run-count", ".ds-run-status"].every(selector => {
+          const box = row.querySelector(selector).getBoundingClientRect();
+          return box.width > 0 && box.height > 0 && box.left >= left && box.right <= right;
+        }));
+  }), "Each mobile source must show the task, outcome and controls without horizontal scrolling");
+  const mobileSource = builder.getByRole("checkbox", {name:"Include " + ids["isaac-grasp"], exact:true});
+  await mobileSource.uncheck();
+  await mobileSource.check();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await builder.getByLabel("Search eligible runs").fill(ids["isaac-grasp"]);
   assert.equal(await builder.getByRole("checkbox").isChecked(), true);
   const sessionLabel = "Recorded grasp session A";
   const waitForDataset = () => page.waitForResponse(r => new URL(r.url()).pathname === "/api/data/versions" && r.request().method() === "POST");
   await builder.getByLabel("Capture session for " + ids["isaac-grasp"]).fill(sessionLabel);
+  await page.route("**/api/data/versions", route => route.request().method() === "POST"
+    ? route.continue({headers:{...route.request().headers(), "x-dozo-config":"stale"}}) : route.continue());
+  const staleDataset = waitForDataset();
+  await builder.getByRole("button", { name: "Save version" }).click();
+  assert.equal((await staleDataset).status(), 409);
+  await builder.getByText(/Research settings changed/).waitFor();
+  await page.unroute("**/api/data/versions");
+  await keepDataset(() => page.getByRole("link", {name:"Run history", exact:true}).first().click());
+  assert.equal(await builder.getByLabel("Capture session for " + ids["isaac-grasp"]).inputValue(),sessionLabel);
   const firstSaved = waitForDataset();
   await builder.getByRole("button", { name: "Save version" }).click();
   const firstVersion = await (await firstSaved).json();
   assert.equal(firstVersion.sources[0].group_label,sessionLabel);
   const detail = page.getByRole("article", { name: "Dataset details" });
   await detail.getByRole("heading", { name: "Grasp calibration" }).waitFor();
+  const graspCard = page.getByRole("link", {name:"Grasp calibration", exact:true});
+  // A newer version under the same name can have a different input channel.
+  const versionsUrl = origin + "/api/data/versions";
+  const catalogRows = await (await page.request.get(versionsUrl)).json();
+  const original = catalogRows.versions.find(v => v.name === "Grasp calibration");
+  const newer = { ...original, version: original.version + 1, channel: jointChannel, id: "other-channel" };
+  await page.route(versionsUrl, route => route.fulfill({ json: { ...catalogRows, versions: [...catalogRows.versions, newer] } }));
+  await page.goto(origin + "/workbench/?channel=" + graspChannel + "#data");
+  await graspCard.waitFor();
+  assert.equal(new URL(await graspCard.evaluate(a => a.href)).searchParams.get("version"), original.id);
+  assert.equal(await page.getByRole("button", {name: "Open Grasp calibration v" + newer.version}).count(), 0);
+  await choose(channelFilter, jointChannel);
+  await page.getByRole("button", {name: "Open Grasp calibration v" + newer.version}).waitFor();
+  assert.equal(new URL(await graspCard.evaluate(a => a.href)).searchParams.get("version"), newer.id);
+  await page.unroute(versionsUrl);
+  await page.goto(origin + "/workbench/?channel=unknown#data");
+  await graspCard.waitFor();
+  assert.equal(await selectedValue(channelFilter), "");
+  await choose(channelFilter, jointChannel);
+  const clearFilters = page.getByRole("button", {name:"Clear filters"});
+  await clearFilters.waitFor();
+  assert.equal(await graspCard.count(), 0);
+  await clearFilters.click();
+  await graspCard.waitFor();
+  assert.equal(new URL(page.url()).searchParams.has("channel"), false);
+  await page.goBack();
+  await clearFilters.waitFor();
+  assert.equal(await selectedValue(channelFilter), jointChannel);
+  await choose(channelFilter, graspChannel);
+  await graspCard.click();
+  await detail.getByRole("button", {name:"Back to Datasets"}).click();
+  assert.equal(await selectedValue(channelFilter), graspChannel);
+  await choose(channelFilter, "");
+  await graspCard.click();
   await detail.getByRole("button", { name: "Version details" }).click();
   await page
     .getByRole("dialog")
@@ -113,6 +270,14 @@ try {
     .getByRole("combobox", { name: "Source run", exact: true }), ids.mujoco);
   await choose(samples
     .getByRole("combobox", { name: "Signal", exact: true }), "2");
+  const trajectory = samples.getByRole("img", { name: /Page trajectory/ });
+  await trajectory.locator("svg").waitFor();
+  const measuredState = samples.getByRole("button", { name: "Measured state", exact: true });
+  const finalReading = await measuredState.innerText();
+  const stroke = await trajectory.evaluate(el => getComputedStyle(el).getPropertyValue("--series-1").trim());
+  const lastMarker = trajectory.locator('svg path[fill="' + stroke + '"]').last();
+  await lastMarker.hover();
+  assert.equal(await measuredState.innerText(), finalReading, "the default reading is the final measured state");
   await samples.getByText("Transition values", { exact: true }).click();
   await samples.getByRole("button", { name: "Next transitions" }).click();
   await samples
@@ -139,6 +304,26 @@ try {
   await detail.getByText(ids.mujoco, { exact: true }).waitFor();
   await detail.getByRole("tab", { name: "Sources", exact: true }).click();
   await detail.getByRole("link", { name: ids.mujoco }).waitFor();
+  const sourceUrl = page.url();
+  const trainFromDataset = detail.getByRole("link", { name: "Train on this version" });
+  const sourceTab = detail.getByRole("tab", { name: "Sources", exact: true, selected: true });
+  await trainFromDataset.click();
+  const backToVersion = page.getByRole("button", { name: "Back to dataset version" });
+  await backToVersion.waitFor();
+  await page.goBack();
+  await sourceTab.waitFor();
+  assert.equal(page.url(), sourceUrl);
+  await trainFromDataset.click();
+  await backToVersion.waitFor();
+  await page.reload();
+  const cancelTraining = page.getByRole("complementary", { name: "Summary" }).getByRole("button", { name: "Cancel" });
+  const sourceEpochs = page.locator("#training-launch").getByLabel("Epochs", { exact: true });
+  await sourceEpochs.fill("19");
+  await Promise.all([page.waitForEvent("dialog").then(dialog => dialog.dismiss()), cancelTraining.click()]);
+  assert.equal(await sourceEpochs.inputValue(), "19");
+  await Promise.all([page.waitForEvent("dialog").then(dialog => dialog.accept()), cancelTraining.click()]);
+  await sourceTab.waitFor();
+  assert.equal(page.url(), sourceUrl);
   for (const name of ["Native data", "Result"]) {
     const url = await detail
       .getByRole("link", { name, exact: true })
@@ -170,7 +355,7 @@ try {
   const blocked = new Promise(resolve => { releaseGet = resolve; });
   await page.route(labelGet, async route => { await blocked; await route.continue(); });
   const beforeAnnotation = replayReads.length;
-  await page.goto(origin + "/workbench/?version=" + versionId + "#annotation");
+  await page.goto(origin + "/workbench/#annotation");
   await page.getByText("Loading episode labels…", {exact:true}).waitFor();
   assert.equal(await page.getByPlaceholder("Anything a reviewer should know").count(), 0);
   releaseGet();
@@ -192,6 +377,13 @@ try {
   await page.getByRole("button",{name:new RegExp(ids["isaac-grasp"])}).click();
   await labels.getByRole("group", { name: "Outcome" }).getByRole("button", { name: "Success", exact: true }).click();
   await labels.getByRole("button", { name: "regrasp" }).click();
+  assert.equal(new URL(page.url()).searchParams.get("version"), versionId);
+  const keepLabels = page.waitForEvent("dialog").then(async prompt => {
+    assert.match(prompt.message(), /Discard unsaved labels/);
+    await prompt.dismiss();
+  });
+  await Promise.all([keepLabels, page.getByRole("link", {name:"Run history", exact:true}).first().click()]);
+  await labels.getByRole("button", {name:"regrasp", pressed:true}).waitFor();
   const queues = page.getByRole("group", {name:"Queue"});
   await queues.getByRole("button", {name:/Review/}).click();
   const discard = page.getByRole("dialog", {name:"Discard unsaved labels?"});
@@ -217,7 +409,7 @@ try {
   const quickPoll = route => route.fulfill({json:{...settings, ui:{...settings.ui, detail_poll_ms:350}}});
   await page.route("**/api/research/workspace-defaults", quickPoll);
   await page.goto(origin + "/workbench/#runs");
-  await page.getByRole("link", {name:"Augmentation",exact:true}).click();
+  await page.getByRole("navigation", {name:"Workspace"}).getByRole("link", {name:"Augmentation",exact:true}).click();
   await choose(page.getByRole("combobox", {name:"Dataset version"}), versionId);
   assert.equal(await page.getByRole("switch", { name: "Mirror left / right" }).isDisabled(), true);
   await page.getByRole("switch", { name: "Gaussian noise" }).click();
@@ -293,6 +485,20 @@ try {
     await form.getByLabel("Learning rate").inputValue(),
     String(settings.training.default_learning_rate),
   );
+  await page.setViewportSize({width:390, height:844});
+  const selectedRecipe = form.getByRole("radio", {checked:true}).first();
+  const selectedBox = await selectedRecipe.boundingBox();
+  assert.ok(selectedBox.y > 0 && selectedBox.y + selectedBox.height < 770, "The selected CPU recipe is visible on the first screen");
+  await form.getByLabel("Epochs", { exact: true }).fill("19");
+  const keepTraining = page.waitForEvent("dialog").then(async dialog => {
+    assert.match(dialog.message(), /unsaved training/);
+    await dialog.dismiss();
+  });
+  await Promise.all([keepTraining, backToVersion.click()]);
+  assert.equal(await form.getByLabel("Epochs", { exact:true }).inputValue(), "19");
+  await page.setViewportSize({width:1280,height:800});
+  await form.getByLabel("Epochs", { exact: true }).fill("0");
+  assert.ok(await summary.getByRole("button", {name:"Queue job"}).isDisabled());
   await form.getByLabel("Epochs", { exact: true }).fill("3");
   const [admission] = await Promise.all([
     page.waitForResponse(r => r.url() === origin + "/api/training/jobs" && r.request().method() === "POST"),
@@ -302,6 +508,7 @@ try {
   assert.equal(admission.status(), 202, JSON.stringify(admitted));
   assert.equal(admitted.version_id, versionId);
   assert.equal(admitted.epochs, 3);
+  await page.getByRole("status").filter({ hasText: "Run submitted" }).filter({ hasText: "CPU worker" }).waitFor();
   const job = page.getByRole("article", { name: "Job details" });
   const verifyComplete = async (submission, device) => {
     const deadline = Date.now() + 20000;
@@ -323,6 +530,7 @@ try {
       assert.equal(terminal.has_checkpoint, true);
       assert.equal(terminal.dataset_digest, submission.dataset_digest);
       await job.getByRole("button", {name:"Fine-tune", exact:true}).waitFor({timeout:Math.max(1,deadline-Date.now())});
+      return terminal;
     } catch (e) {
       const registry = await page.request.get(origin + "/api/training/jobs", {timeout:2000})
         .then(response => response.json()).catch(reason => ({health:String(reason)}));
@@ -331,11 +539,59 @@ try {
         screen:(await page.locator("body").innerText()).slice(-1600)}), {cause:e});
     }
   };
-  await verifyComplete(admitted, "CPU");
+  const fitsPhone = table => table.evaluate(element => {
+    const container = element.parentElement;
+    const { left, right } = container.getBoundingClientRect();
+    return left >= 0 && right <= innerWidth && container.scrollWidth <= container.clientWidth &&
+      [...element.tBodies[0].querySelectorAll("th, td, button, input, a")].every(cell => {
+        const box = cell.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 && box.left >= left && box.right <= right;
+      });
+  });
+  const completedJob = await verifyComplete(admitted, "CPU");
+  const compareMetrics = page.getByRole("link", { name: "Compare in Metrics" });
+  await compareMetrics.waitFor();
+  assert.equal(await page.getByRole("button", { name: "Run benchmark", exact: true }).count(), 0);
+  await compareMetrics.click();
+  await page.getByRole("region", { name: "Metrics explorer" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("job"), admitted.id);
+  await page.getByText(/To compare curves, train another run with the same recipe and dataset version/).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const manageRun = page.locator("header").getByRole("button", { name: "Manage runs", exact: true });
+  await manageRun.waitFor();
+  const manageBox = await manageRun.boundingBox();
+  assert.ok(manageBox.y >= 0 && manageBox.y + manageBox.height < 770 && manageBox.height >= 40);
+  await manageRun.click();
   const attemptLog = job.locator('section[aria-label="Log"]');
   await attemptLog.getByText(/completed · attempt 1 · epoch/).waitFor();
   await attemptLog.getByText(/claimed · attempt 1 · epoch 0/).waitFor();
-  await job.getByRole("img", { name: /Epoch loss/ }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("job"), admitted.id);
+  const evaluation = job.getByRole("region", { name: "Prediction evaluation" }).getByRole("table");
+  await evaluation.getByRole("rowheader", { name: "Loss reduction" }).waitFor();
+  assert.deepEqual(await evaluation.getByRole("columnheader").allTextContents(), ["Metric", "Training", "Validation"]);
+  assert.ok(await fitsPhone(evaluation), "Both splits and their loss reductions must fit without horizontal scrolling");
+  const epochLog = attemptLog.locator("pre");
+  assert.match(await epochLog.innerText(), completedJob.history.some(row => row.validation_loss != null)
+    ? /validation_loss [0-9]/ : /validation_loss —/);
+  assert.ok(await epochLog.evaluate(el => el.scrollWidth <= el.clientWidth), "Validation values must fit on a phone");
+  const phoneLosses = await evaluation.locator("tbody tr").evaluateAll(rows =>
+    rows.map(row => [...row.querySelectorAll("td")].map(cell => cell.textContent)));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await evaluation.getByRole("columnheader", { name: "Loss reduction" }).waitFor();
+  assert.deepEqual(await evaluation.locator("tbody td").allTextContents(),
+    [0, 1].flatMap(split => phoneLosses.map(metric => metric[split])));
+  const [logDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    attemptLog.getByRole("button", { name: "Download log (JSON)" }).click(),
+  ]);
+  assert.equal(logDownload.suggestedFilename(), admitted.id + "-log.json");
+  const rawLog = JSON.parse(await readFile(await logDownload.path(), "utf8"));
+  assert.equal(rawLog.job_id, admitted.id);
+  assert.deepEqual(rawLog.events, completedJob.events);
+  assert.deepEqual(rawLog.history, completedJob.history);
+  const loss = job.getByRole("img", { name: /Epoch loss/ });
+  await loss.locator("svg").hover();
+  await job.locator(".tc-x").filter({ hasText: /^epoch / }).first().waitFor();
   const legend = job.getByRole("button", {
     name: "Training loss",
     exact: true,
@@ -343,11 +599,13 @@ try {
   await legend.click();
   assert.equal(await legend.getAttribute("aria-pressed"), "false");
   await legend.click();
+  assert.equal(await legend.getAttribute("aria-pressed"), "true");
   await job.getByRole("button", { name: "Run details" }).click();
   const ckpt = await page
     .getByRole("dialog", { name: "Run details" })
     .getByRole("link", { name: "Download checkpoint" })
     .getAttribute("href");
+  assert.equal(new URL(ckpt, origin).pathname, "/api/training/jobs/" + admitted.id + "/checkpoint");
   assert.equal(
     (await page.request.get(new URL(ckpt, origin).href)).status(),
     200,
@@ -356,13 +614,8 @@ try {
   await job.getByRole("button", { name: "Fine-tune", exact: true }).click();
   form = page.locator("#training-launch");
   summary = page.getByRole("complementary", { name: "Summary" });
-  assert.equal(
-    await form
-      .getByRole("group", { name: "Parent checkpoint" })
-      .locator("input:checked")
-      .count(),
-    1,
-  );
+  const parentChoice = form.getByRole("group", { name: "Parent checkpoint" }).locator("input:checked");
+  assert.equal(await parentChoice.inputValue(), admitted.id);
   assert.equal(
     await form.getByLabel("Learning rate").inputValue(),
     String(settings.training.finetune_learning_rate),
@@ -412,21 +665,33 @@ try {
     .waitFor();
   await page.keyboard.press("Escape");
 
-  // Manage the disposable worker's checkpoint weights through the deployed UI.
-  await page.goto(origin + "/workbench/#checkpoints");
+  // A matching numerical job enables curve comparison. Simulation trials belong to policy runs.
+  await compareMetrics.click();
+  await page.getByRole("region", { name: "Metrics explorer" }).waitFor();
+  assert.equal(await selectedValue(page.getByRole("combobox", { name: "Primary run" })), submittedChild.id);
+  assert.equal(await selectedValue(page.getByRole("combobox", { name: "Compare run" })), parentId);
+  await page.goto(origin + "/workbench/?view=overview&job=" + parentId + "#training");
+  await page.getByRole("region", { name: "Feed", exact: true }).waitFor();
+  assert.equal(await page.getByRole("region", { name: "Trials", exact: true }).count(), 0);
+
+  // Follow the numerical prediction entry point from Benchmarks.
+  await page.goto(origin + "/workbench/#benchmarks");
+  await page.getByRole("link", { name: "Test predictions in Checkpoints" }).click();
   const checkpointList = page.getByRole("region", { name: "Checkpoint list" });
   await checkpointList.getByRole("button", { name: /^Manage / }).first().waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
-  // All columns stay reachable by scrolling the table, with the page itself stationary.
-  const tableScroll = checkpointList.locator(".table-scroll");
-  const scrollLeft = await tableScroll.evaluate(el => {
-    el.scrollLeft = el.scrollWidth;
-    return el.scrollLeft;
-  });
-  assert.ok(scrollLeft > 0);
-  const lastColumn = await checkpointList.getByRole("columnheader", { name: "Details" }).boundingBox();
-  assert.ok(lastColumn && lastColumn.x >= 0 && lastColumn.x + lastColumn.width <= 390);
-  await page.setViewportSize({ width: 1500, height: 1000 });
+  const registry = checkpointList.getByRole("table", { name: "Checkpoint registry" });
+  assert.ok(await fitsPhone(registry), "Checkpoint metrics and controls must fit without horizontal scrolling");
+  assert.match(await registry.locator("tbody").innerText(), /Validation loss/);
+  await checkpointList.getByText(/same recipe and dataset version.*OpenVLA adapters/).waitFor();
+  const parentRow = registry.getByRole("row").filter({ hasText: parentId.slice(-6) });
+  assert.equal(await parentRow.getByRole("checkbox").count(), 0);
+  await parentRow.getByRole("link", { name: "View in Metrics" }).click();
+  await page.getByRole("region", { name: "Metrics explorer" }).waitFor();
+  assert.equal(await selectedValue(page.getByRole("combobox", { name: "Primary run" })), parentId);
+  assert.equal(await selectedValue(page.getByRole("combobox", { name: "Compare run" })), submittedChild.id);
+  await page.goBack();
+  await registry.waitFor();
   const catalog = async () => (await (await page.request.get(origin + "/api/training/checkpoints")).json()).checkpoints;
   const models = await catalog();
   const child = models.find(r => r.parent_id === parentId);
@@ -442,6 +707,22 @@ try {
     await page.getByRole("button", {name:new RegExp("Manage .*" + id.slice(-6))}).click();
     return page.getByRole("dialog");
   };
+  const testPredictions = checkpointList.getByRole("button", { name: new RegExp("Test predictions with .*" + parentId.slice(-6)) });
+  await testPredictions.click();
+  const direct = page.getByRole("dialog", { name: "Checkpoint inference" });
+  await direct.getByRole("button", { name: "Predict next state" }).click();
+  const directResult = await direct.getByRole("link", { name: "Result JSON" }).getAttribute("href");
+  assert.equal(new URL(directResult, origin).pathname, "/api/training/jobs/" + parentId + "/prediction");
+  const mobilePrediction = direct.getByRole("table", { name: "Checkpoint prediction" });
+  assert.ok(await fitsPhone(mobilePrediction), "Each signal must show the prediction, measurement and error together");
+  const signal = mobilePrediction.getByRole("row", { name: /lift_mm/ });
+  for (const label of ["Predicted", "Measured next", "Signed error"]) {
+    const value = signal.locator(`td[data-label="${label}"]`);
+    assert.match(await value.innerText(), /\d/);
+    assert.equal(await value.evaluate(cell => getComputedStyle(cell, "::before").content), JSON.stringify(label));
+  }
+  await direct.getByRole("button", { name: "Close", exact: true }).click();
+  await page.setViewportSize({ width: 1500, height: 1000 });
   let card = await manage(parentId);
   await card.getByLabel("Checkpoint tags").fill("baseline, checked");
   await card.getByRole("button", {name:"Run inference"}).click();
@@ -484,11 +765,20 @@ try {
   await choose(page.getByLabel("Checkpoint collection"), "favorites");
   await choose(page.getByLabel("Filter by tag"), "baseline");
   assert.equal(await page.getByRole("button", {name:/^Manage /}).count(),1);
+  await page.getByText("Checkpoint lineage", { exact: true }).click();
+  const lineage = page.getByRole("region", { name: "Lineage", exact: true });
+  await lineage.getByText("From scratch", { exact: true }).waitFor();
+  assert.match(await lineage.innerText(), new RegExp(parentId.slice(-6)));
+  assert.match(await lineage.innerText(), /Validation loss/);
+  assert.doesNotMatch(await lineage.innerText(), /more checkpoint|not benchmarked/);
   card = await manage(parentId);
   await card.getByRole("button", {name:"Move to Trash"}).click();
   await card.getByRole("button", {name:"Confirm Trash"}).click();
   await card.waitFor({state:"hidden"});
   await choose(page.getByLabel("Checkpoint collection"), "trash");
+  await checkpointList.getByRole("button", {name:new RegExp("Manage .*" + parentId.slice(-6))}).waitFor();
+  assert.equal(await testPredictions.count(), 0);
+  assert.equal(await checkpointList.getByRole("link", {name:"View in Metrics"}).count(), 0);
   card = await manage(parentId);
   assert.equal(await card.getByRole("button", {name:"Delete weights permanently"}).isDisabled(),true);
   await card.getByRole("button", {name:"Restore checkpoint"}).click();
@@ -508,6 +798,10 @@ try {
   await remove.click();
   await card.waitFor({state:"hidden"});
   await choose(page.getByLabel("Checkpoint collection"), "deleted");
+  await checkpointList.getByRole("button", {name:new RegExp("Manage .*" + child.id.slice(-6))}).waitFor();
+  if (!await lineage.isVisible()) await page.getByText("Checkpoint lineage", { exact: true }).click();
+  await lineage.getByText("Parent · " + parentId.slice(-6), { exact: true }).waitFor();
+  assert.doesNotMatch(await lineage.innerText(), /From scratch/);
   card=await manage(child.id);
   assert.ok((await card.innerText()).includes("logical bytes removed"));
   assert.equal(await card.getByRole("button",{name:"Restore checkpoint"}).count(),0);

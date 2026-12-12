@@ -73,11 +73,13 @@ export async function checkWorkspaceNavigation(context, hosts) {
 
   const spatial = await context.newPage();
   await spatial.goto(hosts.research + "/workbench/#spatial");
-  for (const width of [1280, 970, 960, 768, 390]) {
+  // A desktop window under 1180 px steps the interface down to 15/16 (theme.css), so the 720 px instrument grid
+  // needs a window of at least 893 px beside the 232 px sidebar.
+  for (const width of [1280, 900, 890, 768, 390]) {
     await spatial.setViewportSize({width, height:850});
     const overlay = spatial.locator(".flight-instruments");
     await overlay.waitFor();
-    const strip = width <= 960;
+    const strip = width <= 890;
     await overlay.locator(strip ? ".mobile-panels" : ".react-grid-layout").waitFor();
     await spatial.waitForFunction(strip => {
       const overlay = document.querySelector(".flight-instruments");

@@ -3,26 +3,31 @@
 // buttons in its footer beside the device status, and keep their labels as accessible names and tooltips.
 // Source: design/prototype/Sidebar.dc.html, Mobile.dc.html and the walkthrough's compact sidebar.
 import { useEffect, useState, type ReactNode } from "react";
-import { phoneTabs, routeById, routeHref, routes, type RouteId } from "../routes";
+import { navRoute, phoneTabs, routeAvailable, routeHref, routes, type RouteId } from "../routes";
+import { site, workcellConfigured } from "../site";
 import { loadSetting, saveSetting } from "../data";
 import { contextualGuide } from "../handbookLinks";
+import { usePhone } from "./usePhone";
 import { Icon } from "./Icon";
 import { Mark } from "./Mark";
 import { openSettings } from "../settings/SettingsHost";
-import { selectWorkspace, signOut, useAuth } from "../auth";
+import { selectWorkspace, signOut, useAuth, useWorkcellAccess } from "../auth";
 import { Select } from "./Select";
 import { useToast } from "./Toasts";
 import { useNotificationSummary } from "../notifications/api";
 import "./shell.css";
 
-const groups = [...new Set(routes.filter((r) => r.group).map((r) => r.group))];
+const listed = routes.map((r) => navRoute(r.id, workcellConfigured));
+// Groups follow the research loop in the order routes.ts lists them.
+const groups = [...new Set(listed.filter((r) => r.group).map((r) => r.group))];
+const workcellGroup = (group: string) => group === "Workcell" || group === "Monitoring";
 const sidebarKey = "dozo.sidebar.collapsed";
 
 function NavLink({ id, active, badge }: { id: RouteId; active: boolean; badge?: number }) {
-  const r = routeById[id];
+  const r = navRoute(id, workcellConfigured);
   return (
     <a className="nav-link" title={r.label} href={routeHref(id)} aria-current={active ? "page" : undefined}>
-      <Icon name={r.icon} size={18} />
+      <Icon name={r.icon} size={16} />
       <span className="nav-text">{r.label}</span>
       {!!badge && (
         <span className="nav-count" aria-label={badge + " active"}>
@@ -35,19 +40,20 @@ function NavLink({ id, active, badge }: { id: RouteId; active: boolean; badge?: 
 }
 
 /** The account's notifications, with the unread count. */
-function Bell({ active }: { active: boolean }) {
+function Bell({ active, row }: { active: boolean; row?: boolean }) {
   const n = useNotificationSummary().unread.all;
   const label = n ? `Notifications, ${n} unread` : "Notifications";
   return (
-    <a className="icon-btn nav-bell" href={routeHref("notifications")} title={label} aria-label={label} aria-current={active ? "page" : undefined}>
-      <Icon name="bell" size={18} />
+    <a className={(row ? "nav-link" : "icon-btn") + " nav-bell"} href={routeHref("notifications")} title={label} aria-label={label} aria-current={active ? "page" : undefined}>
+      <Icon name="bell" size={16} />
+      {row && <span className="nav-text">Notifications</span>}
       {n > 0 && <i aria-hidden="true">{n > 99 ? "99+" : n}</i>}
     </a>
   );
 }
 
 export function AppNav({
-  active,
+  active: routed,
   footer,
   onFooterVisibility,
   counts = {},
@@ -58,14 +64,19 @@ export function AppNav({
   counts?: Partial<Record<RouteId, number>>;
 }) {
   const [menu, setMenu] = useState(false);
+  // Opening or closing World transfer inside the scene editor replaces the address without navigating.
+  const [transfer, setTransfer] = useState<{ on: RouteId | null; open: boolean } | null>(null);
   useEffect(() => {
-    if (!onFooterVisibility) return;
-    const phone = window.matchMedia("(max-width: 719px)");
-    const sync = () => onFooterVisibility(!phone.matches || menu);
-    sync();
-    phone.addEventListener("change", sync);
-    return () => phone.removeEventListener("change", sync);
-  }, [menu, onFooterVisibility]);
+    const change = (event: Event) => setTransfer({ on: routed, open: (event as CustomEvent<boolean>).detail });
+    window.addEventListener("dozo:world-transfer", change);
+    return () => window.removeEventListener("dozo:world-transfer", change);
+  }, [routed]);
+  const active = transfer?.on === routed && (routed === "simulation" || routed === "transfer")
+    ? (transfer.open ? "transfer" : "simulation") : routed;
+  const phone = usePhone();
+  useEffect(() => {
+    onFooterVisibility?.(!phone || menu);
+  }, [phone, menu, onFooterVisibility]);
   const [collapsed, setCollapsed] = useState(() => loadSetting<boolean>(sidebarKey, false) === true);
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   function toggleSidebar() {
@@ -73,6 +84,7 @@ export function AppNav({
     saveSetting(sidebarKey, !collapsed);
   }
   const { status, user, workspace, workspaces } = useAuth();
+  const mayObserve = useWorkcellAccess();
   const [changing, setChanging] = useState(false);
   const toast = useToast();
   async function change(op:()=>Promise<boolean>) {
@@ -84,9 +96,16 @@ export function AppNav({
   }
   const workspaceMenu = status === "signed-in" && <div className="nav-workspace">
     <span className="label">Workspace</span>
-    {workspaces.length?<Select aria-label="Active workspace" value={workspace??""} disabled={changing || workspaces.length===1}
-      onValueChange={value=>void change(()=>selectWorkspace(value))}>{workspaces.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</Select>:<span>Unassigned</span>}
+    {workspaces.length?<span className="nav-workspace-pick" title={workspaces.length===1 ? "You belong to one workspace. An administrator can add you to others." : undefined}>
+      <Select aria-label="Active workspace" value={workspace??""} disabled={changing || workspaces.length===1}
+      onValueChange={value=>void change(()=>selectWorkspace(value))}>{workspaces.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</Select></span>:<span>Unassigned</span>}
   </div>;
+  // On a short screen the list scrolls; keep the current page in view.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() =>
+      document.querySelector("#workspace-navigation [aria-current=page]")?.scrollIntoView({ block: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, [active]);
   useEffect(() => {
     if (!menu) return;
     const close = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
@@ -95,47 +114,49 @@ export function AppNav({
   }, [menu]);
   const settings = (
     <button type="button" className="nav-link" title="Settings" aria-haspopup="dialog" onClick={() => { setMenu(false); openSettings(); }}>
-      <Icon name="sliders" size={18} /><span className="nav-text">Settings</span>
+      <Icon name="sliders" size={16} /><span className="nav-text">Settings</span>
     </button>
   );
-  const account = status === "signed-in" && (
-    <><a className="nav-link" title="User guide" href={contextualGuide(active)} aria-current={active==="handbook"?"page":undefined}><Icon name="book" size={18}/><span className="nav-text">User guide</span></a><NavLink id="access" active={active==="access"}/><button className="nav-link" disabled={changing} title={"Sign out · " + user} onClick={() => void change(signOut)}>
-      <Icon name="log-out" size={18} /><span className="nav-text">Sign out</span>
+  // The guide and the setup checklist are for anyone using the workbench, signed in or on an open local install.
+  const account = (status === "signed-in" || status === "open") && (
+    <><NavLink id="start" active={active==="start"}/><a className="nav-link" title="User guide" href={contextualGuide(active)} aria-current={active==="handbook"?"page":undefined}><Icon name="book" size={16}/><span className="nav-text">User guide</span></a>{status === "signed-in" && <><NavLink id="access" active={active==="access"}/><button className="nav-link" disabled={changing} title={"Sign out · " + user} onClick={() => void change(signOut)}>
+      <Icon name="log-out" size={16} /><span className="nav-text">Sign out</span>
       <span className="nav-user mono">{user}</span>
-    </button></>
+    </button></>}</>
   );
+  const shown = (r: (typeof listed)[number]) => routeAvailable(r.id, site.research_components, workcellConfigured)
+    && (r.id !== "assistant" || (status === "signed-in" && workspace));
+  const link = (r: (typeof listed)[number]) => <NavLink key={r.id} id={r.id} active={active === r.id} badge={counts[r.id]} />;
   const list = (
     <>
-      {groups.map((group) => (
-        <div className="nav-section" role="group" aria-label={group} key={group}>
-          <span className="nav-heading" aria-hidden="true">
-            {group}
-          </span>
-          {routes
-            .filter((r) => r.group === group && (r.id !== "assistant" || (status === "signed-in" && workspace)))
-            .map((r) => (
-              <NavLink key={r.id} id={r.id} active={active === r.id} badge={counts[r.id]} />
-            ))}
-        </div>
-      ))}
+      <div className="nav-section"><NavLink id="home" active={active === "home"} /></div>
+      {groups.filter((group) => mayObserve || !workcellGroup(group)).map((group) => {
+        const entries = listed.filter((r) => r.group === group && shown(r));
+        if (!entries.length) return null;
+        return (
+          <div className="nav-section" role="group" aria-label={group} key={group}>
+            <span className="nav-heading" aria-hidden="true">{group}</span>
+            {entries.map(link)}
+          </div>
+        );
+      })}
     </>
   );
   return (
     <>
       <aside className={"app-sidebar" + (collapsed ? " is-collapsed" : "")}>
         <div className="sidebar-head">
-          <a className="brand" href={routeHref("spatial")} aria-label="DOZO home" title="DOZO: An Open Platform for Physical AI Research">
+          <a className="brand wordmark" href={routeHref("home")} aria-label="DOZO home" title="DOZO: An Open Platform for Physical AI Research">
             <Mark size={28} />
             <span>
-              <b>DOZO</b>
+              <b>OZO</b>
               <small>by CyPhAI Labs</small>
             </span>
           </a>
           <span className="sidebar-actions">
-            {status === "signed-in" && <Bell active={active === "notifications"} />}
             <button type="button" className="icon-btn" title={toggleLabel} aria-label={toggleLabel}
               aria-expanded={!collapsed} aria-controls="workspace-navigation" onClick={toggleSidebar}>
-              <Icon name={collapsed ? "sidebar-open" : "sidebar-close"} size={18} />
+              <Icon name={collapsed ? "sidebar-open" : "sidebar-close"} size={16} />
             </button>
           </span>
         </div>
@@ -146,15 +167,17 @@ export function AppNav({
         <div className="nav-foot">
           {footer}
           {account}
+          {status === "signed-in" && <Bell row active={active === "notifications"} />}
           {settings}
         </div>
       </aside>
 
       <header className="phone-bar">
-        <a className="brand" href={routeHref("spatial")} aria-label="DOZO home">
+        <a className="brand" href={routeHref("home")} aria-label="DOZO home">
           <Mark size={26} />
-          <b>{active ? routeById[active].label : "Page not found"}</b>
+          <b>DOZO</b>
         </a>
+        <span id="phone-assistant" />
         {status === "signed-in" && <Bell active={active === "notifications"} />}
         <button className="icon-btn" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(true)}>
           <Icon name="menu" size={20} />
@@ -162,12 +185,12 @@ export function AppNav({
       </header>
       <nav className="phone-tabs" aria-label="Sections">
         {phoneTabs.map((id) => {
-          const r = routeById[id];
+          const r = navRoute(id, workcellConfigured);
           const current = active === id || (id === "training" && (active === "metrics" || active === "jobs" || active === "foundation"));
           return (
             <a key={id} href={routeHref(id)} aria-current={current ? "page" : undefined}>
               <Icon name={r.icon} size={20} />
-              {id === "spatial" ? "Workcell" : id === "runs" ? "Runs" : id === "training" ? "Training" : r.label}
+              {id === "training" ? "Training" : r.label}
             </a>
           );
         })}

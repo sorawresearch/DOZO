@@ -4,6 +4,12 @@ From **Run history → Scene recordings**, filter **All experiments** to **Polic
 
 Open **Simulation → Scene editor**. Start with an empty floor, drag a robot and props into place, save a revision and run it on the research host. The scene editor and live robot monitor have separate coordinate frames. A saved simulation has its own robot bases, camera and physics history. [Direct RTX workspace](/workbench/?studio=scene#simulation) · [Chinese manual](scene-studio.zh-CN.md)
 
+## Record a first demonstration
+
+Open [Set up a demonstration](/workbench/?studio=scene&sceneMode=demonstrate#simulation) as a workspace editor. In **Asset library**, use the plus button beside **RoArm-M3**, then click **Save scene**. You can also open a saved scene containing a robot. **Set up a demonstration** moves focus to **Scene simulation** and selects **Demonstrations**. Choose a compatible physics engine and **Sweep left and return**, check **Demonstration robot**, then click **Run simulation**. This task needs no vision model. Isaac Sim and GPU-rendered MuJoCo require a free CUDA GPU.
+
+You can find the run in **Run history → Scene recordings**. If the list is empty, use the recording link there. If existing recordings are hidden by a search or filter, choose **Clear filters**. A preview checks the layout. Choose **Demonstrations** to record episodes for scene policy training.
+
 ## Build and run a workcell
 
 1. Click **New scene** and enter a name. The editor opens a Z-up world with an implicit ground plane. Drag **Table platform** to the floor and **RoArm-M3** onto the table. On a touch screen or keyboard, use the asset's place button and the numeric inspector for precise placement. Drag the background to orbit, scroll to zoom, and use the object list to select a partially hidden item.

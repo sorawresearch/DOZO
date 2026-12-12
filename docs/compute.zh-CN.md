@@ -6,8 +6,9 @@
 
 1. 打开 [Compute](/workbench/#compute)。顶部五个数字分别是忙碌的 GPU、已用显存、运行中和等待中的任务，以及仍在上报的机器。
 2. **Every GPU, now** 列出每台在线机器的每块 GPU。标签显示占用它的 DOZO 任务（例如研究运行）；在 DOZO 之外启动的工作显示进程名。进度条表示已用的独立显存；Jetson 与 CPU 共用内存，会注明。
-3. 每张机器卡片显示 GPU、CPU、内存、第一块上报的磁盘和最后一次上报时间。60 秒未上报的机器显示 **Not answering**，并保留最后一次的数值。已注册的机器停止响应或恢复响应时，平台管理员会收到[通知](handbook/workspace.zh-CN.md#查看通知)。
-4. 点击机器可查看最近一天的 GPU 利用率、显存、温度和 CPU（每分钟一个点），以及 GPU 上的进程。进程只上报模块名或脚本名，不上报完整命令行。
+3. 每张机器卡片显示 GPU、CPU、内存、第一块上报的磁盘和最后一次上报时间，页面可见时每两秒重新读取一次。CPU 是全部硬件线程的占用比例，因此空闲的多核机器会低于 1%；低于 10% 的数值保留一位小数。60 秒未上报的机器显示 **Not answering**，并保留最后一次的数值。已注册的机器停止响应或恢复响应时，平台管理员会收到[通知](handbook/workspace.zh-CN.md#查看通知)。
+4. 点击机器可查看 GPU 利用率、显存、温度和 CPU，以及 GPU 上的进程。**Live** 画出最近五分钟的每一次上报，页面可见时按上报间隔重新读取。**Last day** 每分钟一个点。CPU 曲线的刻度随所显示的最高读数从 5% 增大到 100%。进程只上报模块名或脚本名，不上报完整命令行。
+5. **Hardware** 列出主机名、系统、CPU、内存、GPU、驱动和 CUDA，并在 **Network** 下列出每个网络接口的地址和 MAC 地址。地址用于区分机器；它们会随 DHCP 和 Tailscale 等 VPN 变化，因此 DOZO 只用机器加入时获得的 **Machine ID** 标识机器。agent 在启动时上报硬件信息，之后每十分钟再上报一次；Simulation Computer 每分钟读取一次自己的信息。网络接口通过 iproute2 的 `ip` 命令读取；没有该命令的机器不上报接口。
 
 历史数据保存在网关内存中，网关重启后曲线重新开始。
 
@@ -21,7 +22,7 @@
 
 ## 添加机器
 
-平台管理员可以添加机器。
+平台管理员可以添加机器。尚未注册边缘设备时，**Machines** 显示 **Add the Onboard Computer**。它会打开 **Add a machine**，并预先填好名称 **Onboard Computer**、选中 **Jetson or edge device**；在 Jetson 上运行加入命令即可。普通成员只看到一条说明。
 
 1. 点击 **Add a machine**，填写名称，选择 **GPU server or workstation**、**Cloud GPU pod** 或 **Jetson or edge device**，并选择它用于哪些工作。DOZO 会把 **Studies** 分配到已注册机器；其他工作类型只做规划记录，需要你自行启动。边缘设备只用于监控和边缘推理，不会接到训练任务。
 2. 点击 **Create join command**，在新机器上运行这条命令。它从网关下载 agent，并用一次性加入码加入；加入码 15 分钟后失效。网关使用自己的证书颁发机构（CA）时，命令共四行：先获取 CA 并打印其 SHA-256 指纹，再信任该 CA 下载 agent 并加入。请把打印出的指纹与对话框中的指纹核对，不一致时停止。agent 把机器密钥保存在 `~/.config/dozo-agent/key.json`，权限为 600。
@@ -43,9 +44,11 @@ WantedBy=multi-user.target
 
 agent 只依赖 Python 标准库。GPU 机器读取 `nvidia-smi`，Jetson 读取 `tegrastats`。它只发起对外请求，不执行收到的任何命令：它唯一会启动的工作是放到本机的已注册研究阶段，见下文。加 `--no-jobs` 启动则只上报监控数据。网关只接受通过 HTTPS 或本机回环地址发来的机器上报。无法直接访问网关的云 GPU 实例可以从 Simulation Computer 建立 SSH 隧道，例如 `ssh -R 9101:127.0.0.1:8080 pod`，然后用 `--server http://127.0.0.1:9101` 运行 agent。网关使用实验室证书时加 `--ca <file>`；需要上报的每块磁盘各加一个 `--disk <path>`。
 
-## 暂停或移除机器
+## 重命名、暂停或移除机器
 
-在机器页面点击 **Stop taking new jobs** 将其标记为暂停，正在运行的工作不会停止。点击 **Remove** 再点击 **Confirm removal** 会删除机器及其密钥；agent 下次上报时收到 HTTP 401 并退出。Simulation Computer 由部署管理，不能在这里移除。
+在机器页面点击 **Rename** 可修改在 Compute、Queue 和 Usage 中显示的名称。机器 ID 不变，因此密钥、规则和已记录的用量都会保留。名称按你打开时的版本保存；如果其他管理员先修改了这台机器，保存会被拒绝（HTTP 409），页面随后显示当前的名称和版本。
+
+点击 **Stop taking new jobs** 将其标记为暂停，正在运行的工作不会停止。点击 **Remove** 再点击 **Confirm removal** 会删除机器及其密钥；agent 下次上报时收到 HTTP 401 并退出。Simulation Computer 由部署管理，不能在这里移除。
 
 **What this machine is for** 列出工作类型、工作区、同时运行的任务数、每块 GPU 预留的显存和可用时间。管理员可在机器页面修改；每台机器的 **Keep free per GPU** 和 **Availability** 也可在 **Placement rules** 中统一修改。研究运行的分配会应用全部规则。**每块 GPU 预留的显存**会先从每块 GPU 的可用显存中扣除，再判断 GPU 研究能否放上去。**Nights and weekends** 只在夜间时段（默认网关时间 20:00–08:00）和周末接收新运行。**Only when chosen by name** 的机器不参与 **Any free machine**。标有 **placed** 的工作类型由 DOZO 分配，其余只记录机器用途。
 
@@ -72,11 +75,13 @@ Compute 页顶部的 **Hold new jobs** 会让所有已注册机器停止接收�
 1. 平台管理员可以选择夜间时段的 **Starts** 和 **Ends**，以及 **Weekends** 是 **All day** 开放还是只在夜间开放。周网格显示开放的小时，旁边的标签显示网关当前时间以及是否在时段内。
 2. **Scheduled by DOZO** 开启或关闭在已注册机器上分配研究。关闭后，所有已注册机器都显示 **Studies are not scheduled on registered machines.**，研究在 Simulation Computer 上运行。其他类型由人工启动。
 3. 在 **What each machine is for** 中修改已注册机器的 **Keep free per GPU** 和 **Availability**。**Largest run now** 按机器最新上报、扣除预留显存后，显示它现在能接收的最大 GPU 运行；表格下方的一行给出所编辑机器的计算过程。
-4. 点击 **Save rules**。夜间时段和调度类型按打开时的版本保存；如果其他管理员已先保存，请求会以 HTTP 409 被拒绝，请重新加载后再修改。机器规则同样按每台机器的版本保存。**Discard** 放弃草稿；有未保存的规则时离开该页会先询问。
+4. 点击 **Save rules**。全局规则和各台机器分别保留首次编辑时的版本。刷新只会更新未编辑的行。若另一位管理员修改了你正在编辑的规则，页面会提示冲突，或保存时返回 HTTP 409。请先核对哪些项已保存，再用 **Discard** 重新加载其余项后编辑。带着草稿离开时需要确认。
 
 夜间时段和调度类型写入 `configs/project/compute.local.json`。该文件只记录与 `compute.json` 的差异，发布新版本时保留。改回配置文件中的值会删除该文件。修改对下一次分配生效，无需重启。
 
 ## 在已注册的机器上运行研究
+
+网关将链接到样例目录的 JSON 文件按配置路径打包到远程任务中。`workbench.overrides.json` 等本地覆盖配置保留在网关。
 
 1. 在 **What this machine is for** 中为机器勾选 **Studies**，并设置可以使用它的工作区。
 2. 用装有方案所需依赖的解释器运行 agent，例如 `python3 dozo-agent.py --server https://lab.example --python /opt/venv/bin/python`。默认使用运行 agent 的解释器。
@@ -85,6 +90,10 @@ Compute 页顶部的 **Hold new jobs** 会让所有已注册机器停止接收�
 agent 只运行 DOZO 研究注册表中的阶段。它下载网关指定的代码包（`dozo` 包、方案所在的包和 `configs/`，仅含 Python 与 JSON 文件）并校验 SHA-256，下载每个父运行的已固定文件并按摘要校验，然后以 `python -m <module> --phase … --out … --request …` 启动方案。`CUDA_VISIBLE_DEVICES` 设为可用显存最多的 GPU，CPU 研究则设为空。agent 每两秒发送一次日志和 `progress.json`。方案退出后，它上传写出的每个文件及其 SHA-256，网关再按本地运行的方式校验报告并固定文件。agent 默认在 `~/.cache/dozo-agent` 保存代码与任务目录。
 
 0.3 版 agent 在 `--work/runs/<run-id>/delivery.json` 保存交付记录，包括文件摘要、大小、已确认文件和日志字节偏移。断线重连或 agent 重启后，使用相同网关和机器凭据补传结果。核验最终回执后，agent 先原子重命名结果目录，再删除文件。清理途中退出时，下次轮询会继续回收余下的文件。回执冲突、密钥被撤销或网关已关闭该运行时，交付记录标为 `blocked`，原文件保留供操作员检查。`blocked` 运行不计入 `--outbox-bytes`。检查完毕后删除 `--work/runs/<run-id>` 即可回收磁盘。先升级网关，再安装 0.3 agent。已有 0.2 agent 继续使用旧协议。
+
+每次远程运行最多向网关回传 64 MiB 日志。使用 0.3.1 版 agent 和支持保留日志末尾的网关时，超限日志的下载文件由开头片段直接拼接末尾 `limits.log_tail_bytes` 字节组成（默认 16 KiB，最多 32 MiB）。**Log** 显示原始大小和两个片段的长度。旧网关只接收开头片段。未记录原始大小的历史日志无法确认完整性。
+
+0.3.1 版 agent 在清理交付目录前把超限日志原件保留在 `<work>/retained-logs/<run-id>.log`。此私有目录使用硬链接，需与 `<work>/runs` 位于同一文件系统。文件不会自动过期，归档后可手动删除以释放空间。保留的日志占用磁盘空间，不计入待交付字节数。
 
 `--outbox-bytes` 控制接受新任务的本地积压字节阈值，默认为 10 GiB。例如 `--outbox-bytes 2147483648` 表示 2 GiB。开始新任务前，agent 还会检查最多 1 GiB 的可用空间。超过阈值时，已经生成的结果仍可继续交付。分配磁盘时应同时考虑运行中任务的文件和待交付结果。
 
