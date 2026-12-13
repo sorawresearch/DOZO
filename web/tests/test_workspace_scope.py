@@ -191,6 +191,7 @@ class WorkspaceTests(unittest.TestCase):
         # Filters by account (as actor or subject), workspace, action and time.
         self.assertEqual({e["action"] for e in read("?account=alice").body["events"]},
                          {"create_account", "grant_workspace", "set_team_member", "upload"})
+        self.assertEqual(read("?account=added&action=set_team_member").body["events"], [])
         self.assertEqual({e["action"] for e in read("?workspace=alpha").body["events"]},
                          {"create_workspace", "grant_workspace", "upload"})
         self.assertEqual(len(read("?action=upload").body["events"]), 2)

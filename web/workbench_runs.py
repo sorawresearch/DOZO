@@ -280,6 +280,10 @@ def serve_library(handler, root):
         stop = start + limit
         result.update(records=rows[start:stop], total=len(rows), revision=revision,
                       next_cursor=f"{revision}.{stop}" if stop < len(rows) else None)
+    # Owner names are attached by workspace_scope after pagination. Hash the final
+    # response for signed-in readers, while keeping cursor revisions independent.
+    if hasattr(handler, "actor"):
+        return handler.json_reply(200, result)
     tag = hashlib.sha256((revision + "|" + urlsplit(handler.path).query).encode()).hexdigest()
     return handler.json_reply(200, result, etag='"' + tag + '"')
 

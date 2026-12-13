@@ -128,11 +128,10 @@ def claim_binding(db, source, keep=True):
 
 
 def retire_binding(db, source):
-    """Give a shared stream back the monitoring flag it had before its registration.
-    A unit bound before that flag was recorded has no known earlier state, so its stream stays off."""
+    """Release a shared stream without reviving a paused or previously excluded source."""
     if source in ADMISSION_DEVICES:
         prior = db.execute("SELECT enabled FROM hardware_slot_prior WHERE slot=?", (source,)).fetchone()
-        db.execute(f"UPDATE workcell_admission SET {source}=? WHERE singleton=1", (prior[0] if prior else 0,))
+        db.execute(f"UPDATE workcell_admission SET {source}={source} AND ? WHERE singleton=1", (prior[0] if prior else 0,))
         db.execute("DELETE FROM hardware_slot_prior WHERE slot=?", (source,))
 
 

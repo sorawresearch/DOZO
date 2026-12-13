@@ -434,7 +434,6 @@ def response(handler, status, data):
         kind, key = LISTS[path]
         data = {**data, key: visible_rows(handler, kind, data[key])}
         if path in OWNED_LISTS:
-            # ponytail: /api/runs/library keeps its history ETag, so a reassigned owner shows after the next run change.
             grants = ctx.grants(kind)
             data[key] = [{**r, "owner": (grants.get((kind, r["id"])) or {}).get("owner")} if isinstance(r, dict) else r
                          for r in data[key]]

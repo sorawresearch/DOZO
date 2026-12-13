@@ -14,7 +14,7 @@
 
 在 **Sources** 中可链接公开的 GitHub 仓库或 Hugging Face 模型仓库、数据集，例如 **MuJoCo Menagerie** 和 **NVIDIA SimReady assets**。点击 **Import** 导入目录；整个仓库只放一个小模型时可点 **Import repository root**。每份文件都按固定提交校验。用本地 ZIP 替换已导入文件后，新版本来源显示为 **Lab upload**。已保存的历史版本保留对应的模型包与来源，可供实验回放核对。没有保存到任何型号的上传文件在草稿保留期后清理。
 
-打开 **Hardware → Devices**，点击 **Register device**，按硬件库中的型号登记每一台实物。两台 RoArm 可共用同一型号，分别绑定 `arm_A` 和 `arm_B`。USB 来源用于确认设备枚举，外部发布者可提交带采样时间的测量值。绑定到内置数据流（例如深度相机反馈）的实物与该数据流共用接入开关；**Hardware → Status** 保留数据流原名，并以 **Registered as** 注明实物名称。删除这条登记后，数据流恢复登记前的接入状态。新登记的自定义来源默认不接入，在 **Hardware → Status** 打开对应开关并保存。删除设备或硬件库型号时只确认一次。
+打开 **Hardware → Devices**，点击 **Register device**，按硬件库中的型号登记每一台实物。两台 RoArm 可共用同一型号，分别绑定 `arm_A` 和 `arm_B`。USB 来源用于确认设备枚举，外部发布者可提交带采样时间的测量值。绑定到内置数据流（例如深度相机反馈）的实物与该数据流共用接入开关；**Hardware → Status** 保留数据流原名，并以 **Registered as** 注明实物名称。删除登记或更换绑定时，如果原数据流在登记前未接入或当前已暂停，它将保持关闭。要恢复接入，请在 **Hardware → Status** 中启用并保存。新登记的自定义来源默认不接入，在 **Hardware → Status** 打开对应开关并保存。删除设备或硬件库型号时只确认一次。
 
 **Monitoring** 按主机和设备分组显示全部趋势图。每台主机的 Utilization 图已包含 CPU、GPU 和内存，不再单独重复。Spatial 默认显示三维视图、相机画面和 Instruments。点击 **Panels** 可添加图表窗口，或在 **Instruments → Trends** 选择监控设备。**Onboard Computer** 和 **Simulation Computer** 各有独立的历史数据。可以分别打开两张 CPU 曲线并排比较，也可以在两台主机都支持的指标图上直接切换来源。Simulation Computer 的显存指标对应独立显存，Onboard Computer 的内存指标对应共享系统内存。
 
