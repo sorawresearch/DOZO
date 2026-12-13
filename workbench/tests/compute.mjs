@@ -45,6 +45,33 @@ try {
     await route.fulfill({json:{jobs, study_jobs_unavailable:jobsMode === "partial", processes:{}, can_manage:true, now:Date.now() / 1000}});
   });
   const machinesUrl = url => url.pathname === "/api/compute/state" && url.searchParams.get("part") === "machines";
+  // A failed poll after leaving Compute must keep its newest reading, not the previous Hardware report.
+  const handoff = await context.newPage();
+  let report = "online";
+  const slow = Promise.withResolvers();
+  await handoff.route(machinesUrl, async route => {
+    if (report === "delayed") {
+      await slow.promise;
+      return route.fulfill({ status: 503, json: { error: "Machine reports delayed" } });
+    }
+    const state = await (await route.fetch()).json();
+    Object.assign(state.machines[0], { status: report, name: report === "online" ? "Old machine name" : "New machine name" });
+    return route.fulfill({ json: state });
+  });
+  await handoff.goto(origin + "/workbench/?view=status#hardware");
+  const machineRows = handoff.locator(".hw-status .lab-row");
+  await machineRows.filter({ hasText: "Old machine name" }).waitFor();
+  report = "paused";
+  await handoff.getByRole("link", { name: "Open Compute" }).click();
+  await handoff.locator(".cp-grid").getByText("New machine name", { exact: true }).waitFor();
+  report = "delayed";
+  await handoff.goBack();
+  const latest = machineRows.filter({ hasText: "New machine name" });
+  await latest.getByText("Not taking new jobs", { exact: true }).waitFor();
+  slow.resolve();
+  await latest.getByText("Stale", { exact: true }).waitFor();
+  assert.equal(await machineRows.filter({ hasText: "Old machine name" }).count(), 0);
+  await handoff.close();
   // Present the built-in machine as never having reported, as on a fresh gateway.
   const beforeReport = async route => {
     const response = await route.fetch(), state = await response.json();

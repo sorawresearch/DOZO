@@ -80,6 +80,20 @@ try {
   const buttons = (tab,id) => tab.getByRole("switch",{name:"Monitor "+(labels[id] ?? id),exact:true});
   /** The device marker on the Spatial tab, narrowed by data-* attributes such as package, located and rendered. */
   const marker = (id,props) => map.locator('[data-device="'+id+'"]'+Object.entries(props).map(([k,v])=>'[data-'+k+'="'+v+'"]').join(""));
+  // A registered unit remains visible when its built-in stream is absent from this site.
+  const partial = await context.newPage();
+  await partial.route("**/workbench/site.js", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()) +
+      "\nwindow.dozoSite.workcell_devices = {...window.dozoSite.workcell_devices, arm_A:false};" });
+  });
+  await partial.goto(origin + "/workbench/?view=status#hardware");
+  const unavailable = partial.getByRole("switch", { name: "Monitor fixture-right", exact: true });
+  await unavailable.waitFor();
+  assert.ok(await unavailable.isDisabled());
+  await partial.getByText("Configure this stream in the site profile first").waitFor();
+  assert.ok(await buttons(partial, "fixture-left").isEnabled());
+  await partial.close();
   const id = "fixture-sensor-01", name = "Desk force sensor";
   const dialog = title => page.getByRole("dialog",{name:title,exact:true});
   // Register device adds the sensor with its external publisher to the Devices list.

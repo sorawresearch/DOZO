@@ -100,8 +100,8 @@ const LOCAL = "simulation";
  * The machines alone, for a reader that never shows a job, such as the setup checklist. Polls at the site's
  * monitor interval (at least 2 s); `enabled` false stops the read.
  */
-export function useMachines(enabled = true) {
-  return usePoll<MachinesPart>(statePath + "?part=machines", Math.max(2000, site.ui.monitor_poll_ms), 0, true, { enabled });
+export function useMachines(enabled = true, revision = 0) {
+  return usePoll<MachinesPart>(statePath + "?part=machines", Math.max(2000, site.ui.monitor_poll_ms), revision, true, { enabled });
 }
 
 /**
@@ -121,9 +121,8 @@ export function machineState(m: Machine) {
  * the jobs read itself as `jobs`. `data` is null until the machines answer; `jobs_pending` marks that the jobs have
  * not. Bumping `revision` re-reads both at once, for example after a save.
  */
-export function useCompute(revision = 0) {
+export function useCompute(revision: number, machines: ReturnType<typeof useMachines>) {
   const interval = Math.max(2000, site.ui.monitor_poll_ms);
-  const machines = usePoll<MachinesPart>(statePath + "?part=machines", interval, revision);
   const jobs = usePoll<JobsPart>(statePath + "?part=jobs", interval, revision);
   const data = useMemo<ComputeState | null>(() => {
     if (!machines.data) return null;

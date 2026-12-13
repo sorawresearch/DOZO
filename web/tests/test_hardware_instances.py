@@ -168,11 +168,11 @@ class HardwareInstanceTest(unittest.TestCase):
             self.assertEqual(flags()["camera"], included)
             self.save_monitoring(camera=current)
             self.manage(action="remove_device", id="wrist", revision=revision(inventory, "wrist"), confirmation="wrist")
-            self.assertEqual(flags()["camera"], included and current)
+            self.assertFalse(flags()["camera"])
         # Rebinding releases the first stream and holds the new one off until an administrator includes it.
         self.save_monitoring(camera=True, arm_A=True)
         inventory = self.register("probe", "camera", "d405")
-        self.save_monitoring(camera=False)
+        self.assertTrue(flags()["camera"])
         inventory = self.manage(action="save_device", id="probe", name="probe", interface="USB", role="instrument",
                                 identifier="test-probe", model_id="d405", observation="arm_A", revision=revision(inventory, "probe"))
         self.assertEqual((flags()["camera"], flags()["arm_A"]), (False, False))

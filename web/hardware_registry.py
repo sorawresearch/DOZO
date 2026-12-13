@@ -131,7 +131,9 @@ def retire_binding(db, source):
     """Release a shared stream without reviving a paused or previously excluded source."""
     if source in ADMISSION_DEVICES:
         prior = db.execute("SELECT enabled FROM hardware_slot_prior WHERE slot=?", (source,)).fetchone()
-        db.execute(f"UPDATE workcell_admission SET {source}={source} AND ? WHERE singleton=1", (prior[0] if prior else 0,))
+        # Camera participation also allows new calibration captures. A released camera needs fresh admission.
+        keep = prior[0] if prior and source != "camera" else 0
+        db.execute(f"UPDATE workcell_admission SET {source}={source} AND ? WHERE singleton=1", (keep,))
         db.execute("DELETE FROM hardware_slot_prior WHERE slot=?", (source,))
 
 

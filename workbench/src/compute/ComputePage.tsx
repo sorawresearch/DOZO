@@ -14,7 +14,7 @@ import { Select } from "../ui/Select";
 import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
 import { useWorkbenchPrompt } from "../ui/useWorkbenchPrompt";
 import { sparkPath } from "../start/spark";
-import { DeviceBadge, useShareMachines } from "../hardware/labStatus";
+import { DeviceBadge, useComputeMachines } from "../hardware/labStatus";
 import { acceptLabel, machineState, cpuText, duration, GB, gb, inNightWindow, kindLabel, manage, pct, saveSettings, useCompute, useHistory, useRecent, usagePath, useUsage,
   type ComputeState, type Gpu, type Job, type Machine, type NightWindow, type Point, type Rules, type Usage } from "./computeApi";
 import "./compute.css";
@@ -56,8 +56,8 @@ export default function ComputePage() {
   useLocation();
   const time = useTimeFormat();
   const [revision, setRevision] = useState(0);
-  const read = useCompute(revision);
-  useShareMachines(read);
+  const machinesRead = useComputeMachines(revision);
+  const read = useCompute(revision, machinesRead);
   const [adding, setAdding] = useState(false);
   const [days, setDays] = useState<"7" | "14" | "30">("14");
   const [draft, setDraft] = useState<RulesDraft | null>(null);

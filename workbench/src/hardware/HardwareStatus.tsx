@@ -65,11 +65,11 @@ export function HardwareStatus() {
   const switchFor = (row: StatusRow) => {
     if (!row.key || !values) return null;
     const on = !!values[row.key];
-    const note = row.key !== "workcell" && on && !values.workcell ? "Paused with " + siteLabels.workcell : on ? "Monitored" : "Not monitored";
+    const note = row.configurationRequired ? "Configure this stream in the site profile first" : row.key !== "workcell" && on && !values.workcell ? "Paused with " + siteLabels.workcell : on ? "Monitored" : "Not monitored";
     return <label className="lab-switch label">
       {note}
       <button type="button" role="switch" className="settings-switch" aria-label={"Monitor " + row.name} aria-checked={on}
-        disabled={!admin || busy || !admission.current || conflict} onClick={() => participation.edit(row.key!)}><span /></button>
+        disabled={row.configurationRequired || !admin || busy || !admission.current || conflict} onClick={() => participation.edit(row.key!)}><span /></button>
     </label>;
   };
 

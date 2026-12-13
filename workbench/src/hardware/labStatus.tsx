@@ -1,11 +1,11 @@
 // One status source for machines and devices: each machine's compute report (/api/compute/state?part=machines),
 // the Onboard Computer's telemetry archive (/api/telemetry) and registered units' readings (/api/hardware/instances),
 // named by one rule. The Hardware status popover in the sidebar, Hardware → Status and the library's device states
-// read it here; the Compute page lends its own machine read while it is open. Polling runs only while a reader is
+// read it here. Compute subscribes to the same machine packet. Polling runs only while a reader is
 // mounted and active.
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { useWorkcellAccess } from "../auth";
-import { kindLabel, machineState, useMachines, type Machine, type MachinesPart } from "../compute/computeApi";
+import { kindLabel, machineState, useMachines, type Machine } from "../compute/computeApi";
 import { deviceState, deviceTone, useHostTelemetry, type DeviceHistory, type DeviceId } from "../hostTelemetry";
 import { configuredDevices, siteLabels, workcellConfigured } from "../site";
 import { StatusBadge } from "../ui";
@@ -33,6 +33,7 @@ export type StatusRow = {
   key: string | null;
   machine?: Machine;
   instance?: HardwareInstance;
+  configurationRequired?: boolean;
 };
 /**
  * The shared status. `machines` lists each reported machine once a machine report has answered. `devices` lists
@@ -59,16 +60,15 @@ export function sourceLabel(observation: string | null) {
   return sourceLabels[observation] ?? observation;
 }
 
-type MachinesRead = { data: MachinesPart | null; error: string; delayed: boolean; unavailable: boolean };
-// Readers counts the active subscribers, Share takes a page's own machine read, Context carries the derived status.
+// Compute and the status surfaces share one poll, even when one of them unmounts.
 const Readers = createContext<(delta: number) => void>(() => {});
-const Share = createContext<(read: MachinesRead | null) => void>(() => {});
+const Machines = createContext<{ read: ReturnType<typeof useMachines>; request: (revision: number | null) => void } | null>(null);
 const Context = createContext<LabStatus | null>(null);
 
 /**
  * Hold the shared status for the signed-in workbench. main.tsx mounts it inside `DeviceParticipationProvider`,
- * whose settings decide which devices are monitored. The sources are polled only while `useLabStatus` has at least
- * one active reader; workcell telemetry and unit readings also need workcell access and a configured workcell.
+ * whose settings decide which devices are monitored. Compute alone needs only the machine reports.
+ * Telemetry and unit readings also need an active status reader, workcell access and a configured workcell.
  */
 export function LabStatusProvider({ children }: { children: ReactNode }) {
   const [readers, setReaders] = useState(0);
@@ -77,10 +77,8 @@ export function LabStatusProvider({ children }: { children: ReactNode }) {
   const allowed = useWorkcellAccess() && workcellConfigured;
   const participation = useDeviceParticipation();
   const workcell = useHostTelemetry("workcell", true, undefined, reading && allowed);
-  // The Compute page reads the same machine reports. While it is open the status reads its copy.
-  const [shared, share] = useState<MachinesRead | null>(null);
-  const own = useMachines(reading && !shared);
-  const machines = shared ?? own;
+  const [computeRevision, request] = useState<number | null>(null);
+  const machines = useMachines(reading || computeRevision !== null, computeRevision ?? 0);
   const readings = useInstanceReadings(reading && allowed && participation.instances.length > 0);
   const value = useMemo<LabStatus>(() => {
     // While the gateway's machine report cannot be read, the last one shown is not current.
@@ -116,6 +114,7 @@ export function LabStatusProvider({ children }: { children: ReactNode }) {
       const row = matchingReading(instance, readings.data?.instances.find(reading => reading.id === instance.id));
       return {
         id: "instance:" + instance.id, kind: "device", name: instance.name, detail: sourceLabel(instance.observation),
+        configurationRequired: workcellDevices.some(id => id === instance.key && !configuredDevices[id]),
         state: monitoredState(row, participation.included(instance.key), delayed),
         at: row?.sampled_at ?? null, lastSeen: row?.last_seen ?? null, since: null, history: null, key: instance.key, instance,
       };
@@ -133,17 +132,19 @@ export function LabStatusProvider({ children }: { children: ReactNode }) {
       error: machines.error || (allowed ? workcell.error : ""),
     };
   }, [machines.data, machines.error, machines.delayed, machines.unavailable, workcell.data, workcell.error, allowed, participation, readings.data, readings.delayed, readings.error]);
-  return <Readers.Provider value={subscribe}><Share.Provider value={share}><Context.Provider value={value}>{children}</Context.Provider></Share.Provider></Readers.Provider>;
+  return <Readers.Provider value={subscribe}><Machines.Provider value={{ read: machines, request }}><Context.Provider value={value}>{children}</Context.Provider></Machines.Provider></Readers.Provider>;
 }
 
-/**
- * Lend a page's own machine read to the status while the page is open, so one poll serves both. The Compute page
- * calls it with its compute state read; unmounting hands polling back to the status.
- */
-export function useShareMachines({ data, error, delayed, unavailable }: MachinesRead) {
-  const share = useContext(Share);
-  useEffect(() => { share({ data, error, delayed, unavailable }); }, [share, data, error, delayed, unavailable]);
-  useEffect(() => () => share(null), [share]);
+/** Subscribe while Compute is mounted and refresh its machine report after a write. */
+export function useComputeMachines(revision: number) {
+  const value = useContext(Machines);
+  const request = value?.request;
+  useLayoutEffect(() => {
+    request?.(revision);
+    return () => request?.(null);
+  }, [request, revision]);
+  if (!value) throw Error("Compute requires the signed-in workbench.");
+  return value.read;
 }
 
 /**
