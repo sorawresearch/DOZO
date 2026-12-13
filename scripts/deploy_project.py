@@ -593,7 +593,7 @@ def main():
         folder = Path(tmp)
         overlay = folder / "overlay"
         build_env = {**os.environ, "DOZO_INSTALL_ROOT": options.root, "DOZO_SERVICE_USER": options.user}
-        if options.deploy:
+        if options.role == "simulation":
             build_env["DOZO_RELEASE_LOCKED_NPM"] = "1"
         subprocess.run(["bash", str(repo / "scripts/install_overlay.sh"), options.role, str(overlay)], check=True, env=build_env)
         record = {"schema_version": 1, "role": options.role, "created_unix_s": int(time.time()),

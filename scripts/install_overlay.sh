@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the research release in an empty staging directory, or copy the Jetson device service.
 set -euo pipefail
-repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 role=${1:-}
 case "$role" in
   jetson|simulation) ;;

@@ -92,7 +92,7 @@ class ResearchMaintenanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve() / "install"
             for name in ("configs/robot_learning/rsi.local.json", "configs/assistant/plans.local.json",
-                         "configs/research/workbench.overrides.json"):
+                         "configs/simulation/scene-studio.local.json", "configs/research/workbench.overrides.json"):
                 profile = root / name
                 profile.parent.mkdir(parents=True)
                 profile.symlink_to(root.parent / "external.json")
@@ -133,9 +133,13 @@ class ResearchMaintenanceTests(unittest.TestCase):
             retired = root / deploy_project.RETIRED_POLICY_PROFILE
             retired.parent.mkdir(parents=True)
             retired.write_bytes(b'{"model":"site-model"}')
+            studio = Path("configs/simulation/scene-studio.local.json")
+            (root / studio).parent.mkdir(parents=True)
+            (root / studio).write_text('{"limits":{"max_preview_usd_bytes":67108864}}')
             research_backup.backup(root, archive)
             restored = base / "restored"
             research_backup.restore(archive, restored)
+            self.assertEqual((restored / studio).read_bytes(), (root / studio).read_bytes())
             self.assertEqual((restored / deploy_project.RETIRED_POLICY_PROFILE).read_bytes(), retired.read_bytes())
             deploy_project.move_private_policy(root)
             self.assertEqual(research_backup.check_continuity(root, archive, {})["identity_tables"], 1)
@@ -598,6 +602,17 @@ class ExternalGPUAdmissionTests(unittest.TestCase):
                 self.assertEqual([row["pid"] for row in report["exempt"]], [2])
                 self.assertEqual([row["pid"] for row in report["blocking"]], [3])
 
+
+    def test_stage_only_builds_with_locked_packages(self):
+        profile = Path(deploy_project.__file__).resolve().parents[1] / "configs/project/site.json"
+        argv = ["deploy", "simulation", "--stage-only", "--site-profile", str(profile),
+                "--ssh-host", "research-vm", "--user", "operator"]
+        with patch.object(sys, "argv", argv), patch.dict(os.environ, {"DOZO_RELEASE_LOCKED_NPM": "0"}), \
+                patch.object(deploy_project.subprocess, "run", side_effect=RuntimeError("stop before transfer")) as run:
+            with self.assertRaisesRegex(RuntimeError, "stop before transfer"):
+                deploy_project.main()
+        self.assertTrue(run.call_args.args[0][1].endswith("/install_overlay.sh"))
+        self.assertEqual(run.call_args.kwargs["env"]["DOZO_RELEASE_LOCKED_NPM"], "1")
 
     def test_cli_forwards_opt_in_to_both_remote_actions(self):
         project = "/srv/example/external campaign"
