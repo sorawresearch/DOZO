@@ -93,7 +93,7 @@ def _where(source, q):
     if source == "a":
         if account:
             sql.append(f"""(actor=? OR (action IN ({",".join("?" * len(ACCOUNT_TARGETS))}) AND target=?)
-                OR (action='set_team_member' AND instr(substr(target,instr(target,'/')+1),?||'/')=1)
+                OR (action='set_team_member' AND instr(substr(target,instr(target,'/')+1)||'/',?||'/')=1)
                 OR (action='grant_workspace' AND instr(target,'/user/'||?||'/')>0))""")
             values += [account, *ACCOUNT_TARGETS, account, account, account]
         if workspace:

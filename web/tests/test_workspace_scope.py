@@ -216,6 +216,14 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(len(lines), 6)
         self.assertRegex(lines[-1], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ,admin,Created account,create_account,alice,$")
 
+        # Earlier gateways recorded team/account without the added or removed suffix.
+        with accounts.transaction() as db:
+            accounts._audit(db, "admin", "set_team_member", "grasp/alice")
+            accounts._audit(db, "admin", "set_team_member", "grasp/alice2")
+        membership = "?account=alice&action=set_team_member"
+        self.assertEqual(len(read(membership).body["events"]), 2)
+        self.assertEqual(len(read(membership + "&format=csv").wfile.getvalue().splitlines()), 3)
+
     def test_trashed_scene_is_listed_as_trashed(self):
         a, admin = actor(), actor("admin", "legacy", admin=True)
         scene = self.scene(a, "/api/scenes", "POST", dict(name="Workcell", objects=[])).body

@@ -38,7 +38,7 @@ function query(f: Filters, utc: boolean, extra: Record<string, string> = {}) {
  *
  * A first-page read for another query (a filter change, or the time zone changing while a date is set) clears the
  * table until it answers. A refresh of the same query (a new `revision`) keeps the events on screen, and so does a
- * failed read of it, under the error; lost access clears them. A failed older page keeps the rows already shown.
+ * failed read of it, under the error; lost access clears them. A temporary failure while reading older events keeps the rows already shown.
  * Times use the shared format with seconds. Export CSV downloads every event that matches the current filters,
  * with times in UTC whatever the time zone preference.
  */
@@ -56,34 +56,38 @@ export function AuditLog({ directory, revision, retry }: { directory: Directory 
   current.current = route;
   // The query whose verified events `rows` holds, or null when it holds none.
   const shown = useRef<string | null>(null);
+  function discardList(denied: boolean) {
+    generation.current++;
+    shown.current = null;
+    setRows(denied ? [] : null);
+    setNext(null);
+    setBusy(false);
+  }
+  function readFailed(e: unknown) {
+    if (unavailableRead(e)) discardList(true);
+    fail(errorText(e));
+  }
   useEffect(() => {
     const controller = new AbortController();
-    if (shown.current !== route) {
-      shown.current = null;
-      setRows(null); setNext(null);
-    }
+    if (shown.current !== route) discardList(false);
     readJson<AuditPage>(route, { signal: controller.signal })
       .then((page) => {
         if (controller.signal.aborted) return;
         generation.current++;
+        setBusy(false);
         shown.current = route;
         setRows(page.events); setNext(page.next); setActions(page.actions); fail("");
       })
       .catch((e) => {
         if (controller.signal.aborted) return;
         // Lost access clears the events. Any other failure keeps the last verified events of this query.
-        if (unavailableRead(e)) {
-          generation.current++;
-          shown.current = null;
-          setRows([]); setNext(null);
-        }
-        fail(errorText(e));
+        readFailed(e);
       });
     return () => controller.abort();
   }, [route, revision]);
   // Append the next older page, read with the `next` cursor of the last page.
   async function older() {
-    if (!next || busy) return;
+    if (!next || busy || shown.current !== route) return;
     const asked = route, batch = generation.current;
     setBusy(true);
     try {
@@ -93,9 +97,9 @@ export function AuditLog({ directory, revision, retry }: { directory: Directory 
       setRows((rows) => [...(rows ?? []), ...page.events]);
       setNext(page.next);
     } catch (e) {
-      if (current.current === asked && generation.current === batch) fail(errorText(e));
+      if (current.current === asked && generation.current === batch) readFailed(e);
     } finally {
-      setBusy(false);
+      if (generation.current === batch) setBusy(false);
     }
   }
   const set = (key: keyof Filters) => (value: string) => setFilters((f) => ({ ...f, [key]: value }));

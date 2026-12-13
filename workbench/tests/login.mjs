@@ -514,6 +514,48 @@ try {
   await audit.getByText("Deleted file permanently", { exact: true }).first().waitFor();
   assert.match(await page.getByRole("link", { name: "Export CSV" }).getAttribute("href"), /format=csv/);
   assert.match(await page.getByRole("link", { name: "Export CSV" }).getAttribute("href"), /action=purge/);
+  // A late page must not replace a discarded list, even after changing its filters back.
+  const older = page.getByRole("button", { name: "Load older events" });
+  const auditEvent = label => ({ source: "account", id: label, at: 100, actor: "admin", action: "purge", label });
+  let releaseOlder, failFirst = false, denyOlder = false;
+  const pendingOlder = new Promise(resolve => { releaseOlder = resolve; });
+  await page.route(auditRead, async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has("before")) {
+      if (denyOlder) return route.fulfill({ status: 403, json: { error: "Audit access revoked" } });
+      await pendingOlder;
+      return route.fulfill({ json: { events: [auditEvent("Obsolete audit page")], next: null } });
+    }
+    if (failFirst && params.has("action"))
+      return route.fulfill({ status: 503, json: { error: "First page unavailable" } });
+    return route.fulfill({ json: { events: [auditEvent(params.has("action") ? "Filtered event" : "All events")],
+      actions: [{ id: "purge", label: "Deleted file permanently" }], next: "cursor" } });
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("dozo:directory-changed")));
+  await audit.getByText("Filtered event").waitFor();
+  const requestedOlder = page.waitForRequest(r => r.url().includes("before=cursor"));
+  await older.click();
+  await requestedOlder;
+  await select("Action", "All actions", page);
+  await audit.getByText("All events").waitFor();
+  failFirst = true;
+  await select("Action", "Deleted file permanently", page);
+  const missing = page.locator(".banner").filter({ hasText: "Audit log unavailable." });
+  await missing.waitFor();
+  const obsolete = page.waitForResponse(r => r.url().includes("before=cursor"));
+  releaseOlder();
+  await (await obsolete).finished();
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await audit.getByText("Obsolete audit page").count(), 0);
+  failFirst = false;
+  await missing.getByRole("button", { name: "Retry" }).click();
+  await audit.getByText("Filtered event").waitFor();
+  denyOlder = true;
+  await older.click();
+  await missing.waitFor();
+  assert.equal(await older.count(), 0);
+  assert.equal(await audit.getByText("Filtered event").count(), 0);
+  await page.unroute(auditRead);
   // The tab is part of the address, so a reload opens it again.
   await page.reload();
   await page.getByRole("table", { name: "Audit log" }).waitFor();
