@@ -343,15 +343,13 @@ export function runTiles(selected: ReaderRun | undefined, detail: unknown, serie
 
 /** The same measurements, in the same order, on every card: each one at least one run recorded. */
 export function alignTiles(cards: Tile[][]): Tile[][] {
-  const keys: string[] = [];
-  // Keys in first-seen order over the cards, keeping only those with a value on at least one card.
-  for (const tiles of cards) for (const t of tiles) if (!t.missing && !keys.includes(t.key)) keys.push(t.key);
-  return cards.map((tiles) => keys.map((key) => {
-    const own = tiles.find((t) => t.key === key && !t.missing);
-    if (own) return own;
-    // The card without a value shows the placeholder its own tile declares ("Not run"), else "Not recorded".
-    const other = cards.flat().find((t) => t.key === key)!;
-    return { key, label: key, value: other.absent ?? "Not recorded", missing: true };
+  const recorded = new Map<string, Tile>();
+  for (const tiles of cards) for (const t of tiles) if (!t.missing && !recorded.has(t.key)) recorded.set(t.key, t);
+  const columns = [...recorded.values()];
+  return cards.map(tiles => columns.map(({ key, label, title, absent }) => {
+    const own = tiles.find(t => t.key === key);
+    if (own && !own.missing) return own;
+    return { key, label, title, value: own?.absent ?? absent ?? "Not recorded", missing: true };
   }));
 }
 

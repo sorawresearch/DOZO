@@ -9,7 +9,7 @@ import { graspTask, rememberTransfer, transferUrl, type TransferTab } from "./wo
 import { navigateInApp } from "../appNavigation";
 import { routeHref } from "../routes";
 import { AssetThumbnail } from "./AssetThumbnail";
-import { Banner, PanelPending, Icon, useToast, type IconName } from "../ui";
+import { Banner, PanelPending, FieldError, invalidProps, Icon, useToast, type IconName } from "../ui";
 import { AssetSourceDialog } from "./AssetSourceDialog";
 import { usePoll } from "../data";
 import { site } from "../site";
@@ -145,6 +145,8 @@ export default function SceneStudio() {
   const entry = useRef(new URLSearchParams(location.search));
   const [catalogRevision, refreshCatalog] = useState(0);
   const {data:catalog, error:catalogError} = usePoll<Catalog>(sceneApi + "/catalog", site.ui.catalog_poll_ms, catalogRevision);
+  const nameField = useRef<HTMLInputElement>(null);
+  const [nameSubmitted, setNameSubmitted] = useState(false);
   const [name, setName] = useState(initialName),
     [objects, setObjects] = useState<SceneObject[]>([]),
     [saved, setSaved] = useState<SceneRecord | null>(null);
@@ -311,8 +313,8 @@ export default function SceneStudio() {
   const recordingSetup = context.get("sceneMode") === "demonstrate";
   const recordingStep = !hasRobot ? 1 : !saved || dirty ? 2 : 3;
   const saveLabel = saved && (saved.file.head !== saved.id || changedFile) ? "Save a copy" : "Save scene";
-  const saveIssue = scenePending || readonly ? "" : !name.trim() ? "Name the scene to save it." : "";
-  const saveDisabled = blocked || !!saveIssue || (!dirty && !!saved) || archived || !!(saved && saved.file.head !== saved.id);
+  const saveIssue = nameSubmitted && !scenePending && !readonly && !name.trim() ? "Name the scene to save it." : "";
+  const saveDisabled = blocked || (!dirty && !!saved) || archived || !!(saved && saved.file.head !== saved.id);
   async function discard() {
     return !dirty || !!await ask({title:"Discard unsaved scene changes?",
       description:"The layout returns to its last saved version. Unsaved objects and transforms are lost.", action:"Discard changes"});
@@ -375,6 +377,12 @@ export default function SceneStudio() {
   }
   async function save(copyName?: string) {
     if (!catalog || blocked) return;
+    if (!(copyName ?? name).trim()) {
+      setNameSubmitted(true);
+      nameField.current?.focus();
+      return;
+    }
+    setNameSubmitted(false);
     await perform("Saving scene", async signal => {
       const rec = await sceneRequest<SceneRecord>(sceneApi, catalog.revision, {
         name: (copyName ?? name).trim(),
@@ -555,8 +563,6 @@ export default function SceneStudio() {
           <button
             className={"btn" + (saveDisabled ? "" : " primary")}
             disabled={saveDisabled}
-            title={saveIssue || undefined}
-            aria-describedby={saveIssue ? "studio-save-issue" : undefined}
             onClick={() => void save()}
           >
             <Icon name="check" />
@@ -687,18 +693,19 @@ export default function SceneStudio() {
               id="studio-name"
               className="input"
               aria-label="Scene name"
-              aria-invalid={!!saveIssue}
-              aria-describedby={saveIssue ? "studio-save-issue" : undefined}
+              ref={nameField}
+              {...invalidProps("studio-save-issue", saveIssue)}
               value={scenePending ? "" : name}
               maxLength={catalog?.limits.max_name_length}
               onChange={(e) => {
+                setNameSubmitted(false);
                 setName(e.target.value);
                 tell("");
               }}
               disabled={blocked}
             />
           </label>
-          {saveIssue && <p className="label" id="studio-save-issue">{saveIssue}</p>}
+          <FieldError id="studio-save-issue">{saveIssue}</FieldError>
           <section className="card studio-tree" aria-label="Scene objects">
             <header>
               <h2 className="h2">Objects</h2>

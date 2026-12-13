@@ -46,7 +46,15 @@ try {
   await sceneName.fill("Floor");
   assert.ok(await saveScene.isEnabled());
   await sceneName.fill(" ");
-  assert.ok(await saveScene.isDisabled());
+  const sceneWrites = [];
+  const onWrite = r => { if (r.method() === "POST" && new URL(r.url()).pathname === "/api/scenes") sceneWrites.push(r.url()); };
+  page.on("request", onWrite);
+  assert.ok(await saveScene.isEnabled());
+  await saveScene.click();
+  await page.getByText("Name the scene to save it.", { exact: true }).waitFor();
+  assert.ok(await sceneName.evaluate(el => el === document.activeElement));
+  page.off("request", onWrite);
+  assert.deepEqual(sceneWrites, []);
   assert.equal(await sceneName.getAttribute("aria-invalid"), "true");
   assert.equal(await sceneName.getAttribute("aria-describedby"), "studio-save-issue");
   await page.getByLabel("Scene name", { exact: true }).fill("Bench layout");

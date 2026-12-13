@@ -90,7 +90,7 @@ function guardHistory() {
   // Native fragment links create entries without state in browsers without the Navigation API.
   // Give each one a position before a draft can make the return trip subject to confirmation.
   function positionedEntry() {
-    if (!navigation && history.state?.dozoPosition === undefined && location.hash !== "#settings") {
+    if (!navigation && history.state?.dozoPosition === undefined) {
       history.replaceState({ ...history.state, dozoPosition: (here.index ?? 0) + 1 }, "");
     }
     return entry();

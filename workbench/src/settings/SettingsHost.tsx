@@ -7,7 +7,10 @@ const openEvent = "dozo:open-settings";
 const marked = () => history.state?.dozoSettings === true;
 export type EntrySection = "viewer" | "devices" | "components";
 const entrySection = (value: unknown): EntrySection => value === "devices" || value === "components" ? value : "viewer";
-const pushDialog = (section: EntrySection = "viewer") => history.pushState({ ...history.state, dozoSettings: true, dozoSettingsSection: section }, "", location.href);
+const pushDialog = (section: EntrySection = "viewer") => history.pushState({
+  ...history.state, dozoPosition: (history.state?.dozoPosition ?? 0) + 1,
+  dozoSettings: true, dozoSettingsSection: section,
+}, "", location.href);
 export const openSettings = (section: EntrySection = "viewer") => window.dispatchEvent(new CustomEvent(openEvent,{detail:section}));
 
 export function normalizeSettingsLink(previous?: string) {
@@ -23,7 +26,8 @@ export function normalizeSettingsLink(previous?: string) {
   else if (query.has("version")) url.hash = "data";
   else if (query.has("studio") || query.has("scene") || query.has("sceneRun")) url.hash = "simulation";
   else url.hash = "home";
-  history.replaceState(history.state, "", url);
+  // A legacy bookmark needs two distinct positions even before the navigation guard mounts.
+  history.replaceState({ ...history.state, dozoPosition: history.state?.dozoPosition ?? 0 }, "", url);
   pushDialog();
 }
 

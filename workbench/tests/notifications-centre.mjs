@@ -15,6 +15,23 @@ const errors = [];
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await signInFixture(context, origin);
+  // A legacy Settings bookmark must preserve both history entries without the Navigation API.
+  const legacy = await context.newPage();
+  await legacy.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined }));
+  await legacy.goto(origin + "/workbench/#settings");
+  const dialog = legacy.getByRole("dialog", { name: "Settings", exact: true });
+  await dialog.waitFor();
+  await legacy.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await legacy.waitForFunction(() => !history.state?.dozoSettings);
+  await legacy.goForward();
+  await dialog.getByRole("link", { name: "Notification preferences" }).click();
+  await legacy.getByRole("switch", { name: "Quiet hours" }).click();
+  await legacy.evaluate(() => history.back());
+  await decideDraft(legacy, "Discard unsaved notification preferences?", "Discard changes");
+  await legacy.waitForURL(url => url.hash === "#home");
+  await legacy.getByRole("switch", { name: "Quiet hours" }).waitFor({ state: "hidden" });
+  await legacy.close();
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(error.message));
   // Read the account feed often so a new arrival is noticed within the test.

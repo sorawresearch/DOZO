@@ -288,6 +288,12 @@ try {
   builder = page.getByRole("form", { name: "Create dataset version" });
   await builder.waitFor();
   assert.equal(new URL(page.url()).searchParams.get("create"), "version");
+  // Cancel returns to the existing parent entry even when its detail loaded after navigation.
+  await builder.getByRole("button", { name: "Cancel", exact: true }).click();
+  await detail.getByRole("button", { name: "Version details" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("create"), null);
+  await page.goForward();
+  await builder.waitFor();
   await builder.getByRole("checkbox").nth(0).check();
   await builder.getByRole("checkbox").nth(1).check();
   const splitSelector = builder.getByRole("combobox",{name:"Split plan",exact:true});

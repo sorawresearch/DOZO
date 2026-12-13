@@ -147,7 +147,7 @@ function Workspace() {
   const openBuilder = (next: BuilderStart) => void navigateInApp(builderHref(next), () => { opened.current = true; });
   // A builder reached by a deep link or a reload has no entry of this page behind it, so it navigates forward to
   // the parent version, the filtered library or the plain library instead of going back.
-  if (!start) opened.current = false;
+  useEffect(() => { if (!create) opened.current = false; }, [create]);
   function closeBuilder() {
     if (opened.current) history.back();
     else void navigateInApp(selected && start?.from ? recordHref("data", { version: selected })
