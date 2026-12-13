@@ -1,4 +1,25 @@
-"""Workspace-owned world families, native evaluation evidence and supervised handovers."""
+"""Workspace-owned world families, native evaluation evidence and supervised handovers.
+
+The HTTP layer of the World transfer page. ``scene_api.serve_scenes`` hands every path under
+``/api/scenes/worlds`` here after its own error handling is in place (ValueError and TypeError become
+400 there). A world family is a ``WorldStore`` record in the selected workspace: a reference scene, its
+capture, candidate world variants and an append-only list of events (evaluations, matrices, position
+checks, handovers, physical trials). Reads:
+
+  GET  /api/scenes/worlds                                families whose reference scene the caller can see
+  GET  /api/scenes/worlds/<family>[/trials|/matrix/<id>|/handover?run_id&device_id&package_sha256]
+  GET  /api/scenes/worlds/<family>/capture/rgb.png|depth.png, /trials/<trial>/evidence.png
+  GET  /api/scenes/worlds/<family>/trials/<trial>/plan|delivery|development|views|frames/<sha256>.png
+  GET  /api/scenes/worlds/physics-fits[/<id>], /development-episodes, /studies/...
+
+Writes are POSTs from a workspace editor with ``X-Workcell-Action: scene`` and the scene settings
+revision in ``X-Dozo-Config``; family writes also carry the family ``revision`` the operator loaded.
+Physical steps (station protocol, handover, trial plans, trial frames and outcomes, physical
+assessments and trials) additionally need a platform administrator or an editor of the ``workcell``
+workspace. Every scene, scene run and VLA checkpoint a family names must be granted to the caller's
+workspace (``require_inputs``), so a family never exposes another workspace's evidence. Replies: 403
+rights, 404 unknown or out-of-scope records, 409 integrity failures and stale revisions.
+"""
 from contextlib import ExitStack
 import hashlib
 from tempfile import TemporaryFile
@@ -28,11 +49,14 @@ BASE = "/api/scenes/worlds"
 
 
 def fields(value, required, optional=()):
+    """Require ``value`` to be an object with every ``required`` key and nothing beyond ``optional``."""
     if not isinstance(value, dict) or not set(required) <= value.keys() <= set(required) | set(optional):
         raise ValueError("Unexpected or missing world transfer fields.")
 
 
 def require_inputs(scope, family):
+    """Raise ScopeDenied unless every scene, scene run and checkpoint the family's events name is granted
+    to the caller's workspace. Built-in method selectors (``method:<id>``) have no artifact to check."""
     scope.require("scene", family["scene_id"])
     if family.get("measured_parent"):
         scope.require("scene", family["measured_parent"]["scene_id"])
@@ -54,11 +78,21 @@ def require_inputs(scope, family):
 
 
 def evaluation(root, scope, family, world, run_id):
+    """Return ``(receipt, plan)`` for a verified native evaluation; see ``_native_evaluation``."""
     result, plan, _ = _native_evaluation(root, scope, family, world, run_id)
     return result, plan
 
 
 def _native_evaluation(root, scope, family, world, run_id):
+    """Verify completed scene run ``run_id`` as evidence for ``world`` of ``family``.
+
+    The run must be a completed policy or method run whose pinned plan and report digests match its
+    job, bound to this family and world, scene, task, robot and target, with the frozen checkpoint (or
+    method) the run recorded. A sealed evaluation needs its prelaunch reservation in the family's
+    events, and a method run its prelaunch trial record. Returns ``(receipt, plan, initial_joints)``,
+    where ``initial_joints`` are the robot's initial joint angles in radians from the report, or None.
+    Raises ScopeDenied, ValueError for the wrong kind of run, and IntegrityError for any mismatch.
+    """
     scope.require("scene-run", run_id)
     folder = runtime.run_folder(root, run_id)
     job = runtime.status(folder)
@@ -114,15 +148,24 @@ def _native_evaluation(root, scope, family, world, run_id):
 
 
 def workcell_rights(scope):
+    """Raise PermissionError unless the caller may act on the physical station: a platform administrator
+    or an editor of the ``workcell`` workspace."""
     if not (scope.admin or (scope.workspace == "workcell" and scope.editor)):
         raise PermissionError("Workcell editor access is required for a physical handover.")
 
 
 def handovers(family):
+    """The receipts of the family's handover events, oldest first."""
     return [e["receipt"] for e in family["events"] if e["event"] == "handover"]
 
 
 def serve_worlds(handler, path, scenes, writing):
+    """Serve one ``/api/scenes/worlds`` request (routes and rules in the module docstring).
+
+    ``scenes`` is the ``SceneStore`` (settings revision, request limits, library) and ``writing`` is
+    set for POST. ScopeDenied, PermissionError, unknown records and conflicts are answered here;
+    other errors propagate to ``serve_scenes``.
+    """
     scope = getattr(handler, "resource_scope", None)
     if not scope:
         return handler.json_reply(403, {"error": "Select an authenticated research workspace."})
@@ -173,6 +216,7 @@ def serve_worlds(handler, path, scenes, writing):
             return handler.json_reply(200, {"episodes": rows})
         if not parts:
             if not writing:
+                # The list shows only families whose reference scene this workspace can see.
                 rows = [row for row in store.list() if scope.visible("scene", row["scene_id"])]
                 return handler.json_reply(200, {"experiments": rows, "profile": store.profile})
             scene_id = body.pop("scene_id", None)
@@ -260,6 +304,7 @@ def serve_worlds(handler, path, scenes, writing):
             return handler.json_reply(200, {"ok": True, "family": child, "scene": public_scene(scene, scenes.limits)})
         elif action == "materialize":
             fields(body, {"world_id","revision"})
+            # A stale revision is accepted only when it repeats a variant already materialized.
             if body["revision"] != family["revision"] and not any(
                     e["event"] == "materialized" and e["receipt"]["world_id"] == body["world_id"] for e in family["events"]):
                 raise FileConflict("World family changed. Reload before saving this variant.")
@@ -314,7 +359,7 @@ def serve_worlds(handler, path, scenes, writing):
         elif action == "position-check":
             fields(body, {"revision", "observation_family_id", "annotation"})
             if body["annotation"] != "cube_top_face_center":
-                raise ValueError("Confirm the held-out pixel marks the centre of the top face.")
+                raise ValueError("Confirm the held-out pixel marks the center of the top face.")
             observed = store.get(body["observation_family_id"])
             require_inputs(scope, observed)
             from dozo.scenes.world_reference import check_position

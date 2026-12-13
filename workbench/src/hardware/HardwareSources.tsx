@@ -1,7 +1,7 @@
 // Sources: lab uploads and linked Hugging Face or GitHub libraries, pinned to a commit and browsable by folder.
 import { useEffect, useState, type ReactNode } from "react";
 import { readJson } from "../access/api";
-import { Banner, Icon, useToast } from "../ui";
+import { Banner, Icon, PanelPending, useToast } from "../ui";
 import { Select } from "../ui/Select";
 import { bytes, post, sourceUrl, treePath, type SourcesPart, type Manifest, type Source, type TreeEntry } from "./libraryApi";
 
@@ -102,6 +102,7 @@ export function HardwareSources({ library, onAdd, pending }: {
 
 function SourceBrowser({ source, canEdit, onImported }: { source: Source; canEdit: boolean; onImported: (i: Imported) => void }) {
   const [path, setPath] = useState("");
+  const [attempt, retry] = useState(0);
   const [entries, setEntries] = useState<TreeEntry[] | null>(null);
   const [error, setError] = useState("");
   const [importing, setImporting] = useState<string | null>(null);
@@ -109,9 +110,9 @@ function SourceBrowser({ source, canEdit, onImported }: { source: Source; canEdi
     const controller = new AbortController();
     setEntries(null); setError("");
     readJson<{ entries: TreeEntry[] }>(treePath(source.id, path), { signal: controller.signal }, 120_000)
-      .then(r => setEntries(r.entries)).catch(e => { if (!controller.signal.aborted) setError(e.message); });
+      .then(r => { if (!controller.signal.aborted) setEntries(r.entries); }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
-  }, [source.id, path]);
+  }, [source.id, path, attempt]);
   async function take(folder: string) {
     setImporting(folder); setError("");
     try {
@@ -129,11 +130,12 @@ function SourceBrowser({ source, canEdit, onImported }: { source: Source; canEdi
           {crumbs.map((c, i) => <span key={i}>/<button type="button" className="text-btn" onClick={() => setPath(crumbs.slice(0, i + 1).join("/"))}>{c}</button></span>)}
         </nav>
         <span className="spacer" />
-        {canEdit && <button type="button" className="btn sm primary" disabled={importing !== null} onClick={() => take(path)}>
+        {canEdit && <button type="button" className="btn sm primary" disabled={!entries || importing !== null} onClick={() => take(path)}>
           {importing === path ? "Importing…" : path ? "Import this folder" : "Import repository root"}</button>}
       </div>
-      {error && <Banner tone="danger">{error}</Banner>}
-      {!entries && !error && <p className="label card-pad" role="status">Reading the file tree at {source.commit.slice(0, 7)}…</p>}
+      {entries && error && <Banner tone="danger">{error}</Banner>}
+      {!entries && <div className="card-pad"><PanelPending label={`Reading the file tree at ${source.commit.slice(0, 7)}…`}
+        error={error} retry={() => retry(n => n + 1)} /></div>}
       {entries && (
         <ul className="hw-tree">
           {entries.map(e => (

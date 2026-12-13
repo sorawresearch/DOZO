@@ -77,28 +77,37 @@ try {
   assert.equal(why("local", settings, local(catalog.local.map(e => ({ ...e, running: false })))), "No server found");
   assert.equal(why("claude-code", settings, checking), null);                    // facts that need sources wait for them
   assert.equal(why("codex", settings, checking), "Not open to your account");
-  const groups = m.menuGroups(settings, sources, chat);
-  assert.deepEqual(groups.map(g => [g.id, g.title, g.pending]),
-    [["plan", "Subscription plans", null], ["hosted", "API providers", null], ["local", "Local", null]]);
-  assert.deepEqual(groups[1].providers.map(p => [p.provider, p.reason, p.rows.map(r => [r.label, r.current])]), [
-    ["anthropic", null, [["Claude Sonnet 4.6", true]]], ["openai", "Add a key", []], ["google", "No models enabled", []],
-    ["flock", "Turned off for this workspace", []]]);
-  assert.deepEqual(groups[2].providers[0].rows.map(r => [r.under, r.choice]), [
+  const providers = m.menuProviders(settings, sources, chat);
+  assert.deepEqual(providers.map(p => p.provider), ["anthropic", "local", "claude-code"]);
+  assert.deepEqual(providers[0].rows.map(r => [r.label, r.current]), [["Claude Sonnet 4.6", true]]);
+  assert.deepEqual(providers[2].rows.map(r => r.choice.model), ["opus"]);
+  assert.deepEqual(m.menuProviders(settings, plan({sign_in: "signed-out"}), chat).map(p => p.provider), ["anthropic", "local"]);
+  assert.deepEqual(m.menuProviders(withoutPlans, sources, chat).map(p => p.provider), ["anthropic", "local"]);
+  for (const status of [checking, unavailable]) {
+    assert.deepEqual(m.menuProviders(settings, status, chat).map(p => p.provider), ["anthropic"]);
+  }
+  assert.deepEqual(Object.keys(settings.providers).filter(p => m.needsSources(settings, p)), ["local", "claude-code"]);
+  // Providers that cannot be chosen are listed apart, each with its reason, so the menu says why.
+  assert.deepEqual(m.menuUnavailable(settings, sources, chat).map(p => [p.provider, p.reason]), [
+    ["openai", "Add a key"], ["google", "No models enabled"], ["flock", "Turned off for this workspace"], ["codex", "Not open to your account"]]);
+  const emptyServers = local(catalog.local.map(e => ({ ...e, models: [] })));
+  assert.equal(m.menuProviders(settings, emptyServers, chat).some(p => p.provider === "local"), false);
+  assert.equal(m.menuUnavailable(settings, emptyServers, chat).find(p => p.provider === "local")?.reason, "No models on the server");
+  assert.equal(m.menuUnavailable(settings, checking, chat).some(p => p.provider === "local" || p.provider === "claude-code"), false,
+    "a source still being read shows no reason yet");
+  const localRows = (src, choice) => m.menuProviders(settings, src, choice).find(p => p.provider === "local")?.rows;
+  assert.deepEqual(localRows(sources, chat).map(r => [r.under, r.choice]), [
     ["127.0.0.1:8000", { provider: "local", model: "a" }],
     ["127.0.0.1:11434", { provider: "local", model: "a", endpoint: "http://127.0.0.1:11434/v1" }],
     ["127.0.0.1:11434", { provider: "local", model: "b", endpoint: "http://127.0.0.1:11434/v1" }]]);
-  const onOther = m.menuGroups(settings, sources, { provider: "local", model: "a", endpoint: "http://127.0.0.1:11434/v1" });
-  assert.deepEqual(onOther[2].providers[0].rows.map(r => r.current), [false, true, false]);
-  const custom = m.menuGroups(settings, sources, { provider: "local", model: "typed-by-hand" })[2].providers[0].rows.at(-1);
+  const onOther = localRows(sources, { provider: "local", model: "a", endpoint: "http://127.0.0.1:11434/v1" });
+  assert.deepEqual(onOther.map(r => r.current), [false, true, false]);
+  const custom = localRows(sources, { provider: "local", model: "typed-by-hand", effort: "high", context_window: 16384 }).at(-1);
+  assert.deepEqual(custom.choice, { provider: "local", model: "typed-by-hand" }, "the picker applies effort and context separately");
   assert.deepEqual([custom.label, custom.note, custom.current], ["typed-by-hand", "custom", true]);
-  assert.equal(m.menuGroups(settings, oneEndpoint, chat)[2].providers[0].rows[0].under, undefined);       // one answering endpoint: no headings
-  // A server that answers with nothing loaded still shows, with the reason.
-  const emptyServers = m.menuGroups(settings, local(catalog.local.map(e => ({ ...e, models: [] }))), chat)[2].providers[0];
-  assert.deepEqual([emptyServers.reason, emptyServers.rows.length], ["No models on the server", 0]);
-  assert.deepEqual(m.menuGroups(settings, checking, chat).map(g => [g.pending, g.providers.length > 0]),
-    [["checking", false], [null, true], ["checking", false]]);
-  assert.deepEqual(m.menuGroups(settings, unavailable, chat).map(g => g.pending), ["unavailable", null, "unavailable"]);
-  assert.deepEqual(m.menuGroups(withoutPlans, sources, chat).map(g => g.id), ["hosted", "local"]);        // a group with no provider is omitted
+  assert.equal(localRows(oneEndpoint, chat)[0].under, undefined);
+  assert.equal(localRows(local(catalog.local.map(e => ({ ...e, models: [] }))), chat), undefined);
+  assert.equal(m.choiceReason(settings, sources, { provider: "claude-code", model: "removed" }), "Model not enabled for this workspace");
   assert.equal(m.choiceReason(settings, sources, chat), null);
   assert.equal(m.choiceReason(settings, sources, { provider: "anthropic", model: "claude-haiku-4-5" }), "Model not enabled for this workspace");
   assert.equal(m.choiceReason(settings, sources, { provider: "flock", model: "x" }), "Turned off for this workspace");
@@ -108,7 +117,7 @@ try {
   assert.equal(m.choiceReason(settings, local([catalog.local[0]]), offlineChoice), "Saved server unavailable");
   assert.equal(m.choiceReason(settings, local(catalog.local.map(e => ({...e, running:false}))), offlineChoice), null);
   assert.equal(m.choiceReason(settings, unavailable, offlineChoice), "Status unavailable");
-  assert.deepEqual(m.menuGroups(settings, oneEndpoint, offlineChoice)[2].providers[0].rows.map(row => row.choice.model), ["a"]);
+  assert.deepEqual(localRows(oneEndpoint, offlineChoice).map(row => row.choice.model), ["a"]);
   const opus = { provider: "claude-code", model: "opus" };
   assert.equal(m.choiceReason(settings, unavailable, opus), "Status unavailable");
   assert.equal(m.choiceReason(settings, { ...sources, local: read(catalog.local, false, "Refresh failed") }, offlineChoice), "Status unavailable");
@@ -119,13 +128,49 @@ try {
     const partial = { ...sources, plans };
     assert.equal(m.choiceReason(settings, partial, offlineChoice), null, "only the local scan gates a Local choice");
     assert.equal(m.choiceReason(settings, partial, opus), plans.checking ? "Checking model status" : "Status unavailable");
-    assert.equal(m.menuGroups(settings, partial, offlineChoice)[2].pending, null);
+    assert.deepEqual(m.menuProviders(settings, partial, offlineChoice).map(p => p.provider),
+      plans.data ? ["anthropic", "local", "claude-code"] : ["anthropic", "local"]);
   }
-  assert.equal(m.choiceReason(settings, { ...sources, local: unavailable.local }, opus), null);
+  for (const local of [checking.local, unavailable.local, read(catalog.local, true), read(catalog.local, false, "Timeout")]) {
+    const partial = { ...sources, local };
+    assert.equal(m.choiceReason(settings, partial, opus), null, "only the plans scan gates a plan choice");
+    assert.deepEqual(m.menuProviders(settings, partial, opus).map(p => p.provider),
+      local.data ? ["anthropic", "local", "claude-code"] : ["anthropic", "claude-code"]);
+  }
   assert.equal(m.modelName(settings, sources, { provider: "anthropic", model: "claude-haiku-4-5" }), "Claude Haiku 4.5");   // alias
   assert.equal(m.modelName(settings, sources, { provider: "claude-code", model: "opus" }), "Opus");
   assert.equal(m.modelName(null, checking, chat), "claude-sonnet-4-6");
   assert.deepEqual([m.sourcesStale(null, 5), m.sourcesStale(1000, 61000), m.sourcesStale(1000, 61001)], [true, false, true]);
+
+  const { contextUsage } = await server.ssrLoadModule("/src/assistant/contextUsage.ts");
+  const turn = model => [{ type: "user" }, { type: "turn", state: "running", model }];
+  const reply = (input, output, stop = "stop") => ({ type: "assistant", text: "", stop,
+    provider: "faux", model: "faux", usage: { input, output, usd: null } });
+  const first = [...turn(chat), reply(750, 26), { type: "turn", state: "done" }];
+  const waiting = [...first, ...turn(chat)];
+  const tool = [...waiting, reply(1200, 42, "toolUse"), { type: "tool", state: "done" }];
+  const continued = [...tool, reply(1600, 70), { type: "turn", state: "done" }];
+  const readUsage = events => contextUsage(events, chat, 8000);
+  assert.deepEqual(readUsage([]), { state: "empty", used: 0, input: null, output: null, limit: 8000 });
+  assert.equal(readUsage(waiting).state, "unknown", "a new question cannot inherit the previous call");
+  assert.equal(readUsage(tool).used, 1242, "a tool request can report usage without text");
+  assert.deepEqual(readUsage(continued), { state: "measured", used: 1670, input: 1600, output: 70, limit: 8000 });
+  for (const last of [{ type: "assistant" }, reply(0, 0), reply(0, 5), reply(2, -1), reply(4.5, 3),
+    reply(1, 1, "error"), reply(1, 1, "aborted")]) {
+    assert.deepEqual(readUsage([...tool, last]), { state: "unknown", used: null, input: null, output: null, limit: 8000 });
+  }
+  for (const update of [{ provider: "openai" }, { model: "other" }, { context_window: 4000 }]) {
+    assert.equal(contextUsage(first, { ...chat, ...update }, 8000).state, "changed");
+  }
+  assert.equal(contextUsage(first, { ...chat, effort: "high" }, 8000).used, 776);
+  const localChoice = { ...offlineChoice, context_window: 32000 };
+  const localCall = [...turn(localChoice), reply(16500, 0)];
+  assert.equal(contextUsage(localCall, { ...localChoice, endpoint: catalog.local[0].endpoint }, null).state, "changed");
+  assert.equal(contextUsage(localCall, localChoice, null).limit, 32000);
+  assert.deepEqual(contextUsage(localCall, localChoice, 16000),
+    { state: "measured", used: 16500, input: 16500, output: 0, limit: 16000 }, "a smaller limit cannot change the count");
+  assert.deepEqual(contextUsage([{ ...reply(250, 20), ...chat }], chat, null),
+    { state: "measured", used: 270, input: 250, output: 20, limit: null }, "a legacy reply can identify its model");
   console.log("Assistant model rules passed.");
 } finally {
   await server.close();

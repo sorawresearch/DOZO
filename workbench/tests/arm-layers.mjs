@@ -85,6 +85,11 @@ try {
         robot_extrinsics:{arms:Object.fromEntries(bases.map(id=>[id,{status:"calibrated",T_color_optical_urdf_root:identity}]))}} : undefined),
     }});
   });
+  // Participation is switched from another tab below. Read the saved settings often enough to follow it.
+  await page.route("**/workbench/site.js", async route => {
+    const original = await route.fetch();
+    await route.fulfill({response:original, body:await original.text() + "\nwindow.dozoSite.ui.catalog_poll_ms = 500;"});
+  });
   await page.goto(research+"/workbench/?panel=scene");
   const seen = (live, estimated, label) => Promise.all([
     page.locator('canvas[data-visible-arms="'+live+'"][data-estimated-arms="'+estimated+'"]').waitFor(),
@@ -118,7 +123,15 @@ try {
   await page.getByTitle("Scene layers and table fit").click();
   assert.equal(await page.locator(".scene-facts div").filter({hasText:"Base calibration"}).locator("dd").textContent(), "—");
   assert.equal(await page.getByRole("button", {name:"Refit table"}).isDisabled(), true);
-  await page.getByTitle("Scene layers and table fit").click();
+  await page.getByLabel("Arm models").focus();
+  await page.keyboard.press("Escape");
+  const layerButton = page.getByRole("button", { name: "Layers", exact: true });
+  await page.getByRole("group", {name:"Scene layers"}).waitFor({state:"hidden"});
+  assert.ok(await layerButton.evaluate(el => el === document.activeElement));
+  await layerButton.click();
+  await page.getByRole("group", {name:"Scene layers"}).waitFor();
+  await page.getByTitle("Reset first-person view").click();
+  await page.getByRole("group", {name:"Scene layers"}).waitFor({state:"hidden"});
   assert.equal(cloudReads, 0);
   publishGeometry = true;
   await seen("arm_A","arm_A","Arm A live · Estimated base");
@@ -136,14 +149,20 @@ try {
   await poseIds("arm_A");
   await seen("","","Arm A · Last pose");
   // A verified last pose belongs to the archive after an operator excludes the device.
+  // Participation is switched on Hardware → Status. Spatial stays open in its own tab and follows the saved setting.
+  await page.getByRole("button",{name:"Layers",exact:true}).click();
+  const statusLink = page.getByRole("link",{name:"Device participation",exact:true});
+  assert.equal(new URL(await statusLink.evaluate(a => a.href)).searchParams.get("view"),"status");
+  await page.getByRole("button",{name:"Layers",exact:true}).click();
   const switchArm = async () => {
-    await page.getByRole("button",{name:"Layers",exact:true}).click();
-    await page.getByRole("button",{name:"Device participation",exact:true}).click();
-    const settings = page.getByRole("dialog",{name:"Settings",exact:true});
-    await settings.getByRole("switch",{name:"Include Arm channel A",exact:true}).click();
-    await settings.getByRole("button",{name:"Save changes",exact:true}).click();
-    await settings.getByText("All changes saved",{exact:true}).waitFor();
-    await settings.getByRole("button",{name:"Close",exact:true}).last().click();
+    const other = await browser.newContext();
+    await signInFixture(other, research);
+    const status = await other.newPage();
+    await status.goto(research + "/workbench/?view=status#hardware");
+    await status.getByRole("switch",{name:"Monitor Arm channel A",exact:true}).click();
+    await status.getByRole("button",{name:"Save",exact:true}).click();
+    await status.getByText("Unsaved participation changes.",{exact:true}).waitFor({state:"hidden"});
+    await other.close();
   };
   await switchArm();
   await map.getByRole("group",{name:"Arm channel A",exact:true}).waitFor({state:"hidden"});
@@ -451,6 +470,9 @@ try {
   });
   await nav("Spatial");
   await canvas.waitFor();
+  // The scene opens at the unfitted default and refits once the table points arrive, so wait for the fitted view.
+  await page.waitForFunction(expected => document.querySelector("[aria-label=\"Interactive workcell scene\"]")?.getAttribute("data-eye") === expected,
+    defaultEye, {timeout: 10000}).catch(() => {});
   assert.equal(await eye(),defaultEye,"Invalid saved coordinates must use the fitted default.");
   console.log("Spatial map passed for offline startup, live telemetry, retained viewpoints across navigation and reload, reset and scope isolation.");
   await checkInstanceProjection(browser,research);

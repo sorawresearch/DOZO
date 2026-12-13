@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { usePoll } from "../data";
-import { useRunDetails } from "./eval/evalData";
+import { latestBenchmarks, useRunDetails } from "./eval/evalData";
 import { jobsPath, resource, type Job, type Metrics, type Recipe } from "./api";
 import type { MetricRun } from "./trainingMetricSeries";
 import {
@@ -9,6 +9,7 @@ import {
   type Benchmark,
   type MetricDefinition,
   type VlaDetail,
+  type VlaIndex,
   type VlaRun,
 } from "./vlaApi";
 
@@ -19,6 +20,16 @@ export type BenchmarkEntry = {
   /** Files published by the benchmark run, e.g. trial replays. */
   links?: Record<string, string>;
 };
+
+// Older aggregate reports carry the suite ID on the benchmark run only.
+export function benchmarkSuiteId({ result, run }: BenchmarkEntry) {
+  return result.suite || run.suite;
+}
+
+export function benchmarkSuiteLabel(entry: BenchmarkEntry, suites: VlaIndex["suites"]) {
+  const id = benchmarkSuiteId(entry);
+  return suites.find(s => s.id === id)?.label || entry.result.label || id || entry.run.label || entry.run.id;
+}
 
 const cpuMetrics: MetricDefinition[] = [
   {
@@ -116,19 +127,9 @@ export function useBenchmarkReports(
   enabled: boolean,
   interval: number,
 ) {
-  const selected = enabled
-    ? runs.filter(
-        (r) => r.kind === "benchmark" && parents.includes(r.parent_id || ""),
-      )
-    : [];
-  // Keep the latest attempt per checkpoint and suite. Sort by creation time so that a
-  // delayed final update from an older attempt cannot replace the newer attempt.
-  const latest = new Map<string, VlaRun>();
-  for (const r of [...selected].sort((a, b) => b.created_at - a.created_at)) {
-    const key = r.parent_id + "/" + r.suite;
-    if (!latest.has(key)) latest.set(key, r);
-  }
-  const current = Array.from(latest.values());
+  // The latest attempt per checkpoint and suite, the same record Compare and Checkpoints show.
+  // Creation order means a delayed final update from an older attempt cannot replace a newer one.
+  const current = enabled ? latestBenchmarks(runs.filter((r) => parents.includes(r.parent_id || ""))) : [];
   const {details, unresolved, refreshing, error} = useRunDetails(current, interval);
   const reports: BenchmarkEntry[] = [];
   const unscored: VlaRun[] = [];

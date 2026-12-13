@@ -1,0 +1,33 @@
+.chart-inspector {
+  position: relative;
+  min-width: 0;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.chart-inspector:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chart-inspector-cursor {
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--text);
+  opacity: .75;
+  pointer-events: none;
+}
+.chart-inspector-reading {
+  position: fixed;
+  z-index: 100;
+  pointer-events: none;
+  width: max-content;
+  max-width: min(24rem, 100vw - 16px);
+  padding: 7px 10px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-inner);
+  box-shadow: var(--shadow-pop);
+  background: var(--popover);
+  color: var(--text);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  font: 12px/17px var(--mono);
+}
+.chart-inspector-reading strong { color: var(--accent); font-weight: 500; }

@@ -87,7 +87,7 @@ def counts(db):
 
 def _devices(db, admin):
     devices = [dict(row) for row in db.execute(
-        "SELECT id,name,model_id,role,interface,identifier,observation FROM hardware_devices ORDER BY name,id")]
+        "SELECT id,name,model_id,role,interface,identifier,observation,revision FROM hardware_devices ORDER BY name,id")]
     if not admin:
         for device in devices:
             device["identifier"] = ""

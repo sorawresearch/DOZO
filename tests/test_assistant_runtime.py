@@ -207,7 +207,7 @@ class AssistantPersistenceTest(unittest.TestCase):
 
 
 @contextmanager
-def completion_server(*, tool=False, reject_key=False, finish_text=None):
+def completion_server(*, tool=False, reject_key=False, finish_text=None, input_tokens=9):
     calls = []
 
     class Completion(BaseHTTPRequestHandler):
@@ -244,7 +244,8 @@ def completion_server(*, tool=False, reject_key=False, finish_text=None):
                     finish_text.wait(12)
                 chunk({"content": "connected."}, "stop")
                 if body.get("stream_options", {}).get("include_usage"):
-                    data = {"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 2, "total_tokens": 11,
+                    data = {"choices": [], "usage": {"prompt_tokens": input_tokens, "completion_tokens": 2,
+                                                     "total_tokens": input_tokens + 2,
                                                      "prompt_tokens_details": {"cached_tokens": 7}}}
                     self.wfile.write(("data: " + json.dumps(data) + "\n\n").encode())
             self.wfile.write(b"data: [DONE]\n\n")
@@ -320,19 +321,21 @@ class AssistantAdapterTest(unittest.TestCase):
         self.addCleanup(setting.stop)
 
     def start_turn(self, provider, port, key="test-workspace-key", model="lab-test", effort=None, efforts=(),
-                   window=None, upstream=None):
+                   window=None, upstream=None, context_window=None, prompt="Hello", input_max=None):
         """Start a turn on a route to a stub upstream, as ``routes.turn`` would admit it."""
         spec = store.profile()["providers"][provider]
         values = store.settings(self.root, "user", "lab")
         team, personal = values["workspace"]["values"], values["personal"]["values"]
         personal["models"]["chat"] = {"provider": provider, "model": model}
+        if context_window is not None:
+            personal["models"]["chat"]["context_window"] = context_window
         personal["max_output_tokens"] = 384
         route = routes.ModelRoute(
             provider=provider, label=spec["label"], kind=spec["kind"], api=spec.get("run_api", registry.COMPLETIONS),
-            model=model, effort=effort, efforts=list(efforts), window=window,
+            model=model, effort=effort, efforts=list(efforts), window=window, input_max=input_max,
             upstream=upstream or f"http://127.0.0.1:{port}/v1", key=key)
         return runner.start(tools.Caller(self.root, "user", "lab", True), self.sid, team, personal,
-                            "chat", "Hello", None, route)
+                            "chat", prompt, None, route)
 
     def finish_turn(self, turn):
         turn.join(15)
@@ -388,6 +391,38 @@ class AssistantAdapterTest(unittest.TestCase):
             self.finish_turn(self.start_turn("openai", port, model="gpt-5.2", effort="none", efforts=["none"]))
         self.assertNotIn("reasoning", calls[0]["body"])
         self.assertEqual(calls[1]["body"]["reasoning"], {"effort": "none"})
+
+    def test_personal_context_keeps_recent_complete_turns_and_the_full_record(self):
+        with completion_server(input_tokens=15_000) as (port, calls):
+            original = "Archived material. " * 4000
+            for prompt in (original, "Recent question"):
+                self.finish_turn(self.start_turn("local", port, prompt=prompt))
+            events = self.finish_turn(self.start_turn("local", port, prompt="Next question",
+                                                      context_window=32_000, window=16_000))
+            self.assertEqual(events[-1]["state"], "done", events[-1])
+            self.assertEqual(self.inits[-1]["contextLimit"], 16_000)
+            payload = calls[-1][2]
+            self.assertEqual([m["role"] for m in payload["messages"]], ["system", "user", "assistant", "user"])
+            self.assertIn("Recent question", json.dumps(payload["messages"]))
+            self.assertEqual(payload.get("max_tokens", payload.get("max_completion_tokens")), 384)
+            self.assertTrue(any(e.get("usage", {}).get("input") == 15_000 for e in events if e.get("usage")))
+            self.assertNotIn("Archived material", json.dumps(payload))
+            self.assertIn(original, [e.get("text") for e in events])
+            self.finish_turn(self.start_turn("local", port, prompt="Back to automatic"))
+            self.assertIn("Archived material", json.dumps(calls[-1][2]["messages"]))
+            self.assertNotIn("contextLimit", self.inits[-1])
+            events = self.finish_turn(self.start_turn("local", port, prompt=original, context_window=8_000))
+            self.assertEqual(len(calls), 4)
+            self.assertEqual(events[-1]["state"], "failed")
+            self.assertIn("larger context window", events[-1]["error"])
+
+    def test_personal_budget_honors_separate_input_limit(self):
+        with completion_server() as (port, calls):
+            events = self.finish_turn(self.start_turn("local", port, prompt="Long input " * 4000,
+                                                      context_window=32_000, input_max=8_000))
+            self.assertEqual(self.inits[-1]["inputLimit"], 8_000)
+            self.assertEqual(events[-1]["state"], "failed")
+            self.assertEqual(calls, [])
 
     def test_compiled_worker_sends_workspace_key_and_output_limit(self):
         with completion_server() as (port, calls):

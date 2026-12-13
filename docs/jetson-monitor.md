@@ -29,7 +29,7 @@ sudo systemctl enable --now dozo-camera dozo-monitor
 
 Camera failures trigger service restart. Serial disconnection triggers reconnect attempts. An exclusively occupied port is reported rather than taken from another program. A USB device listing or HTTP 200 alone does not prove valid arm feedback. See [deployment](deployment.md) for source synchronization and compilation.
 
-## Camera behaviour
+## Camera behavior
 
 The optional preview-fps argument accepts a positive value up to 30 (default 5). The persistent launcher requests 15.
 

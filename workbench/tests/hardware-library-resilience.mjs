@@ -12,15 +12,17 @@ try {
   const context = await browser.newContext();
   await signInFixture(context,origin);
   const tab = await context.newPage(), writer = await context.newPage();
-  await writer.goto(origin+"/workbench/#hardware");
+  await writer.goto(origin+"/workbench/?view=library#hardware");
   const requests = [0,0], errors = [];
   tab.on("request", r => {
-    const i = ["/api/telemetry","/api/sim/telemetry"].indexOf(new URL(r.url()).pathname);
+    // The sidebar reads device telemetry and the machines' compute reports.
+    const i = ["/api/telemetry","/api/compute/state"].indexOf(new URL(r.url()).pathname);
     if (i >= 0) requests[i]++;
   });
   tab.on("pageerror", e => errors.push(e.message));
-  await tab.goto(origin+"/workbench/#hardware");
-  await tab.locator(".hw-page").waitFor();
+  await tab.goto(origin+"/workbench/?view=library#hardware");
+  // The shell can be visible before a previous suite's library has arrived.
+  await tab.locator(".hw-page > .stat-grid .stat-value").first().filter({hasText:/^\d+$/}).waitFor();
   const initial = await tab.locator(".hw-card").count();
   async function counts() {
     await tab.waitForTimeout(2200);

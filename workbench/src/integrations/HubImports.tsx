@@ -259,7 +259,7 @@ export function HubImports({ registered }: { registered: () => void }) {
         <h2>Hugging Face imports</h2>
         {data?.can_edit && (
           <button className="btn primary" disabled={!mayEdit} onClick={() => add(true)}>
-            Import from Hub
+            Import from Hugging Face
           </button>
         )}
       </div>
@@ -267,7 +267,7 @@ export function HubImports({ registered }: { registered: () => void }) {
       {data && !data.imports.length && (
         <EmptyState icon="data" title="No imports yet">
           Choose a public model or dataset to download to this workspace on the
-          research host.
+          Simulation Computer.
         </EmptyState>
       )}
       <div className="int-list">
@@ -329,8 +329,13 @@ export function HubImports({ registered }: { registered: () => void }) {
               required
               placeholder="organization/repository"
               autoComplete="off"
+              aria-describedby="hub-repository-hint"
             />
           </Field>
+          {/* Exact IDs only: the Hugging Face provider resolves one revision and has no search endpoint. */}
+          <p className="label" id="hub-repository-hint">
+            Copy the exact ID from the repository's Hugging Face page, for example openvla/openvla-7b.
+          </p>
           <Field label="Branch, tag or commit">
             <input className="input" name="revision" defaultValue="main" />
           </Field>

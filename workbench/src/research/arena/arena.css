@@ -1,10 +1,14 @@
-/* Model arena. Source: design/prototype/Arena*.dc.html. Score colours come from arenaModel.scoreColor. */
+/* Model arena: parts shared by every arena page (parts.tsx) and the arena header (ArenaNav). Source:
+   design/prototype/Arena*.dc.html. Score colors come from arenaModel.scoreColor, a fixed ink-to-gold scale that
+   ScoreCell applies inline; state and fit colors use the theme's status tokens. */
+/* Family mark (FamilyMark): a square monogram in the publisher's color, set inline, with a faint inner highlight.
+   Our own mark uses --surface-raised. .ar-muted is the --faint dash of an empty value. */
 .ar-mark {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  color: #151412;
+  color: var(--on-primary);
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -12,14 +16,17 @@
   overflow: hidden;
 }
 .ar-mark.ours {
-  background: linear-gradient(135deg, #2a2e4e, #1e2038 60%, #151627);
+  background: var(--surface-raised);
   color: var(--text);
 }
 .ar-muted {
   color: var(--faint);
 }
 
-/* Score cell: an ivory number on an 18% tint with a value bar along the bottom. */
+/* Score cell (ScoreCell): the value in --text on an 18% tint of its score color (hatched for a third-party run),
+   with a 2 px bar in the score color as wide as the value on 0–100. The column's best value glows in its color and
+   the sorted column's value is larger. A lab result has a dashed --accent outline, another protocol reads --muted
+   with a --warn ≠, and the corner triangle marks evidence to review (--warn) or an unreachable source (--danger). */
 .ar-cell {
   position: relative;
   height: 36px;
@@ -80,10 +87,13 @@
   position: absolute;
   top: 2px;
   right: 4px;
-  font: 600 10px/1 var(--mono);
+  font: 600 11px/1 var(--mono);
   color: var(--warn);
 }
 
+/* Reference fit glyph (FitGlyph): one 9 px square per memory mode, GPU modes and edge modes separated by a rule.
+   Filled --success fits, filled --warn is tight, a dashed --warn outline is an estimate over the budget, a --faint
+   outline is unclear and a --danger outline does not fit. The glyph's title spells each state out. */
 .ar-fit {
   display: inline-flex;
   align-items: center;
@@ -119,6 +129,7 @@
   background: var(--stroke);
 }
 
+/* Input icons: every input is drawn, the ones a model states in --muted and the rest at 18% of --text. */
 .ar-inputs {
   display: inline-flex;
   gap: 5px;
@@ -131,6 +142,9 @@
   display: inline-flex;
 }
 
+/* Rank badge (RankBadge): a small "Publisher", "Arena" or "Lab" label over a mono pill. The top three of a
+   publisher board take fixed gold, silver and bronze medal gradients rather than theme tokens;
+   another protocol reads --warn and an unranked result --disabled. */
 .ar-rank-label {
   display: inline-grid;
   justify-items: center;
@@ -161,13 +175,14 @@
 }
 .ar-rank.silver {
   background: linear-gradient(140deg, #ffffff, #d4cfc4 50%, #8e8980);
-  color: #151412;
+  color: var(--on-primary);
 }
 .ar-rank.bronze {
   background: linear-gradient(140deg, #f0b48f, #e39a72 50%, #b0603f);
   color: #1e140f;
 }
 
+/* Gap to a reference (Gap): a signed difference with a dot in --success, --warn or --danger from gapTone. */
 .ar-gap {
   display: inline-flex;
   align-items: center;
@@ -189,13 +204,15 @@
   background: var(--danger);
 }
 
+/* Provenance tag (Prov) of a parameter count or memory figure: --info for stated by the publisher, --accent for
+   measured here, neutral for estimated or a registry fact. */
 .ar-prov {
   display: inline-flex;
   align-items: center;
   height: 18px;
   padding: 0 6px;
   border-radius: 4px;
-  font: 500 10px/1 var(--mono);
+  font: 500 11px/1 var(--mono);
   white-space: nowrap;
   background: var(--rule);
   color: var(--muted);
@@ -209,6 +226,7 @@
   color: var(--accent);
 }
 
+/* Source ID tag (SourceId); IDs starting with "L" are our lab's own sources and take --accent. */
 .ar-srcid {
   display: inline-flex;
   align-items: center;
@@ -226,6 +244,10 @@
   color: var(--accent);
 }
 
+/* State and fit chips (StateChip, FitChip): a dim status background with a dot. Current sources and fitting models
+   use --success; changes, results to confirm, tight fits and estimates over budget --warn; unreachable sources and
+   models that do not fit --danger; reading and recorded --accent. A conflict uses --series-4 so it stays apart from
+   the status hues. FitChip renders no dot, and the last rule keeps any dot hidden on fit chips. */
 .ar-chip {
   display: inline-flex;
   align-items: center;
@@ -278,6 +300,9 @@
   display: none;
 }
 
+/* Memory bar (MemoryBar): need against a reference budget, filled up to 100%. The fill runs --info to --success
+   when it fits, --success to --warn above 85% of the budget, and --warn to --danger when over, where a --danger
+   hatch also covers the track. The label sits on top of the fill. */
 .ar-membar {
   position: relative;
   display: block;
@@ -291,19 +316,19 @@
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: 4px;
-  background: linear-gradient(90deg, #4c98b3, #6fc2b2);
+  background: linear-gradient(90deg, var(--info), var(--success));
 }
 .ar-membar i.tight {
-  background: linear-gradient(90deg, #6fc2b2, #e0b865);
+  background: linear-gradient(90deg, var(--success), var(--warn));
 }
 .ar-membar i.no {
-  background: linear-gradient(90deg, #e0b865, #ec8079);
+  background: linear-gradient(90deg, var(--warn), var(--danger));
 }
 .ar-membar.over::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: repeating-linear-gradient(135deg, #ec807966 0 4px, transparent 4px 8px);
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--danger) 40%, transparent) 0 4px, transparent 4px 8px);
 }
 .ar-membar .text {
   position: absolute;
@@ -314,11 +339,15 @@
   color: var(--text);
 }
 
+/* A publisher's own logo fills the mark on white, because most logos assume a light background. */
 .ar-publisher-logo { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; background: #fff; }
 /* Physical Intelligence publishes its mark as white artwork on transparency. */
 .ar-mark[data-family="pi"] .ar-publisher-logo { background-color: #24242a; }
+/* Evidence links around score cells keep the cell's color and underline only on hover or focus. */
 .ar-evidence { color: inherit; text-decoration: none; }
 .ar-evidence:hover, .ar-evidence:focus-visible { text-decoration: underline; }
+/* Selected lab runs compared with meters (ArenaLab): name and value on one line, the meter across the full width;
+   in a container under 500 px the value moves under the name. */
 .ar-local-compare { margin: 16px 0; }
 .ar-local-compare > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; margin: 12px 0; }
 .ar-local-compare b { white-space: nowrap; font-size: 13px; }
@@ -327,24 +356,25 @@
   .ar-local-compare > div { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Shared header: design/prototype/ArenaNav.dc.html. Icons follow the text: 15px tabs carry 18px icons. */
-.an-head { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-bottom: 1px solid var(--rule); margin-bottom: 18px; }
-.an-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
-.an-tile { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border-radius: 12px;
-  background: linear-gradient(135deg, #2a2e4e, #1e2038); box-shadow: inset 0 0 0 1px #a5b1ff33; color: var(--accent); }
-.an-title { display: flex; flex-direction: column; min-width: 0; flex: 1 1 320px; }
-.an-title h1 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; }
-.an-title span { font-size: 13px; line-height: 18px; color: var(--faint); }
-.an-tools { display: flex; flex-wrap: wrap; gap: 8px; }
-.an-tabs { display: flex; gap: 26px; margin-top: 6px; overflow-x: auto; scrollbar-width: none; }
-.an-tabs a { height: 46px; display: inline-flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 500; color: var(--faint);
-  border-bottom: 2px solid transparent; white-space: nowrap; text-decoration: none; }
-.an-tabs a:hover { color: var(--text); }
-.an-tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); }
-.an-tabs a[aria-current="page"] svg { color: var(--accent); }
+/* Shared header: design/prototype/ArenaNav.dc.html. */
+/* The arena header follows the shared page header: the title at --fs-page with its description under it, the tools
+   on the title's line (min-height --title-line so a short tool row keeps them aligned), and a --rule under the
+   tabs. */
+.an-head { display: flex; flex-direction: column; gap: 10px; padding-top: 24px; border-bottom: 1px solid var(--rule); }
+.an-top { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }
+.an-title { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 320px; }
+.an-title h1 { margin: 0; font-size: var(--fs-page); line-height: var(--title-line); letter-spacing: -.035em; font-weight: 700; }
+.an-title span { max-width: 760px; font-size: var(--fs-14); line-height: 1.45; color: var(--muted); }
+.an-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--title-line); }
+/* The shared underline tabs; the header draws the rule. The row scrolls sideways rather than wrapping, and below
+   640 px it becomes a two-column grid so every tab stays visible. */
+.an-tabs { margin: 0 0 -1px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; border-bottom: 0; }
+.an-tabs a { white-space: nowrap; }
+/* Tab badges: the Compare count in --accent, the Sources review count in --warn. */
 .an-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 600;
   background: var(--accent-dim); color: var(--accent); }
-.an-badge.warn { background: #e0b86524; color: var(--warn); }
+.an-badge.warn { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+/* Breadcrumbs of the model and compare pages; the current page reads in --text. */
 .an-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0 12px; font-size: 13px; color: var(--faint); }
 .an-crumbs a { color: var(--muted); }
 .an-crumbs [aria-current] { color: var(--text); }
@@ -354,10 +384,14 @@
   .an-tools { width: 100%; }
 }
 
+/* Wide arena tables scroll sideways inside their card, with room for the scrollbar. */
 .ab-scroll {
   overflow-x: auto;
   padding-bottom: 6px;
 }
+/* "Full model list" switch in the header; on a phone it grows to a 32 px row with a 20 px checkbox. */
 .an-model-scope { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+@media (max-width: 720px) { .an-model-scope { min-height: 32px; } .an-model-scope input { width: 20px; height: 20px; } }
 
+/* The pending card ArenaPage shows while the first arena read is open. */
 .ar-pending { padding: 4px 20px 12px; }

@@ -1,4 +1,6 @@
 // A standalone 3D view of one library package. URDF and glTF draw in the browser; joints move with sliders.
+// The model page in HardwarePage loads it lazily once the package manifest has answered; packageGeometry fetches the
+// package's files.
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -10,10 +12,18 @@ import { setupModelLighting } from "../studio/modelAppearance";
 import { type Manifest } from "./libraryApi";
 
 type Mode = "shaded" | "wire" | "frames";
+// URDF joint types that get a slider.
 const MOVABLE = new Set(["revolute", "prismatic", "continuous"]);
 
+/**
+ * Draw `manifest.preview` in a WebGL canvas with orbit controls, Z up and units in meters. Display modes are shaded,
+ * wireframe, or translucent with each link's axes. For a URDF preview, every revolute, continuous or prismatic joint
+ * gets a slider in radians (shown in degrees) or meters, bounded by its limits or ±π when it has none. A new manifest
+ * rebuilds the scene; unmounting aborts the load and releases the GPU resources.
+ */
 export function ModelViewer({ manifest }: { manifest: Manifest }) {
   const host = useRef<HTMLDivElement>(null);
+  // Imperative handles into the current scene, so the controls below need not rebuild it.
   const api = useRef<{ fit: () => void; mode: (m: Mode) => void; joint: (name: string, v: number) => void } | null>(null);
   const [status, setStatus] = useState("Loading model…");
   const [mode, setMode] = useState<Mode>("shaded");
@@ -43,9 +53,11 @@ export function ModelViewer({ manifest }: { manifest: Manifest }) {
     world.add(holder);
     const frames: T.AxesHelper[] = [];
     let robot: URDFRobot | null = null, frame = 0, closed = false;
+    // Render on demand, at most once per animation frame, and never after unmount.
     const render = () => {
       if (!closed && !frame) frame = requestAnimationFrame(() => { frame = 0; renderer.render(world, camera); });
     };
+    // Frame the whole model from a fixed three-quarter view; near and far planes scale with its size (at least 5 cm).
     const fit = () => {
       const box = new T.Box3().setFromObject(holder);
       if (box.isEmpty()) return;
@@ -55,6 +67,7 @@ export function ModelViewer({ manifest }: { manifest: Manifest }) {
       camera.near = size / 200; camera.far = size * 50; camera.updateProjectionMatrix();
       orbit.target.copy(center); orbit.update(); render();
     };
+    // Each material's own settings, recorded on first use, so switching modes always returns to the model's look.
     const originals = new Map<T.Material, { transparent: boolean; opacity: number; wireframe: boolean }>();
     const applyMode = (m: Mode) => {
       holder.traverse(n => {
@@ -80,6 +93,7 @@ export function ModelViewer({ manifest }: { manifest: Manifest }) {
       renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); render();
     });
     resize.observe(el);
+    // A model that arrives after unmount is released at once. Link axes are 8% of the model's diagonal (at least 1 cm).
     const done = (model: T.Object3D) => {
       if (closed) { disposeModel(model); return; }
       holder.add(model);
@@ -112,6 +126,7 @@ export function ModelViewer({ manifest }: { manifest: Manifest }) {
     };
   }, [manifest]);
 
+  // Reapply the display mode when the model finishes loading (status clears), so its materials follow the choice.
   useEffect(() => { api.current?.mode(mode); }, [mode, status]);
 
   return (
@@ -130,7 +145,7 @@ export function ModelViewer({ manifest }: { manifest: Manifest }) {
             <Icon name="expand" />
           </button>
         </div>
-        <span className="hwv-axis mono">Z up · metres</span>
+        <span className="hwv-axis mono">Z up · meters</span>
       </div>
       {movable.length > 0 && (
         <div className="hwv-joints">

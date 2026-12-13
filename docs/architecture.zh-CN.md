@@ -60,14 +60,14 @@ print(t, rgb.shape, u.shape, next_rgb.shape)  # 0 (480,640,3) (14,) (480,640,3)
 
 ## 世界迁移的证据与执行
 
-Scene Studio 用工作区内的世界家族把原始观测、不可变场景版本和实验串起来。家族在 SQLite 里保存原始 RGB-D 和几何检查，按版本追加的事件引用已有的仿真运行、检查点、事前评测预约和真机证据。网页后端在登记结果和签发交接包前核对资源权限、原生计划摘要和工作台标定。关闭浏览器后可从原记录继续。[操作指南](world-transfer.zh-CN.md)
+Scene editor 用工作区内的世界家族把原始观测、不可变场景版本和实验串起来。家族在 SQLite 里保存原始 RGB-D 和几何检查，按版本追加的事件引用已有的仿真运行、检查点、事前评测预约和真机证据。网页后端在登记结果和签发交接包前核对资源权限、原生计划摘要和工作站标定。关闭浏览器后可从原记录继续。[操作指南](world-transfer.zh-CN.md)
 
 ```mermaid
 flowchart LR
     Camera[Archived observation] --> Family[World family and scene revisions]
     Family --> Engines[Native task and contact measurements]
     Engines --> Splits[World-split demonstrations]
-    Splits --> Registry[Training job and frozen checkpoint]
+    Splits --> Registry[Training run and frozen checkpoint]
     Registry --> Eval[Prospective native evaluation]
     Eval --> Package[Instance-bound handover]
     Package --> Station[Commissioned ROS station]

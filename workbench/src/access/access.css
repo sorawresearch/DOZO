@@ -1,4 +1,9 @@
-/* The same frame as every other page (.page): full width, its header on the shared 64 px bar. */
+/* Account & access (AccessPage.tsx) and its panels: accounts, teams and workspaces (DirectoryPanel.tsx, from
+   /api/admin/directory), Resources (ResourcesPanel.tsx, /api/access/resources), the Audit log (AuditLog.tsx,
+   /api/access/audit), and the account dialogs (ActionDialog, Authenticator). Integrations, Foundation models and
+   the Hardware inventory import this file too, for the ActionDialog form they share. */
+/* The same frame as every other page (.page in ui.css): full width, 32px sides and 56px below, 16px sides and 96px
+   below on phones. This page is not a flex column, so the header carries the 20px gap as a margin. */
 .access-page {
   min-width: 0;
   padding: 0 32px 56px;
@@ -9,6 +14,7 @@
 @media (max-width: 719px) {
   .access-page { padding: 0 16px 96px; }
 }
+/* Rows of controls that wrap: the section tabs, a panel's filters, a dialog's buttons and a table row's actions. */
 .access-tabs,
 .access-tools,
 .access-actions,
@@ -18,15 +24,9 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+/* The administrator's sections (Accounts, Teams, Workspaces, Resources, Audit log) are underlined .line-tabs. */
 .access-tabs {
-  border-bottom: 1px solid var(--rule);
-  padding-bottom: 12px;
   margin-bottom: 22px;
-}
-.access-tabs .btn[aria-pressed="true"] {
-  background: var(--surface-raised);
-  color: var(--accent);
-  border-color: var(--accent);
 }
 .access-content h2 {
   font-size: 16px;
@@ -35,6 +35,7 @@
 .access-tools {
   margin: 12px 0 16px;
 }
+/* The search field grows with the row between 130px and 260px; a select keeps its natural width up to 170px. */
 .access-tools .input {
   min-width: 130px;
   max-width: 260px;
@@ -50,9 +51,12 @@
 .access-content .data-table td {
   vertical-align: middle;
 }
+/* The actions column keeps room for at least one small button. */
 .access-content .data-table th:last-child {
   min-width: 70px;
 }
+/* Team and workspace cards: as many 250px columns as fit, one column on a phone. Each card has a header with the
+   name, ID and Manage, then members as tags or grants as a list. */
 .access-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
@@ -88,6 +92,7 @@
   display: grid;
   gap: 6px;
 }
+/* A grant or a dialog list item: the account or team on the left, its role and Revoke on the right. */
 .access-card li,
 .access-form li {
   display: flex;
@@ -102,6 +107,7 @@
 .access-card .text-btn:hover {
   text-decoration: underline;
 }
+/* Team members as small outlined tags, the same 12px tag as the "account" or "team" kind beside a grant. */
 .access-tags {
   display: flex;
   flex-wrap: wrap;
@@ -115,6 +121,7 @@
   border: 1px solid var(--rule);
   border-radius: 4px;
 }
+/* A resource's ID under its name on the Resources table, in the 11px caption size, wrapping anywhere. */
 .access-name small {
   display: block;
   font-size: 11px;
@@ -124,6 +131,7 @@
 .access-content a {
   color: var(--accent);
 }
+/* A dialog form: fields 14px apart, with Cancel and the action aligned right at the bottom. */
 .access-form {
   display: grid;
   gap: 14px;
@@ -138,7 +146,23 @@
   justify-content: flex-end;
   padding-top: 8px;
 }
+/* "Last sign-in" and "Teams" captions inside the Accounts table cells: hidden on a wide table, where the column
+   headers name them, and shown in the stacked phone layout. aria-hidden, since the headers already name the cells. */
 .account-team-label { display: none; }
+.account-actions { text-align: right; }
+.account-actions .btn + .btn { margin-left: 6px; }
+/* "Show deactivated" on Accounts and the role and Revoke buttons of a grant. */
+.access-filter { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.access-grant-actions { display: inline-flex; align-items: center; gap: 12px; }
+/* Audit log filters: the From and To dates keep their natural width; times in a table never break. */
+.audit-filters .audit-date { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.audit-filters .audit-date .input { flex: none; min-width: 0; width: auto; }
+.audit-more { margin-top: 12px; }
+.access-content .data-table time { white-space: nowrap; }
+/* Phones: the Accounts table becomes one card per account. The header row is hidden visually but kept for screen
+   readers. Each row is a two-column grid: the name with the actions beside it (the last cell, placed at row 1,
+   column 2), then the role and the status, then the last sign-in and the teams across the full width. The page
+   padding tightens further than the shared phone frame so the cards keep their width. */
 @media (max-width: 650px) {
   .account-directory, .account-directory tbody { display: block; }
   .account-directory thead {
@@ -164,7 +188,7 @@
     white-space: normal;
   }
   .account-directory td:first-child { font-size: 14px; }
-  .account-directory td:nth-child(4) { grid-column: 1 / -1; }
+  .account-directory td:is(:nth-child(4), :nth-child(5)) { grid-column: 1 / -1; }
   .account-directory td:last-child { grid-area: 1 / 2; }
   .account-directory td:nth-child(3) { justify-self: end; }
   .account-team-label { display: inline; color: var(--muted); }
@@ -176,6 +200,7 @@
     max-width: 100%;
   }
 }
+/* The authenticator setup key: selected in one click and broken anywhere, so it can be copied whole. */
 .access-secret {
   user-select: all;
   word-break: break-all;
@@ -184,6 +209,7 @@
   border-radius: 4px;
 }
 
+/* The setup QR code, centered and scaled down on narrow dialogs. The manual key sits in a disclosure below it. */
 .authenticator-qr {
   justify-self: center;
   max-width: 100%;

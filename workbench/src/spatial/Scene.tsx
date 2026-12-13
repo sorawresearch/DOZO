@@ -1,11 +1,20 @@
+// The Spatial page's 3D workcell scene (three.js): the table grid, the color camera's optical frame and frustum, the
+// depth point cloud, the two RoArm models posed from joint feedback, registered device instances and HTML markers.
+// main.tsx lazy-loads it inside WorkcellScene, which supplies the shared monitor packet (/api/monitor on the Onboard
+// Computer, through the gateway) and the last authorized observation. The scene itself reads GET /api/calibration
+// (camera intrinsics), GET or HEAD /api/cloud.ply (the depth cloud), the stock arm URDF and STL files under
+// /workbench/model/, and sends POST /api/table/refit.
+//
+// Frames: the world frame is the fitted table frame, Z up, in meters. T_world_color_optical places the color
+// camera's optical frame (+Z forward, +X right, +Y down) in it; T_color_optical_urdf_root places an arm's URDF root
+// in the optical frame. Transforms arrive as row-major 4x4 arrays.
 import { matchingReading, useDeviceParticipation, useInstanceReadings, type InstanceReading } from "../hardware/DeviceParticipation";
 import { armPowerState, currentMonitor, packetVoltage } from "./monitorPresence";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { createPortal } from "react-dom";
 import * as T from "three";
 import { useAuth } from "../auth";
-import { openSettings } from "../settings/SettingsHost";
-import { WorkcellControls } from "./WorkcellControls";
+import { statusHref } from "../hardware/libraryApi";
+import { SceneReadouts, SceneTools, type SceneLayout, type View } from "./SceneTools";
 import { SpatialInstances, type InstanceFeed, type LegacyPlacement } from "./spatialInstances";
 import { navigation } from "../navigation";
 import { deviceMarker } from "./spatialMarkers";
@@ -15,10 +24,12 @@ import { readStockGeometry } from "./stockGeometry";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
 import { site, siteLabels } from "../site";
 import URDFLoader, { URDFRobot } from "urdf-loader";
-import { Icon, type IconName } from "../ui";
+import { Icon, Time } from "../ui";
 import { arms, joints, type Monitor, type ArmId } from "../data";
 
+// One empty list for every render, so memoized selections keep their identity while no readings exist.
 const noReadings:InstanceReading[] = [];
+// The RoArm URDF joints in the order of `joints` (b, s, e, t, r, g). The gripper joint is driven as pi - g.
 const names = [
   "base_link_to_link1",
   "link1_to_link2",
@@ -27,6 +38,7 @@ const names = [
   "link4_to_link5",
   "link5_to_gripper_link",
 ];
+// A row-major 4x4 transform from the monitor packet as a three.js matrix, which stores columns.
 function matrix(rows: number[][]) {
   return new T.Matrix4().fromArray(rows.flat()).transpose();
 }
@@ -37,6 +49,8 @@ function sameTransform(a?: number[][] | null, b?: number[][] | null) {
   return a === b || (!!a && !!b && a.length === b.length &&
     a.every((row, i) => row.length === b[i].length && row.every((n, j) => n === b[i][j])));
 }
+// Whether the previous and next live packets (a, b) and authorized observations draw the same map: camera presence,
+// the camera and base placements, arm power state and joint samples. A redraw is skipped when nothing here changed.
 function sameMapDevices(a: Monitor | null | undefined, b: Monitor | null,
                         oldObservation: Monitor | null | undefined, observation: Monitor | null) {
   if (a === b && oldObservation === observation) return true;
@@ -53,6 +67,10 @@ function sameMapDevices(a: Monitor | null | undefined, b: Monitor | null,
   });
 }
 
+// Where an arm's URDF root sits in the world frame. A calibrated base composes T_world_color_optical with the arm's
+// T_color_optical_urdf_root. Otherwise, when estimates are allowed, the site's reference layout puts the two bases
+// base_spacing_m apart (Arm A on +X) at y = base_center_y_m on the table, both turned to the camera's horizontal view
+// direction. Returns null when the base is neither calibrated nor estimated.
 function basePlacement(id: ArmId, scene: Monitor["scene"], allowEstimate: boolean) {
   const world = scene?.T_world_color_optical;
   const base = scene?.robot_extrinsics?.arms?.[id];
@@ -71,6 +89,7 @@ function basePlacement(id: ArmId, scene: Monitor["scene"], allowEstimate: boolea
   };
 }
 
+// Release the GPU geometry, materials and sprite textures under root.
 function dispose(root: T.Object3D) {
   root.traverse((node) => {
     const mesh = node as T.Mesh;
@@ -86,7 +105,12 @@ function dispose(root: T.Object3D) {
 }
 
 /** The browser can lose one STL transfer while the camera feed remains healthy.
- * Retry that file alone and wait for its mesh before cloning the two arms. */
+ * Retry that file alone and wait for its mesh before cloning the two arms.
+ *
+ * Each file gets three attempts, each bounded by the site request timeout; 401, 403 and 404 fail at once.
+ * `scope` is the signed-in identity that keys the tab's saved copy of the stock files (null reads without saving),
+ * and `report` receives retry progress for the arm readout. Resolves to the parsed robot with every mesh attached;
+ * rejects with "Arm geometry unavailable · <file>" or the abort reason. */
 async function loadArmGeometry(signal: AbortSignal, scope: string | null, report: (message: string) => void) {
   async function read(path: string): Promise<ArrayBuffer> {
     signal.throwIfAborted();
@@ -164,20 +188,16 @@ function tableGrid() {
   return grid;
 }
 
-type View = "first" | "overview" | "camera" | "top";
-const views: [View, string, string, IconName | null][] = [
-  ["first", "Reset first-person view", "First person", "eye"],
-  ["overview", "Center view", "Overview", null],
-  ["camera", siteLabels.camera + " optical view", siteLabels.camera, null],
-  ["top", "Top down", "Top", null],
-];
-type SceneLayout = {
-  sideRail?: boolean;
-  bottomRail?: boolean;
-  toolbar?: HTMLElement | null;
-  statusbar?: HTMLElement | null;
-};
-
+/**
+ * The workcell scene, with its tools and readouts placed according to the layout props (see SceneLayout).
+ *
+ * @param props.monitor The current monitor packet, or null when no fresh packet is available.
+ * @param props.lastObservation The last authorized observation, which keeps geometry (table fit, camera pose, base
+ *   extrinsics) and last arm samples that a heartbeat omits. Defaults to monitor.
+ * @param props.cloudMemory The monitor provider's bounded CPU copy of the last depth cloud, so a remounted scene
+ *   redraws it at once. A scene-local ref when absent.
+ * @param props.monitorPending Whether the first monitor read is still pending; markers then read "Connecting…".
+ */
 export function Scene({monitor, lastObservation = monitor, cloudMemory, monitorPending, ...layout}: SceneLayout & {
   monitor: Monitor | null; lastObservation?: Monitor | null; cloudMemory?: SpatialCloudMemory; monitorPending: boolean;
 }) {
@@ -194,12 +214,15 @@ export function Scene({monitor, lastObservation = monitor, cloudMemory, monitorP
   }, [monitor, lastObservation]);
   const admission = useDeviceParticipation();
   const frame = lastObservation?.scene;
+  // A refit needs current participation with the camera included and a live cloud on an online camera.
   return <SceneSurface {...layout} feed={feed} evidence={evidence} cloudMemory={cloudMemory ?? localCloud} observed={observed} monitorPending={monitorPending}
     available={!!monitor} hasWorld={!!frame?.T_world_color_optical} registered={calibratedBases(frame)}
     canFit={admission.current && admission.included("camera") && !!monitor?.camera.online && monitor?.scene?.cloud_status === "Live"} fittedAt={frame?.fitted_at}
     fitError={frame?.table_plane?.rmse_m} cameraHeight={frame?.table_plane?.camera_height_m} />;
 }
 
+// The renderer and its React chrome. Memoized on displayed values only: packets reach the renderer through the
+// feed and evidence refs and the `observed` callback, never through a re-render.
 const SceneSurface = memo(function SceneSurface({
   feed, evidence, cloudMemory, observed, monitorPending, available, hasWorld, registered, canFit, fittedAt, fitError, cameraHeight,
   sideRail = false, bottomRail = false, toolbar = null, statusbar = null,
@@ -210,6 +233,7 @@ const SceneSurface = memo(function SceneSurface({
   const {included, ready, revision, instances} = useDeviceParticipation();
   const reads = useInstanceReadings(instances.length > 0);
   const readings = reads.data?.instances ?? noReadings;
+  // Readings from an older participation revision are delayed; readings from a newer one can already exclude a device.
   const delayed = reads.delayed || (!!reads.data && revision !== null && reads.data.revision < revision);
   const newerReadings = reads.data != null && revision != null && reads.data.revision > revision;
   const denied = reads.accessDenied;
@@ -236,6 +260,7 @@ const SceneSurface = memo(function SceneSurface({
     selection.current = {camera:cameraIncluded, arm_A:aIncluded, arm_B:bIncluded, ready, revision};
     observed.current();
   }, [cameraIncluded, aIncluded, bIncluded, ready, revision, observed]);
+  // The rails change the viewport offset, so the renderer reframes whenever they change.
   const frameView = useRef<() => void>(() => {}),
     rail = useRef(sideRail),
     footer = useRef(bottomRail);
@@ -252,15 +277,41 @@ const SceneSurface = memo(function SceneSurface({
   const [points, setPoints] = useState(true),
     enabled = useRef(true);
   enabled.current = points;
+  // `options` is the layers menu; outside pointer or focus closes it, and Escape returns focus to its button.
   const [options, setOptions] = useState(false),
     [showRig, setRig] = useState(true),
     [showArms, setArms] = useState(true),
     [estimateBases, setEstimateBases] = useState(true);
+  const layerMenu = useRef<HTMLDivElement>(null);
+  const layerToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!options) return;
+    const outside = (event: Event) => {
+      if (event.target instanceof Node && !layerMenu.current?.contains(event.target)) setOptions(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setOptions(false);
+      layerToggle.current?.focus({preventScroll:true});
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [options]);
   const layers = useRef({ showRig, showArms, estimateBases });
   layers.current = { showRig, showArms, estimateBases };
   useLayoutEffect(() => observed.current(), [points, showRig, showArms, estimateBases, monitorPending, observed]);
   const { status: authStatus, user, workspace, expires, admin, workspaces } = useAuth();
+  // The identity scope of the saved viewpoint and the stock model copies. A change rebuilds the renderer.
   const viewScope = authStatus === "signed-in" ? JSON.stringify([user,workspace,expires]) : null;
+  // Mirrors the gateway rule for POST /api/table/refit: a platform administrator or an editor of the workcell workspace
+  // (or an installation without sign-in).
   const canRefit = authStatus === "open" || (authStatus === "signed-in" && (admin ||
     (workspace === "workcell" && workspaces.some(w => w.id === workspace && w.role === "editor"))));
   const [refitNote, setRefitNote] = useState("");
@@ -278,6 +329,8 @@ const SceneSurface = memo(function SceneSurface({
       setLookError(true);
     }
   };
+  // fitted_at (seconds since the epoch) at the moment of the request. A different value afterwards means the
+  // Onboard Computer refitted the table.
   const previousFit = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (
@@ -287,6 +340,8 @@ const SceneSurface = memo(function SceneSurface({
     )
       setRefitNote("Table refitted");
   }, [fittedAt, refitNote]);
+  // POST /api/table/refit with X-Workcell-Action: refit and no body. The Onboard Computer queues the request (202) and
+  // fits the table plane from the next live cloud; the new fitted_at then arrives with the monitor packet.
   async function refit() {
     const current = currentMonitor(feed.current);
     if (!canFit || !canRefit || !current?.camera.online || current.scene?.cloud_status !== "Live") return;
@@ -306,6 +361,8 @@ const SceneSurface = memo(function SceneSurface({
     [count, setCount] = useState(0),
     [modelNotice, setModelNotice] = useState(""),
     [armReadout, setArmReadout] = useState("Waiting for joint feedback");
+  // One renderer per identity scope. Mutable scene state lives in this closure rather than React state; frames are drawn
+  // on demand (the dirty flag plus one requestAnimationFrame) and not at all while the document is hidden.
   useEffect(() => {
     const host = el.current!;
     let renderer: T.WebGLRenderer;
@@ -341,12 +398,14 @@ const SceneSurface = memo(function SceneSurface({
     const cancel = new AbortController(),
       scene = new T.Scene();
     renderer.setClearColor(0x101719, 0);
+    // Cap the pixel ratio to bound fill cost on high-density screens.
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65));
     renderer.domElement.setAttribute(
       "aria-label",
       "Interactive workcell scene",
     );
     host.appendChild(renderer.domElement);
+    // 44 degree vertical field of view, near plane 8 mm, far plane 8 m, Z up.
     const camera = new T.PerspectiveCamera(44, 1, 0.008, 8);
     camera.up.set(0, 0, 1);
     const elCanvas = renderer.domElement;
@@ -358,6 +417,8 @@ const SceneSurface = memo(function SceneSurface({
         setView(next);
       }
     };
+    // Navigation by the operator (not a preset being restored) makes the view manual. The canvas data attributes expose
+    // the pose to the browser fixtures.
     const controls = navigation(elCanvas, camera, () => {
       if (!restoring) {
         manualView = true;
@@ -388,6 +449,9 @@ const SceneSurface = memo(function SceneSurface({
     });
     if (document.activeElement === document.body)
       elCanvas.focus({ preventScroll: true });
+    // opticalFov: the camera view's vertical field of view in degrees until intrinsics arrive. fitted: the framing box
+    // has been fitted to an observed tabletop. initialView: the first-person preset shows and the operator has not
+    // navigated since, so a resize or a new fit reframes it.
     let opticalFov = 58,
       fitted = false,
       initialView = true;
@@ -399,6 +463,7 @@ const SceneSurface = memo(function SceneSurface({
         signal: cancel.signal,
       });
 
+    // The framing target and box in the world frame (meters), until a depth cloud refines them.
     const center = new T.Vector3(0, -0.035, 0.2);
     const bounds = new T.Box3(
       new T.Vector3(-0.3, -0.55, -0.05),
@@ -428,6 +493,8 @@ const SceneSurface = memo(function SceneSurface({
       }
       return center.clone().addScaledVector(back, distance);
     }
+    // Move to a viewpoint preset. The camera view stands at the optical origin looking along optical +Z with optical
+    // -Y up; the top view looks down from 1.35 m; the others are fitted from a viewing direction.
     reset.current = (preset = "first") => {
       initialView = preset === "first";
       manualView = false;
@@ -496,6 +563,7 @@ const SceneSurface = memo(function SceneSurface({
     overlay.setAttribute("role", "group");
     overlay.setAttribute("aria-label", "Devices on the spatial map");
     host.append(overlay);
+    // Registered device instances with their own models; the built-in markers below cover devices without one.
     const registeredInstances = new SpatialInstances(scene,overlay,invalidate);
     const cameraMarker = deviceMarker(overlay, "camera", siteLabels.camera);
     const armMarkers = {
@@ -531,6 +599,9 @@ const SceneSurface = memo(function SceneSurface({
     );
     rig.add(housing);
     repaint();
+    // GET /api/calibration once per scene: the color intrinsics give the camera view's field of view and a frustum drawn
+    // 9.5 cm deep; the depth-to-color extrinsic adds the depth sensor's axes. A failed read waits calibration_poll_ms,
+    // and nextCalibrationRead = Infinity keeps a second read from starting meanwhile.
     let hasIntrinsics = false, nextCalibrationRead = 0;
     async function readCalibration() {
       if (!selection.current.camera || hasIntrinsics || performance.now() < nextCalibrationRead) return;
@@ -567,6 +638,7 @@ const SceneSurface = memo(function SceneSurface({
         nextCalibrationRead = performance.now() + site.ui.calibration_poll_ms;
       }
     }
+    // The cloud lives in the optical frame, so its world placement follows T_world_color_optical.
     const cloud = new T.Points(
       new T.BufferGeometry(),
       new T.PointsMaterial({ vertexColors: true, size: 0.0044 }),
@@ -574,6 +646,10 @@ const SceneSurface = memo(function SceneSurface({
     cloud.visible = false;
     cloud.frustumCulled = false;
     optical.add(cloud);
+    // lastStamp: the capture stamp (cloud_stamp) of the shown cloud. cloudFetched: performance.now() of the last good read.
+    // cameraGeneration: bumped when the camera goes offline, so a read started before cannot apply its result.
+    // appliedCloud: the decoder's ID for the shown capture, so an identical republished file is not decoded again.
+    // appliedWorld: the transform the shown cloud was captured under.
     let lastStamp: number | null = null;
     let cloudFetched = 0, cameraGeneration = 0, pointCount = 0;
     const decoder = cloudDecoder();
@@ -601,6 +677,9 @@ const SceneSurface = memo(function SceneSurface({
       setCount(0);
       dirty = true;
     }
+    // Read the depth cloud when a new capture is live, at most once per monitor_poll_ms and one read at a time. While
+    // the demand-driven publisher is Idle, a HEAD request renews its lease to wake it. After each await the result
+    // must still match the current camera, scene and transform (usable) before it is shown.
     async function fetchCloud() {
       if (!selection.current.camera) return;
       const current = currentMonitor(feed.current);
@@ -625,6 +704,7 @@ const SceneSurface = memo(function SceneSurface({
           cache: "no-store",
         });
         if (!r.ok) {
+          // Access loss discards the private measurement, including the provider's copy.
           if (r.status === 401 || r.status === 403) {
             cloudMemory.current = null;
             if (active) clearPoints();
@@ -646,6 +726,7 @@ const SceneSurface = memo(function SceneSurface({
         cloudFetched = performance.now();
         cloudReadFailed = false;
         appliedCloud = sample.id;
+        // No positions: the same capture was republished, which confirms it is still fresh.
         if (!sample.position) {
           if (cloudMemory.current) {
             cloudMemory.current.stamp = stamp;
@@ -656,6 +737,7 @@ const SceneSurface = memo(function SceneSurface({
         applyPoints(sample.position, sample.color);
         appliedWorld = world;
         const bytes = sample.position.byteLength + (sample.color?.byteLength ?? 0);
+        // Keep a CPU copy for the next mount only when it fits the response cache budget.
         cloudMemory.current = bytes <= site.ui.response_cache_bytes
           ? {position:sample.position, color:sample.color, world, stamp, receivedMs:cloudFetched} : null;
         if (!fitted) {
@@ -665,6 +747,8 @@ const SceneSurface = memo(function SceneSurface({
             x: number[] = [],
             y: number[] = [];
           const point = new T.Vector3();
+          // Sample every twelfth point near the table plane (within 7 cm) and within 1.4 m, then frame the 5th to 95th
+          // percentile so stray points do not widen the view.
           for (let i = 0; i < pos.count; i += 12) {
             point.fromBufferAttribute(pos, i).applyMatrix4(transform);
             if (
@@ -704,6 +788,7 @@ const SceneSurface = memo(function SceneSurface({
         if (active) observe();
       }
     }
+    // The last pose drawn for each arm. A pose kept from an earlier sample is drawn with the translucent ghost material.
     const lastPoses: Partial<Record<ArmId, Record<string, number>>> = {};
     const ghost = new T.MeshStandardMaterial({ color: 0x88969a, transparent: true, opacity: 0.38, depthWrite: false });
     const robots: Partial<Record<ArmId, URDFRobot>> = {};
@@ -718,6 +803,7 @@ const SceneSurface = memo(function SceneSurface({
         }
       });
     }
+    // Load the stock arm model once and clone it for both arms. A failure waits catalog_poll_ms before another try.
     let loadingArms = false, nextModelRead = 0;
     async function attachArms() {
       if (loadingArms || performance.now() < nextModelRead) return;
@@ -748,6 +834,8 @@ const SceneSurface = memo(function SceneSurface({
       if (active) invalidate();
     }
     let viewportWidth = 0, viewportHeight = 0, viewportRail = false, viewportFooter = false;
+    // Resize the canvas and shift the projection so the fitted views stay clear of the rails: w / 6 to the left for a
+    // side rail, 12% of the height upward for a bottom rail.
     frameView.current = () => {
       const w = host.clientWidth,
         h = host.clientHeight;
@@ -790,11 +878,14 @@ const SceneSurface = memo(function SceneSurface({
     function canvasValue(key: string, value: string) {
       if (elCanvas.dataset[key] !== value) elCanvas.dataset[key] = value;
     }
+    // Bring every object in line with the latest packet, observation, participation and layer choices. Cheap when
+    // nothing that affects the drawing changed; otherwise it updates only the objects whose inputs changed.
     function syncScene() {
       const packet = feed.current;
       const state = currentMonitor(packet);
       const observation = evidence.current, lastScene = observation?.scene;
       const wt = lastScene?.T_world_color_optical;
+      // Losing the authorized observation (as on access loss) drops the remembered poses and cloud.
       if (previousObservation && !observation) {
         for (const id of arms) delete lastPoses[id];
         cloudMemory.current = null;
@@ -814,6 +905,7 @@ const SceneSurface = memo(function SceneSurface({
         clearPoints();
         fitted = false;
       }
+      // Redraw the provider's cached cloud after a remount, if it was captured under the current transform.
       const cached = cloudMemory.current;
       if (cached && lastScene && !sameTransform(cached.world, wt)) cloudMemory.current = null;
       else if (participating.camera && cached && wt && enabled.current && !appliedWorld) {
@@ -825,6 +917,7 @@ const SceneSurface = memo(function SceneSurface({
       const visible = participating.camera && enabled.current && !!wt && pointCount > 0;
       const liveCloud = visible && cameraOnline && lastStamp !== null && !cloudReadFailed && state?.scene?.cloud_status === "Live" &&
         performance.now() - cloudFetched < site.ui.monitor_stale_s * 1000;
+      // Live needs a fresh capture on an online camera; otherwise a shown cloud is the last one, drawn dimmed.
       const cloudMode = liveCloud ? "live" : visible ? "last" : "hidden";
       if (
         !dirty && participating === lastSelection && bindings === lastInstances &&
@@ -873,6 +966,8 @@ const SceneSurface = memo(function SceneSurface({
         const arm = state?.arms[id];
         const sample = arm?.sample;
         const historical = observation?.arms[id];
+        // A live sample that disagrees with the observation's retained sample (for example an older reply) shows as
+        // delayed feedback; the arm keeps the observation's pose.
         const complete = participating[id] && arm?.online && sample && joints.every(key => Number.isFinite(sample[key]));
         const superseded = complete && historical?.sample && joints.some(k => historical.sample![k] !== sample[k]);
         const measured = complete && !superseded ? sample : null;
@@ -881,6 +976,7 @@ const SceneSurface = memo(function SceneSurface({
           hasFeedback = true;
         } else {
           const at = historical?.received_at;
+          // An offline arm's retained sample counts only when its receive time is no later than its observation.
           const hasTimestamp = observation && typeof at === "number" && at > 0 && at <= observation.updated_unix_s + 0.001;
           if ((historical?.online || hasTimestamp) && historical?.sample && joints.every(k => Number.isFinite(historical.sample![k]))) {
             lastPoses[id] = historical.sample;
@@ -900,6 +996,8 @@ const SceneSurface = memo(function SceneSurface({
         ].filter(Boolean).join(" · ");
         marker.update(camera, base ? new T.Vector3().setFromMatrixPosition(base.transform) : null,
           status, detail);
+        // A registered instance bound to this arm's slot receives the pose, calibrated placement and label; with a model
+        // package it replaces the stock model.
         if (registered) {
           const angles = pose ? Object.fromEntries(names.map((name,i) => [name, i === 5 ? Math.PI-pose.g : pose[joints[i]]])) : null;
           legacy[id] = {transform:basePlacement(id,lastScene,false)?.transform ?? null,label:status,joints:angles,historical:!!pose && !measured};
@@ -930,6 +1028,7 @@ const SceneSurface = memo(function SceneSurface({
       canvasValue("visibleArms", visibleIds.join(","));
       canvasValue("lastPoseArms", historicalIds.join(","));
       canvasValue("estimatedArms", estimatedIds.join(","));
+      // The arm pill: which arms show, whether their bases are calibrated or estimated, and any power warning.
       let readout = state ? "No live joint feedback" : unavailable;
       if (historicalIds.length) readout = historicalIds.length === 2 ? "Arms A + B · Last poses" : "Arm " + historicalIds[0].slice(-1) + " · Last pose";
       if (!participating.arm_A && !participating.arm_B && participating.ready) readout = "Arms not monitored";
@@ -962,6 +1061,8 @@ const SceneSurface = memo(function SceneSurface({
       sequence = null;
       if (controls.moving()) requestFrame();
     }
+    // Called on every new packet, participation or layer change and on visibility changes: sync, load the arm model if
+    // an arm needs it, request a frame when dirty and read the cloud.
     function observe() {
       clearTimeout(expiry);
       if (document.hidden) return;
@@ -1000,39 +1101,19 @@ const SceneSurface = memo(function SceneSurface({
       renderer.domElement.remove();
     };
   }, [viewScope, cloudMemory]);
+  // A detached panel window (?panel=...) does not offer to open another spatial window.
   const solo = new URLSearchParams(location.search).has("panel");
   const missingBases = (registered ?? 0) < baseCount;
+  // Estimated bases are offered only while a configured base lacks calibration or the table frame is unknown.
   const canEstimate = baseCount > 0 && (missingBases || !hasWorld);
-  const tools = (
-    <div className={"scene-tools" + (toolbar ? "" : " floating")}>
-      <div role="group" aria-label="Viewpoint" className="seg view-switch">
-        {views.filter(([id]) => id !== "camera" || cameraIncluded).map(([id, title, label, icon]) => (
-          <button
-            key={id}
-            type="button"
-            title={title}
-            aria-pressed={view === id}
-            disabled={id === "camera" && !hasWorld}
-            onClick={() => reset.current(id)}
-          >
-            {icon && <Icon name={icon} size={13} />}
-            {label}
-          </button>
-        ))}
-      </div>
-      <WorkcellControls />
-      <div className="layers-anchor">
-        <button
-          className="btn scene-layers"
-          title="Scene layers and table fit"
-          aria-label="Layers"
-          aria-expanded={options}
-          aria-controls="scene-layers"
-          onClick={() => setOptions(!options)}
-        >
-          <Icon name="layers" size={14} />
-          <span className="btn-text">Layers</span>
-        </button>
+  const live = cloudState === "live" && points && available;
+  return (
+    <div className={"stage scene-stage" + (bottomRail ? " scene-with-footer" : "")}>
+      <div className="canvas" ref={el} />
+      <SceneTools toolbar={toolbar} controls={{
+        view, cameraIncluded, hasWorld, reset: id => reset.current(id),
+        layerMenu, layerToggle, options, toggleLayers: () => setOptions(!options),
+      }}>
         {options && (
           <div className="scene-options" id="scene-layers" role="group" aria-label="Scene layers">
             <div className="scene-options-head">
@@ -1063,9 +1144,9 @@ const SceneSurface = memo(function SceneSurface({
                 Show estimated bases
               </label>
             )}
-            <button type="button" className="btn sm" onClick={() => { setOptions(false); openSettings("devices"); }}>
+            <a className="btn sm" href={statusHref()} onClick={() => setOptions(false)}>
               <Icon name="chip" size={13} />Device participation
-            </button>
+            </a>
             <dl className="scene-facts">
               <div>
                 <dt>Base calibration</dt>
@@ -1099,21 +1180,16 @@ const SceneSurface = memo(function SceneSurface({
               <small role="status">
                 {refitNote}
                 {fittedAt
-                  ? (refitNote ? " · " : "") +
-                    "Fit " +
-                    new Date(fittedAt * 1000).toLocaleTimeString("en-GB")
+                  ? <>{refitNote ? " · " : ""}Fit <Time at={fittedAt} style="time-seconds" /></>
                   : ""}
               </small>
             </div>
           </div>
         )}
-      </div>
-    </div>
-  );
-  const live = cloudState === "live" && points && available;
-  const readouts = (
-    <div className="scene-readouts">
-      <div className="scene-foot">
+      </SceneTools>
+      <SceneReadouts statusbar={statusbar} controls={{
+        fitError, locked, lookError, captureMouse, step: distance => step.current(distance),
+      }}>
         <span className={"scene-pill" + (live ? " cloud-live" : "")}>
           <Icon name="points" size={13} />
           {error ||
@@ -1123,65 +1199,11 @@ const SceneSurface = memo(function SceneSurface({
                 ? count.toLocaleString("en-US") + " points"
                 : cloudState !== "hidden" && count ? "Last point cloud · " + count.toLocaleString("en-US") + " points" : "Cloud unavailable")}
         </span>
-        <span className={"scene-pill" + (available && missingBases ? " tone-warn" : "")}>
+        <span className={"scene-pill arm-pill" + (available && missingBases ? " tone-warn" : "")} title={String(modelNotice || armReadout)}>
           <Icon name="crosshair" size={13} />
-          {modelNotice || armReadout}
+          <span>{modelNotice || armReadout}</span>
         </span>
-        <span className="scene-pill grid-scale">
-          5 cm grid{fitError !== undefined ? " · table fit " + (fitError * 1000).toFixed(1) + " mm RMSE" : ""}
-        </span>
-      </div>
-      <div className="walk-hint">
-        {locked ? (
-          <span>
-            Move the mouse to look · <kbd className="kbd">Esc</kbd> Release
-          </span>
-        ) : (
-          <>
-            <span className="key-hint">
-              <kbd className="kbd">WASD</kbd> Move
-            </span>
-            <span className="key-hint">
-              <kbd className="kbd">Q/E</kbd> Height
-            </span>
-            <span className="drag-hint">Drag to look</span>
-            <button className="btn sm mouse-look" onClick={captureMouse}>
-              <Icon name="eye" size={14} />
-              Mouse look
-            </button>
-          </>
-        )}
-        {lookError && (
-          <small role="status">Drag to look in this browser.</small>
-        )}
-        <div className="step-pair">
-          <button
-            className="btn sm icon-only"
-            onClick={() => step.current(0.07)}
-            aria-label="Step forward"
-            title="Step forward"
-          >
-            <Icon name="arrow-up" size={14} />
-          </button>
-          <button
-            className="btn sm icon-only"
-            onClick={() => step.current(-0.07)}
-            aria-label="Step back"
-            title="Step back"
-          >
-            <Icon name="arrow-down" size={14} />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-  return (
-    <div
-      className={"stage scene-stage" + (bottomRail ? " scene-with-footer" : "")}
-    >
-      <div className="canvas" ref={el} />
-      {toolbar ? createPortal(tools, toolbar) : tools}
-      {statusbar ? createPortal(readouts, statusbar) : readouts}
+      </SceneReadouts>
     </div>
   );
 });

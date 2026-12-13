@@ -1,6 +1,15 @@
+// Data and training as a researcher drives them: Training's empty states and recipe catalog, building and
+// versioning a dataset from simulation runs, a version's episodes, signals, labels and augmentation recipe, a CPU
+// training run and a CUDA fine-tune of its checkpoint, the Metrics explorer, the checkpoint registry with inference,
+// tags, Trash and permanent deletion, stale-settings conflicts and links to missing versions. Every draft exit is
+// refused once through decideDraft() before it is allowed.
+// Run by workbench/tests/simulation_fixture.py (its default run and --research-only). The harness serves the
+// built workbench from a temporary research root on a loopback gateway with disposable simulation runs (`ids`), the
+// real dataset catalog and training queue, a CPU worker, and a portable worker that takes CUDA jobs with the
+// reference math. Only a few routes are stubbed, each for one step: to hold, fail or replay a read.
 import { choose, selectedValue } from "./controls.mjs";
-// Browser regression against the actual dataset registry, job queue and CPU worker in a disposable deployment.
 import assert from "node:assert/strict";
+import { decideDraft } from "./draft-decisions.mjs";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
@@ -14,6 +23,7 @@ try {
   });
   page.setDefaultTimeout(15000);
   const errors = [];
+  // Count transition-page and replay reads, so lazy loading can be checked at each step.
   const previewReads = [];
   const replayPath = "/api/runs/" + ids.mujoco + "/replay";
   const replayReads = [];
@@ -27,17 +37,21 @@ try {
     await page.request.get(origin + "/api/research/config")
   ).json();
   page.on("pageerror", (err) => errors.push(err.message));
+  // With no training run yet, Manage runs says where to start: a dataset version, Foundation models, and scene
+  // training from a Scene editor recording. The OpenVLA setup guide opens its handbook section.
   await page.goto(origin + "/workbench/?view=runs#training");
   const trainingInputs = page.locator(".tl-main");
   await trainingInputs.getByText("Train on this version", {exact:true}).waitFor();
   assert.match(await trainingInputs.getByRole("link", {name:"Foundation models"}).getAttribute("href"), /\?view=foundation#training$/);
   await trainingInputs.getByRole("link", {name:"scene training"}).click();
-  await page.getByRole("link", {name:"Record a demonstration in Scene Studio"}).waitFor();
+  await page.getByRole("link", {name:"Record a demonstration in the Scene editor"}).waitFor();
   await page.goBack();
   await page.getByRole("link", {name:"OpenVLA setup guide"}).click();
   await page.locator(".guide-content #reproduce-the-runtime").waitFor();
   assert.match(await page.locator(".guide-content").textContent(), /openvla_prepare/);
   await page.goBack();
+  // Each dataset-channel recipe in the catalog opens Datasets filtered to its channel. The filter survives a
+  // reload, and Create dataset proposes that channel without locking it.
   const trainingCatalog = page.getByRole("dialog", {name:"Recipe catalog"});
   const channelFilter = page.getByRole("combobox", {name:"Data channel", exact:true});
   const graspChannel = "grasp-telemetry-v1", jointChannel = "robodojo-joint-control-v1";
@@ -46,6 +60,7 @@ try {
     const recipe = trainingCatalog.locator(".tl-catalog-item").filter({hasText:"Dataset channel · " + label});
     await recipe.getByRole("link", {name:"Open Datasets"}).click();
     await page.getByRole("heading", {name:"Build a dataset from runs"}).waitFor();
+    assert.equal(await page.getByRole("button", {name:"Create dataset", exact:true}).count(), 1);
     await page.getByText(channel === graspChannel ? /Yellow cube grasp run in MuJoCo or Isaac Sim/ : /RoboDojo run with recorded joint commands/).waitFor();
     assert.equal(new URL(page.url()).searchParams.get("channel"), channel);
     assert.equal(await selectedValue(channelFilter), channel);
@@ -59,6 +74,15 @@ try {
     await builder.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.goBack();
   }
+  // With no usable trajectories the form says so before anything is filled in.
+  await page.route("**/api/data/sources", r => r.fulfill({ json: { operator: true, sources: [] } }));
+  await page.goto(origin + "/workbench/?create=new#data");
+  const empty = page.getByRole("form", { name: "Create dataset" });
+  await empty.getByText(/No completed runs with usable trajectories yet/).waitFor();
+  assert.ok(await empty.getByLabel("Dataset name", { exact: true }).isDisabled());
+  await page.unroute("**/api/data/sources");
+  // A numerical recipe without a dataset version cannot be queued and links to Datasets; from there scene
+  // training leads to a Scene editor recording, and Start fine-tuning stays disabled.
   await page.goto(origin + "/workbench/?view=runs&launch=new#training");
   await page.locator('label.tl-recipe').filter({hasText: "state-transition-linear"}).click();
   await page.getByRole("link", {name: "Create a dataset version"}).waitFor();
@@ -69,29 +93,47 @@ try {
   await sceneLink.waitFor();
   assert.match(await sceneLink.getAttribute("href"), /launch=scene#training$/);
   await sceneLink.click();
-  await page.getByRole("link", {name: "Record a demonstration in Scene Studio"}).waitFor();
+  await page.getByRole("link", {name: "Record a demonstration in the Scene editor"}).waitFor();
   assert.ok(await page.getByRole("button", {name:"Start fine-tuning"}).isDisabled());
-  // A new draft between two real history entries must survive cancelled traversal both ways.
+  // Create dataset has its own entry: Cancel and Back return to Datasets, Forward reopens the form.
   await page.goBack();
   const createDataset = page.locator("header").getByRole("button", {name:"Create dataset", exact:true});
   await createDataset.click();
   const draft = page.getByRole("form", {name:"Create dataset", exact:true});
   const cancelDraft = draft.getByRole("button", {name:"Cancel", exact:true});
-  const discardDataset = page.getByRole("dialog", {name:"Discard unsaved dataset changes?"});
+  assert.equal(new URL(page.url()).searchParams.get("create"), "new");
   await draft.getByLabel("Search eligible runs").fill("filter only");
   await cancelDraft.click();
-  await createDataset.click();
+  await createDataset.waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("create"), null);
+  await page.goForward();
+  await draft.waitFor();
+  // A clean form leaves without asking and reopens from its address.
+  await page.getByRole("link", {name:"Run history", exact:true}).first().click();
+  await page.waitForURL(url => url.hash === "#runs");
+  await page.goBack();
+  // A draft between two real history entries must survive cancelled traversal both ways.
   const source = draft.getByRole("checkbox").first();
   await source.check();
+  /**
+   * Leave the dirty dataset form with `action`, refuse, and wait until the page is back at the same address with
+   * the form mounted.
+   * @param action starts the navigation (history, reload, a link or an account change)
+   * @param type "confirm" answers the workbench's discard prompt with Keep editing; "beforeunload" dismisses the
+   *   browser's own unload prompt
+   */
   async function keepDataset(action, type = "confirm") {
     const url = page.url();
-    const response = page.waitForEvent("dialog").then(async dialog => {
-      const message = dialog.message();
-      await dialog.dismiss();
-      assert.equal(dialog.type(), type);
-      if (type === "confirm") assert.match(message, /Discard unsaved dataset changes/);
-    });
-    await Promise.all([response, action()]);
+    if (type === "beforeunload") {
+      const response = page.waitForEvent("dialog").then(async dialog => {
+        assert.equal(dialog.type(), "beforeunload");
+        await dialog.dismiss();
+      });
+      await Promise.all([response, action()]);
+    } else {
+      await action();
+      await decideDraft(page, "Discard unsaved dataset changes?");
+    }
     await page.waitForFunction(expected => location.href === expected, url);
     await draft.waitFor();
   }
@@ -103,15 +145,23 @@ try {
     window.dispatchEvent(new Event("dozo:before-account-change", {cancelable:true}))), false));
   assert.ok(await source.isChecked());
   await draft.getByRole("button", {name:"Back to Datasets"}).click();
-  await discardDataset.getByRole("button", {name:"Cancel"}).click();
+  // Leaving the form asks through the same navigation guard as Back and the sidebar.
+  await decideDraft(page, "Discard unsaved dataset changes?");
   assert.ok(await source.isChecked());
-  await source.uncheck();
-  await cancelDraft.click();
-  await createDataset.click();
+  // Retry the cancelled traversal in the same direction. The original entry must still be usable.
+  assert.ok(await page.evaluate(() => navigation.canGoForward));
+  const beforeForward = await page.evaluate(() => ({ length: history.length, origin: performance.timeOrigin }));
+  await page.evaluate(() => history.forward());
+  await decideDraft(page, "Discard unsaved dataset changes?", "Discard changes");
+  await page.waitForURL(url => url.hash === "#runs");
+  assert.deepEqual(await page.evaluate(() => ({ length: history.length, origin: performance.timeOrigin })), beforeForward);
+  await page.goBack();
   await draft.getByLabel("Dataset name", {exact:true}).fill("Unsaved draft");
   await cancelDraft.click();
-  await discardDataset.getByRole("button", {name:"Discard changes"}).click();
+  await decideDraft(page, "Discard unsaved dataset changes?", "Discard changes");
   await createDataset.waitFor();
+  // A run's page starts the same form. Refusing to leave keeps the typed name; discarding and coming back
+  // with Back starts it empty.
   await page.goto(
     origin +
       "/workbench/?run=" +
@@ -125,11 +175,14 @@ try {
   const library = page.getByRole("link", {name:"Datasets", exact:true}).first();
   await keepDataset(() => library.click());
   assert.equal(await datasetName.inputValue(), "Temporary name");
-  await Promise.all([page.waitForEvent("dialog").then(dialog => dialog.accept()), library.click()]);
+  await library.click();
+  await decideDraft(page, "Discard unsaved dataset changes?", "Discard changes");
   await createDataset.waitFor();
   await page.goBack();
   assert.equal(await datasetName.inputValue(), "");
   await datasetName.fill("Grasp calibration");
+  // On a phone each source run shows its task, outcome, session field, method, counts and status without
+  // sideways scrolling.
   await page.setViewportSize({ width: 390, height: 844 });
   const heading = builder.getByRole("heading", { name: "Source runs" });
   assert.ok((await heading.boundingBox()).width > 100, "Source heading must fit on mobile");
@@ -153,7 +206,10 @@ try {
   await page.setViewportSize({ width: 1280, height: 900 });
   await builder.getByLabel("Search eligible runs").fill(ids["isaac-grasp"]);
   assert.equal(await builder.getByRole("checkbox").isChecked(), true);
+  // A save sent with an outdated research-settings revision is refused (409) and the draft, including its capture
+  // session label, survives. The retried save records the label on the source.
   const sessionLabel = "Recorded grasp session A";
+  // Resolves with the next POST /api/data/versions response.
   const waitForDataset = () => page.waitForResponse(r => new URL(r.url()).pathname === "/api/data/versions" && r.request().method() === "POST");
   await builder.getByLabel("Capture session for " + ids["isaac-grasp"]).fill(sessionLabel);
   await page.route("**/api/data/versions", route => route.request().method() === "POST"
@@ -186,6 +242,8 @@ try {
   await page.getByRole("button", {name: "Open Grasp calibration v" + newer.version}).waitFor();
   assert.equal(new URL(await graspCard.evaluate(a => a.href)).searchParams.get("version"), newer.id);
   await page.unroute(versionsUrl);
+  // An unknown channel in the address is ignored. Clear filters drops the channel from the address, Back restores
+  // it, and Back to Datasets from a version keeps the filter that was set.
   await page.goto(origin + "/workbench/?channel=unknown#data");
   await graspCard.waitFor();
   assert.equal(await selectedValue(channelFilter), "");
@@ -205,6 +263,8 @@ try {
   assert.equal(await selectedValue(channelFilter), graspChannel);
   await choose(channelFilter, "");
   await graspCard.click();
+  // Version details names the research-settings revision the version was built under; Escape returns focus to
+  // the button that opened it.
   await detail.getByRole("button", { name: "Version details" }).click();
   await page
     .getByRole("dialog")
@@ -218,12 +278,16 @@ try {
       .evaluate((el) => el === document.activeElement),
     true,
   );
+  // New version adds a second source and inherits the split plan: the request names the version it splits from
+  // and sends no seed. The new version (v2) is selected and survives a reload.
   await detail.getByRole("button", { name: "Version details" }).click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "New version" })
     .click();
   builder = page.getByRole("form", { name: "Create dataset version" });
+  await builder.waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("create"), "version");
   await builder.getByRole("checkbox").nth(0).check();
   await builder.getByRole("checkbox").nth(1).check();
   const splitSelector = builder.getByRole("combobox",{name:"Split plan",exact:true});
@@ -238,6 +302,7 @@ try {
   assert.equal(extension.request().postDataJSON().split_seed,undefined);
   const secondVersion = await extension.json();
   assert.equal(secondVersion.split_policy.plan_id,firstVersion.split_policy.plan_id);
+  // Wait until the version picker shows v2.
   const showsV2 = () =>
     page.waitForFunction(
       () => document.querySelector('[role="combobox"][aria-label="Version"] .dozo-select-text')?.textContent === "v2",
@@ -252,6 +317,16 @@ try {
   await detail.getByRole("button", { name: "Open pairs of episode " + ids["isaac-grasp"] }).waitFor();
   assert.equal(previewReads.length, 0, "Catalog, manifest and episode cards do not read transition files");
   assert.equal(replayReads.length,0,"Opening the episode grid must not download a replay");
+  // The coverage chip explains itself on hover, stays open once clicked after the pointer leaves, and closes on Escape.
+  const coverage = detail.getByRole("button", { name: /^state · 2 of 2 episodes recorded/ });
+  await coverage.hover();
+  await page.getByRole("tooltip").filter({ hasText: "state · 2 of 2 episodes recorded · 0 missing" }).waitFor();
+  await coverage.click();
+  await page.mouse.move(1, 1);
+  assert.equal(await coverage.getAttribute("aria-pressed"), "true");
+  await coverage.press("Escape");
+  await page.getByRole("tooltip").filter({ hasText: /episodes recorded/ }).waitFor({ state: "hidden" });
+  // Opening an episode's pairs reads one preview page at the playhead; End on the slider reads the next page.
   const pairButton = detail.getByRole("button",{name:"Open pairs of episode " + ids["isaac-grasp"]});
   const firstPage = page.waitForResponse(r => new URL(r.url()).pathname.endsWith("/preview") && r.status()===200);
   await pairButton.click();
@@ -264,6 +339,8 @@ try {
   await detail.getByRole("slider",{name:"Transition",exact:true}).focus();
   await page.keyboard.press("End");
   await nextPage;
+  // Signals plots one signal of a source run per page of transitions. Hovering a marker shows its measured value,
+  // and the transition table pages through every recorded signal.
   await detail.getByRole("tab", { name: "Signals" }).click();
   const samples = detail.getByRole("region", { name: "Trajectory explorer" });
   await choose(samples
@@ -306,10 +383,13 @@ try {
   await samples
     .getByRole("button", { name: "Inspect transition 1", exact: true })
     .waitFor();
+  // Version changes lists the added run, and Sources links to it.
   await detail.getByRole("tab", { name: "Version changes" }).click();
   await detail.getByText(ids.mujoco, { exact: true }).waitFor();
   await detail.getByRole("tab", { name: "Sources", exact: true }).click();
   await detail.getByRole("link", { name: ids.mujoco }).waitFor();
+  // Train on this version and Back return to the same Sources tab. After a reload, Cancel on the edited training
+  // form asks first and then goes back to the version.
   const sourceUrl = page.url();
   const trainFromDataset = detail.getByRole("link", { name: "Train on this version" });
   const sourceTab = detail.getByRole("tab", { name: "Sources", exact: true, selected: true });
@@ -325,11 +405,14 @@ try {
   const cancelTraining = page.getByRole("complementary", { name: "Summary" }).getByRole("button", { name: "Cancel" });
   const sourceEpochs = page.locator("#training-launch").getByLabel("Epochs", { exact: true });
   await sourceEpochs.fill("19");
-  await Promise.all([page.waitForEvent("dialog").then(dialog => dialog.dismiss()), cancelTraining.click()]);
+  await cancelTraining.click();
+  await decideDraft(page, "Discard unsaved training changes?");
   assert.equal(await sourceEpochs.inputValue(), "19");
-  await Promise.all([page.waitForEvent("dialog").then(dialog => dialog.accept()), cancelTraining.click()]);
+  await cancelTraining.click();
+  await decideDraft(page, "Discard unsaved training changes?", "Discard changes");
   await sourceTab.waitFor();
   assert.equal(page.url(), sourceUrl);
+  // Source file links and the version's manifest and JSONL export all download.
   for (const name of ["Native data", "Result"]) {
     const url = await detail
       .getByRole("link", { name, exact: true })
@@ -361,6 +444,7 @@ try {
   const blocked = new Promise(resolve => { releaseGet = resolve; });
   await page.route(labelGet, async route => { await blocked; await route.continue(); });
   const beforeAnnotation = replayReads.length;
+  // An old Annotation link without a version opens that tab of the newest version.
   await page.goto(origin + "/workbench/#annotation");
   await page.getByText("Loading episode labels…", {exact:true}).waitFor();
   assert.equal(await page.getByPlaceholder("Anything a reviewer should know").count(), 0);
@@ -368,10 +452,22 @@ try {
   const labels = page.getByRole("complementary", { name: "Episode labels" });
   await labels.waitFor();
   await page.unroute(labelGet);
+  // A selected episode shows its recorded frame and loads no video. Hovering a signal lane reads values from the
+  // loaded page only; a frame beyond it says "Select to load". Play is the first read of the replay.
   await page.getByRole("button",{name:new RegExp(ids.mujoco)}).click();
   const stage = page.getByRole("region",{name:"Episode " + ids.mujoco,exact:true});
   await stage.getByRole("button",{name:"Load recorded frame"}).waitFor();
   assert.equal(await stage.locator("video").count(),0);
+  const liftLane = stage.getByRole("slider", { name: "lift_mm" });
+  await stage.locator('.ds-signal[aria-valuetext="Frame 0 · lift_mm · 0 mm"]').waitFor();
+  const laneWidth = (await liftLane.boundingBox()).width;
+  const readsBeforeHover = previewReads.length;
+  await liftLane.hover({ position: { x: laneWidth / 16, y: 8 } });
+  await page.getByRole("tooltip").filter({ hasText: "Frame 1 · lift_mm · 0.5 mm" }).waitFor();
+  await liftLane.hover({ position: { x: laneWidth - 1, y: 8 } });
+  await page.getByRole("tooltip").filter({ hasText: "Frame 16 · lift_mm · Select to load" }).waitFor();
+  assert.equal(await liftLane.getAttribute("aria-valuenow"), "0");
+  assert.equal(previewReads.length, readsBeforeHover, "Hovering a signal never loads another page");
   assert.equal(replayReads.length,beforeAnnotation,"Automatic episode selection must show a poster without reading the recording");
   await Promise.all([
     page.waitForResponse(r => new URL(r.url()).pathname === replayPath && r.ok()),
@@ -379,16 +475,24 @@ try {
   ]);
   await page.waitForFunction(() => {const v=document.querySelector(".ds-stage video");return v?.readyState>=2 && v.videoWidth>0 && v.currentTime>0;});
   await stage.getByRole("button",{name:"Pause",exact:true}).click();
+  // A click on the lane moves the playhead there, and arrow keys step one frame.
   await stage.getByRole("button",{name:"Next frame"}).click();
+  await liftLane.click({ position: { x: (await liftLane.boundingBox()).width - 1, y: 8 } });
+  await stage.locator('.ds-signal[aria-valuetext="Frame 16 · lift_mm · 8 mm"]').waitFor();
+  await liftLane.press("ArrowLeft");
+  assert.equal(await liftLane.getAttribute("aria-valuetext"), "Frame 15 · lift_mm · 7.5 mm");
+  // Unsaved labels hold the page: leaving, switching tab or switching queue asks first, and the address stays on
+  // the version's Data page. Save and next writes them; the Done queue shows the saved label and the export has it.
   await page.getByRole("button",{name:new RegExp(ids["isaac-grasp"])}).click();
   await labels.getByRole("group", { name: "Outcome" }).getByRole("button", { name: "Success", exact: true }).click();
   await labels.getByRole("button", { name: "regrasp" }).click();
-  assert.equal(new URL(page.url()).searchParams.get("version"), versionId);
-  const keepLabels = page.waitForEvent("dialog").then(async prompt => {
-    assert.match(prompt.message(), /Discard unsaved labels/);
-    await prompt.dismiss();
-  });
-  await Promise.all([keepLabels, page.getByRole("link", {name:"Run history", exact:true}).first().click()]);
+  assert.deepEqual([new URL(page.url()).hash, new URL(page.url()).searchParams.get("version")], ["#data", versionId]);
+  await page.getByRole("link", {name:"Run history", exact:true}).first().click();
+  await decideDraft(page, "Discard unsaved labels?");
+  // Another tab of the version asks before it drops the labels.
+  await detail.getByRole("tab", {name:/^Episodes/}).click();
+  await page.getByRole("dialog", {name:"Discard unsaved labels?"}).getByRole("button", {name:"Cancel"}).click();
+  await labels.getByRole("button", {name:"regrasp", pressed:true}).waitFor();
   await labels.getByRole("button", {name:"regrasp", pressed:true}).waitFor();
   const queues = page.getByRole("group", {name:"Queue"});
   await queues.getByRole("button", {name:/Review/}).click();
@@ -406,28 +510,88 @@ try {
   assert.equal(saved.labels.length, 1);
   assert.equal(saved.labels[0].label.outcome, "success");
   assert.deepEqual(saved.labels[0].label.tags, ["regrasp"]);
-  await page.goto(origin + "/workbench/?version=" + versionId + "#data");
+
+  // Annotation and Augmentation are tabs of the version, not pages of their own. Select the
+  // older version so a silent fallback to the newest one fails this round trip.
+  const dataDocument = await page.evaluate(() => performance.timeOrigin);
+  const sidebar = page.getByRole("navigation", {name:"Workspace", exact:true});
+  const dataLink = name => sidebar.getByRole("link", {name, exact:true});
+  assert.equal(await dataLink("Annotation").count() + await dataLink("Augmentation").count(), 0);
+  const versionSelect = detail.getByRole("combobox", {name:"Version", exact:true});
+  await choose(versionSelect, firstVersion.id);
+  await queues.waitFor();
+  // Collects repeated reads of the older version's manifest while its tabs are switched.
+  const repeatedManifests = [];
+  const trackManifest = request => {
+    if (request.url() === origin + "/api/data/versions/" + firstVersion.id + "/manifest") repeatedManifests.push(request.url());
+  };
+  page.on("request", trackManifest);
+  for (const name of ["Augmentation", "Annotation"]) {
+    await detail.getByRole("tab", {name, exact:true}).click();
+    await detail.getByRole("region", {name, exact:true}).waitFor();
+    const url = new URL(page.url());
+    assert.deepEqual([url.hash, url.searchParams.get("version"), url.searchParams.get("tab")], ["#data", firstVersion.id, name.toLowerCase()]);
+    assert.equal(await page.evaluate(() => performance.timeOrigin), dataDocument);
+  }
+  await queues.waitFor();
+  page.off("request", trackManifest);
+  assert.deepEqual(repeatedManifests, [], "A warm version keeps its immutable manifest between tabs");
+  // Old page links land on the same tab of the linked version, with Datasets highlighted.
+  for (const name of ["Augmentation", "Annotation"]) {
+    await page.goto(origin + "/workbench/?version=" + firstVersion.id + "#" + name.toLowerCase());
+    await detail.getByRole("tab", {name, exact:true, selected:true}).waitFor();
+    assert.equal(await selectedValue(versionSelect), firstVersion.id);
+    assert.equal(new URL(page.url()).hash, "#data");
+    assert.equal(await dataLink("Datasets").getAttribute("aria-current"), "page");
+  }
+  await dataLink("Datasets").click();
+  await graspCard.waitFor();
+  assert.equal(page.url(), origin + "/workbench/#data");
+  // From the library, a version opens in the same document. Hovering an episode card loads its replay preview.
+  const libraryDocument = await page.evaluate(() => performance.timeOrigin);
+  await graspCard.click();
   const hoverVideo = detail.getByRole("button",{name:"Open pairs of episode " + ids.mujoco});
   await hoverVideo.hover();
   await hoverVideo.locator("video").evaluate(v => v.readyState >= 2 || new Promise(resolve => v.addEventListener("loadeddata", resolve, {once:true})));
+  await detail.getByRole("tab", {name:"Augmentation", exact:true}).click();
+  assert.equal(new URL(page.url()).searchParams.get("version"), versionId);
+  assert.equal(await page.evaluate(() => performance.timeOrigin), libraryDocument);
   // Shorten only this disposable browser's polling interval so a real concurrent
   // save arrives while the first operator has a draft open.
   const quickPoll = route => route.fulfill({json:{...settings, ui:{...settings.ui, detail_poll_ms:350}}});
   await page.route("**/api/research/workspace-defaults", quickPoll);
   await page.goto(origin + "/workbench/#runs");
-  await page.getByRole("navigation", {name:"Workspace"}).getByRole("link", {name:"Augmentation",exact:true}).click();
-  await choose(page.getByRole("combobox", {name:"Dataset version"}), versionId);
+  await dataLink("Datasets").click();
+  await graspCard.click();
+  await detail.getByRole("tab", {name:"Augmentation", exact:true}).click();
+  assert.equal(new URL(page.url()).searchParams.get("version"), versionId);
   assert.equal(await page.getByRole("switch", { name: "Mirror left / right" }).isDisabled(), true);
   await page.getByRole("switch", { name: "Gaussian noise" }).click();
+  /**
+   * Leave the unsaved augmentation recipe with `action` and refuse, then check the draft (Gaussian noise on) and
+   * its Save button are still there.
+   * @param action starts the navigation
+   * @param type "tab" cancels the tab-switch prompt, "confirm" keeps editing in the discard prompt, and
+   *   "beforeunload" dismisses the browser's unload prompt
+   */
   async function keepRecipe(action, type) {
-    const asked = page.waitForEvent("dialog", {timeout:8000}).then(async dialog => {
-      assert.equal(dialog.type(), type);
-      await dialog.dismiss();
-    });
-    await Promise.all([asked, action()]);
+    if (type === "beforeunload") {
+      const asked = page.waitForEvent("dialog", {timeout:8000}).then(async dialog => {
+        assert.equal(dialog.type(), "beforeunload");
+        await dialog.dismiss();
+      });
+      await Promise.all([asked, action()]);
+    } else if (type === "tab") {
+      await action();
+      await page.getByRole("dialog", {name:"Discard unsaved recipe changes?"}).getByRole("button", {name:"Cancel"}).click();
+    } else {
+      await action();
+      await decideDraft(page, "Discard unsaved recipe changes?");
+    }
     assert.equal(await page.getByRole("switch", {name:"Gaussian noise"}).getAttribute("aria-checked"), "true");
     assert.equal(await page.getByRole("button", {name:"Save recipe"}).isEnabled(), true);
   }
+  await keepRecipe(() => detail.getByRole("tab", {name:"Annotation", exact:true}).click(), "tab");
   await keepRecipe(() => page.getByRole("link", {name:"Run history",exact:true}).first().click(), "confirm");
   await keepRecipe(() => page.evaluate(() => history.back()), "confirm");
   await keepRecipe(() => page.evaluate(() => location.reload()), "beforeunload");
@@ -440,6 +604,8 @@ try {
   await page.getByRole("button", { name: "Save recipe" }).and(page.locator(":disabled")).waitFor();
   const recipe = await (await page.request.get(versionUrl + "/augmentation")).json();
   assert.equal(recipe.saved.recipe.image.noise.enabled, true);
+  // A second page saves another recipe while this one holds a draft. This page offers to discard the draft and
+  // load the saved recipe, with Save disabled until it does.
   const noise = page.getByRole("switch", {name:"Gaussian noise"});
   await noise.click();
   const second = await browser.newPage();
@@ -462,18 +628,17 @@ try {
     await second.close();
   }
   await page.unroute("**/api/research/workspace-defaults",quickPoll);
+  // No training loader applies the image transforms and a saved recipe creates no version; the page shows both
+  // server notes and offers no training-time option. Discarding a later draft leaves the saved recipe unchanged.
   assert.equal(recipe.training.applied, false);
-  assert.match(recipe.training.reason, /Scene Studio/);
+  assert.match(recipe.training.reason, /scene editor/);
   await page.getByText(recipe.training.reason, { exact: true }).waitFor();
   await page.getByText(recipe.save_as_version.reason, { exact: true }).waitFor();
   assert.equal(await page.getByRole("radio", { name: /At training time/i }).count(), 0);
-  assert.equal(await page.getByRole("link", { name: "Train on source dataset" }).count(), 1);
+  assert.equal(await detail.getByRole("link", { name: "Train on this version" }).count(), 1);
   await noise.click();
-  const discardRecipe = page.waitForEvent("dialog").then(async prompt => {
-    assert.match(prompt.message(), /unsaved recipe/i);
-    await prompt.accept();
-  });
-  await Promise.all([discardRecipe, page.getByRole("link", {name:"Run history", exact:true}).first().click()]);
+  await page.getByRole("link", {name:"Run history", exact:true}).first().click();
+  await decideDraft(page, "Discard unsaved recipe changes?", "Discard changes");
   await page.getByRole("heading", {name:"Run history",exact:true}).waitFor();
   const restored = await (await page.request.get(versionUrl + "/augmentation")).json();
   assert.equal(restored.saved.recipe.image.noise.enabled, true);
@@ -482,7 +647,7 @@ try {
   // Training opens on its launch page with the version selected.
   let form = page.locator("#training-launch");
   let summary = page.getByRole("complementary", { name: "Summary" });
-  await page.getByRole("heading", { name: "New training job" }).waitFor();
+  await page.getByRole("heading", { name: "New training run" }).waitFor();
   assert.equal(
     await form.getByLabel("Epochs", { exact: true }).inputValue(),
     String(settings.training.default_epochs),
@@ -491,18 +656,17 @@ try {
     await form.getByLabel("Learning rate").inputValue(),
     String(settings.training.default_learning_rate),
   );
+  // On a phone the selected recipe is on the first screen. Back to dataset version asks before dropping an edit.
   await page.setViewportSize({width:390, height:844});
   const selectedRecipe = form.getByRole("radio", {checked:true}).first();
   const selectedBox = await selectedRecipe.boundingBox();
   assert.ok(selectedBox.y > 0 && selectedBox.y + selectedBox.height < 770, "The selected CPU recipe is visible on the first screen");
   await form.getByLabel("Epochs", { exact: true }).fill("19");
-  const keepTraining = page.waitForEvent("dialog").then(async dialog => {
-    assert.match(dialog.message(), /unsaved training/);
-    await dialog.dismiss();
-  });
-  await Promise.all([keepTraining, backToVersion.click()]);
+  await backToVersion.click();
+  await decideDraft(page, "Discard unsaved training changes?");
   assert.equal(await form.getByLabel("Epochs", { exact:true }).inputValue(), "19");
   await page.setViewportSize({width:1280,height:800});
+  // Zero epochs cannot be queued. Three are admitted (202) for this version, and the notice names the CPU worker.
   await form.getByLabel("Epochs", { exact: true }).fill("0");
   assert.ok(await summary.getByRole("button", {name:"Queue job"}).isDisabled());
   await form.getByLabel("Epochs", { exact: true }).fill("3");
@@ -516,6 +680,14 @@ try {
   assert.equal(admitted.epochs, 3);
   await page.getByRole("status").filter({ hasText: "Run submitted" }).filter({ hasText: "CPU worker" }).waitFor();
   const job = page.getByRole("article", { name: "Job details" });
+  /**
+   * Poll GET /api/training/jobs/{id} every 100 ms for up to 20 s until the submitted run leaves queued and running,
+   * then check that it completed every epoch on `device` with a checkpoint and the submitted dataset digest, and
+   * that Job details offers Fine-tune. On failure, throw with the queue's worker health, the URL and page text.
+   * @param submission the admission reply of POST /api/training/jobs
+   * @param device "CPU" or "CUDA", the compute device the run must report
+   * @returns the terminal job record
+   */
   const verifyComplete = async (submission, device) => {
     const deadline = Date.now() + 20000;
     let terminal;
@@ -545,6 +717,7 @@ try {
         screen:(await page.locator("body").innerText()).slice(-1600)}), {cause:e});
     }
   };
+  /** Whether a table's scroll container fits the window and every cell, button, input and link of its body fits inside. */
   const fitsPhone = table => table.evaluate(element => {
     const container = element.parentElement;
     const { left, right } = container.getBoundingClientRect();
@@ -555,6 +728,7 @@ try {
       });
   });
   const completedJob = await verifyComplete(admitted, "CPU");
+  // A dynamics checkpoint is compared in Metrics, not benchmarked. With one run, Metrics says how to get a second.
   const compareMetrics = page.getByRole("link", { name: "Compare in Metrics" });
   await compareMetrics.waitFor();
   assert.equal(await page.getByRole("button", { name: "Run benchmark", exact: true }).count(), 0);
@@ -562,8 +736,10 @@ try {
   await page.getByRole("region", { name: "Metrics explorer" }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("job"), admitted.id);
   await page.getByText(/To compare curves, train another run with the same recipe and dataset version/).waitFor();
+  // On a phone, Manage training runs is a 40 px main action on the first screen. The run's log shows each attempt,
+  // the prediction evaluation fits with both splits, and the same values reflow into columns on a desktop.
   await page.setViewportSize({ width: 390, height: 844 });
-  const manageRun = page.locator("header").getByRole("button", { name: "Manage runs", exact: true });
+  const manageRun = page.locator("header").getByRole("button", { name: "Manage training runs", exact: true });
   await manageRun.waitFor();
   const manageBox = await manageRun.boundingBox();
   assert.ok(manageBox.y >= 0 && manageBox.y + manageBox.height < 770 && manageBox.height >= 40);
@@ -586,6 +762,8 @@ try {
   await evaluation.getByRole("columnheader", { name: "Loss reduction" }).waitFor();
   assert.deepEqual(await evaluation.locator("tbody td").allTextContents(),
     [0, 1].flatMap(split => phoneLosses.map(metric => metric[split])));
+  // The log downloads as JSON with the same events and history the API returns. The loss chart reads epochs on
+  // hover, its legend toggles a series, and Run details links the checkpoint download.
   const [logDownload] = await Promise.all([
     page.waitForEvent("download"),
     attemptLog.getByRole("button", { name: "Download log (JSON)" }).click(),
@@ -617,6 +795,7 @@ try {
     200,
   );
   await page.keyboard.press("Escape");
+  // Fine-tune opens the launch form with this run as the parent checkpoint and the fine-tune learning rate.
   await job.getByRole("button", { name: "Fine-tune", exact: true }).click();
   form = page.locator("#training-launch");
   summary = page.getByRole("complementary", { name: "Summary" });
@@ -635,6 +814,7 @@ try {
     await form.getByLabel("Learning rate").inputValue(),
     String(settings.training.finetune_learning_rate),
   );
+  // The child run is admitted against its parent and runs on the CUDA worker.
   await form.getByLabel("Epochs", { exact: true }).fill("2");
   const [childAdmission] = await Promise.all([
     page.waitForResponse(r => r.url() === origin + "/api/training/jobs" && r.request().method() === "POST"),
@@ -646,6 +826,7 @@ try {
   assert.equal(submittedChild.compute_device,"CUDA");
   assert.equal(submittedChild.epochs,2);
   await verifyComplete(submittedChild,"CUDA");
+  // The child's Run details links its parent.
   const parentId = admitted.id;
   await job.getByRole("button", { name: "Run details" }).click();
   await page
@@ -670,6 +851,7 @@ try {
     }),
     [],
   );
+  // The run search and the recipe catalog stay reachable on a phone.
   assert.ok(
     await page.getByRole("searchbox", { name: "Find a job" }).isVisible(),
   );
@@ -680,7 +862,7 @@ try {
     .waitFor();
   await page.keyboard.press("Escape");
 
-  // A matching numerical job enables curve comparison. Simulation trials belong to policy runs.
+  // A matching numerical training run enables curve comparison. Simulation trials belong to policy runs.
   await compareMetrics.click();
   await page.getByRole("region", { name: "Metrics explorer" }).waitFor();
   assert.equal(await selectedValue(page.getByRole("combobox", { name: "Primary run" })), submittedChild.id);
@@ -698,15 +880,17 @@ try {
   const registry = checkpointList.getByRole("table", { name: "Checkpoint registry" });
   assert.ok(await fitsPhone(registry), "Checkpoint metrics and controls must fit without horizontal scrolling");
   assert.match(await registry.locator("tbody").innerText(), /Validation loss/);
-  await checkpointList.getByText(/same recipe and dataset version.*OpenVLA adapters/).waitFor();
+  await checkpointList.getByText(/same recipe and dataset version.*policy checkpoints/).waitFor();
   const parentRow = registry.getByRole("row").filter({ hasText: parentId.slice(-6) });
   assert.equal(await parentRow.getByRole("checkbox").count(), 0);
-  await parentRow.getByRole("link", { name: "View in Metrics" }).click();
+  await parentRow.getByRole("link", { name: "View in Training" }).click();
   await page.getByRole("region", { name: "Metrics explorer" }).waitFor();
   assert.equal(await selectedValue(page.getByRole("combobox", { name: "Primary run" })), parentId);
   assert.equal(await selectedValue(page.getByRole("combobox", { name: "Compare run" })), submittedChild.id);
   await page.goBack();
   await registry.waitFor();
+  // The child checkpoint's file downloads with the listed SHA-256 and names its parent, CUDA and the dataset digest.
+  // `catalog` reads the checkpoint registry as /api/training/checkpoints returns it.
   const catalog = async () => (await (await page.request.get(origin + "/api/training/checkpoints")).json()).checkpoints;
   const models = await catalog();
   const child = models.find(r => r.parent_id === parentId);
@@ -718,10 +902,13 @@ try {
   assert.equal(envelope.parent_job_id,parentId);
   assert.equal(envelope.compute_device,"CUDA");
   assert.equal(envelope.dataset_digest,admitted.dataset_digest);
+  /** Open the Manage dialog of the checkpoint whose button names the last six characters of `id`, and return it. */
   const manage = async id => {
     await page.getByRole("button", {name:new RegExp("Manage .*" + id.slice(-6))}).click();
     return page.getByRole("dialog");
   };
+  // Test predictions runs one prediction from the parent checkpoint. On a phone each signal row labels its
+  // prediction, measurement and error.
   const testPredictions = checkpointList.getByRole("button", { name: new RegExp("Test predictions with .*" + parentId.slice(-6)) });
   await testPredictions.click();
   const direct = page.getByRole("dialog", { name: "Checkpoint inference" });
@@ -737,6 +924,8 @@ try {
     assert.equal(await value.evaluate(cell => getComputedStyle(cell, "::before").content), JSON.stringify(label));
   }
   await direct.getByRole("button", { name: "Close", exact: true }).click();
+  // Inference from Manage: refreshing the same transition keeps its measurements while the read is pending, a
+  // temporary failure (503) keeps the last prediction and says so, and a gone result (410) removes it.
   await page.setViewportSize({ width: 1500, height: 1000 });
   let card = await manage(parentId);
   await card.getByLabel("Checkpoint tags").fill("baseline, checked");
@@ -769,12 +958,14 @@ try {
   assert.equal(await inference.getByRole("link", {name:"Result JSON"}).count(), 0);
   await page.unroute(predictionUrl);
 
+  // Closing inference returns to the unsaved tags. Escape asks before dropping them, Save tags writes them, and the
+  // Favorites collection and tag filter find the checkpoint after a reload. Lineage starts it from scratch.
   await inference.getByRole("button", {name:"Close", exact:true}).click();
   assert.equal(await card.getByLabel("Checkpoint tags").inputValue(), "baseline, checked");
   await card.getByLabel("Favorite checkpoint").check();
   await page.keyboard.press("Escape");
   await card.getByRole("button", {name:"Keep editing"}).click();
-  await card.getByRole("button", {name:"Save labels"}).click();
+  await card.getByRole("button", {name:"Save tags"}).click();
   await card.waitFor({state:"hidden"});
   await page.reload();
   await choose(page.getByLabel("Checkpoint collection"), "favorites");
@@ -786,6 +977,8 @@ try {
   assert.match(await lineage.innerText(), new RegExp(parentId.slice(-6)));
   assert.match(await lineage.innerText(), /Validation loss/);
   assert.doesNotMatch(await lineage.innerText(), /more checkpoint|not benchmarked/);
+  // A checkpoint in Trash offers no predictions or Training link. The parent's weights cannot be deleted while a
+  // child depends on them, so it is restored.
   card = await manage(parentId);
   await card.getByRole("button", {name:"Move to Trash"}).click();
   await card.getByRole("button", {name:"Confirm Trash"}).click();
@@ -793,13 +986,15 @@ try {
   await choose(page.getByLabel("Checkpoint collection"), "trash");
   await checkpointList.getByRole("button", {name:new RegExp("Manage .*" + parentId.slice(-6))}).waitFor();
   assert.equal(await testPredictions.count(), 0);
-  assert.equal(await checkpointList.getByRole("link", {name:"View in Metrics"}).count(), 0);
+  assert.equal(await checkpointList.getByRole("link", {name:"View in Training"}).count(), 0);
   card = await manage(parentId);
   assert.equal(await card.getByRole("button", {name:"Delete weights permanently"}).isDisabled(),true);
   await card.getByRole("button", {name:"Restore checkpoint"}).click();
   await card.waitFor({state:"hidden"});
   await choose(page.getByLabel("Filter by tag"), "");
   await choose(page.getByLabel("Checkpoint collection"), "active");
+  // The child's weights are deleted from Trash only after its ID is typed. The record stays under Deleted with its
+  // lineage and metrics, zero bytes and no Restore, and a Training link to it says the checkpoint is unavailable.
   card=await manage(child.id);
   await card.getByRole("button", {name:"Move to Trash"}).click();
   await card.getByRole("button", {name:"Confirm Trash"}).click();
@@ -857,13 +1052,16 @@ try {
   );
   await summary.getByRole("button", { name: "Queue job" }).click();
   assert.equal((await submitted).status(), 409);
-  await summary.getByRole("alert").waitFor();
+  await page.locator(".toast-stack").getByRole("alert").waitFor();
   assert.equal(
     (await (await page.request.get(origin + "/api/training/jobs")).json()).jobs
       .length,
     2,
   );
   await page.unroute("**/api/research/workspace-defaults");
+  // A new split plan needs a seed in range that differs from the current split's seed. The new version keeps the
+  // declared capture session (read-only), takes its labels from the open version, draws a new plan with the same
+  // session group, and leaves the open version's digest and plan unchanged.
   await page.goto(origin + "/workbench/?version=" + versionId + "#data");
   await detail.getByRole("button",{name:"Version details"}).click();
   await page.getByRole("dialog").getByRole("button",{name:"New version"}).click();
@@ -890,6 +1088,7 @@ try {
   const freshVersion = await resampled.json();
   assert.equal(freshVersion.split_policy.seed,29);
   assert.notEqual(freshVersion.split_policy.plan_id,secondVersion.split_policy.plan_id);
+  // The manifest's source entry for the Isaac grasp run.
   const sourceFor = manifest => manifest.sources.find(s => s.run_id === ids["isaac-grasp"]);
   assert.equal(sourceFor(freshVersion).group_label,sessionLabel);
   assert.equal(sourceFor(freshVersion).group_origin,"declared_session");
@@ -897,6 +1096,7 @@ try {
   const previous = await (await page.request.get(versionUrl)).json();
   assert.equal(previous.digest, secondVersion.digest);
   assert.equal(previous.split_policy.plan_id,secondVersion.split_policy.plan_id);
+  // A link to a missing dataset version says so on Training and on Datasets, and opens neither a form nor a detail.
   await page.goto(origin + "/workbench/?version=ds-missing#training");
   await page
     .getByRole("alert")

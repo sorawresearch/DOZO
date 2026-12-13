@@ -24,7 +24,7 @@ const server = await createServer({
   cacheDir: fileURLToPath(new URL("../node_modules/.vite-login-reach", import.meta.url)),
 });
 try {
-  const {CAN, FR3, GRASP, TCP, newScene, pose, step, view} = await server.ssrLoadModule("/src/loginScene.ts");
+  const {BASE_HEIGHT, CAN, FR3, GRASP, SRC, TCP, TRAY, dropPoint, newScene, pose, step} = await server.ssrLoadModule("/src/loginScene.ts");
   // franka_description fr3 joint limits, radians.
   const limits = [[-2.7437, 2.7437], [-1.7837, 1.7837], [-2.9007, 2.9007], [-3.0421, -0.1518], [-2.8065, 2.8065], [0.5445, 4.5169], [-3.0159, 3.0159]];
   const mul = (a, b) => a.map(row => b[0].map((_, j) => row.reduce((sum, x, k) => sum + x * b[k][j], 0)));
@@ -32,7 +32,7 @@ try {
     const c = Math.cos(roll), s = Math.sin(roll), cq = Math.cos(q), sq = Math.sin(q);
     return mul([[1, 0, 0, x], [0, c, -s, y], [0, s, c, z], [0, 0, 0, 1]], [[cq, -sq, 0, 0], [sq, cq, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]);
   };
-  // The tool frame: the seven joints, the flange, the hand turned -45 degrees, then the fingertip centre.
+  // The tool frame: the seven joints, the flange, the hand turned -45 degrees, then the fingertip center.
   const fk = q => mul(FR3.reduce((m, origin, i) => mul(m, link(...origin, q[i])), link(0, 0, 0, 0, 0)), link(0, 0, TCP, 0, -Math.PI / 4));
   let checked = 0;
   const check = (p, label) => {
@@ -46,22 +46,33 @@ try {
     assert.ok(Math.abs(m[1][1]) > 0.999999, `${label}: fingers not along the table x axis`);
     checked++;
   };
-  // Corners of the region the pointer can choose, at the grasp, the third can and the hover height.
-  for (const th of [1, Math.PI / 2, 2.4, 3.4, 0.3])
+  // Include the source pad and both edges of the accessible table, from the floor to a full stack.
+  for (const th of [-0.52, 0, 0.4, Math.atan2(SRC.dz, SRC.dx)])
     for (const r of [0.42, 0.55, 0.7])
-      for (const y of [GRASP, GRASP + 2 * CAN.h, 0.4, GRASP + 2 * CAN.h + 0.15]) check({th, r, y}, `th ${th} r ${r} y ${y}`);
-  // Two minutes of stacking with the pointer wandering over the table and leaving it.
+      for (const y of [GRASP - BASE_HEIGHT, GRASP, GRASP + 2 * CAN.h, 0.4, GRASP + 2 * CAN.h + 0.15])
+        check({th, r, y}, `th ${th} r ${r} y ${y}`);
+  assert.deepEqual(dropPoint(TRAY.dx, TRAY.dz), TRAY);
+  // Two minutes each on the fixed tray and with the pointer wandering over the table.
   let seed = 7;
   const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
-  for (const [W, H] of [[1440, 900], [390, 844]]) {
-    const v = view(W, H, 520), s = newScene();
-    let pointer = {x: 0, y: 0, inside: false};
+  for (const mode of ["idle", "pointer"]) {
+    const s = newScene();
+    let target;
     for (let i = 0; i < 7200; i++) {
-      if (i % 240 === 0) pointer = {x: rand() * W, y: v.horizon + rand() * (H - v.horizon), inside: rand() > 0.3};
-      step(s, 1 / 60, pointer, v);
-      check(s.p, `${W}px frame ${i} phase ${s.phase}`);
+      if (mode === "pointer" && i % 240 === 0) {
+        target = rand() > 0.3 ? dropPoint(rand() * 1.6 - 0.5, rand() * 2 - 1) : undefined;
+      }
+      step(s, 1 / 60, target);
+      check(s.p, `${mode} frame ${i} phase ${s.phase}`);
+      if (s.phase === 2) {
+        assert.ok(Math.abs(s.p.y + BASE_HEIGHT - GRASP - SRC.height) < 0.004);
+      }
+      if (s.phase === 6) {
+        const top = s.goal.height + (s.goal.st.n - 1) * CAN.h;
+        assert.ok(Math.abs(s.p.y + BASE_HEIGHT - GRASP - top) < 0.004);
+      }
     }
-    assert.ok(s.count > 20, `only ${s.count} cans placed at ${W}px`);
+    assert.ok(s.count > 20, `only ${s.count} cans placed in ${mode} mode`);
   }
   console.log(`The FR3 reached ${checked} tool positions, hand down, inside its joint limits.`);
 } finally {

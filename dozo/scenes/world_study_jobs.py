@@ -1,4 +1,10 @@
-"""Supervise a simulation-only policy improvement campaign from a pinned native recording."""
+"""Supervise a simulation-only policy improvement campaign from a pinned native recording.
+
+web/world_study_api.py lists, starts and cancels campaigns under /api/scenes/worlds/studies/jobs.
+Each campaign keeps its job.json, frozen inputs and supervisor.log in
+var/dozo/world-study-jobs/campaign-<id>/. Run as a module, this file is the detached worker that
+launch() starts with the campaign's worker lock and the simulation GPU lease.
+"""
 import argparse
 import fcntl
 import hashlib
@@ -29,10 +35,16 @@ JOB = re.compile(r"campaign-[a-f0-9]{32}")
 
 
 def directory(root):
+    """Return the folder that holds every campaign under ``root``."""
     return Path(root) / "var/dozo/world-study-jobs"
 
 
 def status(folder):
+    """Return a campaign's job record, marking it interrupted when its worker has exited.
+
+    A live worker holds ``worker.lock``. When an active job's lock can be taken, the worker is
+    gone, so the record is rewritten as interrupted and its trial evidence is kept.
+    """
     with open_native(folder / "job.json") as stream:
         job = json.load(stream)
     if job["state"] in ACTIVE:
@@ -41,6 +53,7 @@ def status(folder):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return job
+            # Reread under the lock: the worker may have finished between the two reads.
             job = json.loads((folder / "job.json").read_bytes())
             if job["state"] in ACTIVE:
                 job.update(state="interrupted", message="The campaign worker stopped. The original trial evidence is retained.")
@@ -49,6 +62,10 @@ def status(folder):
 
 
 def jobs(root, workspace):
+    """Return the campaigns of ``workspace``, newest first, with exited workers detected.
+
+    The caller still hides campaigns whose recording or scenes are not visible.
+    """
     folder = directory(root)
     if not folder.exists():
         return []
@@ -57,6 +74,19 @@ def jobs(root, workspace):
 
 
 def launch(root, scope, recording, prior=None, transfer=None):
+    """Start a campaign from a completed MuJoCo yellow-cube demonstration and return its job record.
+
+    ``scope`` is the request's ``workspace_scope.Scope``: the recording, its scene, a transfer
+    scene and the prior study's runs and scenes must be visible in the active workspace
+    (``scope.require`` raises ``ScopeDenied``). ``prior`` is the ID of a verified skill study in
+    the same workspace. ``transfer`` is ``{"scene_id", "calibration_id"}`` naming a reconstructed
+    scene and contact calibration to freeze for the integrated stage.
+
+    Only one campaign runs at a time, and it needs the simulation GPU lease; either conflict
+    raises ``ConfigChanged``. Raises ValueError for invalid inputs, missing native environments or
+    a vision agent that is not signed in. The wall-time deadline is ``campaign_timeout_s`` from the
+    World transfer profile, and the learning seed derives from the campaign ID.
+    """
     if not isinstance(recording, str) or not runtime.RUN_ID.fullmatch(recording):
         raise ValueError("Choose a native demonstration recording.")
     scope.require("scene-run", recording)
@@ -107,7 +137,7 @@ def launch(root, scope, recording, prior=None, transfer=None):
         gpu, = gpu_devices.allocation(gpu_devices.inventory(refresh=True), [index], index, distributed=False)
         python = root / ".mujoco-venv/bin/python"
         if not all(p.is_file() for p in (python, root / ".openvla-venv/bin/python", root / "bin/codex")):
-            raise ValueError("Install the native simulator, CUDA learner and vision agent on the research host.")
+            raise ValueError("Install the native simulator, CUDA learner and vision agent on the Simulation Computer.")
         env = dict(os.environ, PYTHONPATH=str(PACKAGE_ROOT), CUDA_VISIBLE_DEVICES=gpu["uuid"])
         try:
             authenticated = subprocess.run([str(root / "bin/codex"), "login", "status"], env=env,
@@ -132,6 +162,8 @@ def launch(root, scope, recording, prior=None, transfer=None):
         profile = json.loads((CONFIG_DIR / "robot_learning/policies/agentic_robotics/world_learning/world-learning.json").read_bytes())
         profile["seed"] = int(hashlib.sha256(identity.encode()).hexdigest()[:8], 16)
         write_json(target / "world-learning.json", profile)
+        # The worker inherits both locked file descriptions, so the worker lock and the GPU lease
+        # stay held after this request closes its own copies.
         with (target / "worker.lock").open("a") as lock, (target / "supervisor.log").open("wb") as log:
             fcntl.flock(lock, fcntl.LOCK_EX)
             write_json(target / "job.json", item)
@@ -140,6 +172,7 @@ def launch(root, scope, recording, prior=None, transfer=None):
                                   str(lock.fileno()), str(lease.fileno())], pass_fds=(lock.fileno(), lease.fileno()), cwd=PACKAGE_ROOT,
                                  start_new_session=True, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                  env=env)
+                # Reap the detached worker when it exits.
                 threading.Thread(target=child.wait, daemon=True).start()
             except OSError:
                 write_json(target / "job.json", dict(item, state="failed", message="Could not start the native worker."))
@@ -148,6 +181,12 @@ def launch(root, scope, recording, prior=None, transfer=None):
 
 
 def stop(root, identity, scope):
+    """Request cancellation of a campaign in the caller's workspace and return its record.
+
+    Unknown IDs and campaigns of another workspace raise FileNotFoundError; the recording and
+    scenes must still be visible (``ScopeDenied``). Cancellation writes a ``cancel`` marker that
+    the worker checks every second.
+    """
     if not JOB.fullmatch(identity):
         raise FileNotFoundError("Unknown campaign.")
     folder = directory(root) / identity
@@ -164,6 +203,15 @@ def stop(root, identity, scope):
 
 
 def supervise(root, identity, lockfd, leasefd):
+    """Run the campaign stages in the detached worker and record the outcome in job.json.
+
+    Stages are commit, develop and heldout, plus integrated when a transfer scene was frozen.
+    Each runs ``world_learning_campaign`` in its own process group. The worker polls once per
+    second for the cancel marker and the deadline. On cancellation, timeout or failure it sends
+    SIGTERM to the stage's group, waits up to 5 s, then SIGKILLs the group. On success it publishes
+    the study. ``lockfd`` and ``leasefd`` are the inherited worker lock and GPU lease; both are
+    closed when the worker finishes.
+    """
     folder = directory(root) / identity
     item = json.loads((folder / "job.json").read_bytes())
     child = None
@@ -214,6 +262,7 @@ def supervise(root, identity, lockfd, leasefd):
         os.close(lockfd)
 
 
+# Worker entry point used by launch(): the launch root, campaign ID and two inherited descriptors.
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)

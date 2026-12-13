@@ -69,9 +69,9 @@ export function WorkspaceDefaults({state, busy, onSave, clearError}: {
     <h3>Workspace training defaults</h3>
     <p>Leave a field empty to inherit its site default.</p>
     {!base && <PanelPending label="Loading workspace defaults…" error={error} />}
-    {base && keys.map(key => <label key={key} className="settings-row">
-      <span>{labels[key]}</span><input aria-label={"Workspace " + labels[key]} placeholder={String(base.site_defaults[key])}
-        disabled={busy || disabled} value={values?.[key] ?? ""}
+    {keys.map(key => <label key={key} className="settings-row">
+      <span>{labels[key]}</span><input aria-label={"Workspace " + labels[key]} placeholder={String(base?.site_defaults[key] ?? "")}
+        disabled={!base || busy || disabled} value={values?.[key] ?? ""}
         onChange={e => { clearError(); state.edit(key, e.target.value); }} />
     </label>)}
     {dirty && <><button className="btn" disabled={busy || disabled || conflict} onClick={onSave}>Save workspace defaults</button>

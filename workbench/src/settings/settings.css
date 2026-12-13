@@ -1,30 +1,81 @@
-.settings-tabs, .settings-access { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-.settings-tabs { padding-bottom:12px; border-bottom:1px solid var(--rule); }
-.settings-tabs button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); }
+.settings-access { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+/* The Settings window (SettingsPage.tsx): a wide, resizable Dialog with a section list on the left and the open
+   section on the right. The row, field and switch rules below are also reused by the Notifications page, Hardware
+   status and Account & access (factory sign-in policy). */
+/* Sections grouped by who they belong to: personal, the lab, then site administration (administrators only).
+   The 184px list fits the longest labels ("Research defaults", "Devices & access") with their icons; the section
+   takes the rest. */
+.settings-frame { display:grid; grid-template-columns:184px minmax(0, 1fr); gap:0 20px; min-height:100%; }
+/* The list stays in view while the dialog body scrolls a long section. */
+.settings-tabs { position:sticky; top:0; align-self:start; display:flex; flex-direction:column; gap:14px; padding-right:16px; border-right:1px solid var(--rule); min-height:100%; }
+.settings-group { display:flex; flex-direction:column; gap:2px; }
+/* Group captions use the 11px uppercase label style; the group's role="group" carries the same name for assistive technology. */
+.settings-group-label { padding:0 10px 4px; font-size:11px; line-height:16px; font-weight:600; letter-spacing:0.08em; text-transform:uppercase; color:var(--faint); }
+/* Section buttons reuse the sidebar's .nav-link at the 32px control height; aria-pressed marks the open one. */
+.settings-tabs .nav-link { width:100%; height:32px; border:0; background:transparent; font:inherit; font-size:14px; cursor:pointer; }
+/* The open section reads like the current page in the sidebar: a raised row with the accent as a thin edge. */
+.settings-tabs .nav-link[aria-pressed=true] { background:var(--surface-raised); color:var(--text); box-shadow:inset 2px 0 0 var(--accent); font-weight:600; }
+.settings-tabs .nav-link[aria-pressed=true] .icon { color:var(--accent); }
+.settings-main { min-width:0; }
 .settings-scroll { padding:2px; }
+/* Fieldsets group a section's inputs so one `disabled` covers them while saving; the reset drops the browser's
+   frame and its min-content width so a fieldset can shrink with the window. */
 .settings-local, .settings-fields { border:0; margin:0; padding:0; min-width:0; }
 .settings-local h3, .settings-fields legend { font-weight:600; font-size:14px; margin:16px 0 6px; }
+/* One setting per row: its name on the left, the value and controls on the right, wrapping below the name in a
+   narrow window. Values and inputs are IDs, numbers and addresses, so they use the monospace face. */
 .settings-row, .settings-field { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px 16px; padding:10px 0; border-bottom:1px solid var(--rule-soft); }
 .settings-row code, .settings-field input { font-family:var(--mono); }
 .settings-field .input { width: min(100%, 200px); }
+/* The name keeps at least 150px before the controls wrap under it. */
 .settings-key { flex:1 1 150px; }
-.participation-state { display:block; margin-top:2px; }
+/* The sentence under a section that says where its values apply. */
 .settings-scope { display:block; margin:12px 0; }
+/* Site defaults: the access badge on the left, the configuration revision on the right. */
 .settings-access { justify-content:space-between; margin:10px 0; }
-.settings-switch { width:36px; height:20px; padding:2px; flex:none; justify-content:flex-start; border-radius:999px; background:var(--stroke); }
-.settings-switch span { width:16px; height:16px; border-radius:50%; background:var(--muted); }
-.settings-switch[aria-checked=true] { justify-content:flex-end; background:var(--accent); }
-.settings-switch[aria-checked=true] span { background:var(--on-primary); }
+/* An on/off switch: a button with role="switch" and aria-checked, so its state is announced and not only drawn.
+   A 36px track with a 16px knob inside a 32px-tall hit area; on, the track takes the accent and the knob moves right.
+   Also used by Hardware status (monitor toggles) and the Notifications page (quiet hours, browser notices). */
+.settings-switch { width:36px; height:32px; padding:0; flex:none; border-radius:var(--radius-inner); }
+.settings-switch span { display:flex; width:36px; padding:2px; border-radius:999px; background:var(--stroke); }
+.settings-switch span::after { content:""; width:16px; height:16px; border-radius:50%; background:var(--muted); }
+.settings-switch[aria-checked=true] span { justify-content:flex-end; background:var(--accent); }
+.settings-switch[aria-checked=true] span::after { background:var(--on-primary); }
 .settings-scroll details { margin:18px 0 2px; }
+/* The raw shared configuration, scrollable within 350px so it never pushes the fields out of reach. */
 .settings-json { padding:12px; font:12px/1.5 var(--mono); background:var(--bg); overflow:auto; max-height:350px; }
+/* Narrow windows: the section list moves above the section as wrapping rows, each group on its own line. */
+@media(max-width:640px) {
+  .settings-frame { grid-template-columns:minmax(0, 1fr); }
+  .settings-tabs { position:static; min-height:0; gap:8px; padding:0 0 12px; margin-bottom:4px; border-right:0; border-bottom:1px solid var(--rule); }
+  .settings-group { flex-direction:row; flex-wrap:wrap; align-items:center; gap:4px 6px; }
+  .settings-group-label { flex-basis:100%; padding:0 0 2px; }
+  /* Wrapped into rows, the open section is a filled chip rather than an edge. */
+  .settings-tabs .nav-link[aria-pressed=true] { box-shadow:none; background:var(--rule-soft); }
+}
+/* Phones: section buttons size to their label, inputs narrow, and the footer's save status takes its own line. */
 @media(max-width:520px) {
-  .settings-tabs .btn { padding:5px 8px; }
+  .settings-tabs .nav-link { width:auto; padding:0 8px; }
   .settings-field .input { width:min(100%, 155px); }
+  dialog[aria-label="Settings"] .dialog-foot [role="status"] { flex-basis:100%; }
+}
+/* Very narrow: sections fill a two-column grid and drop their icons so every label stays readable. */
+@media(max-width:400px) {
+  .settings-group { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .settings-group-label { grid-column:1 / -1; }
+  .settings-tabs .nav-link { padding-inline:6px; font-size:12px; }
+  .settings-tabs .icon { display:none; }
+}
+/* Touch: switches, section buttons, row controls and footer buttons reach the 40px touch target. */
+@media(pointer:coarse) {
+  .settings-switch { width:40px; height:40px; }
+  .settings-tabs .nav-link, .settings-row :is(.btn, .seg > button), dialog[aria-label="Settings"] .dialog-foot .btn { min-height:40px; }
 }
 
-dialog[aria-label="Settings"][open] { display:flex; flex-direction:column; max-height:min(760px, calc(100dvh - 24px)); }
-dialog[aria-label="Settings"] .dialog-head, dialog[aria-label="Settings"] .dialog-foot { flex:none; }
-dialog[aria-label="Settings"] .dialog-body { overflow-y:auto; min-height:0; }
+/* One height for every section, so switching sections never moves the dialog or its section list. */
+dialog[aria-label="Settings"][open] { --window-gutter:24px; height:min(760px, calc(100dvh - var(--window-gutter))); max-height:min(760px, calc(100dvh - var(--window-gutter))); }
+/* Components: each research runtime's row gives its description most of the width, and an administrator sees the
+   deploy command that enables a missing one, wrapped in full with a Copy button beside it. */
 .settings-component .settings-row .label { flex: 2 1 260px; }
 .settings-command { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 10px; }
 .settings-command .btn { flex: none; }

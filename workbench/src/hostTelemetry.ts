@@ -1,5 +1,4 @@
 import { useDeviceParticipation } from "./hardware/DeviceParticipation";
-import { useWorkcellAccess } from "./auth";
 import { useEffect, useMemo, useState } from "react";
 import { site } from "./site";
 import { armPowerState } from "./spatial/monitorPresence";
@@ -13,6 +12,8 @@ export type DeviceStamp = {
   state_since: number | null;
   last_seen: number | null;
   voltage_v?: number | null;
+  /** Camera frames per second in the archive row of this observation. */
+  capture_hz?: number | null;
   observed_at: number | null;
 };
 export type DeviceHistory = {
@@ -46,7 +47,7 @@ export function useHostTelemetry<T extends { time: number }>(role: HostRole, sta
   }
   useEffect(() => {
     if (!enabled) return;
-    let active = true, reading = false, resume = false;
+    let active = true, reading = false, resume = false, failures = 0;
     let timer: ReturnType<typeof setTimeout>;
     let controller: AbortController;
     const path = (role === "research" ? "/api/sim/telemetry" : "/api/telemetry");
@@ -59,7 +60,7 @@ export function useHostTelemetry<T extends { time: number }>(role: HostRole, sta
       let more = false, success = false;
       try {
         const params = new URLSearchParams();
-        // Legacy Jetsons store power in the sample, but omit it from the status-only map.
+        // Older Onboard Computer releases store power in the sample, but omit it from the status-only map.
         // Read only the last two archive intervals to retrieve the matching observation.
         if (statusOnly && role === "workcell") params.set("seconds", String(2 * site.telemetry.interval_s));
         else if (statusOnly) params.set("status_only", "1");
@@ -76,7 +77,7 @@ export function useHostTelemetry<T extends { time: number }>(role: HostRole, sta
         }
         const snapshot: Snapshot<T> = await response.json();
         if (!active || (before == null && document.hidden)) return;
-        // Older workcells persisted the publisher's online flag without checking
+        // Older Onboard Computer releases persisted the publisher's online flag without checking
         // the time of the last six-joint reply. Correct current status on read.
         const lastRow = snapshot.samples.at(-1) as (T & Partial<Metric>) | undefined;
         for (const id of ["arm_A", "arm_B"] as const) {
@@ -88,6 +89,8 @@ export function useHostTelemetry<T extends { time: number }>(role: HostRole, sta
           else if (lastRow?.time === arm.observed_at)
             arm.voltage_v = lastRow.arms?.[id]?.voltage_v ?? null;
         }
+        const camera = snapshot.devices.camera;
+        if (camera?.state === "online" && lastRow?.time === camera.observed_at) camera.capture_hz = lastRow.rates ? lastRow.rates.capture ?? null : undefined;
         const receivedMs = performance.now();
         const newest = snapshot.samples.at(-1)?.time;
         const previousCursor = archive.cursor;
@@ -104,10 +107,12 @@ export function useHostTelemetry<T extends { time: number }>(role: HostRole, sta
           }
           // A successful incremental request can have no new row. Carry only
           // evidence from the identical archive observation into that response.
-          for (const id of ["arm_A", "arm_B"]) {
+          for (const id of ["arm_A", "arm_B", "camera"]) {
             const stamp = snapshot.devices[id], old = previous?.devices[id];
             if (stamp && old && stamp.observed_at === old.observed_at && stamp.voltage_v === undefined)
               stamp.voltage_v = old.voltage_v;
+            if (stamp && old && stamp.observed_at === old.observed_at && stamp.capture_hz === undefined)
+              stamp.capture_hz = old.capture_hz;
           }
           // Preserve the last accepted window on an empty delta, including during an outage.
           // Each measured timestamp, even when its value stays flat, extends the timeline once.
@@ -121,19 +126,24 @@ export function useHostTelemetry<T extends { time: number }>(role: HostRole, sta
           return {...snapshot, receivedMs, samples};
         });
         setError("");
+        failures = 0;
       } catch {
+        failures++;
         if (active && (before != null || !document.hidden)) setError("Telemetry unavailable");
       } finally {
         clearTimeout(deadline);
         reading = false;
         if (active && (before != null || !document.hidden) && (before == null || !success || more)) {
-          timer = setTimeout(poll, more || resume ? 0 : site.ui.telemetry_poll_ms);
+          // An unavailable recorder is asked again less often, up to the shared retry ceiling.
+          // A failed read is retried at twice the previous interval, up to the insights interval.
+          timer = setTimeout(poll, more || resume ? 0 : failures
+            ? Math.min(site.ui.insights_poll_ms, site.ui.telemetry_poll_ms * 2 ** Math.min(failures - 1, 5)) : site.ui.telemetry_poll_ms);
           resume = false;
         }
       }
     }
     void poll();
-    // The hosts keep recording while the tab is hidden. Resume from the archive cursor on return.
+    // Both computers keep recording while the tab is hidden. Resume from the archive cursor on return.
     const visibility = () => {
       if (document.hidden) {
         clearTimeout(timer);
@@ -176,6 +186,9 @@ export function useHostTelemetry<T extends { time: number }>(role: HostRole, sta
   return {data, error, fresh};
 }
 
+export const NO_DATA = "Connected · no data";
+
+/** The one rule every surface uses to name a device's state from its latest archive observation. */
 export function deviceState(snapshot: DeviceHistory | null, id: string) {
   const stamp = snapshot?.devices[id];
   if (!snapshot || !stamp) return "Unknown";
@@ -184,18 +197,18 @@ export function deviceState(snapshot: DeviceHistory | null, id: string) {
   const age = snapshot.now - stamp.observed_at + (performance.now() - snapshot.receivedMs) / 1000;
   if (stamp.state === "stale" || !(age >= 0 && age <= snapshot.stale_s)) return "Stale";
   if ((id === "arm_A" || id === "arm_B") && stamp.state === "online") return armPowerState(stamp.voltage_v);
+  // The camera service answers, but this observation measured no capture: the Onboard Computer records empty
+  // rates when the monitor's metrics are missing or stale, and a zero rate when no frame arrived.
+  if (id === "camera" && stamp.state === "online" && stamp.capture_hz !== undefined && !((stamp.capture_hz ?? 0) > 0)) return NO_DATA;
   return stamp.state === "online" ? "Online" : stamp.state === "offline" ? "No signal" : "Unknown";
 }
 
-export type DeviceId = HostRole | "camera" | "arm_A" | "arm_B";
-
-export function useDeviceConnections(visible = true) {
-  const allowed = useWorkcellAccess();
-  const workcell = useHostTelemetry("workcell", true, undefined, allowed && visible).data;
-  const research = useHostTelemetry("research", true, undefined, allowed && visible).data;
-  return (id: DeviceId) => {
-    const snapshot = allowed && visible ? (id === "research" ? research : workcell) : null;
-    const stamp = snapshot?.devices[id];
-    return {stamp, state: deviceState(snapshot, id)};
-  };
+/** One color per state name, wherever it is shown. */
+export function deviceTone(state: string): "success" | "warn" | "danger" | "neutral" {
+  if (state === "Online") return "success";
+  if (["No signal", "Not answering", "Voltage out of range", "Unavailable"].includes(state)) return "danger";
+  if (["Not monitored", "Unknown", "Waiting for status", "Not linked", "Checking settings…", "Awaiting first report"].includes(state)) return "neutral";
+  return "warn";
 }
+
+export type DeviceId = HostRole | "camera" | "arm_A" | "arm_B";

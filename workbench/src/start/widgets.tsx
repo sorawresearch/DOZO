@@ -1,39 +1,54 @@
 // Home's widget catalog. Each Body draws what sits under its widget's header at size S, M or L from the shared Home
 // reads; HomePage draws the region, the title, the header link and the edit toolbar around it. Bodies are components,
-// so they may use hooks.
-import type { JSX, ReactNode } from "react";
+// so they may use hooks. The reads themselves live in reads.ts (runs, scene recordings, dataset versions, checkpoints,
+// the Compute queues and machines, notifications); the GPU widget also reads one machine's per-minute history
+// (/api/compute/machines/<id>/history). Every time is UNIX seconds drawn with the shared time format, so it follows
+// Settings → Time zone.
+import { lazy, Suspense, type JSX, type ReactNode } from "react";
 import { useAuth, useWorkcellAccess } from "../auth";
-import { ago, gb, kindLabel, pct, useHistory, type Gpu, type Job, type Machine } from "../compute/computeApi";
-import { resourceHref } from "../notifications/api";
+import { gb, kindLabel, machineState, pct, useHistory, type Gpu, type Job, type Machine } from "../compute/computeApi";
+import { DeviceBadge } from "../hardware/labStatus";
+import { otherWorkspace, resourceHref, useOpenNotification } from "../notifications/api";
 import type { Checkpoint } from "../research/eval/checkpointData";
 import { recordHref } from "../research/api";
 import { fractionLabel, humanize, numberLabel, outcomeTone } from "../research/format";
 import { headlineKey, isNum } from "../research/eval/evalData";
 import { routeHref } from "../routes";
 import { openSettings } from "../settings/SettingsHost";
-import { site, workcellConfigured } from "../site";
-import { Icon, Skeleton, StatusBadge, type IconName } from "../ui";
+import { Icon, Skeleton, StatusBadge, Time, useTimeFormat } from "../ui";
+import { ChartInspector } from "../ui/ChartInspector";
+import { plural } from "../ui/plural";
 import type { Size } from "./layout";
-import { demonstrationHref, studioHref } from "../studio/sceneApi";
+import { studioHref } from "../studio/sceneApi";
 import { workspace } from "./loop";
 import { failed, liveCheckpoints, loopInput, studioInstalled, type Read, type Reads, type RunRow } from "./reads";
 import { evenly, sparkPath, type SparkPoint } from "./spark";
 
-export type WidgetId = "running" | "runs" | "activity" | "datasets" | "checkpoints" | "benchmarks" | "next" | "counts" | "start" | "tools" | "gpu" | "machines";
+/** The key of a widget in `catalog` and in a saved Home layout. Keep IDs stable: saved layouts name them. */
+export type WidgetId = "running" | "runs" | "activity" | "datasets" | "checkpoints" | "benchmarks" | "next" | "counts" | "gpu" | "machines";
+/** `size` is the widget's size in the layout (a phone draws L as M); `reads` are the shared Home reads. */
 type BodyProps = { size: Size; reads: Reads };
-/** `href` is the page the header links to; widgets that span several pages carry their own links and have none. */
+/**
+ * One widget. `title` heads the widget and labels its region; `blurb` describes it in the Add widget list.
+ * `href` is the page the header links to; widgets that span several pages carry their own links and have none.
+ * `needs` names the reads the body uses: Home polls only the reads of the widgets on its layout.
+ * `Body` draws the content under the header and must handle loading, failure and empty states itself.
+ */
 export type Widget = { title: string; blurb: string; href?: () => string; needs: (keyof Reads)[]; Body: (props: BodyProps) => JSX.Element };
 
-const plural = (n: number, one: string, many = one + "s") => n.toLocaleString() + " " + (n === 1 ? one : many);
-/** Times on Home are UNIX seconds. */
-const since = (seconds: number) => ago(Date.now() / 1000 - seconds);
+/** Times on Home are UNIX seconds. Recency shows as "8 min ago" with the full time in its title. Pass `now`, the
+ *  server's clock from the same read, where the read carries one, so a skewed browser clock does not shift it. */
+const Since = ({ at, now }: { at: number; now?: number }) => <Time at={at} now={now} ago />;
+// Opens one checkpoint on the Checkpoints page.
 const checkpointHref = (id: string) => location.pathname + "?checkpoint=" + encodeURIComponent(id) + "#checkpoints";
 const button = (label: string, href: string) => <a className="btn sm" href={href}>{label}</a>;
+// Opens Settings → Components, where an administrator sees how to install a missing research component.
 const componentsButton = (className = "btn sm") =>
-  <button type="button" className={className} onClick={() => openSettings("components")}>Not installed · Components</button>;
+  <button type="button" className={className} onClick={() => openSettings("components")}>Open Components</button>;
 
 // --- Shared parts ----------------------------------------------------------------------------------------
 
+// A skeleton with a hidden "Loading…" so a screen reader hears something while the read is pending.
 const Loading = () => <div className="home-loading"><span className="visually-hidden">Loading…</span><Skeleton width="40%" height={24} /><Skeleton width="70%" /><Skeleton width="55%" /></div>;
 
 /** The data of a read; a skeleton while it loads; "Could not be read." once it failed, never a zero. */
@@ -50,22 +65,24 @@ function Empty({ text, children }: { text: string; children: ReactNode }) {
 }
 
 /** A large tabular value and a muted note; the widget's title is its label. */
-function Tile({ value, note }: { value: ReactNode; note?: string }) {
-  return <div className="home-tile"><b className="num">{value}</b>{note && <span className="home-note" title={note}>{note}</span>}</div>;
+function Tile({ value, note, title }: { value: ReactNode; note?: string; title?: string }) {
+  return <div className="home-tile"><b className="num">{value}</b>{note && <span className="home-note" title={title ?? note}>{note}</span>}</div>;
 }
 
 type Row = { key: string; title: ReactNode; href?: string | null; meta?: ReactNode; chip?: ReactNode; bar?: number | null; strong?: boolean };
 /** A short list: title, meta and chip on one line, an optional thin bar under them. `wide` sets two columns. */
 function Rows({ rows, max = 4, wide = false }: { rows: Row[]; max?: number; wide?: boolean }) {
-  return <ul className={"home-rows" + (wide ? " wide" : "")}>{rows.slice(0, max).map(row => <li key={row.key} data-strong={row.strong || undefined}>
+  // A single row lets the card size to its content: one grid row instead of two.
+  return <ul className={"home-rows" + (wide ? " wide" : "")} data-short={rows.length <= 1 || undefined}>{rows.slice(0, max).map(row => <li key={row.key} data-strong={row.strong || undefined}>
     <span className="home-clip home-row-title">{row.href ? <a href={row.href}>{row.title}</a> : row.title}</span>
-    {row.meta != null && <span className="home-clip mono label">{row.meta}</span>}
+    {row.meta != null && <span className="home-clip label tabular">{row.meta}</span>}
     {row.chip}
     {row.bar != null && <span className="home-bar"><i style={{ width: row.bar + "%" }} /></span>}
   </li>)}</ul>;
 }
 
-/** An L table, cut to the rows that fit two grid rows. */
+/** An L table, cut to the five rows that fit two grid rows. `pending` adds a loading row under the header, so the
+ *  columns show before the first read answers. */
 function Table({ head, rows, pending }: { head: string[]; pending?: boolean; rows: [key: string, cells: ReactNode[]][] }) {
   return <table className="home-table">
     <thead><tr>{head.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
@@ -73,25 +90,35 @@ function Table({ head, rows, pending }: { head: string[]; pending?: boolean; row
   </table>;
 }
 
-/** Lines over [0, max] across the box, one per series, as the Compute queue draws utilization. */
-function Spark({ series, max = 100, label }: { series: SparkPoint[][]; max?: number; label: string }) {
+/** Lines over [0, max] across the box, one per series, as the Compute queue draws utilization. Series `i` takes the
+ *  CSS class `s<i>`, which start.css colors to match the `.home-key` legend swatch. The SVG is hidden from assistive technology: ChartInspector gives
+ *  pointer and keyboard access to each reading of the first series, identified by `identify` (a stable sample key, so
+ *  polling cannot move a pinned reading) and described by `describe`. Draws nothing when no series has a segment. */
+function Spark({ series, max = 100, label, identify, describe }: {
+  series: SparkPoint[][]; max?: number; label: string; identify: (i: number) => string | number; describe: (i: number) => string;
+}) {
   const paths = series.map(s => sparkPath(s, max));
   if (!paths.some(Boolean)) return null;
-  return <svg className="home-spark" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label={label}>
-    {paths.map((d, i) => d && <path key={i} className={"s" + i} d={d} />)}
-  </svg>;
+  return <ChartInspector items={series[0]} label={label} position={p => p.x}
+    identify={(_, i) => identify(i)} describe={(_, i) => describe(i)}>
+    <svg className="home-spark" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
+      {paths.map((d, i) => d && <path key={i} className={"s" + i} d={d} />)}
+    </svg>
+  </ChartInspector>;
 }
 
 // --- Running work ----------------------------------------------------------------------------------------
 
+// Running work covers jobs that run or wait. Progress is a percentage when the job reports a total; the text gives
+// the place in the queue for a queued job, else done / total.
 const active = (j: Job) => j.state === "running" || j.state === "starting" || j.state === "queued";
 const progress = (j: Job) => j.progress?.total ? pct(j.progress.done ?? 0, j.progress.total) : null;
 const progressText = (j: Job) => j.position ? (j.position === 1 ? "next" : `#${j.position} in line`)
   : j.progress?.total ? `${j.progress.done ?? 0} / ${j.progress.total}` : "";
 
+/** This workspace's running and queued jobs from the Compute queues, with the machine and GPU each one uses. */
 function RunningWork({ size, reads }: BodyProps) {
-  const { workspace: current, status, access } = useAuth();
-  const canRecord = studioInstalled() && (status === "open" || access?.workspace_edit);
+  const { workspace: current } = useAuth();
   const head = ["Job", "Kind", "State", "Progress", "Machine", "Started"];
   return <Loaded head={size === "L" ? head : undefined} read={reads.jobs}>{data => {
     const all = data.jobs.filter(active);
@@ -101,9 +128,7 @@ function RunningWork({ size, reads }: BodyProps) {
     const machine = (j: Job) => reads.machines.data?.machines.find(m => m.id === j.machine)?.name ?? (j.machine || "Not placed yet");
     const warning = data.study_jobs_unavailable ? "Study jobs unavailable." : "";
     if (!jobs.length && warning) return <Empty text={warning}>{button("View queue", "?view=queue#compute")}</Empty>;
-    if (!jobs.length && !(size === "S" && others)) return <Empty text="No jobs running or queued.">
-      {canRecord ? button("Set up a demonstration", demonstrationHref()) : button("View runs", routeHref("jobs"))}
-    </Empty>;
+    if (!jobs.length && !(size === "S" && others)) return <Empty text="No jobs running or queued.">{button("Open Jobs", routeHref("jobs"))}</Empty>;
     if (size === "S") {
       const gpu = jobs.find(j => j.state !== "queued" && j.gpu_index != null);
       return <Tile value={jobs.length} note={[warning, gpu ? `GPU ${gpu.gpu_index} on ${machine(gpu)}` : jobs.length ? "No GPU in use" : "",
@@ -117,15 +142,18 @@ function RunningWork({ size, reads }: BodyProps) {
       progress(j) != null ? <span className="home-cell-bar"><span className="home-bar"><i style={{ width: progress(j) + "%" }} /></span><span className="mono label">{progressText(j)}</span></span>
         : <span className="mono label">{progressText(j) || "—"}</span>,
       machine(j) + (j.gpu_index != null ? ` · GPU ${j.gpu_index}` : ""),
-      j.started_at ? ago(data.now - j.started_at) : "not yet"]])} /></>;
+      j.started_at ? <Since at={j.started_at} now={data.now} /> : "not yet"]])} /></>;
   }}</Loaded>;
 }
 
 // --- Recent runs -----------------------------------------------------------------------------------------
 
+// A run's own name, else its task, else its ID.
 const runTitle = (r: RunRow) => r.name || (r.task ? humanize(r.task) : r.id);
 
+/** The newest simulation runs from Run history; completed scene recordings are counted beside them. */
 function RecentRuns({ size, reads }: BodyProps) {
+  const time = useTimeFormat();
   if (!studioInstalled()) return <div className="home-body"><Empty text="Needs the MuJoCo Studio component.">{componentsButton()}</Empty></div>;
   const scenes = reads.sceneRuns.data?.runs.filter(r => r.state === "completed").length;
   const head = ["Run", "Simulator", "State", "Outcome", "Updated"];
@@ -136,36 +164,47 @@ function RecentRuns({ size, reads }: BodyProps) {
       if (scenes) return size === "S" ? <Tile value={scenes.toLocaleString()} note="Scene recordings · no simulation run yet" />
         : <p className="home-muted">{plural(scenes, "scene recording")} · no simulation run yet</p>;
       if (scenes === undefined) return failed(reads.sceneRuns) ? <p className="home-failed">Could not be read.</p> : <Loading />;
-      return <Empty text="No runs yet.">{button("Run a scene", studioHref())}</Empty>;
+      return <Empty text="No simulation runs yet.">{button("Run a scene", studioHref())}</Empty>;
     }
     if (size === "S") {
-      return <Tile value={page.counts.runs.toLocaleString()} note={["Latest " + since(runs[0].updated_at), scenes ? plural(scenes, "scene recording") : ""].filter(Boolean).join(" · ")} />;
+      const recorded = scenes ? " · " + plural(scenes, "scene recording") : "";
+      return <Tile value={page.counts.runs.toLocaleString()} note={"Latest " + time.ago(runs[0].updated_at) + recorded}
+        title={"Latest " + time.full(runs[0].updated_at) + recorded} />;
     }
-    if (size === "M") return <Rows rows={runs.map(r => ({ key: r.id, title: runTitle(r), href: recordHref("simulation", { run: r.id }), meta: since(r.updated_at), chip: <StatusBadge status={r.state} /> }))} />;
+    if (size === "M") return <Rows rows={runs.map(r => ({ key: r.id, title: runTitle(r), href: recordHref("simulation", { run: r.id }), meta: <Since at={r.updated_at} />, chip: <StatusBadge status={r.state} /> }))} />;
     return <Table head={head} rows={runs.map(r => [r.id, [
       <a href={recordHref("simulation", { run: r.id })}>{runTitle(r)}</a>, r.simulator || "—", <StatusBadge status={r.state} />,
       r.outcome ? <span className="home-tone" data-tone={outcomeTone(r.outcome)}>{humanize(r.outcome)}</span> : "—",
-      since(r.updated_at)]])} />;
+      <Since at={r.updated_at} />]])} />;
   }}</Loaded>;
 }
 
 // --- Activity --------------------------------------------------------------------------------------------
 
+/** The account's newest notifications. Unread items are bold and carry a hidden "Unread" for screen readers. */
 function Activity({ size, reads }: BodyProps) {
+  const { workspace } = useAuth();
+  const open = useOpenNotification();
+  const time = useTimeFormat();
   return <Loaded read={reads.notifications}>{list => {
     const items = list.items;
     if (!items.length) return <Empty text="No events yet.">{button("Open Notifications", routeHref("notifications"))}</Empty>;
-    if (size === "S") return <Tile value={list.unread.all.toLocaleString()} note={"Unread · latest " + since(items[0].at)} />;
-    // Opening an event follows its link; Home marks nothing read.
-    return <Rows max={size === "L" ? 10 : 5} wide={size === "L"} rows={items.map(n => ({
-      key: String(n.id), href: resourceHref(n), meta: since(n.at), strong: !n.read,
-      title: <><i className="dot home-tone" data-tone={n.tone} />{!n.read && <span className="visually-hidden">Unread</span>}{n.title}{size === "L" && n.detail && <span className="label"> {n.detail}</span>}</>,
-    }))} />;
+    if (size === "S") return <Tile value={list.unread.all.toLocaleString()} note={"Unread · latest " + time.ago(items[0].at)}
+      title={"Unread · latest " + time.full(items[0].at)} />;
+    // Opening an event follows its link, switching to its workspace first; Home marks nothing read.
+    return <Rows max={size === "L" ? 10 : 5} wide={size === "L"} rows={items.map(n => {
+      const text = <><i className="dot home-tone" data-tone={n.tone} />{!n.read && <span className="visually-hidden">Unread</span>}{n.title}{size === "L" && n.detail && <span className="label"> {n.detail}</span>}</>;
+      return {
+        key: String(n.id), meta: <>{[otherWorkspace(n, workspace), n.available === false ? "Deleted" : ""].filter(Boolean).map(part => part + " · ").join("")}<Since at={n.at} /></>, strong: !n.read,
+        title: n.available === false ? text : <a href={resourceHref(n)} onClick={e => { e.preventDefault(); void open(n); }}>{text}</a>,
+      };
+    })} />;
   }}</Loaded>;
 }
 
 // --- Datasets --------------------------------------------------------------------------------------------
 
+/** The newest dataset versions with their runs, samples and train / validation split. */
 function Datasets({ size, reads }: BodyProps) {
   const head = ["Name", "Version", "Runs", "Samples", "Train / validation", "Created"];
   return <Loaded head={size === "L" ? head : undefined} read={reads.versions}>{({ versions }) => {
@@ -177,7 +216,7 @@ function Datasets({ size, reads }: BodyProps) {
       meta: `${plural(d.run_count, "run")} · ${plural(d.sample_count, "sample")}`, chip: <span className="badge mono">v{d.version}</span> }))} />;
     return <Table head={head} rows={list.map(d => [d.id, [
       <a href={href(d.id)}>{d.name}</a>, "v" + d.version, d.run_count.toLocaleString(), d.sample_count.toLocaleString(),
-      `${d.splits.train.toLocaleString()} / ${d.splits.validation.toLocaleString()}`, since(d.created_at)]])} />;
+      `${d.splits.train.toLocaleString()} / ${d.splits.validation.toLocaleString()}`, <Since at={d.created_at} />]])} />;
   }}</Loaded>;
 }
 
@@ -186,6 +225,8 @@ function Datasets({ size, reads }: BodyProps) {
 type Benchmark = Checkpoint["benchmarks"][number];
 type Result = { checkpoint: Checkpoint; result: Benchmark; score: number | null };
 const metric = (b: Benchmark) => headlineKey(b.kind, b.headline_metric);
+/** The headline value Home can show and rank, or null: a success rate needs at least one episode, and only success
+ *  rate, token accuracy (fractions in [0, 1]) and translation RMSE (lower is better) are shown. */
 function score(b: Benchmark) {
   const key = metric(b);
   if (key === "success_rate" && !(b.episodes && b.episodes > 0)) return null;
@@ -193,6 +234,7 @@ function score(b: Benchmark) {
   const value = b.metrics[key];
   return isNum(value) ? value : null;
 }
+// The scene held-out action suite measures translation in meters; other suites report the controller's own units.
 const rmseUnit = (b: Benchmark) => b.suite === "scene-heldout-actions" ? "m" : "native controller units";
 function scoreText(b: Benchmark, value: number | null | undefined) {
   if (value == null) return "—";
@@ -202,27 +244,50 @@ const resultText = (b: Benchmark) => {
   const value = scoreText(b, score(b));
   return metric(b) === "translation_rmse" ? `RMSE ↓ ${value} · ${b.suite}` : `${b.suite} · ${value}`;
 };
+// The checkpoint's label, prefixed with the last six characters of its ID when the label is not the ID itself.
+function checkpointLabel(c: Checkpoint) {
+  return c.label === c.id ? c.label : c.id.slice(-6) + " · " + c.label;
+}
 const newestResult = (c: Checkpoint) => c.benchmarks.reduce<Benchmark | undefined>((n, b) => !n || b.saved_at > n.saved_at ? b : n, undefined);
 
+/** The newest checkpoints outside Trash, each with its newest benchmark result. */
 function Checkpoints({ size, reads }: BodyProps) {
-  const head = ["Label", "Kind", "Dataset", "Newest result", "Saved"];
+  const head = ["Checkpoint", "Latest verified", "Score · suite", "Kind", "Dataset", "Saved"];
   return <Loaded head={size === "L" ? head : undefined} read={reads.checkpoints}>{catalog => {
     const list = liveCheckpoints(catalog).sort((a, b) => b.saved_at - a.saved_at);
-    if (!list.length) return <Empty text="No checkpoint yet.">{button("Manage runs", routeHref("jobs"))}</Empty>;
+    if (!list.length) return <Empty text="No checkpoint yet.">{button("Manage runs", routeHref("trainingRuns"))}</Empty>;
     if (size === "S") return <Tile value={list.length.toLocaleString()} note={"Newest " + list[0].label} />;
-    if (size === "M") return <Rows rows={list.map(c => {
-      const result = newestResult(c);
-      return { key: c.id, title: c.label, href: checkpointHref(c.id), meta: since(c.saved_at), chip: result && <span className="badge mono home-clip" title={resultText(result)} style={{ maxWidth: "55%" }}>{resultText(result)}</span> };
-    })} />;
+    const label = (c: Checkpoint) => <span title={c.label + " · " + c.id}>{checkpointLabel(c)}</span>;
+    const measured = (b: Benchmark) => metric(b) === "translation_rmse"
+      ? resultText(b)
+      : `${scoreText(b, score(b))} · ${b.suite}`;
+    if (size === "M") return <>
+      {list.some(c => c.benchmarks.length) && <span className="label">Latest evaluation with a verified checkpoint link</span>}
+      <Rows rows={list.map(c => {
+        const result = newestResult(c);
+        return { key: c.id, title: label(c), href: checkpointHref(c.id), meta: <Since at={c.saved_at} />,
+          chip: result && <span className="badge tabular home-clip" style={{ display: "block", maxWidth: "55%" }} title={resultText(result) + " · Evaluation " + result.id}>
+            {result.id.slice(-6)} · {measured(result)}
+          </span> };
+      })} />
+    </>;
     return <Table head={head} rows={list.map(c => {
       const result = newestResult(c);
-      return [c.id, [<a href={checkpointHref(c.id)}>{c.label}</a>, humanize(c.kind), c.dataset || "—", result ? resultText(result) : "—", since(c.saved_at)]];
+      return [c.id, [<a href={checkpointHref(c.id)}>{label(c)}</a>, result ? <span title={result.id}>{result.id.slice(-6)}</span> : "—",
+        result ? <span title={resultText(result)}>{measured(result)}</span> : "—", humanize(c.kind), c.dataset || "—", <Since at={c.saved_at} />]];
     })} />;
   }}</Loaded>;
 }
 
+/**
+ * Benchmark results of the checkpoints outside Trash. The newest result picks the suite: S shows its score, M ranks
+ * each checkpoint's best result in that suite, and L lists the newest results beside a best-so-far line over the
+ * suite's results, oldest first. Results rank only against results of the same suite, evaluation protocol and
+ * headline metric; a result without a protocol ID ran under unverified conditions and is shown without a ranking.
+ */
 function Benchmarks({ size, reads }: BodyProps) {
-  const head = ["Checkpoint", "Suite", "Score", "Episodes", "Saved"];
+  const time = useTimeFormat();
+  const head = ["Checkpoint", "Verified eval", "Score", "Suite", "Episodes", "Saved"];
   return <Loaded head={size === "L" ? head : undefined} read={reads.checkpoints}>{catalog => {
     const list = liveCheckpoints(catalog);
     if (!list.length) return <Empty text="No policy checkpoint yet.">{button("Foundation models", routeHref("foundation"))}</Empty>;
@@ -238,15 +303,17 @@ function Benchmarks({ size, reads }: BodyProps) {
     const key = metric(newest.result);
     const lower = key === "translation_rmse";
     const unit = rmseUnit(newest.result);
-    const heading = lower ? `Translation RMSE ↓ · ${unit} · ${suite}` : `Top checkpoints in ${suite}`;
+    const heading = lower ? `Translation RMSE ↓ · ${unit} · ${suite}` : `Best scores · ${suite}`;
     if (size === "S") return <Tile value={lower ? numberLabel(newest.score, 4) : fractionLabel(newest.score)}
-      note={`${lower ? heading : suite} · ${newest.checkpoint.label}`} />;
+      note={`${protocol_id ? "Latest verified" : "Unverified conditions"} · ${newest.result.id.slice(-6)} · ${lower ? "RMSE ↓ · " + unit + " · " : ""}${suite} · ${newest.checkpoint.label}`} />;
     if (!protocol_id && size === "M") return <Tile value={scoreText(newest.result, newest.score)}
       note={`${newest.checkpoint.label} · Evaluation conditions unverified. No ranking.`} />;
     const inSuite = results.filter(r => protocol_id && r.result.suite === suite && r.result.protocol_id === protocol_id &&
       metric(r.result) === key && r.score != null);
+    // RMSE improves downward, the fractions upward.
     const better = lower ? Math.min : Math.max;
     if (size === "M") {
+      // Each checkpoint's best result in the suite, then the checkpoints by that score.
       const best = new Map<string, Result>();
       for (const r of inSuite) {
         const previous = best.get(r.checkpoint.id)?.score;
@@ -254,22 +321,27 @@ function Benchmarks({ size, reads }: BodyProps) {
       }
       const ranked = [...best.values()].sort((a, b) => lower ? a.score! - b.score! : b.score! - a.score!);
       return <>
-        <span className="label home-clip" title={heading}>{heading}</span>
-        {ranked.length ? <Rows rows={ranked.map(r => ({ key: r.checkpoint.id, title: r.checkpoint.label, href: checkpointHref(r.checkpoint.id),
-          meta: lower ? numberLabel(r.score, 4) : fractionLabel(r.score), bar: lower ? null : r.score! * 100 }))} /> : <p className="label">No result in this suite has a score to rank.</p>}
+        <span className="label home-clip" title={heading + " · Verified checkpoint links only"}>Verified checkpoint links · {heading}</span>
+        {ranked.length ? <Rows rows={ranked.map(r => ({ key: r.checkpoint.id, title: <span title={r.checkpoint.id}>{checkpointLabel(r.checkpoint)}</span>, href: checkpointHref(r.checkpoint.id),
+          meta: <span title={resultText(r.result) + " · Evaluation " + r.result.id}>{lower ? numberLabel(r.score, 4) : fractionLabel(r.score)} · Eval {r.result.id.slice(-6)}</span>, bar: lower ? null : r.score! * 100 }))} /> : <p className="label">No result in this suite has a score to rank.</p>}
       </>;
     }
+    // The running best, oldest result first. A falling RMSE line is scaled to its first value.
     let top = lower ? Infinity : -Infinity;
-    const bestSoFar = [...inSuite].reverse().map(r => (top = better(top, r.score!)));
+    const ordered = [...inSuite].reverse();
+    const bestSoFar = ordered.map(r => (top = better(top, r.score!)));
     const caption = lower ? `Best translation RMSE ↓ · ${scoreText(newest.result, bestSoFar.at(-1))} · ${suite}`
       : `Best in ${suite} so far · ${fractionLabel(bestSoFar.at(-1))}`;
     return <div className="home-split">
       <Table head={head} rows={results.map(r => [r.checkpoint.id + r.result.id, [
-        <a href={checkpointHref(r.checkpoint.id)}>{r.checkpoint.label}</a>, r.result.suite, <span title={resultText(r.result)}>{scoreText(r.result, r.score)}</span>,
-        r.result.episodes ?? "—", since(r.result.saved_at)]])} />
+        <a href={checkpointHref(r.checkpoint.id)} title={r.checkpoint.label + " · " + r.checkpoint.id}>{checkpointLabel(r.checkpoint)}</a>,
+        <span title={r.result.id}>{r.result.id.slice(-6)}</span>, <span title={resultText(r.result)}>{scoreText(r.result, r.score)}</span>, <span title={r.result.suite}>{r.result.suite}</span>,
+        r.result.episodes ?? "—", <Since at={r.result.saved_at} />]])} />
       {protocol_id ? <figure className="home-figure">
         <figcaption className="label home-clip" title={caption}>{caption}</figcaption>
-        <Spark series={[evenly(bestSoFar)]} max={lower ? bestSoFar[0] || 1 : 1} label={`Best score in ${suite} over time`} />
+        <Spark series={[evenly(bestSoFar)]} max={lower ? bestSoFar[0] || 1 : 1} label={`Best score in ${suite} over time`}
+          identify={i => ordered[i].result.id}
+          describe={i => `After eval ${ordered[i].result.id.slice(-6)} · ${time(ordered[i].result.saved_at)}\nBest so far ${scoreText(newest.result, bestSoFar[i])}`} />
       </figure> : <p className="label">Evaluation conditions unverified. No ranking.</p>}
     </div>;
   }}</Loaded>;
@@ -277,12 +349,14 @@ function Benchmarks({ size, reads }: BodyProps) {
 
 // --- Next step and this workspace ------------------------------------------------------------------------
 
+// The loop over the shared reads. An open installation, or an account the dataset list calls an operator, may start work.
 function useLoop(reads: Reads) {
   const { status } = useAuth();
   const input = loopInput(reads, status === "open" || reads.versions.data?.operator === true);
   return { input, ...workspace(input) };
 }
 
+/** One suggested next step (loop.ts). L also lists the four stages with their counts. */
 function NextStep({ size, reads }: BodyProps) {
   const { input, areas, next } = useLoop(reads);
   const why = next ? next.why : !input.studio ? "The loop starts in Simulation, which needs the MuJoCo Studio component."
@@ -296,6 +370,9 @@ function NextStep({ size, reads }: BodyProps) {
   </div>;
 }
 
+/** How many runs, dataset versions, checkpoints and evaluated checkpoints this workspace holds, one card per loop
+ *  stage. S adds the runs, scene recordings, dataset versions and checkpoints into one number, which shows only when
+ *  every one of them was read. */
 function Counts({ size, reads }: BodyProps) {
   const { input, areas } = useLoop(reads);
   const simulated = typeof input.runs === "number" && typeof input.sceneRuns === "number" ? input.runs + input.sceneRuns : null;
@@ -319,89 +396,35 @@ function Counts({ size, reads }: BodyProps) {
   </ul></div>;
 }
 
-// --- Start from and closed-loop tools --------------------------------------------------------------------
-
-type Link = [label: string, href: string];
-type Way = { id: string; title: string; icon: IconName; detail: string; links: Link[]; spans?: string; installed?: boolean };
-
-function useStarts(): Way[] {
-  const studio = studioInstalled();
-  const { status, access } = useAuth();
-  const canRecord = status === "open" || access?.workspace_edit;
-  const workcell = useWorkcellAccess() && workcellConfigured;
-  const hub = location.pathname + "?tab=hub&import=dataset#integrations";
-  return [
-    { id: "finetune", title: "Fine-tune a model", icon: "layers", links: [["Import from Hugging Face", hub], ["Foundation models", routeHref("foundation")]],
-      detail: "Train a published foundation model on a dataset from Hugging Face. Import the dataset, then register it for the model under Foundation models." },
-    ...(studio ? [{ id: "scene", title: "Build a simulation scene", icon: "sim" as const, links: [
-      ["Scene editor", studioHref()], ...(canRecord ? [["Set up a demonstration", demonstrationHref()]] : []),
-      ["Run history", routeHref("runs")],
-    ] as Link[],
-      detail: "Save a scene with a robot. Use Preview to check the layout and Demonstrations to record training episodes." }] : []),
-    ...(workcell ? [{ id: "workcell", title: "Start from the workcell", icon: "spatial" as const,
-      links: [["Spatial", routeHref("spatial")], ...(studio ? [["World transfer", routeHref("transfer")]] : [])] as Link[],
-      detail: "Watch the live cameras and arms, capture a layout and generate simulation worlds from it." }] : []),
-  ];
-}
-
-function tools(): Way[] {
-  const components = site.research_components;
-  const tool = (id: string, title: string, icon: IconName, spans: string, installed: boolean, href: string, detail: string): Way =>
-    ({ id, title, icon, spans, installed, detail, links: installed ? [["Open " + title, href]] : [] });
-  return [
-    tool("transfer", "World transfer", "world", "Capture → Deploy", studioInstalled(), routeHref("transfer"),
-      "Capture a layout, generate worlds from it, train and evaluate, then hand over to the workcell."),
-    tool("studies", "Studies", "flow", "Run experiments", true, routeHref("studies"),
-      "Registered, versioned studies that run training and evaluation campaigns on the simulation GPU."),
-    tool("rsi", "RSI", "improve", "Improve a plug-in", components?.rsi === true, routeHref("rsi"),
-      "Lines that improve a plug-in generation by generation, each generation scored."),
-  ];
-}
-
-const links = (way: Way) => <div className="home-card-links">
-  {way.installed === false ? componentsButton() : way.links.map(([label, href]) => <a key={label} className="btn sm" href={href}>{label}</a>)}
-</div>;
-
-function StartFrom({ size }: BodyProps) {
-  return <Ways size={size} ways={useStarts()} />;
-}
-
-/** S: one link per way; M: one row per way with its links; L: the cards. */
-function Ways({ size, ways }: { size: Size; ways: Way[] }) {
-  if (size === "S") return <div className="home-body"><ul className="home-links">{ways.map(way => <li key={way.id}>
-    {way.links.length ? <a href={way.links[0][1]}>{way.title}</a> : <><span className="label">{way.title} · </span>{componentsButton("text-btn")}</>}</li>)}</ul></div>;
-  if (size === "M") return <div className="home-body"><Rows rows={ways.map(way => ({ key: way.id, meta: way.spans,
-    title: <><Icon name={way.icon} size={16} /><strong>{way.title}</strong></>, chip: links(way) }))} /></div>;
-  return <div className="home-body"><ul className="home-cardgrid">{ways.map(way => <li key={way.id} className="home-card" data-installed={way.installed}>
-    <div className="home-card-head"><Icon name={way.icon} size={18} /><strong>{way.title}</strong>{way.spans && <span className="mono label">{way.spans}</span>}</div>
-    <p>{way.detail}</p>
-    {links(way)}
-  </li>)}</ul></div>;
-}
-
 // --- GPU and machines ------------------------------------------------------------------------------------
 
+// The GPU with the highest utilization; a GPU without a reading ranks last.
 const busiest = (gpus: Gpu[]) => gpus.reduce<Gpu | undefined>((top, g) => !top || (g.util ?? -1) > (top.util ?? -1) ? g : top, undefined);
 const gpuName = (g: Gpu, i: number) => "GPU " + (g.index ?? i);
 const utilText = (g: Gpu) => g.util == null ? "—" : Math.round(g.util) + "%";
 const memoryText = (g: Gpu) => `${gb(g.memory_used)} / ${gb(g.memory_total)} GiB`;
+// The mean of the known values, or null when none is known.
 const mean = (values: (number | null)[]) => {
   const known = values.filter((v): v is number => v != null);
   return known.length ? known.reduce((a, b) => a + b, 0) / known.length : null;
 };
-const machineBadge = (m: Machine) => <StatusBadge status={m.status === "paused" ? "warning" : m.status} label={m.status === "paused" ? "Paused" : undefined} />;
+// The same rule as Compute and Hardware → Status.
+const machineBadge = (m: Machine) => <DeviceBadge state={machineState(m)} />;
 
+/** The GPUs of the built-in machine (else the first machine listed): utilization and memory now, and over the
+ *  last hour at M and L. */
 function GpuWidget({ size, reads }: BodyProps) {
   const machines = reads.machines.data?.machines ?? [];
   // The built-in machine is the gateway's own host, the Simulation Computer.
   const machine = machines.find(m => m.builtin) ?? machines[0];
   const points = useHistory(size !== "S" && machine ? machine.id : null);
+  const time = useTimeFormat();
   return <Loaded read={reads.machines}>{data => {
     const gpus = machine?.sample?.gpus ?? [];
     if (!machine || !gpus.length) return <Empty text={machine ? "This machine reports no GPU." : "No machine reports to this gateway."}>{button("Open Compute", routeHref("compute"))}</Empty>;
     const captured = machine.sample?.time ?? machine.last_seen;
     const offline = machine.status === "offline" && <span className="label home-failed">Offline{captured != null &&
-      <> · <time dateTime={new Date(captured * 1000).toISOString()}>{new Date(captured * 1000).toLocaleString()}</time></>}</span>;
+      <> · <Time at={captured} /></>}</span>;
     if (size === "S") {
       const g = busiest(gpus)!;
       return <>{offline}<Tile value={utilText(g)} note={`${gpuName(g, gpus.indexOf(g))} · ${memoryText(g)}`} /></>;
@@ -411,20 +434,26 @@ function GpuWidget({ size, reads }: BodyProps) {
     // Points sit by time across the hour; a minute with no reading is a gap, not zero.
     const at = (p: { t: number }) => Math.min(1, Math.max(0, (p.t - (data.now - 3600)) / 3600));
     const util = hour.map(p => ({ x: at(p), v: mean(Object.values(p.gpus).map(v => v.util)) }));
+    // Memory in use across all GPUs as a percentage of their total, only for minutes where every GPU reported it.
     const memory = hour.map(p => {
       const used = Object.values(p.gpus).map(v => v.mem);
       return { x: at(p), v: total && used.length && used.every(m => m != null) ? used.reduce((a, m) => a! + m!, 0)! / total * 100 : null };
     });
     const rows = <Rows max={size === "L" ? 4 : 2} rows={gpus.map((g, i) => ({ key: String(g.index ?? i), title: gpuName(g, i),
       meta: `${utilText(g)} · ${memoryText(g)}`, bar: g.util }))} />;
+    const percent = (p: SparkPoint) => p.v == null ? "—" : Number(p.v.toFixed(2)) + "%";
+    const describe = (i: number) => time(hour[i].t) + "\nGPU utilization " + percent(util[i])
+      + (size === "L" ? "\nGPU memory " + percent(memory[i]) : "");
     if (size === "M") return <>{offline}{rows}<figure className="home-figure">
-      <figcaption className="label">Utilization, last hour</figcaption><Spark series={[util]} label="GPU utilization, last hour" /></figure></>;
+      <figcaption className="label">Utilization, last hour</figcaption><Spark series={[util]} label="GPU utilization, last hour"
+        identify={i => hour[i].t} describe={describe} /></figure></>;
     return <>{offline}<div className="home-split">{rows}<figure className="home-figure">
       <figcaption className="label"><span className="home-key s0">Utilization</span> <span className="home-key s1">Memory</span> · % · last hour</figcaption>
-      <Spark series={[util, memory]} label="GPU utilization and memory, last hour" /></figure></div></>;
+      <Spark series={[util, memory]} label="GPU utilization and memory, last hour" identify={i => hour[i].t} describe={describe} /></figure></div></>;
   }}</Loaded>;
 }
 
+/** Every machine registered with this gateway, whether it answers, its busiest GPU and its running jobs. */
 function Machines({ size, reads }: BodyProps) {
   const head = ["Machine", "Kind", "Status", "GPUs", "Jobs", "Last report"];
   return <Loaded head={size === "L" ? head : undefined} read={reads.machines}>{data => {
@@ -439,19 +468,21 @@ function Machines({ size, reads }: BodyProps) {
     return <Table head={head} rows={list.map(m => [m.id, [
       m.name, kindLabel[m.kind], machineBadge(m), String(m.sample?.gpus.length ?? 0),
       reads.jobs.data && !reads.jobs.data.study_jobs_unavailable ? String(reads.jobs.data.jobs.filter(j => j.machine === m.id && (j.state === "running" || j.state === "starting")).length) : "—",
-      m.last_seen ? ago(data.now - m.last_seen) : "never"]])} />;
+      m.last_seen ? <Since at={m.last_seen} now={data.now} /> : "never"]])} />;
   }}</Loaded>;
 }
 
 // --- Catalog ---------------------------------------------------------------------------------------------
 
+// The reads the loop counts (loopInput in reads.ts).
 const loop: (keyof Reads)[] = ["runs", "sceneRuns", "versions", "checkpoints"];
 
+/** Every widget Home can show, by ID. The Add widget list offers the ones not on the layout, in this order. */
 export const catalog: Record<WidgetId, Widget> = {
   running: { title: "Running work", blurb: "Jobs of this workspace that run or wait, with their progress and GPU.",
     href: () => location.pathname + "?view=queue#compute", needs: ["jobs", "machines"], Body: RunningWork },
   runs: { title: "Recent runs", blurb: "The newest simulation runs, their state and outcome.", href: () => routeHref("runs"), needs: ["runs", "sceneRuns"], Body: RecentRuns },
-  activity: { title: "Activity", blurb: "Your newest notifications: finished and failed runs, machines and reviews.",
+  activity: { title: "Notifications", blurb: "Your newest notifications: finished and failed runs, machines and reviews.",
     href: () => routeHref("notifications"), needs: ["notifications"], Body: Activity },
   datasets: { title: "Datasets", blurb: "The newest dataset versions with their runs and samples.", href: () => routeHref("data"), needs: ["versions"], Body: Datasets },
   checkpoints: { title: "Checkpoints", blurb: "The newest checkpoints, each with its newest benchmark result.",
@@ -460,10 +491,6 @@ export const catalog: Record<WidgetId, Widget> = {
     href: () => routeHref("benchmarks"), needs: ["checkpoints"], Body: Benchmarks },
   next: { title: "Next step", blurb: "A suggested next step from what this workspace already has.", needs: loop, Body: NextStep },
   counts: { title: "This workspace", blurb: "How many runs, datasets, checkpoints and results this workspace holds.", needs: loop, Body: Counts },
-  start: { title: "Start from", blurb: "Ways in: fine-tune a model, build a scene or start from the workcell.", needs: [],
-    Body: StartFrom },
-  tools: { title: "Closed-loop tools", blurb: "World transfer, Studies and RSI, each running several stages as one experiment.", needs: [],
-    Body: ({ size }) => <Ways size={size} ways={tools()} /> },
   gpu: { title: "GPU", blurb: "Utilization and memory of the Simulation Computer's GPUs.", href: () => routeHref("compute"), needs: ["machines"], Body: GpuWidget },
   machines: { title: "Machines", blurb: "Every machine that runs DOZO work and whether it answers.", href: () => routeHref("compute"), needs: ["machines", "jobs"], Body: Machines },
 };

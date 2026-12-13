@@ -1,41 +1,61 @@
 // Training overview: benchmarks, curves, feed and trials. Source: design/prototype/Training.dc.html.
+//
+// The body of Training → Overview (`?view=overview`) under the Primary and Compare run cards. It reads nothing
+// itself: TrainingWorkspace passes the runs' metric histories (GET /api/training/jobs/<id> or
+// GET /api/training/vla/runs/<id>), the latest benchmark report per checkpoint and suite (the benchmark runs'
+// GET /api/training/vla/runs/<id>) and the suites of the GPU recipe catalog (GET /api/training/vla).
+//
+// The operator switches between benchmark suites, compares base, compare and primary scores per task, opens a
+// task's trials and replays (TaskDialog), opens a benchmark report or checkpoint in Manage runs, and follows the
+// activity feed of the primary run. All times follow Settings → Time zone.
 import { useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { EmptyState, Icon, Skeleton } from "../ui";
+import { EmptyState, Icon, Skeleton, useTimeFormat, type TimeFormat } from "../ui";
 import { routeHref } from "../routes";
-import {
-  MetricChartCard,
-  MetricChartControls,
-  useMetricChartOptions,
-  type MetricRun,
-} from "./TrainingMetricBrowser";
+import { type MetricRun } from "./TrainingMetricBrowser";
 import { fractionLabel, numberLabel } from "./format";
 import { TaskDialog, TrialList, baseScore, benchmarkScoreLabel, benchmarkScoreText, suiteScore } from "./VlaEvaluation";
-import { clockLabel, utcLabel } from "./trainingMetricSeries";
-import type { BenchmarkEntry, ReaderRun } from "./trainingReaderData";
+import { clockLabel } from "./trainingMetricSeries";
+import { benchmarkSuiteId, benchmarkSuiteLabel, type BenchmarkEntry, type ReaderRun } from "./trainingReaderData";
 import { isVla, type BenchmarkTask, type VlaIndex, type VlaRun } from "./vlaApi";
 import "./training-overview.css";
 
+/** One benchmark suite as the VLA index lists it. */
 type Suite = VlaIndex["suites"][number];
+/** The last six characters of a run ID, the short form the overview prints. */
 const short = (id: string) => id.slice(-6);
+/** Whether a run still holds the GPU runner. */
 const running = (run?: { state: string }) =>
   !!run && (run.state === "running" || run.state === "starting");
 
 type OverviewProps = {
+  /** The run drawn in `--series-1`; its benchmark reports, trials and feed fill the page. */
   primary?: ReaderRun;
+  /** The optional comparison run drawn in `--series-2`. */
   compare?: ReaderRun;
+  /** Metric histories, primary first; the feed reads `series[0]`. */
   series: MetricRun[];
+  /** The latest benchmark report per checkpoint and suite for the primary and compare runs. */
   benchmarks: BenchmarkEntry[];
+  /** Benchmark suites of the GPU recipe catalog, in catalog order; one tab each. */
   suites: Suite[];
+  /** Every benchmark run in the catalog; those of the primary checkpoint enter the feed. */
   benchmarkRuns: VlaRun[];
+  /** Show the Robot benchmarks section and the trials list; TrainingWorkspace sets it for GPU fine-tune runs. */
   showBenchmarks?: boolean;
+  /** Benchmark reports are still being read; shows skeletons instead of an empty state. */
   loadingReports: boolean;
+  /** Latest benchmark runs whose record carries no report yet, listed with a link to their record. */
   unscored: VlaRun[];
+  /** Opens a run in Manage runs. */
   openRun: (id: string) => void;
-  openChart: (key: string) => void;
-  openMetrics: (group: string) => void;
+  /** The training curves section, between the benchmarks and the activity feed. */
+  curves: ReactNode;
 };
 
-/** Base, compare and primary on one 0–100% lane. */
+/**
+ * Base, compare and primary on one 0–100% lane. Each value is a fraction from 0 to 1, clamped to the lane; null
+ * omits its mark. Hidden from assistive technology because the same values are printed in the row's cells.
+ */
 function Lane({ base, compare, primary }: { base: number | null; compare: number | null; primary: number | null }) {
   const at = (v: number) => ({ left: Math.max(0, Math.min(100, v * 100)) + "%" });
   return (
@@ -48,13 +68,19 @@ function Lane({ base, compare, primary }: { base: number | null; compare: number
   );
 }
 
+/** One benchmark suite with the latest report of each selected checkpoint. */
 type SuiteData = {
   suite: Suite;
+  /** Held-out demonstrations scored by action-token accuracy, rather than closed-loop task success. */
   offline: boolean;
   primary?: BenchmarkEntry;
   compare?: BenchmarkEntry;
 };
 
+/**
+ * Suite-level scores as fractions from 0 to 1, or null when unmeasured. `base` is the published base model's
+ * token accuracy, which only offline reports carry; the primary report's value is preferred, the compare one fills in.
+ */
 function aggregate(data: SuiteData) {
   const { offline, primary, compare } = data;
   return {
@@ -64,7 +90,17 @@ function aggregate(data: SuiteData) {
   };
 }
 
-/** Headline per suite: the three scores on one lane. Selecting it opens the suite below. */
+/**
+ * Headline per suite: the three scores on one lane. Selecting it opens the suite below.
+ *
+ * A suite whose headline metric is translation RMSE (lower is better, in the controller's native units) has no
+ * 0–100% scale, so its card lists each run's RMSE instead of lanes. Otherwise the primary value carries its
+ * change from the base model in percentage points.
+ *
+ * @param selected Whether this suite is the one shown in the table below (`aria-pressed`).
+ * @param primaryRun The primary run; without it the primary value and lane are omitted.
+ * @param compareRun The compare run; without it the compare value and lane are omitted.
+ */
 function SuiteCard({
   data,
   selected,
@@ -85,7 +121,7 @@ function SuiteCard({
         <span className="tc-path">{suite.label} / Translation RMSE</span>
         <span className="tc-caption">Held-out actions · native controller units · lower is better</span>
         {([["Primary", primaryRun, data.primary], ["Comparison", compareRun, data.compare]] as const).map(([label, run, entry]) =>
-          run && <span key={label} className="tc-value">{label} · {entry ? benchmarkScoreText(entry.result) : "—"}</span>
+          run && <span key={label} className="tc-value">{label}{entry && ` · Eval ${short(entry.run.id)}`} · {entry ? benchmarkScoreText(entry.result) : "—"}</span>
         )}
       </button>
     );
@@ -136,7 +172,10 @@ function SuiteCard({
           .filter(([, , , show]) => show)
           .map(([label, value, kind]) => (
             <span className="to-suite-lane" key={kind}>
-              <span className="label">{label}</span>
+              <span className="label">
+                {label}
+                {kind !== "base" && data[kind] && <span className="mono" title={data[kind].run.id}> {short(data[kind].run.id)}</span>}
+              </span>
               <span className="to-lane">
                 <i className="to-lane-mid" />
                 {value != null && <i className={"to-mark " + kind} style={{ left: value * 100 + "%" }} />}
@@ -154,6 +193,10 @@ function SuiteCard({
   );
 }
 
+/**
+ * The task rows of a suite: the suite's published task list first, in its order, then any task that only a
+ * report contains, so a report from a different task list still shows every scored task.
+ */
 function taskRows(data: SuiteData) {
   const order = new Map<string, string>();
   for (const t of data.suite.tasks ?? []) order.set(t.id, t.label);
@@ -167,6 +210,17 @@ function taskRows(data: SuiteData) {
   }));
 }
 
+/**
+ * The task table of the selected suite. A translation-RMSE suite gets a plain table with one row per run and
+ * task. Every other suite gets an ARIA grid of task rows with a 0–100% lane, base, compare and primary scores,
+ * mean steps (closed loop) or sample count (offline), mean inference time, an All tasks total and report links.
+ *
+ * While the primary benchmark is running, the task under evaluation is highlighted with its partial count and
+ * tasks without episodes read "Queued".
+ *
+ * @param openTask Opens the task dialog for one task of one report.
+ * @param openRun Opens a benchmark run in Manage runs.
+ */
 function SuiteTable({
   data,
   primaryRun,
@@ -200,6 +254,8 @@ function SuiteTable({
   const scores = aggregate(data);
   const live = primary?.result.active_episode;
   const primaryActive = running(primary?.run);
+  // Grid columns shared by the header, task and total rows through `--to-cols`; the compare column exists only
+  // with a compare run, so every row omits that cell in the same case.
   const columns = [
     "28px",
     "minmax(200px, 1.5fr)",
@@ -250,6 +306,7 @@ function SuiteTable({
         const base = offline ? (baseScore(row.primary) ?? baseScore(row.compare)) : null;
         const p = suiteScore(row.primary, offline);
         const c = suiteScore(row.compare, offline);
+        // The report whose task opens in the dialog and fills the samples and inference cells: primary first.
         const lead = row.primary ?? row.compare;
         const entry = row.primary ? primary : compare;
         return (
@@ -313,8 +370,12 @@ function SuiteTable({
                   {short(e.run.parent_id || e.run.id)}:{" "}
                   {offline
                     ? `${numberLabel(e.result.samples, 0)} held-out frames · ${numberLabel(e.result.episodes, 0)} / ${numberLabel(e.result.planned_episodes, 0)} episodes evaluated`
-                    : `${numberLabel(e.result.successes, 0)} / ${numberLabel(e.result.episodes, 0)} scored episodes succeeded · ${numberLabel(e.result.planned_episodes, 0)} planned`}
-                  {` · ${numberLabel(e.result.errors)} ${e.result.errors === 1 ? "error" : "errors"}`}
+                    : e.result.successes != null
+                      ? `${numberLabel(e.result.successes, 0)} / ${numberLabel(e.result.episodes, 0)} scored episodes succeeded` +
+                        (e.result.planned_episodes != null ? ` · ${numberLabel(e.result.planned_episodes, 0)} planned` : "")
+                      // Older reports record a success rate and an episode count without the success count.
+                      : `Success rate over ${numberLabel(e.result.episodes, 0)} scored episodes`}
+                  {e.result.errors != null && ` · ${numberLabel(e.result.errors)} ${e.result.errors === 1 ? "error" : "errors"}`}
                 </span>
               ))}
           </span>
@@ -342,7 +403,7 @@ function SuiteTable({
           .filter((e): e is BenchmarkEntry => !!e)
           .map((e) => (
             <button key={e.run.id} type="button" className="text-btn" onClick={() => openRun(e.run.id)}>
-              Report · {short(e.run.parent_id || e.run.id)}
+              Report · {short(e.run.id)}{e.run.parent_id && ` · Checkpoint ${short(e.run.parent_id)}`}
               <Icon name="arrow-right" size={13} />
             </button>
           ))}
@@ -351,10 +412,29 @@ function SuiteTable({
   );
 }
 
+/**
+ * One line of the activity feed.
+ * `at` is the sort key in seconds since the epoch; Infinity keeps a live episode on top.
+ * `time` is the printed time: a time of day, "+h:mm:ss" elapsed since the run started for a metric row (empty when
+ * unrecorded), or "now".
+ * `tag` is the short ID of the benchmark run a line belongs to; `strong` emphasizes milestones.
+ */
 type FeedLine = { at: number; time: string; text: ReactNode; tag?: string; strong?: boolean };
-function feedLines(primary: ReaderRun, history: MetricRun["history"], children: VlaRun[], reports: BenchmarkEntry[], suites: Suite[]) {
+/**
+ * The feed header names the time zone, so each line shows only the time of day.
+ *
+ * Builds the 12 newest lines for the primary run: its submission, its last 8 metric rows with the change in
+ * training loss, its checkpoint or final state, and for each of its benchmark runs the start, the live episode
+ * and the final score.
+ *
+ * @param history The primary run's metric rows; `step` is the epoch of a numerical run.
+ * @param children Benchmark runs whose parent is the primary checkpoint.
+ * @param reports Latest benchmark reports, matched to `children` by run ID.
+ * @param time The shared time formatter, bound to Settings → Time zone.
+ */
+function feedLines(primary: ReaderRun, history: MetricRun["history"], children: VlaRun[], reports: BenchmarkEntry[], suites: Suite[], time: TimeFormat) {
   const lines: FeedLine[] = [];
-  const hhmm = (s: number) => utcLabel(s).slice(11);
+  const hhmm = (s: number) => time(s, "time", { zone: false });
   const vla = isVla(primary);
   lines.push({
     at: primary.created_at,
@@ -367,6 +447,7 @@ function feedLines(primary: ReaderRun, history: MetricRun["history"], children: 
     const loss = row.train_loss;
     const change = loss != null && prev?.train_loss != null ? loss - prev.train_loss : null;
     lines.push({
+      // Without a recorded elapsed time, the row index keeps the rows in order just after the submission.
       at: primary.created_at + (row.elapsed_s ?? i),
       time: row.elapsed_s != null ? "+" + clockLabel(row.elapsed_s) : "",
       text: [
@@ -380,6 +461,7 @@ function feedLines(primary: ReaderRun, history: MetricRun["history"], children: 
         .join(" · "),
     });
   }
+  // A run still queued or running has no end line yet.
   if (primary.state === "completed" && "has_checkpoint" in primary && primary.has_checkpoint) {
     const last = history.at(-1);
     lines.push({
@@ -420,6 +502,11 @@ function feedLines(primary: ReaderRun, history: MetricRun["history"], children: 
   return lines.sort((a, b) => b.at - a.at).slice(0, 12);
 }
 
+/**
+ * The overview body: Robot benchmarks (suite cards, suite tabs and the task table), the training curves passed in
+ * `curves`, then the activity feed and the trials of one task. See OverviewProps for the inputs. Local state only:
+ * the chosen suite tab, the task whose trials are listed and the open task dialog; nothing is written.
+ */
 export function TrainingOverview({
   primary,
   compare,
@@ -431,28 +518,31 @@ export function TrainingOverview({
   loadingReports,
   unscored,
   openRun,
-  openChart,
-  openMetrics,
+  curves,
 }: OverviewProps) {
-  const [options, setOptions] = useMetricChartOptions();
+  const time = useTimeFormat();
   const [selectedSuite, selectSuite] = useState("");
   const [focusTask, setFocusTask] = useState("");
+  // The task dialog; `replay` opens it on one trial's recorded video.
   const [dialog, setDialog] = useState<{ task: BenchmarkTask; entry: BenchmarkEntry; replay?: string } | null>(null);
+  /** The report that scored `run`'s checkpoint on `suite`, if any. */
   const forRun = (run: ReaderRun | undefined, suite: string) =>
-    run ? benchmarks.find((b) => b.run.parent_id === run.id && b.result.suite === suite) : undefined;
+    run ? benchmarks.find((b) => b.run.parent_id === run.id && benchmarkSuiteId(b) === suite) : undefined;
+  // A report's own kind decides offline scoring; the catalog's suite kind covers a suite without a report.
   const data: SuiteData[] = suites.map((suite) => {
     const p = forRun(primary, suite.id),
       c = forRun(compare, suite.id);
     return { suite, primary: p, compare: c, offline: (p ?? c)?.result.kind === "offline" || suite.kind === "offline" };
   });
   const reported = data.filter((d) => d.primary || d.compare);
+  // Until a tab is chosen, open a closed-loop suite the primary run reported, then any primary report, then any
+  // report, then the first suite.
   const fallback =
     reported.find((d) => d.primary && !d.offline) ?? reported.find((d) => d.primary) ?? reported[0] ?? data[0];
   const active = data.find((d) => d.suite.id === selectedSuite) ?? fallback;
-  const definitions = series[0]?.metrics ?? [];
-  const groups = Array.from(new Set(definitions.map((metric) => metric.group)));
 
-  // Trials follow the task being evaluated, else the chosen or first task with trials.
+  // Trials follow the task chosen in the table, else the task being evaluated, else the first task with trials,
+  // else the first task. Offline suites score recorded frames and have no trials.
   const trialSource = active && !active.offline ? (active.primary ?? active.compare) : undefined;
   const trialTask =
     trialSource?.result.tasks.find((t) => t.id === focusTask) ??
@@ -464,6 +554,10 @@ export function TrainingOverview({
       ? trialSource.result.active_episode
       : null;
 
+  /**
+   * Keyboard navigation of the suite tabs (roving tab index): Left and Right move and wrap, Home and End jump to
+   * the ends. The new tab is selected and focused; other keys pass through.
+   */
   function tabKeys(event: KeyboardEvent<HTMLDivElement>) {
     const i = data.findIndex((d) => d === active);
     const next =
@@ -475,8 +569,9 @@ export function TrainingOverview({
     (event.currentTarget.querySelector(`[data-suite="${target.suite.id}"]`) as HTMLElement | null)?.focus();
   }
 
+  // Benchmark runs of the primary checkpoint, every attempt rather than only the latest, for the feed.
   const children = primary ? benchmarkRuns.filter((r) => r.parent_id === primary.id) : [];
-  const feed = primary ? feedLines(primary, series[0]?.history ?? [], children, benchmarks, suites) : [];
+  const feed = primary ? feedLines(primary, series[0]?.history ?? [], children, benchmarks, suites, time) : [];
 
   return (
     <div className="training-overview">
@@ -484,7 +579,7 @@ export function TrainingOverview({
         <section aria-label="Robot benchmarks" className="to-section">
           <div className="to-section-head">
             <h2>Robot benchmarks</h2>
-            <span className="label">Score of each selected checkpoint, then every task in the suite</span>
+            <span className="label">Latest attempt for each selected checkpoint and suite</span>
             <span className="spacer" />
             <a className="text-btn to-quiet" href={routeHref("benchmarks")}>
               Open task matrix
@@ -612,59 +707,18 @@ export function TrainingOverview({
         </section>
       )}
 
-      <section aria-label="Training curves" className="to-section">
-        <div className="to-section-head">
-          <h2>Training curves</h2>
-          <span className="spacer" />
-          {groups.length > 0 && <MetricChartControls series={series} options={options} onChange={setOptions} />}
-        </div>
-        {groups.length > 0 ? (
-          groups.map((group) => {
-            const members = definitions.filter((m) => m.group === group);
-            return (
-              <section className="to-group" key={group} aria-label={group}>
-                <div className="to-group-head">
-                  <h3>{group}</h3>
-                  <span className="mono label">
-                    {members.length} {members.length === 1 ? "metric" : "metrics"}
-                  </span>
-                  <span className="spacer" />
-                  <button type="button" className="text-btn to-quiet" onClick={() => openMetrics(group)}>
-                    Explore metrics
-                    <Icon name="external" size={13} />
-                  </button>
-                </div>
-                <div className="to-chart-grid">
-                  {members.map((metric) => (
-                    <MetricChartCard
-                      key={metric.key}
-                      metric={metric}
-                      series={series}
-                      options={options}
-                      onOpen={() => openChart(metric.key)}
-                    />
-                  ))}
-                </div>
-              </section>
-            );
-          })
-        ) : (
-          <div className="card">
-            <EmptyState icon="curve" title="No training curves yet" action={<a className="btn primary" href={routeHref("jobs")}>Open Manage runs</a>}>
-              Curves appear when a run publishes its metric definitions and step log.
-            </EmptyState>
-          </div>
-        )}
-      </section>
+      {curves}
 
+      {/* Feed and trials. The feed header names the zone (UTC or Local time) because its lines print only the */}
+      {/* time of day. The trials card lists one closed-loop task of the active suite (see trialTask). */}
       {primary && (
         <section className="to-pair" aria-label="Activity">
           <div className="card to-list" aria-label="Feed" role="region">
             <div className="to-list-head">
               <h2>Feed</h2>
-              <span className="mono label">UTC · {short(primary.id)}</span>
+              <span className="mono label">{time.utc ? "UTC" : "Local time"} · {short(primary.id)}</span>
               <span className="spacer" />
-              <span className="mono label">last report {utcLabel(primary.updated_at).slice(11)}</span>
+              <span className="mono label">last report {time(primary.updated_at, "time", { zone: false })}</span>
             </div>
             <ul>
               {feed.map((line, i) => (
@@ -720,7 +774,7 @@ export function TrainingOverview({
         report={dialog?.entry.result}
         links={dialog?.entry.links}
         replay={dialog?.replay}
-        source={dialog && `${dialog.entry.result.label} · checkpoint ${short(dialog.entry.run.parent_id || "")}`}
+        source={dialog && `${benchmarkSuiteLabel(dialog.entry, suites)} · checkpoint ${short(dialog.entry.run.parent_id || "")}`}
         onClose={() => setDialog(null)}
       />
     </div>

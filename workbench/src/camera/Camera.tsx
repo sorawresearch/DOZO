@@ -1,12 +1,19 @@
+// The D455 camera views: the compact live feed on the Workcell page (`Camera`) and the Depth camera page
+// (`DepthCamera`) with color and aligned-depth streams, a frozen metric depth inspector, telemetry and
+// the factory intrinsics. Images come from the Onboard Computer through the gateway: `/api/rgb.jpg` and
+// `/api/depth.jpg` at the publish rate, `/api/remote/*.jpg` downscaled for remote viewing,
+// `/api/depth-sample` (raw 16-bit depth) and `/api/calibration`. main.tsx mounts both components.
 import { CalibrationWorkflow } from "./CalibrationWorkflow";
 import { Select } from "../ui/Select";
 import { site, siteLabels } from "../site";
 import { retryDelay } from "../catalogReads";
 import { useState, useEffect, useRef } from "react";
-import { Banner, Icon, PageHeader, Segmented, Skeleton, StatusBadge } from "../ui";
+import { Banner, Icon, PageHeader, Segmented, Skeleton, StatusBadge, Time, useTimeFormat } from "../ui";
 import { Chart } from "../Charts";
 import { fmt, usePoll, type Metric, type Monitor } from "../data";
+import { NO_DATA } from "../hostTelemetry";
 type Mode = "rgb" | "depth";
+/** Pinhole intrinsics of one optical stream, in pixels: image size, focal lengths and principal point. */
 type Intrinsics = {
   width: number;
   height: number;
@@ -15,6 +22,7 @@ type Intrinsics = {
   ppx: number;
   ppy: number;
 };
+/** `GET /api/calibration`: the camera's firmware, USB link and factory intrinsics. `depth_scale_m` is meters per raw depth unit. */
 type Calibration = {
   firmware: string;
   usb: string;
@@ -22,11 +30,19 @@ type Calibration = {
   color_intrinsics: Intrinsics;
   depth_intrinsics: Intrinsics;
 };
+/** Whether two JPEG payloads are byte-identical, so an unchanged capture is not decoded again. */
 function sameFrame(previous: Uint8Array, next: Uint8Array) {
   if (previous.length !== next.length) return false;
   for (let i = 0; i < next.length; i++) if (previous[i] !== next[i]) return false;
   return true;
 }
+/**
+ * One polled JPEG stream. Each request waits for the previous one, aims at the configured rate (`publish_fps`
+ * for full quality, `remote_fps` for remote) and backs off with `retryDelay` after failures. Polling stops
+ * while the tab is hidden and on 401/403, which also clears the shown frame so no protected image stays on
+ * screen. Otherwise the last decoded frame stays visible through failures, labeled as the last frame.
+ * `full` picks the full-resolution route over the remote one; `online` is the monitor's camera state.
+ */
 function Feed({
   mode,
   online,
@@ -47,6 +63,7 @@ function Feed({
   const image = useRef<{url: string; bytes: Uint8Array | null}>({url:"", bytes:null});
   useEffect(() => () => { URL.revokeObjectURL(image.current.url); }, []);
   useEffect(() => {
+    // An offline camera is not polled; the placeholder or the last frame explains why.
     if (!online) { setFailed(true); return; }
     const interval = 1000 / (full ? site.camera.publish_fps : site.camera.remote_fps);
     let active = true, denied = false, reading = false;
@@ -92,6 +109,7 @@ function Feed({
             if (image.current.url !== next) URL.revokeObjectURL(next);
           }
         }
+        // The shown rate counts new decoded frames per second, not requests.
         const now = performance.now();
         if (now - start >= 1000) {
           setFps(Math.round(10000 * frames / (now - start)) / 10);
@@ -137,7 +155,7 @@ function Feed({
       {url ? (
         <>
           <img src={url} alt={siteLabels.camera + " " + mode + " feed"} />
-          <small className="frame-rate">{!online ? "Last frame · No live camera signal" : failed ? "Last frame · Reconnecting" : fmt(fps) + " image updates/s"}</small>
+          <small className={"frame-rate" + (!online || failed ? " stale" : "")}>{!online ? "Last frame · No live camera signal" : failed ? "Last frame · Reconnecting" : fmt(fps) + " image updates/s"}</small>
         </>
       ) : (
         <span className="camera-placeholder" role="status">
@@ -150,6 +168,7 @@ function Feed({
     </div>
   );
 }
+/** The preview quality select: the downscaled remote stream or the camera's full resolution. */
 function Quality({
   full,
   setFull,
@@ -169,9 +188,17 @@ function Quality({
     </Select>
   );
 }
+/**
+ * The compact camera panel on the Workcell page: a Color/Aligned depth switch, the quality select and one
+ * live `Feed`, plus a link to the Depth camera page.
+ * @param props.online Whether the latest monitor reading reports the camera online.
+ * @param props.pending True while device settings or the first monitor reading are outstanding, so the
+ *   panel says "Connecting" rather than "Camera unavailable".
+ */
 export function Camera({ online, pending = false }: { online: boolean; pending?: boolean }) {
   const [mode, setMode] = useState<Mode>("rgb"),
     [full, setFull] = useState(false);
+  // The feed's key changes with stream and quality, remounting it so one stream never shows another's frame.
   return (
     <div className="camera-panel">
       <div className="camera-tools">
@@ -195,6 +222,7 @@ export function Camera({ online, pending = false }: { online: boolean; pending?:
     </div>
   );
 }
+/** A frozen depth frame from `/api/depth-sample`: raw row-major units, size in pixels, meters per unit, capture time (s since the epoch). */
 type Sample = {
   pixels: Uint16Array;
   width: number;
@@ -202,13 +230,18 @@ type Sample = {
   scale: number;
   time: number;
 };
-// Depth colours run from the brightest scale step at the near limit to the darkest at the far limit.
+// Depth colors run from the brightest scale step at the near limit to the darkest at the far limit (meters).
 const nearM = 0.2,
   farM = 2;
+/** Parse a `#rrggbb` CSS color into its channels. */
 function rgb(hex: string) {
   const n = parseInt(hex.trim().slice(1, 7), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
+/**
+ * The frozen depth inspector: paints the sample with the theme's `--scale-1..5` ramp (pixels without a
+ * return take `--bg`) and reads the distance in meters under a clicked pixel, starting at the center.
+ */
 function Inspection({ sample }: { sample: Sample }) {
   const canvas = useRef<HTMLCanvasElement>(null),
     [xy, setXY] = useState<[number, number]>([
@@ -276,7 +309,7 @@ function Inspection({ sample }: { sample: Sample }) {
         >
           {reading}
         </span>
-        <span className="depth-legend mono" aria-label={`Depth colours from ${nearM} m to ${farM} m`}>
+        <span className="depth-legend mono" aria-label={`Depth colors from ${nearM} m to ${farM} m`}>
           {nearM.toFixed(1)} m
           <span aria-hidden="true">
             {[5, 4, 3, 2, 1].map((k) => (
@@ -288,17 +321,28 @@ function Inspection({ sample }: { sample: Sample }) {
       </div>
       <output className="mono">
         Pixel ({xy[0]}, {xy[1]}) · {reading} · captured{" "}
-        {new Date(sample.time * 1000).toLocaleTimeString("en-GB")}
+        <Time at={sample.time} style="time-seconds" />
       </output>
     </div>
   );
 }
+/** Show the card's live screen or depth raster in browser fullscreen; a refusal is ignored. */
 const fullView = (button: HTMLElement) =>
   button
     .closest(".depth-card")
     ?.querySelector<HTMLElement>(".camera-screen, .depth-raster")
     ?.requestFullscreen()
     .catch(() => {});
+/**
+ * The Depth camera page: live Color and Aligned depth cards, a frozen metric depth inspector, camera
+ * telemetry, trend charts and the calibration table with the calibration workflow.
+ * @param props.monitor The current monitor reading, or null while none is current.
+ * @param props.last The last reading ever received, kept for "last observed" labels and stats.
+ * @param props.rows Telemetry samples for the camera, depth and gap charts.
+ * @param props.historyLive Whether the telemetry history is still streaming.
+ * @param props.pending True until the first monitor reading answers.
+ * @param props.admitted Whether device settings include the camera; `/api/calibration` is polled only then.
+ */
 export function DepthCamera({
   monitor,
   last,
@@ -320,10 +364,14 @@ export function DepthCamera({
     [sample, setSample] = useState<Sample | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const clock = useTimeFormat();
   const { data: cal, error: calError } = usePoll<Calibration>(admitted ? "/api/calibration" : null, site.ui.calibration_poll_ms);
   const camera = last?.camera,
     online = !!monitor?.camera.online,
-    metric = last?.metrics;
+    metric = last?.metrics,
+    // The same rule as Hardware status: the service answers, but no frame arrived to measure.
+    silent = online && !!metric?.rates && !((metric.rates.capture ?? 0) > 0);
+  // Fetch one raw depth frame. Its size, scale and capture time come in headers and must agree with the body.
   async function inspect() {
     setBusy(true);
     setError("");
@@ -371,10 +419,10 @@ export function DepthCamera({
   ];
   return (
     <section className="page depth-page">
-      <PageHeader eyebrow={siteLabels.camera} title="Depth camera">
+      <PageHeader title={siteLabels.camera}>
         <StatusBadge
-          status={online ? "online" : "offline"}
-          label={online ? "Live · " + fmt(camera?.age_s, 2) + " s" : pending && !last ? "Connecting…" : monitor ? "Camera offline" : last ? "No signal · Last observed " + new Date(last.updated_unix_s * 1000).toLocaleTimeString("en-GB") : "Awaiting camera"}
+          status={silent ? "device" : online ? "online" : "offline"} tone={silent ? "warn" : undefined}
+          label={silent ? NO_DATA : online ? "Live · " + fmt(camera?.age_s, 2) + " s" : pending && !last ? "Connecting…" : monitor ? "Camera offline" : last ? "No signal · Last observed " + clock(last.updated_unix_s, "time-seconds") : "Awaiting camera"}
         />
         <label className="quality-field">
           <span className="label">Preview quality</span>
@@ -455,8 +503,8 @@ export function DepthCamera({
         <div className="card-head">
           <h2>Camera calibration and connection</h2>
           {cal && (
-            <span className="mono label">
-              Firmware {cal.firmware} · USB {cal.usb}
+            <span className="label">
+              Firmware <span className="mono">{cal.firmware}</span> · USB <span className="mono">{cal.usb}</span>
             </span>
           )}
           <span className="spacer" />

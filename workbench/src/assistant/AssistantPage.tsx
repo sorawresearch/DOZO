@@ -1,19 +1,18 @@
 // Research assistant, full page: a conversation rail, the current conversation, and what it did.
 // Design: design/prototype/RAChat.dc.html. Settings: AssistantSettings.tsx.
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { conversationMark } from "./RAMark";
 import { go, Rail } from "./Rail";
 import { usePoll } from "../data";
 import { useAuth } from "../auth";
 import { site } from "../site";
-import { Banner, Icon, Skeleton } from "../ui";
+import { Banner, Icon } from "../ui";
 import { useWorkbenchPrompt } from "../ui/useWorkbenchPrompt";
 import { Conversation, Ideas } from "./Chat";
 import { ResultPanel, type PanelTarget } from "./ResultPanel";
 import { ra, useConversation, useSettings, type SessionSummary } from "./raApi";
+import AssistantSettings from "./AssistantSettings";
 import "./assistant.css";
-
-const AssistantSettings = lazy(() => import("./AssistantSettings"));
 
 function params() { return new URLSearchParams(location.search); }
 
@@ -74,6 +73,7 @@ function AssistantWorkspace() {
     const rail = document.querySelector<HTMLElement>(".ra-page .ra-rail.open");
     rail?.querySelector<HTMLElement>(".ra-rail-toggle")?.focus();
     const key = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest("dialog[open]")) return;
       if (e.key === "Escape") setDrawer(false);
       if (e.key !== "Tab" || !rail) return;
       const controls = rail.querySelectorAll<HTMLElement>("button:enabled, input:enabled, a[href]");
@@ -87,7 +87,7 @@ function AssistantWorkspace() {
     addEventListener("keydown", key);
     return () => { removeEventListener("keydown", key); phone.removeEventListener("change", resize); };
   }, [drawer]);
-  const openRail = <button ref={railButton} type="button" className="icon-btn ra-open-rail" title="Conversations" aria-label="Conversations" onClick={() => setDrawer(true)}><Icon name="menu" size={16} /></button>;
+  const openRail = <button ref={railButton} type="button" className="icon-btn ra-open-rail" title="Conversations" aria-label="Conversations" onClick={() => setDrawer(true)}><Icon name="chat" size={20} /><span>Conversations</span></button>;
   // Opening the panel, or another result in it, moves focus to its Close button. Where the panel covers the
   // conversation (a narrow window), the conversation behind it cannot be reached until the panel closes.
   const shown = target ? target.kind + (target.kind === "part" ? target.seq : "") : null;
@@ -117,11 +117,11 @@ function AssistantWorkspace() {
   }, [!!target, closePanel]);
 
   return <div className="page ra-page">
-    <Rail view={view} current={id} drawer={drawer} onDrawer={setDrawer} onOpen={sid => { if (go({ view: null, provider: null, c: sid })) setDrawer(false); }} list={list} listError={listError} listDelayed={listDelayed}
+    <Rail view={view} current={id} drawer={drawer} onDrawer={setDrawer} onOpen={async sid => { if (await go({ view: null, provider: null, c: sid })) setDrawer(false); }} list={list} listError={listError} listDelayed={listDelayed}
       status={status} figure={data?.personal.values.launcher.mark} mark={data && !data.agent.ready ? "offline" : conversationMark(convo.state, convo.events)} />
     {view === "settings" ? <section className="ra-main ra-settings" aria-label="Assistant settings" inert={drawer}>
         <div className="ra-convo-head bare">{openRail}</div>
-        <Suspense fallback={<Skeleton height={320} />}><AssistantSettings key={settings.scope} state={settings} /></Suspense>
+        <AssistantSettings key={settings.scope} state={settings} />
       </section> : <>
       <section className="ra-main" aria-label="Conversation" inert={drawer || (!!target && covers)}>
         {current && (!convo.error || !!convo.session) ? <ConversationHead rail={openRail} readOnly={!!listError || listDelayed || !!convo.error} session={current} onChanged={loadList}

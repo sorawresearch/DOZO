@@ -1,75 +1,42 @@
-// The sign-in page. Source: design/prototype/Login.dc.html.
+// The public sign-in screen: the brand, a decorative animated arm and the sign-in form. AuthEntry.tsx renders
+// it while the session is signed out. The form posts through `signIn` in auth.ts (POST /api/auth/login); when
+// the account has an authenticator the server asks for a second step, and the same form takes the code.
+// Sign-in stays usable when the arm model or WebGL is unavailable.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FactorRequired, signIn } from "./auth";
-import type { Arm } from "./loginArm";
-import { draw, newScene, phases, step, view, type Pointer } from "./loginScene";
-import { Banner, Icon, Mark } from "./ui";
+import { FieldError, Icon, Mark, invalidProps } from "./ui";
 import "./login.css";
 
-/** Width of the sign-in column; the arm stands in the middle of the space left of it. */
-
-function useScene() {
+// The arm illustration. Its renderer (loginArm.ts, with three.js and the model) loads after the form is on
+// screen; unmounting aborts the animation and releases the renderer. Hidden from assistive technology.
+function LoginScene() {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const armCanvas = useRef<HTMLCanvasElement>(null);
-  const pointer = useRef<Pointer>({ x: 0, y: 0, inside: false });
-  const [hud, setHud] = useState({ phase: 0, can: 1, read: [0, 0, 0] });
   useEffect(() => {
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const scene = newScene();
-    let raf = 0, frame = 0, last = performance.now(), size = "", arm: Arm | undefined, closed = false;
-    // The arm and cans load after the page. Without WebGL or the models the table stays empty.
-    const host = armCanvas.current!;
-    import("./loginArm").then((m) => m.createArm(host)).then((loaded) => {
-      if (closed) return loaded.dispose();
-      arm = loaded;
-      size = ""; // Draw again, also when the pose is held for reduced motion.
-    }, () => {});
-    const tick = (now: number) => {
-      raf = requestAnimationFrame(tick);
-      const c = canvas.current, ctx = c?.getContext("2d");
-      if (!c || !ctx || !c.clientWidth || !c.clientHeight) return;
-      const W = c.clientWidth, H = c.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
-      const resized = size !== `${W}x${H}x${dpr}`;
-      if (resized) {
-        size = `${W}x${H}x${dpr}`;
-        c.width = Math.round(W * dpr);
-        c.height = Math.round(H * dpr);
-      }
-      const v = view(W, H, W / 2), dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      // With reduced motion the arm holds one pose, mid-carry, and redraws only on resize.
-      const away = { x: 0, y: 0, inside: false };
-      if (still) {
-        if (!resized) return;
-        if (!scene.time) for (let i = 0; i < 145; i++) step(scene, 1 / 60, away, v);
-      } else step(scene, dt, pointer.current, v);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      draw(ctx, v, scene, still ? away : pointer.current);
-      arm?.render(v, scene, dpr);
-      if (++frame % 6 === 0 || still)
-        setHud({ phase: scene.phase, can: scene.held || scene.phase < 3 ? scene.count + 1 : scene.count, read: scene.read });
-    };
-    raf = requestAnimationFrame(tick);
-    return () => {
-      closed = true;
-      cancelAnimationFrame(raf);
-      arm?.dispose();
-    };
+    const host = canvas.current!;
+    const controller = new AbortController();
+    import("./loginArm").then(({ mountArm }) => mountArm(host, controller.signal))
+      .catch(() => { /* Sign-in stays available without the model or WebGL. */ });
+    return () => controller.abort();
   }, []);
-  // The arm follows the pointer over the scene only, not while it is over the sign-in card.
-  const move = (e: React.PointerEvent) => {
-    const r = canvas.current?.getBoundingClientRect();
-    if (!r) return;
-    pointer.current = { x: e.clientX - r.left, y: e.clientY - r.top, inside: !(e.target as Element).closest?.("form") };
-  };
-  const leave = () => (pointer.current = { ...pointer.current, inside: false });
-  return { canvas, armCanvas, hud, move, leave };
+  return (
+    <div className="login-scene" aria-hidden="true">
+      <canvas ref={canvas} />
+    </div>
+  );
 }
 
-const signed = (x: number) => (x < 0 ? "−" : "+") + Math.abs(x).toFixed(2);
-
+/**
+ * The sign-in form with its optional verification step.
+ * - `signInRequired`: true when the address asked for a page other than Home, so the help text says that
+ *   signing in opens the requested page. AuthEntry restores that page after sign-in.
+ * Validation messages sit under their field (`FieldError`, `invalidProps`): the control gets `aria-invalid` and
+ * `aria-describedby`, the submit button stays enabled, and focus moves to the field at fault once the request
+ * settles. A refused password marks both Account ID and Password, with the message under Password. When the
+ * server reports `FactorRequired`, the password fields give way to a code field; the typed credentials stay in
+ * state and are sent again with the code. Sets the document title. On success auth.ts publishes the signed-in
+ * session and AuthEntry replaces this screen; there is no navigation here.
+ */
 export function Login({signInRequired}: {signInRequired: boolean}) {
-  const { canvas, armCanvas, hud, move, leave } = useScene();
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(false);
@@ -77,15 +44,24 @@ export function Login({signInRequired}: {signInRequired: boolean}) {
   const [factor, setFactor] = useState(false);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  // Each message sits under the field it concerns. A refused sign-in concerns both credentials and shows under Password.
+  const [error, setError] = useState<{ field: "user" | "password" | "code"; message: string; both?: boolean } | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  // After a failed attempt, focus the field the message is about; inputs are disabled while busy, so wait.
+  useEffect(() => {
+    const name = { user: "username", password: "password", code: "code" }[error?.field ?? "user"];
+    if (error && !busy) (form.current?.elements.namedItem(name) as HTMLInputElement | null)?.focus();
+  }, [error, busy]);
+  useEffect(() => { document.title = "Sign in · DOZO"; }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
-    if (!user.trim() || !password) return setError("Enter your operator ID and password.");
-    if (factor && !code.trim()) return setError("Enter a code to continue.");
+    if (factor && !code.trim()) return setError({ field: "code", message: "Enter a code to continue." });
+    if (!user.trim()) return setError({ field: "user", message: "Enter your account ID." });
+    if (!password) return setError({ field: "password", message: "Enter your password." });
     setBusy(true);
-    setError("");
+    setError(null);
     try {
       await signIn(user.trim(), password, remember, factor ? code.trim() : undefined);
     } catch (failure) {
@@ -93,7 +69,7 @@ export function Login({signInRequired}: {signInRequired: boolean}) {
         setShown(false);
         setFactor(true);
       } else {
-        setError((failure as Error).message);
+        setError({ field: factor ? "code" : "password", message: (failure as Error).message, both: !factor });
       }
     } finally {
       setBusy(false);
@@ -102,39 +78,35 @@ export function Login({signInRequired}: {signInRequired: boolean}) {
 
   function backToPassword() {
     setCode("");
-    setError("");
+    setError(null);
     setFactor(false);
   }
+  const message = (field: "user" | "password" | "code") => error?.field === field ? error.message : "";
+  // A refused sign-in marks Account ID invalid too and points it at the message under Password.
+  const invalid = (field: "user" | "password" | "code", describedBy?: string) =>
+    invalidProps("signin-" + error?.field + "-error", !!error && (error.field === field || (!!error.both && field === "user")), describedBy);
 
   return (
-    <div className="login" onPointerMove={move} onPointerLeave={leave}>
-      <canvas ref={canvas} className="login-scene" aria-hidden="true" />
-      <canvas ref={armCanvas} className="login-scene" aria-hidden="true" />
+    <main className="login">
       <div className="login-intro">
-        <div className="brand wordmark" role="img" aria-label="DOZO by CyPhAI Labs">
-          <Mark size={32} />
-          <span>
-            <b>OZO</b>
-            <small>by CyPhAI Labs</small>
-          </span>
+        <div className="login-brand">
+          <div className="brand wordmark" role="img" aria-label="DOZO by CyPhAI Labs">
+            <Mark size={32} />
+            <span>
+              <b>OZO</b>
+              <small>by CyPhAI Labs</small>
+            </span>
+          </div>
         </div>
         <div className="login-copy">
           <h1>An open platform for physical AI research.</h1>
-          <p>Capture, simulate, train and deploy on one research host.</p>
-          <div className="login-readout mono" aria-hidden="true">
-            <span className="login-phase">
-              <i />
-              {phases[hud.phase]} can {hud.can}
-            </span>
-            <span>
-              tool x {signed(hud.read[0])} · y {hud.read[1].toFixed(2)} · z {signed(hud.read[2])} m
-            </span>
-            <span>Point at the table. The next can goes there.</span>
-          </div>
+          <p>Capture, simulate, train and deploy from one workbench.</p>
         </div>
+        <LoginScene />
       </div>
       <div className="login-side">
-        <form className="login-card" onSubmit={submit} aria-labelledby="signin-title" noValidate>
+        <form ref={form} className="login-form" onSubmit={submit} aria-labelledby="signin-title" aria-describedby="signin-help" noValidate>
+          <span className="login-caption">Research workbench</span>
           <div className="login-head">
             <h2 id="signin-title">{factor ? "Verify your sign-in" : "Sign in"}</h2>
             <span id="signin-help">
@@ -143,30 +115,32 @@ export function Login({signInRequired}: {signInRequired: boolean}) {
                 : signInRequired ? "Sign in with your lab account to open the requested page." : "Use your lab account to open DOZO."}
             </span>
           </div>
-          {error && <Banner tone="danger" icon="fail">{error}</Banner>}
           {factor ? (
-            <label className="field" key="verification">
+            <div className="login-field" key="verification"><label className="field">
               <span>Authenticator or recovery code</span>
               <input className="input mono" autoFocus autoComplete="one-time-code" name="code"
-                aria-describedby="signin-help" autoCapitalize="none" spellCheck={false} required
-                value={code} onChange={e => { setCode(e.target.value); setError(""); }} />
-            </label>
+                {...invalid("code", "signin-help")} autoCapitalize="none" spellCheck={false} required
+                value={code} onChange={e => { setCode(e.target.value); setError(null); }} />
+            </label><FieldError id="signin-code-error">{message("code")}</FieldError></div>
           ) : (
             <>
-              <label className="field">
+              <div className="login-field"><label className="field">
                 <span>Account ID</span>
                 <input
                   className="input"
                   name="username"
                   autoComplete="username"
-                  autoFocus
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  // Only with a mouse or trackpad: on a touch screen, autofocus would raise the keyboard at once.
+                  autoFocus={window.matchMedia("(pointer: fine)").matches}
                   value={user}
-                  aria-invalid={!!error && !user.trim()}
+                  {...invalid("user")}
                   disabled={busy}
-                  onChange={(e) => { setUser(e.target.value); setError(""); }}
+                  onChange={(e) => { setUser(e.target.value); setError(null); }}
                 />
-              </label>
-              <label className="field">
+              </label><FieldError id="signin-user-error">{message("user")}</FieldError></div>
+              <div className="login-field"><label className="field">
                 <span>Password</span>
                 <span className="login-password">
                   <input
@@ -175,9 +149,9 @@ export function Login({signInRequired}: {signInRequired: boolean}) {
                     name="password"
                     autoComplete="current-password"
                     value={password}
-                    aria-invalid={!!error && !password}
+                    {...invalid("password")}
                     disabled={busy}
-                    onChange={(e) => { setPassword(e.target.value); setError(""); }}
+                    onChange={(e) => { setPassword(e.target.value); setError(null); }}
                   />
                   <button
                     type="button"
@@ -189,16 +163,16 @@ export function Login({signInRequired}: {signInRequired: boolean}) {
                     <Icon name={shown ? "eye-off" : "eye"} size={18} />
                   </button>
                 </span>
-              </label>
+              </label><FieldError id="signin-password-error">{message("password")}</FieldError></div>
               <label className="login-remember">
                 <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-                Keep me signed in on this computer
+                Keep me signed in on this device
               </label>
             </>
           )}
           <button type="submit" className="btn primary lg" disabled={busy}>
-            <Icon name={busy ? "running" : "arrow-right"} size={16} stroke={2} className={busy ? "icon-spin" : undefined} />
             {busy ? "Signing in…" : factor ? "Verify and sign in" : "Sign in"}
+            <Icon name={busy ? "running" : "arrow-right"} size={16} stroke={2} className={busy ? "icon-spin" : undefined} />
           </button>
           {factor && (
             <button type="button" className="text-btn" disabled={busy} onClick={backToPassword}>
@@ -207,6 +181,6 @@ export function Login({signInRequired}: {signInRequired: boolean}) {
           )}
         </form>
       </div>
-    </div>
+    </main>
   );
 }

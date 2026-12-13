@@ -1,22 +1,22 @@
 # Register and test an inference adapter
 
-Workspace registrations support offline vector inference and compatible MuJoCo scene tasks. Editors register each controller and scorer independently, then choose the two versions in Scene Studio. The registered manifest records input and output semantics, runtime release, creator, creation time and a SHA-256 digest. [Runnable manifest](../configs/integrations/cartesian-gain.json)
+Workspace registrations support offline vector inference and compatible MuJoCo scene tasks. Editors register each controller and scorer independently, then choose the two versions in the Scene editor. The registered manifest records input and output semantics, runtime release, creator, creation time and a SHA-256 digest. [Runnable manifest](../configs/integrations/cartesian-gain.json)
 
 ## Register a first version
 
 1. Sign in and select the workspace that should own the version. Open **Integrations → Registered adapters → Register adapter**.
-2. Start with the Cartesian gain example. It maps signed Cartesian errors in metres to proposed offsets in the same coordinate frame. Save the manifest and open its record.
-3. Enter one input sample and run offline inference. The sample below should produce approximately 0.02 and −0.01 metres. JSON contains decimal representations of float32 results.
+2. Start with the Cartesian gain example. It maps signed Cartesian errors in meters to proposed offsets in the same coordinate frame. Save the manifest and open its record.
+3. Enter one input sample and run offline inference. The sample below should produce approximately 0.02 and −0.01 meters. JSON contains decimal representations of float32 results.
 
 ```json
 {"inputs":{"state":[0.04,-0.02]}}
 ```
 
-For a Hub model, include the inference manifest in its repository, import the JSON file into the same workspace, open the completed import, then select the file and register it. DOZO verifies its file digest and saves the originating repository, immutable commit and file SHA-256. The registry also keeps its own validated manifest, so removing the download later preserves the registered version. Standard Hugging Face model or tokenizer configuration files require a model-specific runtime before they can be used for prediction.
+For a Hugging Face model, include the inference manifest in its repository, import the JSON file into the same workspace, open the completed import, then select the file and register it. DOZO verifies its file digest and saves the originating repository, immutable commit and file SHA-256. The registry also keeps its own validated manifest, so removing the download later preserves the registered version. Standard Hugging Face model or tokenizer configuration files require a model-specific runtime before they can be used for prediction.
 
 ### Transformer and OpenVLA checkpoints
 
-Hub import can store a supported transformer's weight shards and configuration at a pinned commit. The bundled adapter accepts numeric vectors and JSON dense weights. A downloaded safetensors shard, image, prompt or arbitrary transformer checkpoint cannot be passed to this vector endpoint. For the existing OpenVLA track, use its pinned processor, model implementation, checkpoint and normalization statistics. Its native single-image runner preprocesses RGB and instruction tensors and decodes action tokens. For a different VLA, add its reviewed loader to an appropriate compute worker, specify image conventions, tokenization and action scaling, validate a held-out observation against the reference, and wire that runtime into the relevant recipe or scene connector. [OpenVLA runner](../dozo/robot_learning/policies/vla/openvla/openvla_inference.py) · [OpenVLA training and evaluation](../dozo/robot_learning/policies/vla/openvla/openvla-finetune.en.md)
+A Hugging Face import can store a supported transformer's weight shards and configuration at a pinned commit. The bundled adapter accepts numeric vectors and JSON dense weights. A downloaded safetensors shard, image, prompt or arbitrary transformer checkpoint cannot be passed to this vector endpoint. For the existing OpenVLA track, use its pinned processor, model implementation, checkpoint and normalization statistics. Its native single-image runner preprocesses RGB and instruction tensors and decodes action tokens. For a different VLA, add its reviewed loader to an appropriate compute worker, specify image conventions, tokenization and action scaling, validate a held-out observation against the reference, and wire that runtime into the relevant recipe or scene connector. [OpenVLA runner](../dozo/robot_learning/policies/vla/openvla/openvla_inference.py) · [OpenVLA training and evaluation](../dozo/robot_learning/policies/vla/openvla/openvla-finetune.en.md)
 
 ### Manifest fields
 
@@ -34,7 +34,7 @@ Each dense layer evaluates `W @ x + b` and applies `identity`, `relu` or `tanh`.
 
 ## Bring a trained PyTorch model
 
-In a DOZO checkout, call the [exporter](../examples/adapters/export_torch_dense.py) from your training process with the fitted model already in memory. It accepts a float32 PyTorch Linear or flat Sequential MLP of Linear layers with optional ReLU or Tanh activations. A bias-free layer receives a zero bias. The exported manifest contains trained weights and runs via NumPy on the research host. The only process that requires PyTorch is the exporter. Hooks and unsupported transforms are rejected.
+In a DOZO checkout, call the [exporter](../examples/adapters/export_torch_dense.py) from your training process with the fitted model already in memory. It accepts a float32 PyTorch Linear or flat Sequential MLP of Linear layers with optional ReLU or Tanh activations. A bias-free layer receives a zero bias. The exported manifest contains trained weights and runs via NumPy on the Simulation Computer. The only process that requires PyTorch is the exporter. Hooks and unsupported transforms are rejected.
 
 The example assumes your model has two inputs and two outputs. Replace the template's shape, feature names, units and coordinate frame with the actual training contract before exporting; record normalization in your preprocessing or incorporate it in the affine weights.
 
@@ -50,7 +50,7 @@ manifest = export_dense(trained_model.eval(), contract)
 Path("adapter.json").write_text(json.dumps(manifest, separators=(",", ":"), allow_nan=False))
 ```
 
-Register the resulting JSON or include it in a Hub model repository. The [reference test](../tests/test_torch_dense_export.py) fits a 2 → 4 → 2 network with SGD, exports its weights in [out, in] order and compares the DOZO prediction with native PyTorch on 32 held-out vectors (absolute and relative tolerance 1e−6). Repeat this comparison on representative data for each new model.
+Register the resulting JSON or include it in a Hugging Face model repository. The [reference test](../tests/test_torch_dense_export.py) fits a 2 → 4 → 2 network with SGD, exports its weights in [out, in] order and compares the DOZO prediction with native PyTorch on 32 held-out vectors (absolute and relative tolerance 1e−6). Repeat this comparison on representative data for each new model.
 
 ## Implement a new algorithm
 
@@ -89,7 +89,7 @@ python -m pip wheel --no-deps --no-build-isolation \
 | `max_dense_parameters` | 65,536 | Sum of all dense weight and bias elements in one manifest. |
 | `enabled_plugins` | `dozo-radial-step==1.0.0` | Allowlisted package pins on this installation. Each pin supplies the runtime ID, distribution name and exact version. |
 
-Workspace viewers can inspect entries and their manifests. Editors and administrators can register, predict, archive and restore versions. Only platform administrators can permanently delete an archived version, with its exact digest. Switch to the owning workspace before managing its records. Workspace retirement requires removing all owned adapter versions and Hub imports. The durable registry is under `var/dozo/integrations/adapters.sqlite3` in the research deployment root.
+Workspace viewers can inspect entries and their manifests. Editors and administrators can register, predict, archive and restore versions. Only platform administrators can permanently delete an archived version, with its exact digest. Switch to the owning workspace before managing its records. Workspace retirement requires removing all owned adapter versions and Hugging Face imports. The durable registry is under `var/dozo/integrations/adapters.sqlite3` in the research deployment root.
 
 ### HTTP interface
 
@@ -107,7 +107,7 @@ All routes start at `/api/integrations/adapters`. Mutations use the session cook
 ## Compose a MuJoCo task in a workspace
 
 1. Under **Integrations → Registered adapters → Register adapter**, register **Affine base-joint servo** and **TCP height score** separately. Both run using the installed NumPy runtime. Edit the ID, name and parameters to register your own variants. An empty workspace starts with no registrations. [Controller manifest](../configs/integrations/servo-affine.json) · [Scorer manifest](../configs/integrations/tcp-height-score.json)
-2. In **Simulation → Scene editor**, place a RoArm-M3 and save the scene. Under **Scene simulation**, choose **MuJoCo → Adapters**, the controlled robot and the two registered versions. For an object-position input, select a placed dynamic box.
+2. In **Scene editor**, place a RoArm-M3 and save the scene. Under **Scene simulation**, choose **MuJoCo → Adapters**, the controlled robot and the two registered versions. For an object-position input, select a placed dynamic box.
 3. Set **Control intervals** (1–256) and **Passing score**. **Run simulation** executes this composition once. **Save as a workspace task template** pins it for future runs. Open or run a saved revision from **Simulation**. Read the terminal score in the run detail and download the physics report, plan and trace.
 
 The `mujoco-vector-v1` contract accepts one named finite float32 vector per adapter. The controller reads the state after native settling and again after each preceding interval. The scorer reads the state after the last interval. Each interval contains `physics_hz / fps` physics steps. Both adapters choose their input independently.
@@ -115,10 +115,10 @@ The `mujoco-vector-v1` contract accepts one named finite float32 vector per adap
 | Tensor | Order | Units and frame |
 | --- | --- | --- |
 | Input `joints`, output `targets` | `link1, link2, link3, link4, link5, gripper_link` | Six radians, `robot_joint`. Controller output is an absolute joint target. |
-| Input `tcp` or `object` | `x, y, z` | Three metres, `world`. Selected robot TCP or selected dynamic box centre. |
+| Input `tcp` or `object` | `x, y, z` | Three meters, `world`. Selected robot TCP or selected dynamic box center. |
 | Output `score` | `score` | One dimensionless scalar, unit `1`, frame `task`. The run passes when the score is at least the threshold. |
 
-For example, the affine controller drives the base towards 0.30 rad by closing half the remaining error each interval. The height scorer returns TCP world height divided by one metre. A threshold of 0.25 asks whether the terminal TCP reached 0.25 m. The trace records the controller observation, requested target, target clipped to native joint limits and resulting measured state for every interval.
+For example, the affine controller drives the base towards 0.30 rad by closing half the remaining error each interval. The height scorer returns TCP world height divided by one meter. A threshold of 0.25 asks whether the terminal TCP reached 0.25 m. The trace records the controller observation, requested target, target clipped to native joint limits and resulting measured state for every interval.
 
 ### Install an independent Python controller or scorer
 
@@ -142,6 +142,6 @@ Open **Integrations → Registered adapters → Register adapter**. Under **Mani
 {"inputs":{"state":[0.03,0.04,0]}}
 ```
 
-This Python plugin uses a spherical deadband and preserves direction. For a position error of length `r`, it proposes a displacement of length `min(max_step_m, gain * max(r - deadband_m, 0))`. The default deadband is 2 mm, the gain is 0.5 and the maximum total step is 10 mm. The example output is approximately `[0.006,0.008,0]` metres. An 8 mm error along X gives 3 mm, and an error inside the deadband gives zero. Both vectors are XYZ float32 values in the robot base frame. Its optional `validate_io(inputs, outputs)` hook checks names, feature order, frame and units during registration and prediction. Inference here only computes a proposed displacement.
+This Python plugin uses a spherical deadband and preserves direction. For a position error of length `r`, it proposes a displacement of length `min(max_step_m, gain * max(r - deadband_m, 0))`. The default deadband is 2 mm, the gain is 0.5 and the maximum total step is 10 mm. The example output is approximately `[0.006,0.008,0]` meters. An 8 mm error along X gives 3 mm, and an error inside the deadband gives zero. Both vectors are XYZ float32 values in the robot base frame. Its optional `validate_io(inputs, outputs)` hook checks names, feature order, frame and units during registration and prediction. Inference here only computes a proposed displacement.
 
 The research host release stages the reviewed Python source in `deploy/plugins/radial-step`, installs the pinned package in the workbench virtual environment and checks the installed entry point and source digest. The manifest is available at `configs/integrations/radial-step.json` on the research host. Registering it creates a version in the selected workspace. [Plugin source](../examples/adapters/radial-step/dozo_radial_step.py) · [Editable manifest](../examples/adapters/radial-step/manifest.json)

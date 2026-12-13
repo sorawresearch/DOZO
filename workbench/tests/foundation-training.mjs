@@ -2,6 +2,40 @@
 import assert from "node:assert/strict";
 import { choices, choose, selectedValue } from "./controls.mjs";
 
+async function checkFoundationLayout(page) {
+  for (const [width, height, stacked] of [[2560, 1250, false], [1180, 840, false], [900, 800, true], [390, 844, true]]) {
+    await page.setViewportSize({ width, height });
+    const { main, title, model, recipe, readiness, releases, overflow } = await page.evaluate(async () => {
+      await document.fonts.ready;
+      window.scrollTo(0, 0);
+      const box = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+      return {
+        main: box(".app-main"), title: box(".tr-header .page-title"), model: box("#foundation-model"),
+        recipe: box('[aria-label="Foundation recipe"]'), readiness: box('[aria-label="Foundation run readiness"]'),
+        releases: box('[aria-label="Models awaiting a training release"]'),
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    const aligned = (a, b) => assert.ok(Math.abs(a - b) < 1, `At ${width}px, expected ${a} to align with ${b}`);
+    assert.equal(overflow, 0, `Foundation page overflows at ${width}px`);
+    aligned(title.left, recipe.left);
+    aligned(model.right, readiness.right);
+    aligned(releases.left, recipe.left);
+    aligned(releases.right, readiness.right);
+    aligned(releases.left - main.left, main.right - releases.right);
+    assert.ok(releases.top > Math.max(recipe.bottom, readiness.bottom));
+    if (stacked) {
+      aligned(recipe.left, readiness.left);
+      aligned(recipe.right, readiness.right);
+      assert.ok(readiness.top > recipe.bottom);
+    } else {
+      aligned(recipe.top, readiness.top);
+      assert.ok(recipe.right < readiness.left && recipe.width > readiness.width);
+      assert.ok(recipe.width + readiness.width > main.width * 0.75, "Use the wide workspace for both panels");
+    }
+  }
+}
+
 export async function checkFoundationTraining(browser, { origin, profile, research }) {
   // Read real registrations and their live preflight before testing submission with a
   // disposable two-GPU fixture. The empty workspace cannot launch native training.
@@ -22,8 +56,12 @@ export async function checkFoundationTraining(browser, { origin, profile, resear
     const pretraining = (await choices(model)).map(item => item.value);
     assert.ok(pretraining.includes("molmoact2"));
     assert.ok(["xiaomi-robotics-1", "pi05", "wall-oss-1"].every(id => !pretraining.includes(id)));
+    await official.goto(origin + "/workbench/?view=foundation&stage=pretrain&model=molmoact2#training");
+    await official.getByRole("heading", { name: "MolmoAct 2", exact: true }).waitFor();
+    await official.getByRole("complementary", { name: "Foundation run readiness" }).getByText("Dataset contract", { exact: true }).waitFor();
     const release = official.getByRole("region", { name: "Models awaiting a training release" });
     await release.getByRole("link", { name: "Official WALL-OSS-1.0 release" }).waitFor();
+    await checkFoundationLayout(official);
     await release.getByText("Related official releases").click();
     await release.getByRole("link", { name: "WALL-OSS-1.0-Lite RoboDojo task checkpoint" }).waitFor();
   } finally {
@@ -204,11 +242,16 @@ export async function checkFoundationTraining(browser, { origin, profile, resear
     await page.goto(origin + "/workbench/#checkpoints");
     const checkpointList = page.getByRole("region", { name: "Checkpoint list" });
     await checkpointList.getByText("Foundation checkpoint").waitFor();
-    await checkpointList.getByRole("button", { name: /^Manage Native checkpoint/ }).click();
+    // The checkpoint's page lists its files and training run. A checkpoint without a suite has no benchmark.
+    await checkpointList.getByRole("link", { name: /^Native checkpoint/ }).click();
+    await page.getByRole("link", { name: "checkpoint/weights/part.safetensors" }).waitFor();
+    await page.getByRole("link", { name: "Training run " + submittedId.slice(-6) }).waitFor();
+    assert.match(await page.getByRole("region", { name: "Checkpoint summary" }).innerText(), /Published base/);
+    assert.equal(await page.getByRole("button", { name: /Run benchmark/ }).count(), 0);
+    assert.equal(await page.getByRole("link", { name: "Fine-tune from checkpoint" }).count(), 0);
+    await page.getByRole("button", { name: /^Manage Native checkpoint/ }).click();
     const checkpoint = page.getByRole("dialog");
-    await checkpoint.getByRole("link", { name: "checkpoint/weights/part.safetensors" }).waitFor();
     await checkpoint.getByRole("link", { name: "Open training run" }).waitFor();
-    assert.equal(await checkpoint.getByRole("link", { name: /Run benchmark|Fine-tune from checkpoint/ }).count(), 0);
     assert.equal(await checkpoint.getByRole("button", { name: "Run inference" }).count(), 0);
     assert.ok(checks.some(([m, s, d]) => m === "dual" && s === "pretrain" && d === dataId));
   } finally {

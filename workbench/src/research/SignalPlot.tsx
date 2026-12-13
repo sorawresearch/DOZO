@@ -1,9 +1,9 @@
 import { useCallback, useState, type RefObject } from "react";
 import type { ECharts } from "echarts/core";
 import type { CustomSeriesOption, LineSeriesOption, ScatterSeriesOption } from "echarts/charts";
-import { ResearchPlot, type PlotTheme } from "../ui/ResearchPlot";
+import { ResearchPlot, type PlotTheme } from "../ui";
 import { displayMetric } from "./api";
-import { seriesColors } from "./trainingMetricSeries";
+import { traceColor } from "./trainingMetricSeries";
 
 export type Sample = {
   x: number;
@@ -13,7 +13,6 @@ export type Sample = {
   high?: number | null;
 };
 export type Trace = { label: string; color?: string; style?: "solid" | "dashed" | "dotted"; points: Sample[] };
-export const traceColor = (trace: Trace, i: number) => trace.color ?? seriesColors[i] ?? "--series-3";
 
 // A band is drawn only across consecutive complete intervals. Using the two recorded
 // bounds directly also works for negative values and intervals that straddle zero.
@@ -52,17 +51,25 @@ function intervalBand(points: Sample[], color: string): CustomSeriesOption | nul
   };
 }
 
-export function CurvePlot({ series, hidden, description, height, logY, wholeTicks, onInspect, chartRef }: {
+const axisNumber = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 15 });
+function tickLabel(value: number) {
+  const magnitude = Math.abs(value);
+  return magnitude !== 0 && (magnitude < 0.001 || magnitude >= 1e7)
+    ? value.toExponential() : axisNumber.format(value);
+}
+
+export function CurvePlot({ series, hidden, description, height, logY, wholeTicks, shadePrimary, onInspect, chartRef }: {
   series: readonly Trace[];
   hidden: ReadonlySet<string>;
   description: string;
   height: number;
   logY?: boolean;
   wholeTicks?: boolean;
+  shadePrimary?: boolean;
   onInspect: (x: number | null) => void;
   chartRef?: RefObject<ECharts | null>;
 }) {
-  const option = useCallback(({ color, width, scale }: PlotTheme) => {
+  const option = useCallback(({ color, width, height: plotHeight, scale }: PlotTheme) => {
     const lines: (LineSeriesOption | CustomSeriesOption | ScatterSeriesOption)[] = [];
     series.forEach((trace, i) => {
       if (hidden.has(trace.label)) return;
@@ -76,33 +83,44 @@ export function CurvePlot({ series, hidden, description, height, logY, wholeTick
         if (isolated.length) lines.push({ type: "scatter", data: isolated, silent: true,
           tooltip: { show: false }, symbolSize: 5 * scale, itemStyle: { color: stroke, opacity: 1 } });
       }
+      // A subtle wash identifies the primary run. Keep signed and logarithmic curves unfilled.
+      const shade = i === 0 && shadePrimary && !logY && trace.points.every(p => p.shown == null || p.shown >= 0);
       lines.push({
         type: "line", name: trace.label, smooth: false, connectNulls: false,
         data: trace.points.map(({ x, shown }) => [x, shown]),
-        lineStyle: { color: stroke, width: 2 * scale, type: trace.style }, itemStyle: { color: stroke },
+        lineStyle: { color: stroke, width: 2 * scale, type: trace.style, join: "round" }, itemStyle: { color: stroke },
+        areaStyle: shade ? {
+          opacity: 0.15, color: {
+            type: "linear", x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [{ offset: 0, color: stroke }, { offset: 1, color: "transparent" }],
+          },
+        } : undefined,
         symbol: "circle", symbolSize: 5 * scale, showSymbol: trace.points.length <= 16,
         emphasis: { disabled: true }, z: 3,
       });
     });
     const axis = {
-      axisLine: { show: false }, axisTick: { show: false },
-      axisLabel: { color: color("--muted"), fontSize: 10.5 * scale, fontFamily: color("--mono"),
-        hideOverlap: true, margin: 7 * scale },
+      axisLine: { show: true, onZero: false, lineStyle: { color: color("--stroke") } },
+      axisTick: { show: false },
+      axisLabel: { color: color("--muted"), fontSize: 11 * scale, fontFamily: color("--mono"),
+        hideOverlap: true, margin: 8 * scale, formatter: tickLabel },
     };
     return {
-      grid: { left: 6 * scale, top: 10 * scale, bottom: 4 * scale, right: 12 * scale, outerBoundsMode: "same" },
+      grid: { left: 3 * scale, top: 10 * scale, bottom: 5 * scale, right: 10 * scale, outerBoundsMode: "same" },
       xAxis: { ...axis, type: "value", scale: true, minInterval: wholeTicks ? 1 : undefined,
-        splitNumber: Math.max(2, Math.min(10, Math.floor(width / (72 * scale)))),
+        splitNumber: Math.max(2, Math.min(12, Math.floor((width / scale - 40) / 86))),
         splitLine: { show: false }, axisLabel: { ...axis.axisLabel,
-          formatter: (n: number) => wholeTicks && !Number.isInteger(n) ? "" : String(n) } },
-      yAxis: { ...axis, type: logY ? "log" : "value", scale: true, splitNumber: height < 150 ? 3 : 5,
+          formatter: (n: number) => wholeTicks && !Number.isInteger(n) ? "" : tickLabel(n) } },
+      yAxis: { ...axis, type: logY ? "log" : "value", scale: true,
+        splitNumber: Math.max(2, Math.min(7, Math.round((plotHeight / scale - 30) / 30))),
+        axisTick: { show: true, length: 4 * scale, lineStyle: { color: color("--stroke") } },
         splitLine: { lineStyle: { color: color("--chart-grid") } },
-        axisLabel: { ...axis.axisLabel, formatter: (n: number) => Math.abs(n) > 0 && Math.abs(n) < 0.001 ? n.toExponential() : String(n) } },
+      },
       tooltip: { trigger: "axis", showContent: false, renderMode: "richText",
-        axisPointer: { axis: "x", snap: true, lineStyle: { color: color("--muted"), type: "dashed" } } },
+        axisPointer: { axis: "x", snap: true, lineStyle: { color: color("--faint"), type: "dashed" } } },
       series: lines,
     };
-  }, [series, hidden, height, wholeTicks, logY]);
+  }, [series, hidden, wholeTicks, logY, shadePrimary]);
   if (series.every(trace => hidden.has(trace.label))) return (
     <p className="tc-empty">All curves are hidden. Select a reading to show its curve.</p>
   );
@@ -130,12 +148,14 @@ export function SignalPlot({ series, xLabel, description }: {
     <div className="r-loss">
       <div className="r-losslegend">
         <span>{xLabel} {displayMetric(x)}</span>
-        {series.map(({ label, points }, i) => (
-          <button key={label} aria-label={label} type="button" aria-pressed={!hidden.has(label)}
+        {series.map(({ label, points }, i) => {
+          const value = displayMetric(points.find(p => p.x === x)?.shown);
+          return <button key={label} aria-label={label} aria-description={value === "—" ? "No measurement" : value}
+            type="button" aria-pressed={!hidden.has(label)}
             onClick={() => toggle(label)} style={{ color: "var(" + traceColor(series[i], i) + ")" }}>
-            {label} <b>{displayMetric(points.find(p => p.x === x)?.shown)}</b>
-          </button>
-        ))}
+            {label} <b>{value}</b>
+          </button>;
+        })}
       </div>
       <CurvePlot series={series} hidden={hidden} description={description} height={166} onInspect={point} />
     </div>

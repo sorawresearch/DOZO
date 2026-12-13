@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { errorText } from "../../access/api";
 import { Banner, Dialog, Icon, Segmented } from "../../ui";
 import { Select } from "../../ui/Select";
+import { askToDiscard } from "../../navigationDecision";
 import { useDraftNavigationGuard } from "../../ui/useDraftNavigationGuard";
 import { parseParameter } from "../studies/api";
 import { createLine, needsReload, type RsiApproval, type RsiCatalog, type RsiGateName, type RsiLine } from "./api";
@@ -111,7 +112,7 @@ export function NewLineDialog({ catalog, lines, writable, onClose, onReload, cre
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ message: string; reload: boolean } | null>(null);
   const dirty = touched;
-  useDraftNavigationGuard(dirty && !busy, DISCARD, staysInDialog);
+  const committed = useDraftNavigationGuard(dirty, DISCARD, staysInDialog, busy);
 
   const plugin = catalog.plugins.find((p) => p.id === pluginId);
   // A choice the plug-in does not list falls back to its first entry.
@@ -168,8 +169,8 @@ export function NewLineDialog({ catalog, lines, writable, onClose, onReload, cre
     setValues({});
     setTouched(true);
   }
-  function close() {
-    if (busy || (dirty && !window.confirm(DISCARD))) return;
+  async function close() {
+    if (busy || (dirty && !await askToDiscard(DISCARD))) return;
     onClose();
   }
   async function submit(event: React.FormEvent) {
@@ -179,6 +180,7 @@ export function NewLineDialog({ catalog, lines, writable, onClose, onReload, cre
       setAttempted(true);
       return;
     }
+    const form = event.currentTarget;
     setBusy(true);
     setProblem(null);
     try {
@@ -189,6 +191,8 @@ export function NewLineDialog({ catalog, lines, writable, onClose, onReload, cre
         gate_params: Object.fromEntries(gateFields.map((g) => [g.name, g.value!])),
         approval, generations: generationsParsed.value!, seed: seedParsed.value!, stream_key: streamParsed.value!,
       }, catalog.revision);
+      if (!form.isConnected) return;
+      committed();
       created(line);
     } catch (e) {
       setProblem({ message: errorText(e), reload: needsReload(e) });

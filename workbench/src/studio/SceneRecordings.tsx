@@ -1,10 +1,14 @@
+// Scene recordings page: every Scene editor run in the active workspace, filtered by search, simulator and
+// experiment, paged client side, with links back into the Scene editor to replay or watch each run.
+// Reads GET /api/scenes/runs (the server lists only the workspace's runs) and GET /api/scenes for scene
+// names. RunHistoryPage renders it for Run history with `scope=scene` in the address.
 import { Select } from "../ui/Select";
 import { useState } from "react";
 import { useAuth } from "../auth";
 import { usePoll } from "../data";
 import { site } from "../site";
 import { recordHref } from "../research/api";
-import { Banner, EmptyState, Icon, PanelPending, StatusBadge } from "../ui";
+import { Banner, EmptyState, Icon, PanelPending, StatusBadge, Time } from "../ui";
 import {
   demonstrationHref,
   experimentNames,
@@ -16,8 +20,14 @@ import {
   type SceneSummary,
 } from "./sceneApi";
 
+/**
+ * Scene recordings table. Takes no props; the page size is `site.ui.history_page_size`.
+ * Editors (or anyone when the gateway runs without sign-in) get a link to set up a demonstration when the
+ * list is empty.
+ */
 export function SceneRecordings() {
   const { status, access } = useAuth();
+  // "open" is a gateway without sign-in, where the workbench treats every user as an editor.
   const editor = status === "open" || access?.workspace_edit;
   const [revision, refresh] = useState(0);
   const { data, error } = usePoll<{ runs: SceneRun[] }>(
@@ -33,7 +43,9 @@ export function SceneRecordings() {
     [engine, setEngine] = useState(""),
     [experiment, setExperiment] = useState(""),
     [page, setPage] = useState(0);
+  // Scene revision ID to saved name; a run whose scene is not listed shows a shortened ID instead.
   const titles = new Map(scenes.data?.scenes.map((s) => [s.id, s.name]));
+  // Search matches IDs, scene name, stage, state, engine, run type, checkpoint, instruction and outcome.
   const rows = (data?.runs || []).filter(
     (r) =>
       (!engine || r.engine === engine) &&
@@ -54,30 +66,28 @@ export function SceneRecordings() {
   );
   const size = site.ui.history_page_size,
     pages = Math.max(1, Math.ceil(rows.length / size));
+  // Clamp the page when a poll or filter shrinks the list.
   const current = Math.min(page, pages - 1);
+  // Until the first list arrives, its read error shows in the table's pending row rather than the banner.
   return (
     <div className="page run-history">
       <header className="page-header">
         <h1>Scene recordings</h1>
         <span className="spacer" />
         <a className="btn" href={recordHref("runs")} target="_top">
-          <Icon name="history" />
-          Run history
-        </a>
-        <a className="btn" href={studioHref()} target="_top">
-          <Icon name="layers" />
-          Scene editor
+          <Icon name="left" />
+          Back to Run history
         </a>
       </header>
       <section className="card history-card" aria-label="Scene simulation runs">
         <div className="page-tools">
-          <label className="search">
+          <label className="search" style={{ flex: "1 1 18rem", maxWidth: "24rem" }}>
             <Icon name="search" />
             <input
               type="search"
               aria-label="Search scene recordings"
               value={query}
-              placeholder="Search scenes, runs, checkpoints…"
+              placeholder="Scene, run or checkpoint…"
               onChange={(e) => {
                 setQuery(e.target.value);
                 setPage(0);
@@ -106,15 +116,13 @@ export function SceneRecordings() {
         {((data && error) || scenes.error) && (
           <Banner tone="warn">{error || scenes.error}</Banner>
         )}
-        {!data ? (
-          <PanelPending label="Loading scene recordings…" error={error} retry={() => refresh(n => n + 1)} />
-        ) : !data.runs.length ? (
+        {data && !data.runs.length ? (
           <EmptyState icon="video" title="No scene recordings yet"
             action={editor && <a className="btn sm" href={demonstrationHref()}>Set up a demonstration</a>}>
             {editor ? "Save a scene with a robot, choose Demonstrations under Scene simulation, then select Run simulation."
               : "A workspace editor can run a saved scene. Its recording will appear here."}
           </EmptyState>
-        ) : !rows.length ? (
+        ) : data && !rows.length ? (
           <EmptyState icon="search" title="No matching scene recordings."
             action={<button className="btn sm" onClick={() => {
               setQuery(""); setEngine(""); setExperiment(""); setPage(0);
@@ -133,6 +141,9 @@ export function SceneRecordings() {
                 </tr>
               </thead>
               <tbody>
+                {!data && <tr><td className="loading-table-cell" colSpan={6}>
+                  <PanelPending label="Loading scene recordings…" error={error} retry={() => refresh(n => n + 1)} />
+                </td></tr>}
                 {rows.slice(current * size, (current + 1) * size).map((r) => (
                   <tr key={r.id}>
                     <th scope="row">
@@ -155,11 +166,7 @@ export function SceneRecordings() {
                       {policyOutcome(r) && <small style={{display: "block"}}>{policyOutcome(r)}</small>}
                     </td>
                     <td>
-                      <time
-                        dateTime={new Date(r.created_at * 1000).toISOString()}
-                      >
-                        {new Date(r.created_at * 1000).toLocaleString()}
-                      </time>
+                      <Time at={r.created_at} />
                     </td>
                     <td>
                       <a

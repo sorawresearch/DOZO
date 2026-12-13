@@ -4,7 +4,8 @@ A writer calls `emit` where the state changes. Each event belongs to one workspa
 has none (a registered machine). Its key names the transition: a key that was already emitted is ignored, so a
 retried write or a second writer of the same transition records it once. Keys outlive pruned events, for at least
 `max_age_days`. The log keeps the newest `max_events_per_workspace` events of each workspace, none older than
-`max_age_days`. Read state and preferences belong to an account; the gateway decides which workspaces it reads.
+`max_age_days`. Read state, dismissal and preferences belong to an account; the gateway decides which workspaces it
+reads. A dismissed event leaves the list, its counts and its unread count until the account restores it.
 """
 from contextlib import closing
 import json
@@ -28,6 +29,7 @@ CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEX
 CREATE INDEX IF NOT EXISTS events_workspace ON events(workspace, id);
 CREATE TABLE IF NOT EXISTS emitted(key TEXT PRIMARY KEY, at REAL NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS reads(user TEXT NOT NULL, event INTEGER NOT NULL, PRIMARY KEY(user, event)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS dismissed(user TEXT NOT NULL, event INTEGER NOT NULL, PRIMARY KEY(user, event)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS preferences(user TEXT PRIMARY KEY, value TEXT NOT NULL, revision INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS meta(name TEXT PRIMARY KEY, value REAL NOT NULL);
 """
@@ -116,7 +118,8 @@ class Notifications:
             db.execute("DELETE FROM events WHERE workspace IS ? AND id NOT IN "
                        "(SELECT id FROM events WHERE workspace IS ? ORDER BY id DESC LIMIT ?)",
                        (workspace, workspace, self.config["max_events_per_workspace"]))
-            db.execute("DELETE FROM reads WHERE event NOT IN (SELECT id FROM events)")
+            for table in ("reads", "dismissed"):
+                db.execute(f"DELETE FROM {table} WHERE event NOT IN (SELECT id FROM events)")
             return event
 
     def unseen(self, keys):
@@ -131,9 +134,12 @@ class Notifications:
             rows = db.execute("SELECT resource, at FROM events WHERE kind='failed' AND at>=?", (since,))
             return {(item["id"], at) for raw, at in rows if (item := json.loads(raw)).get("type") == "training"}
 
-    def listing(self, user, workspaces, admin, filter_="all", after=None, limit=None, cursor=None):
-        """The events this account may read, newest first, with counts and unread counts for every filter."""
+    def listing(self, user, workspaces, admin, filter_="all", after=None, limit=None, cursor=None, dismissed=False):
+        """The events this account may read, newest first, with counts and unread counts for every filter.
+        `dismissed` lists the events the account dismissed instead, with their own counts."""
         visible, args = _visible(workspaces, admin)
+        visible = f"{visible} AND d.user IS {'NOT ' if dismissed else ''}NULL"
+        joins = "LEFT JOIN reads r ON r.event=e.id AND r.user=? LEFT JOIN dismissed d ON d.event=e.id AND d.user=?"
         kinds, kind_args = _of(filter_)
         limit = min(limit or self.config["page_size"], self.config["page_size"])
         anchor = ""
@@ -151,12 +157,12 @@ class Notifications:
         order = "e.at DESC, e.id DESC" if after is None else "e.id"
         with closing(self._db()) as db:
             db.execute("BEGIN")
-            rows = db.execute(f"SELECT e.*, r.user IS NOT NULL AS read FROM events e LEFT JOIN reads r ON r.event=e.id AND r.user=? "
+            rows = db.execute(f"SELECT e.*, r.user IS NOT NULL AS read FROM events e {joins} "
                               f"WHERE {visible} AND {kinds} AND e.id > ? {anchor} ORDER BY {order} LIMIT ?",
-                              [user, *args, *kind_args, after or 0, *params, limit + 1]).fetchall()
+                              [user, user, *args, *kind_args, after or 0, *params, limit + 1]).fetchall()
             totals = db.execute(f"SELECT e.kind, count(*) AS n, sum(r.user IS NULL) AS unread, max(e.id) AS latest FROM events e "
-                                f"LEFT JOIN reads r ON r.event=e.id AND r.user=? WHERE {visible} GROUP BY e.kind",
-                                [user, *args]).fetchall()
+                                f"{joins} WHERE {visible} GROUP BY e.kind",
+                                [user, user, *args]).fetchall()
         counts, unread = dict.fromkeys(FILTERS, 0), dict.fromkeys(FILTERS, 0)
         for row in totals:
             for f in ("all", KINDS[row["kind"]]):
@@ -170,21 +176,36 @@ class Notifications:
                 "next_after": rows[0]["id"] if after is not None and more else None,
                 "items": [{"id": r["id"], "kind": r["kind"], "filter": KINDS[r["kind"]], "tone": r["tone"], "title": r["title"],
                            "detail": r["detail"], "workspace": r["workspace"], "href": r["href"], "resource": json.loads(r["resource"]),
-                           "at": r["at"], "read": bool(r["read"])} for r in rows],
+                           "at": r["at"], "read": bool(r["read"]), "dismissed": dismissed} for r in rows],
                 "counts": counts, "unread": unread, "latest": max((r["latest"] for r in totals), default=0)}
 
-    def mark_read(self, user, workspaces, admin, ids=None, filter_=None):
-        """Mark the listed events, or every event of a filter, read. Events this account cannot read are ignored."""
+    def mark_read(self, user, workspaces, admin, ids=None, filter_=None, read=True):
+        """Mark the listed events, or every event of a filter, read (or the listed events unread).
+        Events this account cannot read are ignored."""
+        return self._mark("reads", user, workspaces, admin, ids, filter_, read)
+
+    def dismiss(self, user, workspaces, admin, ids, dismissed=True):
+        """Dismiss the listed events for this account, or restore them to the list."""
+        return self._mark("dismissed", user, workspaces, admin, ids, None, dismissed)
+
+    def _mark(self, table, user, workspaces, admin, ids, filter_, on):
         visible, args = _visible(workspaces, admin)
+        if type(on) is not bool:
+            raise ValueError("Send true or false.")
         if ids is not None:
             if not isinstance(ids, list) or len(ids) > 1000 or any(type(i) is not int or not 0 < i < 2**63 for i in ids):
                 raise ValueError("Send up to 1000 notification IDs.")
             chosen, chosen_args = f"e.id IN ({','.join('?' * len(ids))})", ids
-        else:
+        elif on:
             chosen, chosen_args = _of(filter_)
+        else:
+            raise ValueError("Send the notification IDs.")
+        events = f"SELECT e.id FROM events e WHERE {visible} AND {chosen}"
         with closing(self._db()) as db, db:
-            return db.execute(f"INSERT OR IGNORE INTO reads(user,event) SELECT ?, e.id FROM events e WHERE {visible} AND {chosen}",
-                              [user, *args, *chosen_args]).rowcount
+            if on:
+                return db.execute(f"INSERT OR IGNORE INTO {table}(user,event) SELECT ?, id FROM ({events})",
+                                  [user, *args, *chosen_args]).rowcount
+            return db.execute(f"DELETE FROM {table} WHERE user=? AND event IN ({events})", [user, *args, *chosen_args]).rowcount
 
     def preferences(self, user):
         with closing(self._db()) as db:

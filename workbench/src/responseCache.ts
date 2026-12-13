@@ -61,7 +61,15 @@ function recent<T>(url: string) {
   return {url, data: entry.data as T, at: entry.verifiedAt};
 }
 
-export function previewCatalog<T>(url: string) { return canPreviewCatalog(url) ? recent<T>(url) : null; }
+export function previewCatalog<T>(url: string) {
+  if (canPreviewCatalog(url)) return recent<T>(url);
+  // An immutable manifest is reusable only while the same workspace still lists that version.
+  const version = /^\/api\/data\/versions\/([^/]+)\/manifest$/.exec(url)?.[1];
+  if (!version) return null;
+  const manifest = recent<T>(url);
+  const catalog = manifest && recent<{ versions: { id: string }[] }>("/api/data/versions");
+  return catalog?.data.versions?.some(item => item.id === version) ? manifest : null;
+}
 
 // The evaluation reader additionally checks the current registry identity and revision.
 export function previewReport<T>(url: string) { return runReport(url) ? recent<T>(url)?.data : undefined; }
@@ -153,10 +161,12 @@ async function request(key: string, signal: AbortSignal, mayRecheck = true): Pro
   forget(key);
   const etag = response.headers.get("ETag");
   const size = response.headers.get("Content-Length");
-  const bytes = size === null ? NaN : Number(size);
-  // The research API supplies the actual uncompressed JSON length. A compressed or
-  // unmeasured response is still delivered to its callers, but never kept in memory here.
-  if (etag && !response.headers.get("Content-Encoding") && Number.isSafeInteger(bytes) &&
+  const encoding = response.headers.get("Content-Encoding");
+  // Fetch decodes gzip. Charge the decoded catalog size, never the smaller wire length.
+  const bytes = !encoding ? Number(size)
+    : etag && encoding === "gzip" && body.length <= site.ui.response_cache_item_bytes && canPreviewCatalog(key)
+      ? new TextEncoder().encode(body).byteLength : 0;
+  if (etag && Number.isSafeInteger(bytes) &&
       bytes > 0 && bytes <= site.ui.response_cache_item_bytes && bytes <= site.ui.response_cache_bytes) {
     saved.set(key, { data, etag, bytes, verifiedAt: Date.now() });
     retainedBytes += bytes;

@@ -39,7 +39,9 @@
     "englishFile": "monitoring-metrics.md",
     "group": "experiments",
     "title": "Read workcell and GPU telemetry",
-    "routes": [],
+    "routes": [
+      "monitoring"
+    ],
     "publicSections": "all"
   },
   {
@@ -48,7 +50,8 @@
     "group": "experiments",
     "title": "Build and run a scene",
     "routes": [
-      "simulation"
+      "simulation",
+      "editor"
     ],
     "publicSections": [
       "build-and-run-a-workcell",
@@ -153,9 +156,7 @@
     "group": "models",
     "title": "Datasets, annotation and augmentation",
     "routes": [
-      "data",
-      "annotation",
-      "augmentation"
+      "data"
     ],
     "publicSections": "all"
   },

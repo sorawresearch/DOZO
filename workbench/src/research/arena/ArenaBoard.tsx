@@ -1,9 +1,14 @@
 // Model arena leaderboard: published results by benchmark, lab results by suite and reference memory budgets.
 // Source: design/prototype/Arena.dc.html. Every filter, tab, sort and pick lives in the URL so Copy link reproduces the view.
+// The Leaderboards view of #arena. It renders the GET /api/arena read that ArenaPage owns (with
+// details=published, so publisher task breakdowns are included) and sends no request of its own; the lab
+// tabs delegate to ArenaLab, which can open the benchmark launch dialog. The operator can switch boards,
+// search, filter by memory fit, size, family, series, inputs, arms and evidence, sort columns, pick up to
+// four models for Compare, and open a model or a score's evidence.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Select } from "../../ui/Select";
-import { ResearchPlot, type PlotTheme } from "../../ui/ResearchPlot";
-import { EmptyState, Icon, Segmented } from "../../ui";
+import { plural } from "../../ui/plural";
+import { EmptyState, Icon, ResearchPlot, Segmented, Time, type PlotTheme } from "../../ui";
 import { navigateInApp } from "../../appNavigation";
 import { arenaWrite } from "./arenaApi";
 import ArenaLab from "./ArenaLab";
@@ -13,12 +18,17 @@ import type { Computers, Family, Model, Published, Suite } from "./arenaApi";
 import {
   arenaHref, arenaAttention, boardFilters, aggregateSuite, budgetLabel, eligible, needsReview, familyById, fit, fitRow, nativeStageHref, memoryText, paramsText,
   publishedIndex, rankWithTies, scaleGradient, sourceById, type Fit,
-  plural, metricLabel, labMagnitude, labValue, sourceScore, suiteUnit,
+  metricLabel, labMagnitude, labValue, sourceScore, suiteUnit,
 } from "./arenaModel";
 import { FamilyMark, FitChip, FitGlyph, InputIcons, Prov, RankBadge, ScoreCell, StateChip, type CellMarks } from "./parts";
 import "./board.css";
 
+// The Compare page shows two to four models side by side.
 const MAX_PICK = 4;
+/**
+ * The Fits filter's choices: one per reference budget and mode, labeled with the budget from the registry.
+ * `id` is the `fit` URL value and `of` reads that mode's class from fitRow.
+ */
 function fitOptions(computers: Computers): { id: string; label: string; of: (m: Model) => Fit }[] { return [
   { id: "sim-inference", label: budgetLabel(computers.simulation) + " · inference", of: (m) => fitRow(m).simulation[0] },
   { id: "sim-lora", label: budgetLabel(computers.simulation) + " · LoRA", of: (m) => fitRow(m).simulation[1] },
@@ -26,15 +36,21 @@ function fitOptions(computers: Computers): { id: string; label: string; of: (m: 
   { id: "onb-bf16", label: budgetLabel(computers.onboard) + " · bf16", of: (m) => fitRow(m).onboard[0] },
   { id: "onb-int4", label: budgetLabel(computers.onboard) + " · 4-bit", of: (m) => fitRow(m).onboard[1] },
 ]; }
+/** Size filter buckets over the parameter count in billions; a model without a stated count matches none. */
 const SIZES: { id: string; label: string; test: (b: number) => boolean }[] = [
   { id: "lt1", label: "Under 1B", test: (b) => b < 1 },
   { id: "1-4", label: "1–4B", test: (b) => b >= 1 && b < 4 },
   { id: "4-8", label: "4–8B", test: (b) => b >= 4 && b <= 8 },
   { id: "gt8", label: "Over 8B", test: (b) => b > 8 },
 ];
+// Inputs filter: a model must state every selected input. Arms filter: any selected arm setup matches.
 const INPUTS = [{ id: "wrist", label: "Wrist camera" }, { id: "proprio", label: "Proprioception" }] as const;
 const ARMS = [{ id: "single", label: "Single arm" }, { id: "bimanual", label: "Bimanual" }];
 
+/**
+ * A leaderboard link that keeps the current filters and changes only `update` (null removes a key).
+ * `view` is dropped because the leaderboard keys select the board (see arenaView).
+ */
 function boardHref(update: Record<string, string | null>) {
   const url = new URL(location.href);
   for (const [k, v] of Object.entries(update)) if (v === null) url.searchParams.delete(k); else url.searchParams.set(k, v);
@@ -42,10 +58,15 @@ function boardHref(update: Record<string, string | null>) {
   url.hash = "arena";
   return url.pathname + url.search + url.hash;
 }
-const shortDate = (s: number) => new Date(s * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+/** Whether a fit passes the Fits filter: "fits" only in strict mode, otherwise also tight and unclear. */
 const fitOk = (f: Fit, strict: boolean) => (strict ? f === "fits" : f === "fits" || f === "tight" || f === "unclear");
 
-/** A filter chip that opens a small panel. Closes on Escape and on a click outside. */
+/**
+ * A filter chip that opens a small panel. Closes on Escape and on a click outside.
+ * @param label The chip text; it names the active choice when one is set.
+ * @param on Whether the filter is active, which highlights the chip.
+ * @param children The panel's options. Escape returns focus to the chip.
+ */
 function Popover({ label, on, children }: { label: ReactNode; on: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [shift, setShift] = useState(0);
@@ -82,6 +103,7 @@ function Popover({ label, on, children }: { label: ReactNode; on: boolean; child
     </div>
   );
 }
+/** An on/off filter chip (aria-pressed) with a check mark while on. */
 function Toggle({ on, onChange, children }: { on: boolean; onChange: (on: boolean) => void; children: ReactNode }) {
   return (
     <button type="button" className={"ab-fchip" + (on ? " on" : "")} aria-pressed={on} onClick={() => onChange(!on)}>
@@ -90,6 +112,10 @@ function Toggle({ on, onChange, children }: { on: boolean; onChange: (on: boolea
     </button>
   );
 }
+/**
+ * One option row inside a filter panel. `count` is the number of models the option matches in the whole
+ * arena read (before other filters). Radio rows share the name "ab-fit", the only radio group on the page.
+ */
 function Check({ checked, onChange, children, count, type = "checkbox", disabled }: {
   checked: boolean; onChange: () => void; children: ReactNode; count?: number; type?: "checkbox" | "radio"; disabled?: boolean;
 }) {
@@ -102,13 +128,18 @@ function Check({ checked, onChange, children, count, type = "checkbox", disabled
   );
 }
 
-export default function ArenaBoard({ arena, refresh }: ArenaProps) {
-  const [p, set] = useUrlState();
-  const computers = arena.computers;
-  const options = fitOptions(computers);
+/**
+ * The grouping control and the search field. Grouping (By family or Ranked) applies only to published
+ * boards. The search writes `q` to the URL on every keystroke; the page renders it once with a stable key
+ * so the input keeps its caret when the read arrives.
+ */
+function BoardToolbar({ isLab, isDeploy, state }: {
+  isLab: boolean; isDeploy: boolean; state: ReturnType<typeof useUrlState>;
+}) {
+  const [p, set] = state;
+  const flat = p.get("group") === "ranked";
   const search = useRef<HTMLInputElement>(null);
-  const tabStrip = useRef<HTMLDivElement>(null);
-  const [showMissing, setShowMissing] = useState<boolean | null>(null);
+  // "/" focuses the search, unless a modifier is held or the user is already typing in a field.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -120,21 +151,51 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
     return () => document.removeEventListener("keydown", key);
   }, []);
 
-  const fams = familyById(arena);
-  const sources = sourceById(arena);
-  const models = arena.models;
-  const list = (k: string) => [...new Set((p.get(k) ?? "").split(",").filter(Boolean))];
-  const toggleIn = (k: string, id: string) => {
-    const cur = list(k);
-    set({ [k]: (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]).join(",") });
-  };
+  return (
+    <div className="ab-toolbar">
+      {!isLab && !isDeploy && (
+        <Segmented label="Group" value={flat ? "ranked" : "family"} options={[["family", "By family"], ["ranked", "Ranked"]] as const}
+          onChange={(v) => set({ group: v === "ranked" ? "ranked" : null })} />
+      )}
+      <span className="spacer" />
+      <label className="search ab-search">
+        <Icon name="search" size={16} />
+        <input ref={search} type="search" placeholder={isLab ? "Search checkpoints" : "Search models"} aria-label={isLab ? "Search checkpoints" : "Search models"}
+          value={p.get("q") ?? ""} onChange={(e) => set({ q: e.target.value || null })} />
+        <span className="kbd" aria-hidden="true">/</span>
+      </label>
+    </div>
+  );
+}
 
+/**
+ * The Leaderboards view.
+ *
+ * @param arena The arena read, or null while the first read is pending (or after access loss): the
+ *   header, summary cards, toolbar, disabled filter chips and the table header still mount, with `pending`
+ *   in the table body.
+ * @param refresh Re-reads the arena; passed to the header for its writes.
+ * @param pending The shared pending panel with its retry, from ArenaPage.
+ *
+ * URL keys: `tab` (a protocol ID, "lab:<suite>" or "deploy"), the filters in boardFilters, `group`,
+ * `sort`, `dir`, `pick`, `task_model`, and `score_model`/`checkpoint` set by links from other views.
+ */
+export default function ArenaBoard({ arena, refresh, pending }: {
+  arena: ArenaProps["arena"] | null; refresh: () => void; pending: ReactNode;
+}) {
+  const [p, set] = useUrlState();
+  const tabStrip = useRef<HTMLDivElement>(null);
+  // Whether models without a result on this board are listed; null follows the default chosen below.
+  const [showMissing, setShowMissing] = useState<boolean | null>(null);
   // Tabs: published protocols, lab suites with a simulation result, deployment.
   // Official leaderboards first: their publisher's own ranks are the most authoritative.
-  const protoIds = Object.keys(arena.protocols).sort((a, b) => Number(b.startsWith("robodojo")) - Number(a.startsWith("robodojo")));
-  const labSuites = arena.lab_suites;
+  const protoIds = Object.keys(arena?.protocols ?? {}).sort((a, b) => Number(b.startsWith("robodojo")) - Number(a.startsWith("robodojo")));
+  const labSuites = arena?.lab_suites ?? [];
   const tabParam = p.get("tab") ?? "";
-  const tab = protoIds.includes(tabParam) || tabParam === "deploy" || labSuites.some((s) => "lab:" + s.id === tabParam) ? tabParam : protoIds[0] ?? "deploy";
+  const ready = !!arena;
+  // Before the read, trust the URL's tab so the skeleton matches; afterwards an unknown tab falls back to
+  // the first protocol, or to the deployment table when there are no protocols.
+  const tab = !ready || protoIds.includes(tabParam) || tabParam === "deploy" || labSuites.some((s) => "lab:" + s.id === tabParam) ? tabParam : protoIds[0] ?? "deploy";
   useLayoutEffect(() => {
     const strip = tabStrip.current;
     const selected = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
@@ -150,13 +211,57 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
     const resize = new ResizeObserver(reveal);
     resize.observe(strip);
     return () => resize.disconnect();
-  }, [tab]);
+  }, [tab, ready]);
   const isLab = tab.startsWith("lab:");
   const isDeploy = tab === "deploy";
+  const description = "Every result, ranked per benchmark. Official leaderboards first.";
+  // Keep the same search input and caret when the tabs and results arrive.
+  const toolbar = <BoardToolbar key="toolbar" isLab={isLab} isDeploy={isDeploy} state={[p, set]} />;
+  // Pending: the same header, summary cards, toolbar and table header as the loaded view, so nothing
+  // jumps when the read arrives. Filter chips are disabled because their counts need the read.
+  if (!arena) {
+    const columns = isLab ? ["Rank", "Checkpoint", "Metric", "Score", "Observed", "Evidence", "Date"]
+      : isDeploy ? ["Model", "Params", "Inference", "LoRA", "Full fine-tune", "bf16", "4-bit", "Inputs", "Arms", "License"]
+      : ["Rank", "Model", "Params", "Reference fit", "Inputs", "In the lab", "Updated"];
+    return <>
+      <ArenaNav arena={null} refresh={refresh} active="leaderboards" description={description} />
+      <div className="page-header arc-top"><h2 className="arc-h">Leaderboards</h2></div>
+      <section className="ab-kpis" aria-label="Summary">
+        {["Top comparable", "LoRA within reference budget", "Latest lab measurement", "Needs attention"].map(label =>
+          <div key={label} className="card ab-kpi"><span className="ab-kpi-head">{label}</span><span className="ab-kpi-val">—</span></div>)}
+      </section>
+      <section key="board" className="card ab-board" aria-label="Leaderboards">
+        {toolbar}
+        {!isLab && <div className="ab-filters">
+          {["Fits", "Size", "Family", "Series", "Inputs", "Arms"].map(label =>
+            <button type="button" className="ab-fchip" key={label} disabled>{label}<Icon name="down" size={14} /></button>)}
+        </div>}
+        <div className="ab-scroll"><table className="ab-table">
+          <thead><tr>{columns.map(label => <th key={label}>{label}</th>)}</tr></thead>
+          <tbody><tr><td className="loading-table-cell" colSpan={columns.length}>{pending}</td></tr></tbody>
+        </table></div>
+      </section>
+    </>;
+  }
+
+  const computers = arena.computers;
+  const options = fitOptions(computers);
+  const fams = familyById(arena);
+  const sources = sourceById(arena);
+  const models = arena.models;
+  // Multi-value filters are comma-separated lists in one URL key; duplicates are ignored.
+  const list = (k: string) => [...new Set((p.get(k) ?? "").split(",").filter(Boolean))];
+  const toggleIn = (k: string, id: string) => {
+    const cur = list(k);
+    set({ [k]: (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]).join(",") });
+  };
+
+  // Lab and deployment tabs still read the first protocol for the summary cards and the evidence filters.
   const protoId = isLab || isDeploy ? protoIds[0] : tab;
   const proto = protoId ? arena.protocols[protoId] : undefined;
   const suites = proto?.suites ?? [];
   const avg = aggregateSuite(proto);
+  // Ranks follow the sorted suite; sorting by parameters (or nothing) ranks on the summary suite.
   const rankSuite = suites.find(s => s.id === p.get("sort")) ?? avg;
   const idx = publishedIndex(arena, protoId);
   const flat = p.get("group") === "ranked";
@@ -187,6 +292,7 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
     return true;
   };
   const visible = models.filter(passes);
+  // One removable chip per active filter; `clear` names the URL keys its close button removes.
   const active: { label: string; clear: Record<string, null> }[] = [];
   if (fitSel) active.push({ label: "Fits · " + fitSel.label + (strict ? " · no tight or unclear" : ""), clear: { fit: null, strict: null } });
   if (sizeSel.length) active.push({ label: "Size · " + SIZES.filter((s) => sizeSel.includes(s.id)).map((s) => s.label).join(", "), clear: { size: null } });
@@ -201,12 +307,16 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
   const clearAll = () => { setShowMissing(null); set(Object.fromEntries(boardFilters.map((k) => [k, null]))); };
 
   // Compare picks.
+  // Picks of models missing from this read are dropped, and at most four are kept.
   const picks = list("pick").filter((id) => models.some((m) => m.id === id)).slice(0, MAX_PICK);
+  // exact=1: each Compare card shows the picked model's own result rather than a variant's.
   const compareHref = arenaHref("compare", { models: picks.join(","), exact: "1", ...(!isDeploy && !isLab ? {benchmark: protoId} : {}) });
+  // Keep the URL and the tab's saved selection (the Compare badge) in step.
   const setPicks = (ids: string[]) => {
     set({ pick: ids.join(",") || null });
     setComparePicks(ids, isDeploy || isLab ? null : protoId, true);
   };
+  // The row checkbox. With four picks the others are disabled, and the title says to untick one first.
   const pick = (m: Model) => {
     const on = picks.includes(m.id), full = !on && picks.length >= MAX_PICK;
     return (
@@ -223,6 +333,7 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
     const a = rankSuite && idx.get(m.id)?.get(rankSuite.id);
     return a && (!comparable || eligible(a)) ? [{ id: m.id, value: a.value }] : [];
   }));
+  // The best eligible value per suite, for the glowing "best" tile; -1 when a suite has none.
   const best = new Map(suites.map((s) => [s.id, Math.max(-1, ...models.flatMap((m) => {
     const e = idx.get(m.id)?.get(s.id);
     return e && eligible(e) ? [e.value] : [];
@@ -231,6 +342,9 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
   const { total: attentionCount, details: attention } = arenaAttention(arena);
 
   // KPI cards.
+  // Each card links to the view that explains it. Top comparable: the best eligible summary score on the
+  // current board (the first protocol on lab and deployment tabs). LoRA within reference budget: models whose LoRA need fits or is tight on the reference
+  // GPU. Latest lab measurement: the newest lab result of any suite. Needs attention: arenaAttention.
   const refAvgs = avg ? models.flatMap((m) => {
     const e = idx.get(m.id)?.get(avg.id);
     return e && eligible(e) ? [{ m, e }] : [];
@@ -269,6 +383,8 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
     },
   ];
 
+  // Board tabs in groups. `n` counts models with a result on a published board, checkpoints with a result
+  // on a lab suite, and every model on the deployment table.
   const tabGroups: { group: string; items: { id: string; label: string; n: number }[] }[] = [
     { group: "★ Official leaderboards", items: protoIds.filter((id) => id.startsWith("robodojo")).map((id) => ({ id, label: arena.protocols[id].label, n: publishedIndex(arena, id).size })) },
     { group: "From papers", items: protoIds.filter((id) => !id.startsWith("robodojo")).map((id) => ({ id, label: arena.protocols[id].label, n: publishedIndex(arena, id).size })) },
@@ -278,7 +394,7 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
 
   return (
     <>
-      <ArenaNav arena={arena} refresh={refresh} active="leaderboards" compareHref={picks.length ? compareHref : undefined} description="Every result, ranked per benchmark. Official leaderboards first." />
+      <ArenaNav arena={arena} refresh={refresh} active="leaderboards" compareHref={picks.length ? compareHref : undefined} description={description} />
       {attention.length > 0 && (
         <a className="ab-attn" href={arenaHref("sources")}>
           <Icon name="warn" size={15} stroke={2} />
@@ -298,7 +414,7 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
         ))}
       </section>
 
-      <section className="card ab-board">
+      <section key="board" className="card ab-board" aria-label="Leaderboards">
         <div ref={tabStrip} className="ab-tabs" role="tablist" aria-label="Benchmark">
           {tabGroups.map((g) => (
             <div key={g.group} className="ab-tabgroup">
@@ -314,19 +430,7 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
           ))}
         </div>
 
-        <div className="ab-toolbar">
-          {!isLab && !isDeploy && (
-            <Segmented label="Group" value={flat ? "ranked" : "family"} options={[["family", "By family"], ["ranked", "Ranked"]] as const}
-              onChange={(v) => set({ group: v === "ranked" ? "ranked" : null })} />
-          )}
-          <span className="spacer" />
-          <label className="search ab-search">
-            <Icon name="search" size={16} />
-            <input ref={search} type="search" placeholder={isLab ? "Search checkpoints" : "Search models"} aria-label={isLab ? "Search checkpoints" : "Search models"}
-              value={p.get("q") ?? ""} onChange={(e) => set({ q: e.target.value || null })} />
-            <span className="kbd" aria-hidden="true">/</span>
-          </label>
-        </div>
+        {toolbar}
 
         {!isLab && (
           <>
@@ -439,6 +543,13 @@ export default function ArenaBoard({ arena, refresh }: ArenaProps) {
   );
 }
 
+/**
+ * The publisher's own per-dimension and per-task breakdown of one model on the current benchmark, from
+ * `arena.breakdowns["{benchmark}:{model}"]` (included because ArenaPage reads with details=published). Each entry is
+ * [points, success %]. The model menu lists only the visible models with a breakdown, ordered by official rank;
+ * `choice` is the model in the URL and falls back to the first listed. Renders nothing when no visible model has one.
+ * `choose(id)` writes the selection to the URL.
+ */
 function PublisherTasks({ arena, models, benchmark, choice, choose }: { arena: ArenaProps["arena"]; models: Model[]; benchmark: string; choice: string | null; choose: (id: string) => void }) {
   const index = publishedIndex(arena, benchmark);
   const available = models.filter(m => arena.breakdowns[benchmark + ":" + m.id])
@@ -461,9 +572,16 @@ function PublisherTasks({ arena, models, benchmark, choice, choose }: { arena: A
     </table></div></section>;
 }
 
+/** Published values of the current benchmark: model ID → suite ID → the cited value (see publishedIndex). */
 type Idx = ReturnType<typeof publishedIndex>;
+/** Writes URL parameters of the board (null removes one); the view follows the address. */
 type SetParams = (u: Record<string, string | null>) => void;
 
+/**
+ * A sortable column header. Clicking the active column flips its direction; clicking another column sorts it in its
+ * default direction, descending unless `defaultAsc` (for "lower first" columns such as memory).
+ * Any sort clears `score_model`. The header carries aria-sort while active.
+ */
 function SortHead({ id, label, sort, asc, set, defaultAsc = false, className }: {
   id: string; label: ReactNode; sort: string; asc: boolean; set: SetParams; defaultAsc?: boolean; className?: string;
 }) {
@@ -479,6 +597,25 @@ function SortHead({ id, label, sort, asc, set, defaultAsc = false, className }: 
   );
 }
 
+/**
+ * The published leaderboard of one benchmark: rank, Compare pick, model, parameters, reference memory fit, inputs,
+ * one score column per suite, the lab's checkpoints of the model and the evidence state.
+ *
+ * - `idx`, `suites`, `avgId`, `protoId`: the benchmark's published values, its suites, the suite whose value ranks
+ *   the board (the average), and the protocol ID used for model links.
+ * - `ranks`, `best`, `comparable`: computed ranks, the best eligible value per suite, and whether the board ranks
+ *   only comparable results ("Same protocol only"). In that mode an ineligible row gets a partial rank badge.
+ * - `flat`: one row per model; otherwise models are grouped under their family, families ordered by their best
+ *   comparable value in the sorted column.
+ * - `sort`, `asc`: the sorted column ("params" or a suite ID; anything else falls back to the average) and direction.
+ *   Rows without a value sort last in both directions.
+ * - `showMissing`: whether models without any result for this benchmark are listed below the footer line.
+ * - `pick`, `picks`, `set`, `labLabel`, `label`: the Compare checkbox, current picks, URL writer, lab suite names and
+ *   the benchmark's display name.
+ *
+ * Each score links to its evidence (the result's evidence URL, else its source page) and carries a title listing the
+ * value, protocol, third-party and review state. Nothing here sends a request.
+ */
 function PublishedTable(props: {
   arena: ArenaProps["arena"]; models: Model[]; idx: Idx; suites: Suite[]; avgId: string; protoId: string;
   ranks: ReturnType<typeof rankWithTies>; best: Map<string, number>; flat: boolean; comparable: boolean; fams: Map<string, Family>;
@@ -488,6 +625,7 @@ function PublishedTable(props: {
   const { arena, models, idx, suites, avgId, ranks, best, flat, fams, sources, pick, picks, set, showMissing, setShowMissing, labLabel, asc, label } = props;
   const sort = props.sort === "params" || suites.some((s) => s.id === props.sort) ? props.sort! : avgId;
   const cols = 8 + suites.length;
+  // A row whose sorted value is not comparable ("deviation") never sets its family's best value.
   const isDev = (m: Model) => !eligible(idx.get(m.id)?.get(sort === "params" ? avgId : sort));
   const val = (m: Model) => (sort === "params" ? m.params.value : idx.get(m.id)?.get(sort)?.value) ?? null;
   const order = (a: Model, b: Model) => {
@@ -497,6 +635,8 @@ function PublishedTable(props: {
   const withResult = models.filter((m) => idx.has(m.id)).sort(order);
   const missing = models.filter((m) => !idx.has(m.id));
 
+  // Marks and the hover title of one score cell: third party, other protocol, evidence state, unreachable source and
+  // whether it is the column's best comparable value.
   const marks = (e: Published, suite: Suite): CellMarks => {
     const src = sources.get(e.source);
     const dev = e.protocol === "deviation" ? e.deviation || "another protocol" : null;
@@ -512,6 +652,8 @@ function PublishedTable(props: {
     };
   };
 
+  // "In the lab": the lab's checkpoints of this base model with the newest lab result, linking to that suite's tab;
+  // otherwise a link to train the model natively when its profile allows it.
   const inLab = (m: Model) => {
     const ckpts = arena.checkpoints.filter((c) => c.base_model === m.id);
     if (ckpts.length) {
@@ -528,6 +670,8 @@ function PublishedTable(props: {
     if (stage) return <a className="ab-inlab" href={stage}>Train in the lab →</a>;
     return <span className="ar-muted">—</span>;
   };
+  // "Updated": the most urgent evidence state among the row's values (change to review, unreachable source, evidence
+  // needed, publisher snapshot), else the latest confirmation date.
   const updated = (m: Model) => {
     const own = [...(idx.get(m.id)?.values() ?? [])];
     if (!own.length) return <span className="ar-muted">—</span>;
@@ -537,7 +681,7 @@ function PublishedTable(props: {
     if (own.some(e => e.verification === "publisher_snapshot")) return <StateChip state="recorded">Publisher snapshot</StateChip>;
     const last = own.reduce((a, e) => Math.max(a, e.confirmed_at ?? 0), 0);
     const by = own.find((e) => e.confirmed_by)?.confirmed_by;
-    return <span className="ab-upd" title={by ? "Confirmed by " + by : undefined}>{last ? "Confirmed " + shortDate(last) : "Confirmed"}</span>;
+    return <span className="ab-upd" title={by ? "Confirmed by " + by : undefined}>{last ? <>Confirmed <Time at={last} style="date" /></> : "Confirmed"}</span>;
   };
 
   const row = (m: Model, showMark: boolean) => {
@@ -591,6 +735,8 @@ function PublishedTable(props: {
       </td>
     </tr>
   );
+  // Grouped view: a model without a result stays in its family's group when the family has results; only families
+  // with no result at all move to the collapsed footer.
   const missingFams = [...new Set(missing.map((m) => m.family))].filter((f) => !withResult.some((m) => m.family === f));
   const footerModels = flat ? missing : missing.filter((m) => missingFams.includes(m.family));
   const sortHead = (id: string, text: ReactNode, cls?: string) => <SortHead key={id} id={id} label={text} sort={sort} asc={asc} set={set} className={cls} />;
@@ -638,6 +784,12 @@ function PublishedTable(props: {
   );
 }
 
+/**
+ * The Deploy view: each model's memory needs against the two reference budgets. Under the Simulation Computer budget
+ * it shows inference, LoRA and full fine-tune; under the Onboard Computer budget, bf16 inference and 4-bit. Each cell
+ * shows the stated or estimated memory with a fit chip. Sorts by parameters (default) or inference memory; models
+ * without a value sort last. `computers` carries the budgets in GB from the arena read.
+ */
 function DeployTable({ computers, models, fams, pick, picks, sort: sortParam, asc, set }: {
   computers: Computers;
   models: Model[]; fams: Map<string, Family>; pick: (m: Model) => ReactNode; picks: string[]; sort: string | null; asc: boolean; set: SetParams;
@@ -710,9 +862,18 @@ function DeployTable({ computers, models, fams, pick, picks, sort: sortParam, as
   );
 }
 
+/** Memory modes the scatter plot offers, as [Model.memory key, label]. */
 const memoryModes = [["inference", "Inference"], ["lora", "LoRA"], ["full", "Full"]] as const;
 type Mode = typeof memoryModes[number][0];
 
+/**
+ * "Scores by memory budget": each visible model's published average (y, in `unit`) against the memory it needs in
+ * the chosen mode (x, GB on a log2 axis), sized by parameter count and colored by family. Eligible results are filled
+ * dots; the others are hollow. A dashed step line traces the best verified score reachable within each memory budget,
+ * and vertical rules mark the Simulation Computer (--success) and Onboard Computer (--info) budgets, with the region
+ * under the Simulation Computer budget lightly tinted. Clicking a dot opens the model page. The same points are listed
+ * in a "View chart data" table for keyboard and screen-reader access.
+ */
 function FitScatter({ computers, models, idx, avgId, unit, benchmark, fams, sources, label }: {
   computers: Computers; models: Model[]; idx: Idx; avgId: string; unit: string; benchmark: string;
   fams: Map<string, Family>; sources: ReturnType<typeof sourceById>; label: string;
@@ -732,6 +893,7 @@ function FitScatter({ computers, models, idx, avgId, unit, benchmark, fams, sour
   const withoutMemory = models.filter(m => idx.get(m.id)?.has(avgId) && !m.memory[mode]);
   const { simulation, onboard } = computers;
   const budgets = [simulation.gb, onboard.gb, ...points.map(p => p.mem.gb)];
+  // Round the axis out to powers of two, keeping at least 0.5 to 128 GB so the budgets always have room.
   const minGB = 2 ** Math.floor(Math.log2(Math.min(0.5, ...budgets.filter(gb => gb > 0))));
   const maxGB = 2 ** Math.ceil(Math.log2(Math.max(128, ...budgets)));
   const scores = points.map(p => p.e.value);
@@ -852,6 +1014,11 @@ function FitScatter({ computers, models, idx, avgId, unit, benchmark, fams, sour
   );
 }
 
+/**
+ * "Published by suite": one lane per suite on a 0–100 axis with a dot per visible model's published value, colored
+ * by family and hollow when not eligible. Dots closer than 1.5 units step vertically through five offsets so close
+ * values stay visible. The right column names the highest eligible value. Each dot links to the model page.
+ */
 function SuiteStrips({ models, idx, suites, fams, label, benchmark }: { benchmark: string; models: Model[]; idx: Idx; suites: Suite[]; fams: Map<string, Family>; label: string }) {
   const X = (v: number) => Math.min(100, Math.max(0, v)) + "%";
   const shown = [...new Set(models.filter((m) => idx.has(m.id)).map((m) => m.family))];

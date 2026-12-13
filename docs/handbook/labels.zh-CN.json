@@ -22,7 +22,7 @@
     "arena": "模型榜单、论文与结果提交",
     "integrations": "接入外部资源",
     "inference": "注册和测试推理",
-    "assistant": "科研助手 RA",
+    "assistant": "科研助手",
     "telemetry": "查看工作站与 GPU 遥测",
     "compute": "监控算力与添加机器"
   },

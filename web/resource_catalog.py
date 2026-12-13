@@ -153,6 +153,7 @@ class ResourceCatalog:
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, size INTEGER NOT NULL, content BLOB NOT NULL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, at REAL NOT NULL, actor TEXT NOT NULL,
                         action TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, workspace TEXT NOT NULL)""")
+            db.execute("CREATE INDEX IF NOT EXISTS events_time ON events(at)")
 
     @contextmanager
     def db(self, write=False):
@@ -487,7 +488,7 @@ def native_inventory(catalog, kinds, selected=None, *, visible_vla_parent=None):
             files = library.read()
             rows = (files[k] for k in selected["scene"] if k in files)
         for row in rows:
-            yield item("scene", row["id"], row["name"])
+            yield item("scene", row["id"], row["name"], state="trashed" if row.get("trashed") else "active")
     if "scene-run" in kinds:
         from dozo.scenes.runtime import RUN_ID, read
 

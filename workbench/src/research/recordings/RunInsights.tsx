@@ -1,6 +1,6 @@
 // Archive analysis on the Run history page. Source: design/prototype/Runs.dc.html.
 import { site } from "../../site";
-import { useState } from "react";
+import { ChartMark } from "../ChartReading";
 import { usePoll } from "../../data";
 import { EmptyState, Icon, Skeleton } from "../../ui";
 import type { Simulator } from "./RunHistory";
@@ -43,9 +43,13 @@ const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFrac
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const tabs = [["outcomes", "Task outcomes"], ["fields", "Field coverage"]] as const;
 
+export type AnalysisTab = typeof tabs[number][0];
+
 /** Outcome rates and measurement coverage for the runs that match the page's simulator filter. */
-export function RunInsights({ simulators, simulator, revision }: { simulators: Simulator[]; simulator: string; revision: number }) {
-  const [tab, setTab] = useState<"outcomes" | "fields">("outcomes");
+export function RunInsights({ simulators, simulator, revision, tab, setTab }: {
+  simulators: Simulator[]; simulator: string; revision: number;
+  tab: AnalysisTab; setTab: (tab: AnalysisTab) => void;
+}) {
   const { data, error } = usePoll<Report>("/api/runs/insights", site.ui.insights_poll_ms, revision);
   const groups = data?.by_method.filter(row => !simulator || row.simulator === simulator) ?? [];
   const records = data?.records.filter(row => !simulator || row.simulator === simulator) ?? [];
@@ -96,17 +100,20 @@ export function RunInsights({ simulators, simulator, revision }: { simulators: S
                   <th scope="col" className="num">Runs</th><th scope="col" className="num">Passed / scored</th><th scope="col">Pass rate</th></tr></thead>
                 <tbody>{groups.map(row => {
                   const s = simulators.find(s => s.id === row.simulator);
+                  const task = s?.tasks.find(t => t.id === row.task)?.label ?? row.task;
+                  const rate = row.success_rate == null ? "Unscored" : percent.format(row.success_rate);
+                  const outcome = row.scored ? `${row.successes} of ${row.scored} passed (${rate})` : "No scored runs";
                   return <tr key={JSON.stringify([row.simulator, row.task, row.method, row.model, row.grasp_config_revision])}>
-                    <td><span className="history-cell"><span>{s?.tasks.find(t => t.id === row.task)?.label ?? row.task}</span>
+                    <td><span className="history-cell"><span>{task}</span>
                       <span className="label" title={row.grasp_config_revision || undefined}>{s?.label ?? row.simulator}{row.task === "yellow_cube_grasp" && (" · " + (row.grasp_config_revision ? "grasp " + row.grasp_config_revision.slice(0, 8) : "Legacy protocol"))}</span></span></td>
                     <td><span className="history-cell"><span>{row.method}</span><span className="label mono">{row.model ?? "Model unrecorded"}</span></span></td>
                     <td className="num mono">{row.runs}</td>
                     <td className="num mono muted">{row.scored ? row.successes + " / " + row.scored : "—"}</td>
                     <td>
-                      <span className="pass-rate">
+                      <ChartMark className="pass-rate" reading={`${row.method} · ${task} · ${outcome} · ${row.runs - row.scored} unscored`}>
                         <span className="progress"><span style={{ width: (row.success_rate ?? 0) * 100 + "%" }} /></span>
-                        <span className={"mono" + (row.success_rate == null ? " label" : "")}>{row.success_rate == null ? "Unscored" : percent.format(row.success_rate)}</span>
-                      </span>
+                        <span className={"mono" + (row.success_rate == null ? " label" : "")}>{rate}</span>
+                      </ChartMark>
                     </td>
                   </tr>;
                 })}</tbody>

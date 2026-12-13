@@ -7,7 +7,8 @@ import type { URDFRobot } from "urdf-loader";
 
 type Pose = number[];
 export type Stage = { scene: T.Scene; camera: T.PerspectiveCamera; key: T.DirectionalLight; rim: T.DirectionalLight };
-export type SceneContext = Stage & { arm: URDFRobot; shift?: number };
+/** `shift` moves the subject across wide frames; `progress` is the updating scene's `[step, steps]`. */
+export type SceneContext = Stage & { arm: URDFRobot; shift?: number; progress?: [number, number] };
 export type SceneKind = "notFound" | "serverError" | "forbidden" | "offline" | "signedOut" | "updating";
 
 export const COLORS = { bg: 0x141312, table: 0x1b1a18, ivory: 0xede9e0, arm: 0xc9c3b7, iris: 0xa5b1ff, irisDeep: 0x5661b0, amber: 0xe0b865, red: 0xec8079, faint: 0x8e8980 };
@@ -21,6 +22,8 @@ export const POSE: Record<string, Pose> = {
   slump: [0, 1.25, 1.5, 1.55, 0, 0.9],
 };
 const CUBE = 0.026;
+/** The most cube slots on the updating arc; more release steps share the slots in proportion. */
+const MAX_SLOTS = 12;
 const ease = (x: number) => x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x);
 const seg = (t: number, a: number, b: number) => ease((t - a) / (b - a));
 const mix = (a: Pose, b: Pose, k: number) => a.map((v, i) => v + (b[i] - v) * k);
@@ -222,18 +225,28 @@ export const SCENES: Record<SceneKind, (ctx: SceneContext) => (t: number) => voi
     };
   },
 
-  /** Updating: the arm lays cubes along an arc of eight slots, one per step, as the release progresses. */
+  /** Updating: the arm lays the next cube along an arc of slots, one slot per release step. The filled slots follow
+   *  UpdatingPage's `step` of `steps` (`ctx.progress`; five of eight, as in the design frames, without it). When
+   *  every step is done, the arm rests above the arc with nothing to carry. */
   updating(ctx) {
     const { scene, arm } = ctx; tint(arm, COLORS.arm);
-    const n = 8, radius = 0.32, yaws = Array.from({ length: n }, (_, i) => -0.62 + i * (1.24 / (n - 1)));
+    const [step, steps] = ctx.progress ?? [5, 8];
+    const n = Math.min(MAX_SLOTS, Math.max(1, Math.round(steps)));
+    const done = Math.min(n, Math.max(0, Math.round(step * n / Math.max(1, steps))));
+    const radius = 0.32, yaws = Array.from({ length: n }, (_, i) => n > 1 ? -0.62 + i * (1.24 / (n - 1)) : 0);
     const placed = yaws.map(y => { const m = cube(COLORS.ivory); m.position.set(radius * Math.cos(y), radius * Math.sin(y), CUBE / 2); m.rotation.z = y; scene.add(m); return m; });
     yaws.forEach(y => { const o = outline(CUBE * 1.12, COLORS.faint, 0.6); o.position.set(radius * Math.cos(y), radius * Math.sin(y), 0.0009); o.rotation.z = y; scene.add(o); });
     const carried = cube(COLORS.iris); scene.add(carried);
     fit(ctx, [1, -0.3, 0.8], yawed(POSE.hover, 0.9), 1.1, 0, [0.16, -0.1]);
-    const done = 5; // Five of eight steps finished in the design frames.
     return t => {
       placed.forEach((m, i) => { m.visible = i < done; (m.material as T.MeshStandardMaterial).color.set(i === done - 1 ? COLORS.iris : COLORS.ivory); });
-      const y = yaws[done], from = 0.9;
+      const from = 0.9;
+      if (done === n) {
+        carried.visible = false;
+        setPose(arm, yawed(POSE.hover, from, 0.12));
+        return;
+      }
+      const y = yaws[done];
       const go = seg(t, 0.05, 0.45), drop = seg(t, 0.45, 0.6), back = seg(t, 0.68, 0.95);
       const yaw = from + (y - from) * go - (y - from) * back;
       const p = mix(yawed(POSE.hover, yaw, 0.12), yawed(POSE.low, yaw, 0.12), drop * (1 - back));

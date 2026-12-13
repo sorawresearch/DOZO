@@ -148,7 +148,7 @@ export const charts: Record<string, Spec> = {
     ]),
   ),
 };
-// Mono chart titles in the style of a metric path: a grey group, then the metric.
+// Mono chart titles in the style of a metric path: a gray group, then the metric.
 const paths: Record<string, string> = {
   utilization: "system/utilization",
   cpu: "system/cpu_load",
@@ -170,18 +170,29 @@ const paths: Record<string, string> = {
   voltage: "sensors/supply_voltage",
   arm_A: "motion/arm_a_joints",
   arm_B: "motion/arm_b_joints",
-  "rtx-network": "simulation_computer/network",
-  "rtx-disk": "simulation_computer/disk",
-  "rtx-storage": "simulation_computer/storage",
-  "rtx-utilization": "simulation_computer/utilization",
 };
-/** A metric path split into its grey group and its name. */
+const shortMetrics: Record<string, string> = {
+  cpu: "CPU", gpu: "GPU", memory: "Memory", vram: "VRAM", network: "Network", disk: "Disk",
+};
+
+/** Keep the signal visible even when a narrow panel clips the machine name. */
 export function ChartPath({ id }: { id: string }) {
-  const raw = paths[id] ?? id;
-  const path = raw.startsWith("system/") ? siteLabels.workcell + "/" + raw.slice("system/".length)
-    : id.startsWith("rtx-") ? siteLabels.research + "/" + id.slice(4)
-    : raw === id ? id.replace(/^(arm_[AB]|camera)-/, "$1/") : raw,
-    cut = path.lastIndexOf("/") + 1;
+  const research = id.startsWith("rtx-");
+  if (research || paths[id]?.startsWith("system/")) {
+    const key = research ? id.slice(4) : id;
+    const metric = key === "utilization" ? "Utilization" : (research ? rtxMetrics : charts)[key].name;
+    return (
+      <span className="chart-path chart-host-path">
+        {shortMetrics[key] ? <>
+          <b className="chart-full">{metric}</b>
+          <b className="chart-short">{shortMetrics[key]}</b>
+        </> : metric}
+        <span>{research ? siteLabels.research : siteLabels.workcell}</span>
+      </span>
+    );
+  }
+  const path = paths[id] ?? id.replace(/^(arm_[AB]|camera)-/, "$1/");
+  const cut = path.lastIndexOf("/") + 1;
   return (
     <span className="chart-path">
       <span>{path.slice(0, cut)}</span>

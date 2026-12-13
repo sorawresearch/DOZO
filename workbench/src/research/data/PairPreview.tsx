@@ -1,9 +1,14 @@
 import { Select } from "../../ui/Select";
-// One training sample: observation and instruction in, action out, then the next observation.
+// The Pairs tab of a dataset version: one training sample at a time, laid out as observation and instruction in,
+// action out, then the next observation. The operator picks an episode and steps or scrubs through its transitions.
+// Transitions come a page at a time from GET /api/data/versions/{id}/preview (useEpisodeRows); frames come from the
+// run archive through FrameView. Nothing here writes.
+import { ChartMark } from "../ChartReading";
 import { useState } from "react";
 import { Banner, Icon, Segmented } from "../../ui";
 import {
   cameraNames,
+  channelStrings,
   displayMetric,
   recordHref,
   seconds,
@@ -13,7 +18,21 @@ import {
   type Episode,
 } from "../api";
 import { FrameView, frameKind, frameNote, sampleAt, useEpisodeFacts, useEpisodeRows } from "./media";
+import { plural } from "../../ui/plural";
 
+/**
+ * One transition of an episode as a training pair.
+ *
+ * Transition k pairs the observation at state k (camera frame, instruction and measured state) with the commanded
+ * action, and shows the frame of state k + 1 after it. Per-step episodes also show a second, wrist camera. A replay
+ * episode loads its video only after the operator opens it or moves the playhead.
+ *
+ * @param detail The version manifest: features, units and action names come from its schema.
+ * @param episodes The version's episodes. Renders nothing when the list is empty.
+ * @param runId The episode chosen elsewhere (for example from the Episodes tab), or null. Without one, the first
+ *   episode with per-step frames opens, else the first episode.
+ * @param onRun Reports the episode the operator picks, so the inspector keeps it across tabs.
+ */
 export function PairPreview({
   detail,
   episodes,
@@ -27,22 +46,28 @@ export function PairPreview({
 }) {
   const episode = useEpisodeFacts(detail.id, episodes.find((e) => e.run_id === runId) ?? episodes.find((e) => frameKind(e) === "steps") ?? episodes[0]);
   const [index, setIndex] = useState(0);
+  // The run whose replay video the operator opened; "" until then. Picking another episode closes it again.
   const [previewRun, setPreviewRun] = useState("");
+  /** Move to transition `index`. Stepping or scrubbing counts as asking for the replay, so it also opens the video. */
   function seek(index: number) {
     if (episode) setPreviewRun(episode.run_id);
     setIndex(index);
   }
   const [camera, setCamera] = useState("cam_high");
+  // Clamp to the last transition: the episode can change while the index is kept.
   const k = Math.min(index, (episode?.sample_count ?? 1) - 1);
   const { rows, error } = useEpisodeRows(detail.id, episode?.run_id, episode?.sample_count ?? 0, k);
+  // Every hook runs above this return, so an empty episode list does not change the hook order.
   if (!episode) return null;
   const sample = sampleAt(rows, k);
-  const schema = typeof detail.schema === "object" ? detail.schema : {};
-  const units = (Array.isArray(schema.units) ? schema.units : []) as string[];
-  const commands = (Array.isArray(schema.action_features) ? schema.action_features : []) as string[];
+  const units = channelStrings(detail, "units");
+  const commands = channelStrings(detail, "action_features");
+  const actionUnits = channelStrings(detail, "action_units");
   const cameras = episode.media?.cameras ?? [];
+  // The second view is the first recorded camera that is neither the chosen one nor `cam_high`.
   const wrist = cameras.find((c) => c !== camera && c !== "cam_high") ?? null;
-  const scale = sample?.action ? Math.max(1e-9, ...sample.action.map(Math.abs)) : 1;
+  // Action bars share one scale: the largest finite |value| of this transition. The floor avoids dividing by zero.
+  const scale = sample?.action ? Math.max(1e-9, ...sample.action.filter(Number.isFinite).map(Math.abs)) : 1;
   const note = frameNote(episode);
   return (
     <section className="card ds-pad ds-pair" aria-label="Pair preview">
@@ -51,7 +76,9 @@ export function PairPreview({
         <span className="label ds-grow">
           What one training sample looks like: observation and instruction in, action out, then the frame that followed.
         </span>
-        <a className="btn" href={recordHref("augmentation", { version: detail.id })} target="_top">
+        {/* Opens this version's Augmentation tab. `_top` leaves an embedded copy of the page; in the top window the */}
+        {/* shared link handler still navigates in place. */}
+        <a className="btn" href={recordHref("data", { version: detail.id, tab: "augmentation" })} target="_top">
           <Icon name="wand" size={14} />
           Original ↔ augmented
         </a>
@@ -70,7 +97,7 @@ export function PairPreview({
           >
             {episodes.map((e) => (
               <option key={e.run_id} value={e.run_id}>
-                {e.run_id} · {e.sample_count} transitions
+                {e.run_id} · {plural(e.sample_count, "transition")}
               </option>
             ))}
           </Select>
@@ -101,6 +128,7 @@ export function PairPreview({
           </FrameView>
           <figcaption className="label">observation · {cameraNames[camera] ?? camera}</figcaption>
         </figure>
+        {/* Only per-step episodes have a frame per camera and step; a replay or a still has a single view. */}
         {wrist && frameKind(episode) === "steps" && (
           <figure className="ds-pairframe">
             <FrameView versionId={detail.id} episode={episode} camera={wrist} frame={k} rows={rows} label={"Wrist view at transition " + (k + 1)} />
@@ -142,21 +170,24 @@ export function PairPreview({
             <span className="label">Loading transition</span>
           ) : sample.action ? (
             <>
+              {/* Each bar grows from the center line, right for a positive and left for a negative value, as a share */}
+              {/* of `scale`. A non-finite value draws no bar and reads "No measurement". */}
               {sample.action.map((v, i) => (
-                <div className="ds-actionrow" key={i}>
-                  <span className="mono label ds-clip" title={commands[i]}>
+                <ChartMark className="ds-actionrow" key={i}
+                  reading={`Transition ${k + 1} · ${commands[i] ?? "a" + i} · ${Number.isFinite(v) ? [v, actionUnits[i]].filter(x => x != null).join(" ") : "No measurement"}`}>
+                  <span className="mono label ds-clip">
                     {commands[i] ?? "a" + i}
                   </span>
                   <span className="ds-actionbar">
-                    <span
+                    {Number.isFinite(v) && <span
                       style={{
                         left: v >= 0 ? "50%" : 50 - (50 * Math.abs(v)) / scale + "%",
                         width: (50 * Math.abs(v)) / scale + "%",
                       }}
-                    />
+                    />}
                   </span>
                   <span className="mono ds-num">{displayMetric(v)}</span>
-                </div>
+                </ChartMark>
               ))}
               <span className="label">Bars are scaled to the largest |value| in this command.</span>
             </>
@@ -167,6 +198,7 @@ export function PairPreview({
         <div className="ds-arrow ds-faint" aria-hidden="true">
           <Icon name="arrow-right" size={22} />
         </div>
+        {/* State k + 1: the observation that followed the action. */}
         <figure className="ds-pairframe">
           <FrameView
             versionId={detail.id}
@@ -188,6 +220,7 @@ export function PairPreview({
         <button className="btn icon-btn bordered" aria-label="Previous transition" disabled={k <= 0} onClick={() => seek(k - 1)}>
           <Icon name="left" size={14} />
         </button>
+        {/* The slider and the readout count transitions from 1; `k` stays 0-based. */}
         <input
           type="range"
           min={1}

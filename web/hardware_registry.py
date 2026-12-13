@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS hardware_instance_policy(
 CREATE TABLE IF NOT EXISTS hardware_presence(
  device TEXT PRIMARY KEY REFERENCES hardware_devices(id) ON DELETE CASCADE,
  state TEXT NOT NULL, sampled REAL, last_seen REAL);
+-- A shared stream's monitoring flag from before a registered unit was bound to it.
+CREATE TABLE IF NOT EXISTS hardware_slot_prior(
+ slot TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
 -- Before instance admission existed, registered external publishers could submit observations.
 INSERT OR IGNORE INTO hardware_instance_policy(device,enabled,since)
  SELECT id,CASE WHEN observation LIKE 'external:%' THEN 1 ELSE 0 END,0 FROM hardware_devices;
@@ -115,10 +118,22 @@ def descriptor(row):
             "placement":json.loads(row["placement"]) if row["placement"] else None}
 
 
-def retire_binding(db, source):
-    # Legacy telemetry can still arrive after a registered instance is removed or rebound.
+def claim_binding(db, source, keep=True):
+    """Remember a shared stream's monitoring flag before a registered unit takes it over."""
     if source in ADMISSION_DEVICES:
-        db.execute(f"UPDATE workcell_admission SET {source}=0 WHERE singleton=1")
+        db.execute(f"INSERT OR REPLACE INTO hardware_slot_prior SELECT ?,{source} FROM workcell_admission WHERE singleton=1",
+                   (source,))
+        if not keep:
+            db.execute(f"UPDATE workcell_admission SET {source}=0 WHERE singleton=1")
+
+
+def retire_binding(db, source):
+    """Give a shared stream back the monitoring flag it had before its registration.
+    A unit bound before that flag was recorded has no known earlier state, so its stream stays off."""
+    if source in ADMISSION_DEVICES:
+        prior = db.execute("SELECT enabled FROM hardware_slot_prior WHERE slot=?", (source,)).fetchone()
+        db.execute(f"UPDATE workcell_admission SET {source}=? WHERE singleton=1", (prior[0] if prior else 0,))
+        db.execute("DELETE FROM hardware_slot_prior WHERE slot=?", (source,))
 
 
 def initial_admission():
@@ -369,10 +384,11 @@ def _change(db, body):
         advance_admission(db)
         if not current:
             db.execute("INSERT INTO hardware_instance_policy VALUES(?,0,?,NULL)", (key, time.time()))
+            claim_binding(db, values["observation"])
         elif old_source != values["observation"]:
             # A new source has no verified history or permission from its predecessor.
             retire_binding(db, old_source)
-            retire_binding(db, values["observation"])
+            claim_binding(db, values["observation"], keep=False)
             db.execute("UPDATE hardware_instance_policy SET enabled=0,since=? WHERE device=?", (time.time(),key))
             db.execute("DELETE FROM hardware_presence WHERE device=?", (key,))
         if "placement" in body:

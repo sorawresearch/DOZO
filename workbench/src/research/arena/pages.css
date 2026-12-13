@@ -1,10 +1,10 @@
-/* Model arena: model, compare and sources pages. Source: design/prototype/ArenaModel/Compare/Sources.dc.html. */
-.arp-crumbs a,
+/* Model arena: model, compare and sources pages. Sources: design/prototype/ArenaModel.dc.html, ArenaCompare.dc.html and ArenaSources.dc.html. */
+/* Links inside titles, source citations and compare picks inherit their surrounding color instead of the default
+   link color; each group below sets its own hover. .arp-none is the muted empty-state line inside a card. */
 .arp-title a,
 .arp-ckpts a,
 .arp-src,
 .arp-link,
-.arc-back,
 .arc-pick a,
 .arc-name a,
 .arsrc-title a {
@@ -27,23 +27,11 @@
   text-decoration: underline;
 }
 
-/* Breadcrumb and hero */
-.arp-crumbs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding-top: 20px;
-  font-size: 13px;
-}
-.arp-crumbs a,
+/* Model page hero: the family and model crumbs that ArenaNav draws, the title at 20 px with the publisher link,
+   summary, chips and actions, and a stats strip under a --rule whose figures are divided by --rule hairlines, with
+   accent and warn figures in --accent and --warn. */
 .arp-crumb-fam {
   color: var(--muted);
-}
-.arp-crumbs a:hover {
-  color: var(--text);
-}
-.arp-crumb-fam {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -74,10 +62,10 @@
   align-items: baseline;
   gap: 6px 12px;
 }
-.arp-title h1 {
+.arp-title h2 {
   margin: 0;
-  font-size: 24px;
-  line-height: 34px;
+  font-size: 20px;
+  line-height: 28px;
   font-weight: 600;
 }
 .arp-title a {
@@ -140,7 +128,7 @@
   font-size: 11px;
 }
 
-/* Cards */
+/* Cards: two columns that collapse below 440 px each, a heading row, and a --rule-soft footer. */
 .arp-two {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
@@ -177,7 +165,8 @@
   border-top: 1px solid var(--rule-soft);
 }
 
-/* Key / value rows */
+/* Key-value rows of the model facts: label, value and provenance in three columns, divided by --rule-soft; the
+   checkpoint list links its entries and brightens to --accent on hover. */
 .arp-kv {
   display: grid;
   grid-template-columns: 140px minmax(0, 1fr) auto;
@@ -211,7 +200,8 @@
   color: var(--accent);
 }
 
-/* Hardware fit */
+/* Hardware fit: one group per reference budget, each mode a row with its name and requirement, the memory bar and
+   the fit chip aligned to the end. */
 .arp-hw {
   gap: 14px;
 }
@@ -249,7 +239,10 @@
   font-size: 11px;
 }
 
-/* Results table and dot plot */
+/* Results table and dot plot: a grid row per suite (suite, source, value, then tracks) with the average row
+   shaded --rule-soft. Tracks draw --chart-grid lines every 20% (every sixth of the width with .tall); a dot is an
+   11 px ring in its series color with an optional whisker for the interval, and .arp-below marks a value off the
+   left of the axis. */
 .arp-res {
   min-width: 860px;
 }
@@ -335,6 +328,7 @@
   line-height: 16px;
   cursor: default;
 }
+/* A source citation: the source ID tag and its title, truncated, in --muted; a linked one brightens on hover. */
 .arp-src {
   max-width: 100%;
   display: inline-flex;
@@ -353,7 +347,8 @@ a.arp-src:hover {
   color: var(--text);
 }
 
-/* Lab checkpoints */
+/* Lab checkpoints of the model: a head per checkpoint in --accent and indented result rows. .arp-link is the
+   quiet "open" link at the end of a row. */
 .arp-lab {
   border-top: 1px solid var(--rule);
 }
@@ -402,7 +397,7 @@ a.arp-src:hover {
   color: var(--text);
 }
 
-/* Compare */
+/* Arena page header: the title and the tool row. */
 .arc-top {
   flex-wrap: wrap;
   gap: 10px 12px;
@@ -412,10 +407,8 @@ a.arp-src:hover {
   font-size: 16px;
   font-weight: 600;
 }
-.arc-back {
-  font-size: 13px;
-  color: var(--muted);
-}
+/* Picked models above the comparison: one bordered chip per model, its border in the model's series color (set
+   inline), with a remove button; .arc-add is the Add model select. */
 .arc-pick {
   height: 32px;
   padding: 0 2px 0 6px;
@@ -434,6 +427,7 @@ a.arp-src:hover {
 .arc-add {
   min-width: 140px;
 }
+/* Information banner (--info wash and edge) for protocol and source caveats of the compared results. */
 .arc-banner {
   display: flex;
   align-items: flex-start;
@@ -465,6 +459,9 @@ a.arp-src:hover {
   gap: 4px 8px;
   overflow-wrap: anywhere;
 }
+/* One card per compared model with a 3 px stripe in its series color across the top, the name, and its average
+   and rank as large figures. Columns auto-fit at 220 px each for more than three models, 260 px otherwise (set
+   inline). */
 .arc-cards {
   display: grid;
   gap: 12px;
@@ -512,7 +509,7 @@ a.arp-src:hover {
   flex-direction: column;
 }
 .arc-big {
-  font-size: 24px;
+  font-size: 20px;
   line-height: 30px;
 }
 .arc-big.small {
@@ -521,6 +518,7 @@ a.arp-src:hover {
 .arc-big .label {
   font-size: 11px;
 }
+/* Legends: round series dots for the compare plot and square state keys for the source health chart. */
 .arc-legend,
 .arsrc-legend {
   display: inline-flex;
@@ -549,6 +547,8 @@ a.arp-src:hover {
   color: var(--text);
   font-weight: 500;
 }
+/* Compare plot: one row per suite with its label, a shared 0–100 track holding every model's point, and the
+   verdict. The wrapper is a size container: below 662 px of its width each row stacks label, track and verdict. */
 .arc-plot-wrap {
   container-type: inline-size;
 }
@@ -592,6 +592,8 @@ a.arp-src:hover {
     display: none;
   }
 }
+/* Facts grid of the compare page: a row header per fact and one cell per model; columns are set inline. Chips
+   inside cells may wrap to several lines. */
 .arc-grid {
   display: grid;
   width: 100%;
@@ -638,6 +640,7 @@ a.arp-src:hover {
   align-items: flex-start;
   gap: 4px;
 }
+/* The "Only differences" checkbox above the compare facts grid. */
 .arc-check {
   display: inline-flex;
   align-items: center;
@@ -651,6 +654,7 @@ a.arp-src:hover {
   width: 16px;
   height: 16px;
 }
+/* "Reading this comparison" notes: one line per note with a colored dot. */
 .arc-notes p {
   margin: 0;
   display: flex;
@@ -674,7 +678,8 @@ a.arp-src:hover {
   align-self: center;
 }
 
-/* Sources */
+/* Sources page: the "Pulling" status pill with an --accent edge and a 2 px progress line from --series-2 to
+   --accent that grows with --dur-slow, and the review counts. */
 .arsrc-pulling {
   position: relative;
   overflow: hidden;
@@ -697,12 +702,14 @@ a.arp-src:hover {
   bottom: 0;
   height: 2px;
   background: linear-gradient(90deg, var(--series-2), var(--accent));
-  transition: width 0.4s;
+  transition: width var(--dur-slow) var(--ease);
 }
 .arsrc-count {
   height: 18px;
   font-size: 11px;
 }
+/* Pull panel: a segmented bar with one segment per source (colored by state inline; the source being read
+   sweeps with an --accent sheen that reduced motion turns off). */
 .arsrc-panel {
   display: flex;
   flex-direction: column;
@@ -733,6 +740,9 @@ a.arp-src:hover {
     animation: none;
   }
 }
+/* Source tables: the review list keeps the source column pinned at the left while the state, check time and
+   counts scroll; the current source row takes an --accent tint and edge. The pull table sizes its columns for the
+   pull button at the end. */
 .arsrc-table {
   min-width: 640px;
 }
@@ -776,6 +786,7 @@ a.arp-src:hover {
 .arsrc-pull .arsrc-list th:nth-child(4) { width: auto; }
 .arsrc-pull .arsrc-list th:nth-child(5) { width: 72px; }
 .arsrc-pull .arsrc-list th:last-child { width: 48px; }
+/* A source cell: its ID tag beside the title and the publisher detail, truncated. */
 .arsrc-source {
   display: flex;
   align-items: center;
@@ -799,6 +810,8 @@ a.arp-src:hover {
 .arsrc-title a:hover {
   text-decoration: underline;
 }
+/* Row tints for a source with a change (--warn) or an unreachable source (--danger). ArenaSourcesPage sets
+   st-row-<state> on each row, and StateChip in the row carries the state in words. */
 .st-row-changed td {
   background: color-mix(in srgb, var(--warn) 4%, transparent);
 }
@@ -809,6 +822,8 @@ a.arp-src:hover {
   display: block;
   margin-top: 2px;
 }
+/* Review card for one changed source: a --warn edge and header wash, the values that would change (old value
+   struck through in --faint, new value in --warn) and a footer with its actions. */
 .arsrc-review {
   overflow: hidden;
   border-color: color-mix(in srgb, var(--warn) 35%, transparent);
@@ -855,6 +870,8 @@ a.arp-src:hover {
 .arsrc-foot > .label {
   flex: 1 1 240px;
 }
+/* Source health history: one stacked column per recorded pull (heights set inline per state), with the pull times
+   on a label row beneath. */
 .arsrc-health {
   display: grid;
   grid-auto-flow: column;
@@ -886,6 +903,8 @@ a.arp-src:hover {
   min-height: 2px;
 }
 
+/* Phone: tighter hero and cards, stats at 140 px, key-value and hardware rows on two lines (the label or memory bar
+   on its own line) and the compare figures stacked. */
 @media (max-width: 719px) {
   .arp-hero-top {
     padding: 16px;
@@ -917,15 +936,20 @@ a.arp-src:hover {
     grid-template-columns: 1fr;
   }
 }
+/* In the compare grid a source title wraps instead of truncating. */
 .arc-cell .arp-src > span:last-child {
   white-space: normal;
 }
+/* A score's citation on the model page with an expandable <details> of the recorded fields, in the muted text color
+   so the fields read as supporting detail under the score. */
 .ar-citation { min-width: 0; }
-.ar-citation details { margin-top: 4px; font-size: 11px; color: var(--text-secondary); }
+.ar-citation details { margin-top: 4px; font-size: 11px; color: var(--muted); }
 .ar-citation summary { cursor: pointer; }
 .ar-citation dl { display: grid; gap: 3px; overflow-wrap: anywhere; }
 .ar-citation dd { margin: 0 0 5px; color: var(--text); }
 
+/* One model's point on the compare track: a 22 px hit target centered on the value, drawn as an 11 px ring in the
+   model's series color (currentColor, set inline). */
 .arc-score-point {
   position: absolute;
   display: grid;

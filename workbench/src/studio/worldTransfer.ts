@@ -1,5 +1,5 @@
 import type { WorldArchive } from "./WorldArchive";
-import { sceneApi, type SceneObject, type SceneRun } from "./sceneApi";
+import { replaceStudioLocation, sceneApi, type SceneObject, type SceneRun } from "./sceneApi";
 
 export const transferPath = sceneApi + "/worlds";
 export const graspTask = "roarm.grasp-yellow-cube-hold.v1";
@@ -162,7 +162,8 @@ export function worldRole(family: Transfer, world: World, training?: TrainingRun
 
 export type TransferTab = "worlds" | "evidence" | "training" | "transfer";
 
-export function rememberTransfer(experiment: string, world: string, open: boolean, tab: TransferTab = "worlds") {
+/** The editor address with World transfer open or closed on an experiment, world and step. */
+export function transferUrl(experiment: string, world: string, open: boolean, tab: TransferTab = "worlds") {
   const url = new URL(location.href);
   for (const [key, value] of Object.entries({
     worldExperiment: experiment, world, transfer: open ? "open" : "", transferTab: open && experiment && tab !== "worlds" ? tab : "",
@@ -170,9 +171,11 @@ export function rememberTransfer(experiment: string, world: string, open: boolea
     if (value) url.searchParams.set(key, value);
     else url.searchParams.delete(key);
   }
-  history.replaceState(history.state, "", url);
-  // The sidebar marks World transfer while its dialog is open. A replaced address is not a navigation.
-  window.dispatchEvent(new CustomEvent("dozo:world-transfer", { detail: open }));
+  return url;
+}
+
+export function rememberTransfer(experiment: string, world: string, open: boolean, tab: TransferTab = "worlds") {
+  replaceStudioLocation(transferUrl(experiment, world, open, tab));
 }
 
 export function asBase64(file: File | null): Promise<string | undefined> {

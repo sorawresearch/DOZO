@@ -48,9 +48,9 @@ python3 scripts/setup_site.py --update \
   --label 'arm_A=Bench manipulator'
 ```
 
-新网关首次使用时会按这些绑定选定采集器。已经保存的设备接入状态会随升级保留。随后可以在 Hardware library 或 Spatial 页面管理设备接入。配置命令本身只写文件，不会向设备发指令。两个内置机械臂通道对应串口驱动的槽位，用户可在 Hardware library 中自定义模型、设备实例和外部观测通道。可选的 [设备及模型绑定示例](../configs/project/hardware-inventory.example.json) 可以复制修改，然后导入尚无设备登记的网关。
+新网关首次使用时会按这些绑定选定采集器。已经保存的设备接入状态会随升级保留。随后可以在 **Hardware → Status** 或 Spatial 页面管理设备接入。配置命令本身只写文件，不会向设备发指令。两个内置机械臂通道对应串口驱动的槽位，用户可在 Hardware library 中自定义模型、设备实例和外部观测通道。可选的 [设备及模型绑定示例](../configs/project/hardware-inventory.example.json) 可以复制修改，然后导入尚无设备登记的网关。
 
-在研究网关的发行目录中，本机管理员可以通过以下命令导入已编辑的清单。后续登记和绑定可以进入 **Hardware library** 操作。
+在研究网关的发行目录中，本机管理员可以通过以下命令导入已编辑的清单。后续登记和绑定可以在 **Hardware → Devices** 中操作。
 
 ```bash
 runtime/.venv/bin/python deploy/hardware_site_inventory.py --root "$PWD" --profile "$INVENTORY_JSON"

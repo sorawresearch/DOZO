@@ -1,12 +1,17 @@
+// Compare checkpoints: two or three saved policy checkpoints side by side. Source: design/prototype/Compare.dc.html.
+// Reads the VLA run registry (GET /api/training/vla?view=registry), each selected checkpoint's training report and
+// the report of its newest benchmark attempt per suite (GET /api/training/vla/runs/{id}), each checkpoint's
+// recorded configuration file, and Model arena's lab results (GET /api/arena) to verify that two scores share an
+// evaluation protocol. All reads are scoped to the active workspace. The operator adds and removes checkpoints,
+// picks a suite, reads the summary (with deltas only where conditions match), task bars, configuration diff and
+// synchronized replays of the same task from the same initial state, and copies a link. Read-only.
 import { routeHref } from "../../routes";
 import { LoadingState } from "../../ui/LoadingState";
-import { ResearchPlot } from "../../ui/ResearchPlot";
 import type { TooltipComponentOption } from "echarts/components";
 import { VideoPlayer } from "../../ui/VideoPlayer";
 import { Select } from "../../ui/Select";
-// Two or three checkpoints side by side. Source: design/prototype/Compare.dc.html.
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Banner, EmptyState, Icon, PageHeader, PanelPending, Segmented, useToast } from "../../ui";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Banner, EmptyState, Icon, PageHeader, PanelPending, ResearchPlot, Segmented, useToast } from "../../ui";
 import { resource } from "../api";
 import { usePoll } from "../../data";
 import { site } from "../../site";
@@ -15,6 +20,7 @@ import { labValue } from "../arena/arenaModel";
 import { labCohorts, latestLabMeasurements } from "../arena/labResults";
 import { vlaRunsPath, type ActionEvaluation, type BenchmarkTask, type VlaDetail, type VlaRun } from "../vlaApi";
 import {
+  COMPARE_LIMIT,
   checkpointName,
   formatDelta,
   formatMetric,
@@ -24,7 +30,7 @@ import {
   manageRunsHref,
   pageHref,
   readParam,
-  seriesColor,
+  selectionColor,
   specOf,
   taskColumns,
   useRunDetails,
@@ -36,73 +42,144 @@ import {
 } from "./evalData";
 import "./eval.css";
 
-const MAX = 3;
-const pendingPanels = ["Summary", "Results by task", "Configuration diff", "Same task, same start"];
+/** The most checkpoints one comparison holds (COMPARE_LIMIT, shared with the Checkpoints page's picker). */
+const MAX = COMPARE_LIMIT;
+/** One summary value: a number, null or undefined when the finished record lacks it, "Not run" when the checkpoint
+ * has no attempt on the suite, or "Running" while the attempt has not produced the value yet. */
 type Cell = number | null | undefined | "Not run" | "Running";
+/** The evaluation condition a value was measured under: a verified protocol ID, or the held-out frame and
+ * normalization digests (plus hardware for timing). Undefined when it cannot be established. */
 type Scope = string | undefined;
+/** One summary row: a value and scope per selected checkpoint, in selection order. `suiteId` names the suite the
+ * values come from (absent for held-out evaluation rows); `headline` marks a suite's headline score. */
 type SummaryRow = { label: string; spec: MetricSpec; values: Cell[]; scopes: Scope[]; suiteId?: string; headline?: boolean };
 
 // Values remain inspectable even when a historical report cannot establish a fair comparison.
+/** Whether at least two values were measured under one known condition, so a best value and deltas are fair. */
 function sameScope(scopes: Scope[]) {
   return scopes.length > 1 && !!scopes[0] && scopes.every(scope => scope === scopes[0]);
 }
 
+/**
+ * The Compare checkpoints page. The selection comes from `?runs=` (first is Primary), else an automatic pair.
+ * Side effects: polls the registry, the selected runs' reports and, when needed, Model arena; writes `runs` and
+ * `suite` (and the replay task and start) to the URL with `replaceState`; Copy link writes to the clipboard.
+ */
 export default function ComparePage() {
   const toast = useToast();
+  // Incremented by the Retry of a failed first registry read.
   const [revision, setRevision] = useState(0);
   const { data: index, error } = useCheckpointRegistry(revision);
   const checkpoints = useMemo(() => vlaCheckpoints(index), [index]);
-  const [ids, setIds] = useState(() => readParam("runs").split(",").filter(Boolean).slice(0, MAX));
+  const latest = useMemo(() => latestBenchmarks(index?.runs ?? []), [index]);
+  // Only null allows an automatic choice. Clearing the last chip is an explicit selection.
+  const [selection, setIds] = useState<string[] | null>(() => {
+    const linked = readParam("runs").split(",").filter(Boolean).slice(0, MAX);
+    return linked.length ? linked : null;
+  });
+  const ids = selection ?? [];
   const [suiteParam, setSuite] = useState(readParam("suite"));
   const [onlyDiff, setOnlyDiff] = useState(true);
 
-  // Without a link, start from the two newest checkpoints.
-  useEffect(() => {
-    if (!ids.length && checkpoints.length) setIds(checkpoints.slice(0, 2).map((c) => c.id));
-  }, [checkpoints.length]);
+  // Linked IDs that are not saved policy checkpoints here (another workspace, Trash, a dynamics model, a typo) are
+  // reported, not compared.
   const selected = ids.map((id) => checkpoints.find((c) => c.id === id)).filter((c): c is VlaRun => !!c);
   const missing = index ? ids.filter((id) => !checkpoints.some((c) => c.id === id)) : [];
 
-  const benchRuns = latestBenchmarks(index?.runs ?? []).filter((r) => ids.includes(r.parent_id || ""));
+  const benchRuns = latest.filter((r) => ids.includes(r.parent_id || ""));
+  // Latest has at most one attempt per checkpoint and suite. Only wait for
+  // Arena if at least two saved checkpoints completed the same suite.
+  const candidates = useMemo(() => {
+    if (selection !== null || checkpoints.length < 2 || !index) return [];
+    const available = new Set(checkpoints.map(c => c.id));
+    const metrics = new Map(index.suites.map(s => [s.id, headlineKey(s.kind, s.headline_metric)]));
+    const completed = latest.flatMap(run => {
+      const metric = run.suite && metrics.get(run.suite);
+      if (!metric || run.state !== "completed" || !run.parent_id || !available.has(run.parent_id)
+        || (suiteParam && run.suite !== suiteParam)) return [];
+      return [{run, metric}];
+    });
+    return new Set(completed.map(({run}) => run.suite)).size < completed.length ? completed : [];
+  }, [selection, checkpoints, index, latest, suiteParam]);
+  const choosingPair = candidates.length > 0;
+  // Model arena's lab results carry the protocol identity of each benchmark run. Read only while choosing a pair or
+  // when the selection has benchmark attempts to label.
+  const protocols = usePoll<Pick<Arena, "lab" | "lab_snapshot_ready">>(choosingPair || benchRuns.length ? arenaPath : null, site.ui.library_poll_ms);
+  const lab = protocols.data?.lab ?? [];
+  const byRun = useMemo(() => new Map(lab.map(row => [row.run_id, row])), [lab]);
+
+  // The automatic pair: two checkpoints whose newest completed attempts share a verified protocol, else the two
+  // newest checkpoints. Waits for the Arena read (or its failure or delay) only when such a pair is possible.
+  useEffect(() => {
+    if (selection !== null || !index || !checkpoints.length) return;
+    if (choosingPair && !protocols.data && !protocols.error && !protocols.delayed) return;
+    // Match only attempts that Compare will display. An older verified run cannot
+    // stand in for a newer incomplete attempt. Never select a pair by score.
+    if (choosingPair && protocols.data && protocols.data.lab_snapshot_ready !== false) {
+      const eligible = candidates.flatMap(({run, metric}) => {
+        const row = byRun.get(run.id);
+        return row?.comparable && row.protocol_id && isNum(row.value) && row.checkpoint === run.parent_id
+          && row.suite === run.suite && row.metric === metric ? [row] : [];
+      });
+      for (const group of labCohorts(eligible).values()) {
+        if (group.length < 2) continue;
+        setIds(group.slice(0, 2).map(row => row.checkpoint));
+        setSuite(group[0].suite);
+        return;
+      }
+    }
+    setIds(checkpoints.slice(0, 2).map(c => c.id));
+  }, [selection, index, checkpoints, choosingPair, candidates, protocols.data, protocols.error, protocols.delayed, byRun]);
+
+  // The checkpoints' own training reports, and the reports of their newest benchmark attempts.
   const { details: trained, pending: trainedPending, refreshing: trainedRefreshing, error: trainedError } = useRunDetails(selected);
   const { details: benches, pending, refreshing: benchRefreshing, error: benchError } = useRunDetails(benchRuns);
+  // One hook per possible slot (COMPARE_LIMIT is three), so the hook count never changes with the selection.
   const configA = useConfiguration(trained[ids[0]]);
   const configB = useConfiguration(trained[ids[1]]);
   const configC = useConfiguration(trained[ids[2]]);
   const configs = Object.fromEntries([configA, configB, configC].flatMap(c => c ? [c] : []));
 
+  // Suites with an attempt by any selected checkpoint. The linked suite wins, else the first in registry order.
   const suites = (index?.suites ?? []).filter((s) => benchRuns.some((r) => r.suite === s.id));
   const suite = suites.find((s) => s.id === suiteParam) ?? suites[0];
+  /** A checkpoint's newest attempt on a suite (default: the selected suite) and its report once read. */
   const benchFor = (run: VlaRun, suiteId = suite?.id) => {
     const r = benchRuns.find((b) => b.parent_id === run.id && b.suite === suiteId);
     return r ? { run: r, detail: benches[r.id] } : undefined;
   };
 
+  // Wait for the registry so a linked selection is not cleared from the URL before it can be resolved.
   useEffect(() => {
     if (index) writeParams({ runs: ids.join(","), suite: suiteParam });
   }, [ids, suiteParam, !!index]);
 
-  const color = (r: VlaRun) => seriesColor(r.id, checkpoints);
+  // Selection order: the first is Primary, the second Compare, as on the Training page.
+  const color = (r: VlaRun) => selectionColor(Math.max(0, ids.indexOf(r.id)));
+  // Reasons the arena gave for unranked results, collected while the summary rows render and listed below them.
+  // The list must render after the rows, because the rows fill this set.
+  const unranked = new Set<string>();
   const remove = (id: string) => setIds(ids.filter((x) => x !== id));
 
+  /** The fine-tuned model's held-out evaluation from its training report. */
   const evaluation = (r: VlaRun): ActionEvaluation | undefined => trained[r.id]?.report?.evaluation?.adapted;
+  // Held-out values are comparable when they scored every validation sample of the same dataset digest under the
+  // same normalization.
   const frameScopes = selected.map(r => {
     const report = trained[r.id]?.report;
     if (report?.dataset_sha256 && report.normalization_sha256 && evaluation(r)?.samples === report.validation_samples)
       return report.dataset_sha256 + "/" + report.normalization_sha256;
   });
-  // Use the same sealed report, frame/episode identities and workspace scope as the Arena ranks.
-  const protocols = usePoll<Pick<Arena, "lab" | "lab_snapshot_ready">>(benchRuns.length ? arenaPath : null, site.ui.library_poll_ms);
-  const lab = protocols.data?.lab ?? [];
-  const byRun = new Map(lab.map(row => [row.run_id, row]));
   const protocolStatus = protocols.error ? "Protocol unavailable" :
     !protocols.data || protocols.data.lab_snapshot_ready === false ? "Checking protocol…" : "Protocol unverified";
+  /** The verified protocol of each checkpoint's attempt on a suite, from Model arena; undefined when unverified. */
   function suiteScopes(suite: { id: string }) {
     return selected.map(run => {
       const result = byRun.get(benchFor(run, suite.id)?.run.id ?? "");
       return result?.comparable ? result.protocol_id ?? undefined : undefined;
     });
   }
+  /** One value per selected checkpoint from its newest attempt on `suite`; "errors" reads the report's error count. */
   function benchmarkValues(suite: string, key: MetricKey | "errors"): Cell[] {
     return selected.map(run => {
       const attempt = benchFor(run, suite);
@@ -113,6 +190,7 @@ export default function ComparePage() {
       if (attempt.run.state === "running" || attempt.run.state === "starting") return "Running";
     });
   }
+  /** Timing also needs the same hardware: extend each scope with the training report's hardware. */
   function timingScopes(scopes: Scope[]) {
     return scopes.map((scope, i) => {
       const hardware = trained[selected[i].id]?.report?.hardware;
@@ -120,6 +198,7 @@ export default function ComparePage() {
     });
   }
 
+  // Summary rows: each suite's headline score, then the held-out evaluation, then the selected suite's details.
   const rows: SummaryRow[] = [];
   for (const s of index?.suites ?? []) {
     if (!benchRuns.some((r) => r.suite === s.id)) continue;
@@ -132,6 +211,7 @@ export default function ComparePage() {
       values: benchmarkValues(s.id, spec.key),
     });
   }
+  // The MAE row borrows a non-fraction spec (key translation_rmse) only for its formatting and "lower is better".
   const evalRows: [string, keyof ActionEvaluation, MetricSpec][] = [
     ["Token accuracy · held-out frames", "token_accuracy", specOf("token_accuracy")],
     ["Normalized action MAE", "action_mae", { key: "translation_rmse", label: "MAE", higher: false }],
@@ -142,6 +222,7 @@ export default function ComparePage() {
     const values = selected.map(r => evaluation(r)?.[key] as number | undefined);
     if (!values.some(isNum)) continue;
     let scopes = frameScopes;
+    // Action error and gripper accuracy are only comparable when every scored sample decoded to a valid action.
     if (key === "action_mae" || key === "gripper_accuracy")
       scopes = scopes.map((scope, i) => evaluation(selected[i])?.samples === evaluation(selected[i])?.valid_samples ? scope : undefined);
     if (key === "inference_ms") scopes = timingScopes(scopes);
@@ -153,9 +234,11 @@ export default function ComparePage() {
     // The simulation benchmark does not record the hardware used for inference.
     rows.push({ suiteId: suite.id, label: "Mean inference · " + suite.label, spec: specOf("mean_inference_ms"), scopes: [], values: benchmarkValues(suite.id, "mean_inference_ms") });
   }
+  // The errors row borrows the steps spec for whole-number formatting and "lower is better".
   if (suite)
     rows.push({ suiteId: suite.id, label: "Episode errors · " + suite.label, spec: { key: "mean_episode_steps", label: "Errors", higher: false }, scopes: currentScopes, values: benchmarkValues(suite.id, "errors") });
 
+  /** Copy an absolute link to this selection and suite; when the clipboard refuses, the toast shows the link. */
   async function copyLink() {
     const href = new URL(pageHref("compare", { runs: ids.join(","), suite: suiteParam }), location.href).href;
     try {
@@ -166,16 +249,18 @@ export default function ComparePage() {
     }
   }
 
+  // Column count for the summary and diff grids (`--n` in eval.css).
   const n = Math.max(selected.length, 1);
+  const waiting = <PanelPending label="Loading comparison checkpoints…" error={error && "Could not load the checkpoint registry. " + error} retry={() => setRevision(r => r + 1)} />;
   const panel = (title: string) => (
     <section className="card ev-card ev-detail" aria-label={title} key={title}>
       <h2 className="h2">{title}</h2>
-      <PanelPending label="Loading comparison checkpoints…" error={error && "Could not load the checkpoint registry. " + error} retry={() => setRevision(r => r + 1)} />
+      {waiting}
     </section>
   );
   return (
     <div className="page ev-page">
-      <PageHeader title="Compare">
+      <PageHeader title="Compare checkpoints">
         {selected.map((r) => (
           <span className="ev-chip" key={r.id}>
             <span className="dot" style={{ background: color(r) }} />
@@ -194,7 +279,7 @@ export default function ComparePage() {
           disabled={selected.length >= MAX || checkpoints.length <= selected.length}
           onValueChange={(value) => value && setIds([...ids.filter((id) => checkpoints.some((c) => c.id === id)), value])}
         >
-          <option value="">{selected.length >= MAX ? "Three at most" : "+ Add checkpoint"}</option>
+          <option value="">{selected.length >= MAX ? `Up to ${MAX} checkpoints` : "+ Add checkpoint"}</option>
           {checkpoints
             .filter((c) => !ids.includes(c.id))
             .map((c) => (
@@ -205,7 +290,7 @@ export default function ComparePage() {
         </Select>
         <div className="ev-tools">
           {suites.length > 1 && <Segmented label="Suite" value={suite!.id} onChange={setSuite} options={suites.map((s) => [s.id, s.label] as const)} />}
-          <button className="btn" onClick={copyLink} disabled={!selected.length}>
+          <button className="btn" onClick={copyLink} disabled={!selected.length} title={selected.length ? undefined : "Choose checkpoints to compare first."}>
             <Icon name="link" size={14} />
             Copy link
           </button>
@@ -217,17 +302,21 @@ export default function ComparePage() {
       {(trainedError || benchError) && <Banner tone="warn">Some records could not be read. {[trainedError, benchError].filter(Boolean).join(" · ")}</Banner>}
       {missing.length > 0 && <Banner tone="warn">Not a saved checkpoint, left out: {missing.join(", ")}</Banner>}
 
-      {!index ? (
-        // The four panels are on screen before the registry names the checkpoints.
+      {!index || choosingPair ? (
+        // Keep the panels mounted until the initial selection is ready.
         <>
-          {pendingPanels.slice(0, 2).map(panel)}
-          <div className="ev-split">{pendingPanels.slice(2).map(panel)}</div>
+          {panel("Summary")}
+          {panel("Results by task")}
+          <div className="ev-split">
+            <ConfigDiff pending selected={[]} color={color} configs={configs} trained={trained} onlyDiff={onlyDiff} setOnlyDiff={setOnlyDiff} waiting={waiting} />
+            {panel("Same task, same start")}
+          </div>
         </>
       ) : checkpoints.length < 2 ? (
         <div className="card">
-          <EmptyState icon="compare" title="Nothing to compare yet" action={<a className="btn primary" href={routeHref("jobs")}>Open Manage runs</a>}>
+          <EmptyState icon="compare" title="Nothing to compare yet" action={<a className="btn primary" href={routeHref("trainingRuns")}>Open Manage runs</a>}>
             Compare needs at least two fine-tuned policies. Fine-tune one under Foundation models or Manage runs.
-            State-dynamics models are compared under <a href={routeHref("metrics")}>Training → Metrics</a>.
+            State-dynamics models are compared by their curves on the <a href={routeHref("metrics")}>Training</a> page.
           </EmptyState>
         </div>
       ) : selected.length < 2 ? (
@@ -243,7 +332,7 @@ export default function ComparePage() {
           )}
           <section className="card ev-card ev-compare-summary" aria-label="Summary">
             {benchRuns.length > 0 && <p className="label ev-selection-rule">
-              Compare shows the newest attempt per checkpoint and suite, including unranked runs. Ties follow registry order.
+              Compare shows the newest attempt per checkpoint and suite, including unranked runs. At equal times, the attempt that records the exact weights comes first.
               {" "}Model arena ranks the latest verified result per checkpoint within each protocol.
             </p>}
             <div className="table-scroll">
@@ -266,6 +355,7 @@ export default function ComparePage() {
                 </div>
                 {rows.map((row) => {
                   const nums = row.values.filter(isNum);
+                  // Highlight a best value only when every measured value shares one condition and they differ.
                   const best = sameScope(row.scopes.filter((_, i) => isNum(row.values[i]))) && new Set(nums).size > 1 ? (row.spec.higher ? Math.max(...nums) : Math.min(...nums)) : undefined;
                   const ref = row.values[0];
                   // Show an alternative only when a displayed protocol covers every selected checkpoint.
@@ -282,6 +372,7 @@ export default function ComparePage() {
                         {row.headline && <a className="ev-source" href={pageHref("arena", { tab: "lab:" + row.suiteId })}>Model arena ↗</a>}
                       </span>
                       {row.values.map((v, i) => {
+                        // A delta against the first checkpoint needs both values measured under the same condition.
                         const d = i > 0 && sameScope([row.scopes[0], row.scopes[i]]) && isNum(v) && isNum(ref) ? formatDelta(v, ref, row.spec) : null;
                         const text = typeof v === "string" ? v : formatMetric(v, row.spec);
                         const source = sources[i];
@@ -302,7 +393,9 @@ export default function ComparePage() {
                             </a>}
                             {row.headline && source && isNum(v) && (
                               <span className="ev-protocol" title={protocol}>
-                                {protocol ? "Protocol " + protocol.slice(0, 12) : result ? "Unranked · " + (result.reason || "Protocol unverified") : protocolStatus}
+                                {protocol ? "Protocol " + protocol.slice(0, 12) : result
+                                  ? (unranked.add(result.reason || "Protocol unverified"), "Unranked")
+                                  : protocolStatus}
                               </span>
                             )}
                             {other && other.run_id !== source?.id && <a className="ev-source" href={manageRunsHref(other.run_id)} title={other.run_id}>
@@ -317,6 +410,7 @@ export default function ComparePage() {
                 {!rows.length && <p className="label ev-pad">{pending || trainedPending ? "Reading reports…" : "No benchmark or held-out evaluation recorded for these checkpoints."}</p>}
               </div>
             </div>
+            {unranked.size > 0 && <p className="label ev-selection-rule">Unranked · {[...unranked].join(" ")}</p>}
           </section>
 
           {suite && <TaskBars pending={pending} comparable={sameScope([currentScopes[0], currentScopes.at(-1)])} suite={suite} kind={suite.kind} selected={selected} color={color} benchFor={benchFor} />}
@@ -331,8 +425,17 @@ export default function ComparePage() {
   );
 }
 
+/** Looks up a checkpoint's newest attempt on the selected suite and its report. */
 type BenchFor = (run: VlaRun) => { run: VlaRun; detail?: VlaDetail } | undefined;
 
+/**
+ * The selected suite's headline metric per task as grouped bars, one bar per checkpoint in its selection color,
+ * with a text reading per task below the chart. Partial results (fewer episodes than planned) are drawn faded and
+ * labeled "(partial)". Fractions share a 0–100% axis; other metrics share 0 to the highest observed value.
+ * @param comparable Whether the first and last checkpoints share a verified protocol; only then each task shows
+ *   the change from the first to the last checkpoint.
+ * @param pending Whether reports are still loading, to show a loading state instead of "No task results".
+ */
 function TaskBars({ suite, kind, selected, color, benchFor, comparable, pending }: { pending: boolean; comparable: boolean; suite: { id: string; label: string; headline_metric?: "translation_rmse" }; kind: string; selected: VlaRun[]; color: (r: VlaRun) => string; benchFor: BenchFor }) {
   const spec = specOf(headlineKey(kind, suite.headline_metric));
   const results = selected.map((r) => benchFor(r)?.detail?.benchmark).filter((b) => !!b);
@@ -340,6 +443,7 @@ function TaskBars({ suite, kind, selected, color, benchFor, comparable, pending 
   const observed = results.flatMap(result => result.tasks.map(task => task.metrics[spec.key])).filter(isNum);
   const ceiling = spec.fraction ? 1 : Math.max(0, ...observed);
   const axis = spec.fraction ? "0–100%" : "0–" + formatMetric(ceiling, spec) + " native controller units";
+  // Width of the value axis labels in px at the base scale; the reading labels below are inset to match.
   const left = 60;
   const groups = tasks.map((task, i) => {
     const cells = selected.map(run => {
@@ -379,7 +483,7 @@ function TaskBars({ suite, kind, selected, color, benchFor, comparable, pending 
               };
               return {
                 tooltip,
-                grid: { left: left * scale, right: 0, top: 10 * scale, bottom: 2 * scale, outerBoundsMode: "none" },
+                grid: { left: left * scale, right: 0, top: 10 * scale, bottom: 10 * scale, outerBoundsMode: "none" },
                 xAxis: { type: "category", data: groups.map(group => group.name), axisTick: { show: false },
                   axisLabel: { show: false }, axisLine: { lineStyle: { color: token("--stroke") } } },
                 yAxis: { type: "value", min: 0, max: ceiling || 1, interval: (ceiling || 1) / 4,
@@ -422,7 +526,12 @@ function TaskBars({ suite, kind, selected, color, benchFor, comparable, pending 
   );
 }
 
-/** Each checkpoint's recorded configuration file, read once. */
+/**
+ * Each checkpoint's recorded configuration file, read until it succeeds and then not polled.
+ * Only a configuration link under the run's own resource path is followed.
+ * @returns undefined without a report or while the file loads; otherwise the run ID with the parsed configuration,
+ *   or "unavailable" when the report links none or the read failed.
+ */
 function useConfiguration(detail?: VlaDetail): readonly [string, Record<string, unknown> | "unavailable"] | undefined {
   const href = detail?.artifact_links?.configuration;
   const url = detail && href?.startsWith(resource(vlaRunsPath, detail.id) + "/") ? href : null;
@@ -432,12 +541,18 @@ function useConfiguration(detail?: VlaDetail): readonly [string, Record<string, 
   if (!url || error) return [detail.id, "unavailable"];
 }
 
+/**
+ * Flatten a configuration into dotted keys with string values. Nested objects with more than 12 keys, and arrays,
+ * are kept whole as JSON so a large table does not flood the diff. A top-level value that is not an object of at
+ * most 12 keys has no key to be listed under, so it yields no rows.
+ */
 function flatten(value: unknown, prefix = "", out: Record<string, string> = {}) {
   if (value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length <= 12) {
     for (const [k, v] of Object.entries(value)) flatten(v, prefix ? prefix + "." + k : k, out);
   } else if (prefix) out[prefix] = typeof value === "string" ? value : JSON.stringify(value);
   return out;
 }
+/** Training report fields shown first in the configuration diff, with their labels. */
 const reportFields: [string, string][] = [
   ["model", "Base model"],
   ["method", "Method"],
@@ -450,6 +565,12 @@ const reportFields: [string, string][] = [
   ["hardware", "Hardware"],
 ];
 
+/**
+ * The configuration diff: selected training report fields, then the flattened configuration file, one column per
+ * checkpoint. Changed rows are tinted; "Only differences" hides equal rows.
+ * @param waiting Replaces the empty message while the page has no selection yet (shows the registry read state).
+ * @param pending Whether the training reports are still loading.
+ */
 function ConfigDiff({
   selected,
   color,
@@ -458,7 +579,9 @@ function ConfigDiff({
   onlyDiff,
   setOnlyDiff,
   pending,
+  waiting,
 }: {
+  waiting?: ReactNode;
   pending: boolean;
   selected: VlaRun[];
   color: (r: VlaRun) => string;
@@ -480,7 +603,7 @@ function ConfigDiff({
   const loading = pending || selected.some((r) => !configs[r.id] && trained[r.id]);
   const complete = selected.length > 1 && selected.every(r => configs[r.id] && configs[r.id] !== "unavailable");
   return (
-    <section className="card ev-card" aria-labelledby="diff-title" style={{ ["--n" as string]: selected.length }}>
+    <section className="card ev-card" aria-labelledby="diff-title" style={{ ["--n" as string]: Math.max(1, selected.length) }}>
       <div className="card-head">
         <h2 id="diff-title" style={{ flex: "1 1 0" }}>
           Configuration diff
@@ -515,14 +638,21 @@ function ConfigDiff({
           </div>
         ))}
       </dl>
-      {!shown.length && <p className="label ev-pad" style={{ paddingTop: 12 }}>{loading ? "Reading configurations…" : onlyDiff && complete && keys.length ? "The recorded configurations are identical." : "No comparable configuration fields to show."}</p>}
+      {waiting ?? (!shown.length && <p className="label ev-pad" style={{ paddingTop: 12 }}>{loading ? "Reading configurations…" : onlyDiff && complete && keys.length ? "The recorded configurations are identical." : "No comparable configuration fields to show."}</p>)}
       {selected.some((r) => configs[r.id] === "unavailable") && <p className="label ev-pad">Some configuration files could not be read.</p>}
     </section>
   );
 }
 
+/** One recorded trial of a benchmark task. */
 type Trial = NonNullable<BenchmarkTask["trials"]>[number];
 
+/**
+ * Replays of the same task from the same initial state, one per checkpoint, played in step. The task and initial
+ * state are chosen with selects and kept in the URL (`task`, `start`) when they differ from the first option.
+ * Only simulation suites record rollouts. A replay link is used only when it lies under its benchmark run's own
+ * resource path.
+ */
 function Replays({ suite, selected, color, benchFor, pending }: { pending: boolean; suite: { id: string; label: string; kind: string }; selected: VlaRun[]; color: (r: VlaRun) => string; benchFor: BenchFor }) {
   const results = selected.map((r) => benchFor(r)?.detail?.benchmark).filter((b) => !!b);
   const tasks = taskColumns(results).filter((t) => results.some((b) => b.tasks.find((x) => x.id === t.id)?.trials?.length));
@@ -545,7 +675,9 @@ function Replays({ suite, selected, color, benchFor, pending }: { pending: boole
   const maxSteps = Math.max(0, ...playableSteps);
   const lead = maxSteps ? playableSteps.indexOf(maxSteps) : cells.findIndex((cell) => cell.src);
   const videos = useRef<(HTMLVideoElement | null)[]>([]);
+  // The control step shown by the shared scrubber, in the lead episode's steps.
   const [step, setStep] = useState(0);
+  // Seeks requested before a video knew its duration, applied when its metadata loads.
   const pendingSeeks = useRef(new WeakMap<HTMLVideoElement, number>());
 
   useEffect(() => {
@@ -553,6 +685,7 @@ function Replays({ suite, selected, color, benchFor, pending }: { pending: boole
     setStep(0);
   }, [task?.id, state]);
 
+  /** Seek a video to a fraction (0–1) of its duration, or queue the seek until its metadata loads. */
   function seekVideo(video: HTMLVideoElement, fraction: number) {
     if (Number.isFinite(video.duration)) {
       video.currentTime = fraction * video.duration;
@@ -565,6 +698,7 @@ function Replays({ suite, selected, color, benchFor, pending }: { pending: boole
       }
     }
   }
+  /** Move every replay to control step `s`. A shorter episode clamps at its last frame. */
   function seek(s: number) {
     setStep(s);
     cells.forEach((c, i) => {
@@ -572,9 +706,11 @@ function Replays({ suite, selected, color, benchFor, pending }: { pending: boole
       if (v && c.trial?.steps) seekVideo(v, Math.min(1, s / c.trial.steps));
     });
   }
+  /** Apply `update` to every replay except the lead, which carries the visible player controls. */
   function followers(update: (video: HTMLVideoElement, index: number) => void) {
     videos.current.forEach((v, j) => { if (v && j !== lead) update(v, j); });
   }
+  /** A trial's outcome class: missing, error, success or fail. */
   const outcome = (t?: Trial) => (!t ? "missing" : t.status === "error" || t.error ? "error" : t.success ? "success" : "fail");
   return (
     <section className="card ev-card ev-detail" aria-labelledby="replay-title">

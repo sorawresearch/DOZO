@@ -141,6 +141,39 @@ class AccountsTest(unittest.TestCase):
             self.manage("create_account", user="alex", password=PASSWORD)
         self.assertNotIn(PASSWORD, json.dumps(self.accounts.directory("admin")))
 
+    def test_reactivation_last_sign_in_and_field_errors(self):
+        self.manage("create_account", user="alex", password=PASSWORD)
+        listed = lambda: {a["user"]: a for a in self.accounts.directory("admin")["accounts"]}
+        self.assertIsNone(listed()["alex"]["last_sign_in"])
+        before = int(time.time())
+        self.accounts.sign_in("alex", PASSWORD)
+        self.assertGreaterEqual(listed()["alex"]["last_sign_in"], before)
+        # A deactivated account stays listed and signs in again once reactivated.
+        self.manage("update_account", user="alex", enabled=False)
+        self.assertFalse(listed()["alex"]["enabled"])
+        self.manage("update_account", user="alex", enabled=True)
+        self.assertIsNotNone(self.accounts.sign_in("alex", PASSWORD))
+        # The administrator directory names the field a rejected value belongs to.
+        pair = "dozo_session=" + self.accounts.sign_in("admin", PASSWORD)["token"]
+        for body, field in (({"action": "create_account", "user": "a b", "password": PASSWORD}, "user"),
+                            ({"action": "create_account", "user": "alex", "password": PASSWORD}, "user"),
+                            ({"action": "create_account", "user": "sam", "password": "short"}, "password"),
+                            ({"action": "create_team", "id": "Team", "name": "Grasp"}, "id"),
+                            ({"action": "create_team", "id": "grasp", "name": " "}, "name")):
+            status, reply, _ = self.call("POST", "/api/admin/directory", body, pair)
+            self.assertEqual((status, reply.get("field")), (400, field), reply)
+        status, reply, _ = self.call("POST", "/api/admin/directory", {"action": "update_account", "user": "nobody"}, pair)
+        self.assertEqual((status, "field" in reply), (400, False))
+
+    def test_last_sign_in_migrates_from_the_retained_audit(self):
+        import sqlite3
+        db = sqlite3.connect(self.accounts.db_path)
+        with db:
+            db.execute("ALTER TABLE accounts DROP COLUMN last_sign_in")
+            db.execute("INSERT INTO audit(at,actor,action,target) VALUES(1700000000,'admin','sign_in','')")
+        db.close()
+        self.assertEqual(Accounts(self.root).directory("admin")["accounts"][0]["last_sign_in"], 1700000000)
+
     def test_password_change_idle_lifetime_and_throttle(self):
         a = self.accounts
         p = a.sign_in("admin", PASSWORD)

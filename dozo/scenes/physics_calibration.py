@@ -198,7 +198,7 @@ def fit_bounce(observations, settings, root=None):
         from .native_restitution import native_response
         native = native_response(releases,native_profile)
     else:
-        raise ValueError("Install the Scene Studio MuJoCo runtime before fitting rebound material.")
+        raise ValueError("Install the scene editor's MuJoCo runtime before fitting rebound material.")
     tolerance = settings["max_apex_error_m"]
     accepted = (all(abs(r["predicted_apex_m"]-r["observed_apex_m"]) <= tolerance for r in native["trials"])
                 and all(abs(coefficient**2*r["release_height_m"]-r["observed_apex_m"]) <= tolerance for r in releases))

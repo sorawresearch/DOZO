@@ -21,7 +21,7 @@ try {
   });
   let image = 0, status = 200, cameraReads = 0, taskReads = 0, archiveReads = 0;
   let monitorDenied = false, delayed = false, capture = 1, cameraOnline = true, armOnline = true;
-  let position = 1, staleSource = false, brokenEnvelope = false;
+  let position = 1, staleSource = false, brokenEnvelope = false, armBError = null;
   await page.route(research + "/workbench/site.js", async route => {
     const result = await route.fetch();
     await route.fulfill({response:result, body:(await result.text()) +
@@ -32,7 +32,7 @@ try {
   await page.route(research + "/api/monitor", route => delayed ? route.fulfill({status:503,json:{error:"Temporary failure"}}) : brokenEnvelope ? route.fulfill({json:{arms:{}}}) : monitorDenied ? route.fulfill({status:403, json:{error:"Access denied"}}) : route.fulfill({json:{
     updated_unix_s:Date.now()/1000 - (staleSource ? 90 : 0), camera:{online:cameraOnline, center_40x40_median_m:0.4},
     metrics:{time:Date.now()/1000,system:{},arms:{},rates:{capture}},
-    arms:{arm_A:{online:armOnline,age_s:0.1,sample:armOnline ? {b:position*Math.PI/180,s:0,e:0,t:0,r:0,g:0} : null},arm_B:{online:false}},
+    arms:{arm_A:{online:armOnline,age_s:0.1,sample:armOnline ? {b:position*Math.PI/180,s:0,e:0,t:0,r:0,g:0,x:30,y:-40,z:150} : null},arm_B:{online:false, ...(armBError && {error:armBError})}},
     scene:{registered_arms:[], cloud_status:"Unavailable"},
   }}));
   await page.route(research + "/api/remote/rgb.jpg", route => {
@@ -45,6 +45,16 @@ try {
     if (url.pathname === "/api/telemetry" && !url.searchParams.has("seconds")) archiveReads++;
   });
   const jpeg = () => page.waitForResponse(r => r.url() === research + "/api/remote/rgb.jpg");
+  // The computed color of a theme token, for comparison with an element's computed color.
+  const tokenColor = token => page.evaluate(name => {
+    const probe = document.createElement("i");
+    probe.style.color = `var(${name})`;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, token);
+  const badgeColor = () => page.locator(".frame-rate").evaluate(el => getComputedStyle(el).color);
   await page.addInitScript(() => {
     const decode = HTMLImageElement.prototype.decode;
     window.blobDecodes = 0;
@@ -58,6 +68,8 @@ try {
   await stream.waitFor();
   const first = await stream.getAttribute("src");
   for (let i=0; i<5; i++) await jpeg();
+  await page.getByText(/image updates\/s$/).waitFor();
+  assert.equal(await badgeColor(), await tokenColor("--success"));
   assert.equal(await stream.getAttribute("src"), first);
   assert.equal(await page.evaluate(() => window.blobDecodes), 1);
   image = 1;
@@ -84,6 +96,8 @@ try {
   await jpeg();
   cameraOnline = false;
   await page.getByText("Last frame · No live camera signal").waitFor();
+  // Without a live signal the badge is a warning, not a measured rate.
+  assert.equal(await badgeColor(), await tokenColor("--warn"));
   assert.equal(await stream.getAttribute("src"), second);
   const pausedOffline = cameraReads;
   await page.waitForTimeout(500);
@@ -101,6 +115,20 @@ try {
   assert.equal(archiveReads, 0);
   const joint = page.getByRole("row").filter({hasText:"Arm channel A"}).locator("td").first();
   await page.waitForFunction(() => document.querySelector('.joint-table tr:last-child td')?.textContent === "1.0°");
+  const plane = page.getByRole("img", {name:"Arm channel A tool position in the base XY plane"});
+  await plane.hover();
+  const xy = page.getByRole("tooltip").filter({hasText:"Distance from origin 50.00 mm"});
+  await xy.waitFor();
+  await page.mouse.move(0, 0);
+  await xy.waitFor({state:"detached"});
+  // The tool dot keeps Arm A's chart color when a connection error cell for Arm B comes first in the cells.
+  const dotColor = () => plane.locator("i").evaluate(el => getComputedStyle(el).backgroundColor);
+  assert.equal(await dotColor(), await tokenColor("--series-1"));
+  armBError = "Fixture serial port busy";
+  await page.getByText(armBError).waitFor();
+  assert.equal(await dotColor(), await tokenColor("--series-1"));
+  armBError = null;
+  await page.getByText("Fixture serial port busy").waitFor({state:"detached"});
   await joint.evaluate(el => {
     window.jointHistory = [el.textContent];
     new MutationObserver(() => window.jointHistory.push(el.textContent)).observe(el, {childList:true,characterData:true,subtree:true});

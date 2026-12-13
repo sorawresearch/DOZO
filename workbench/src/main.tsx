@@ -1,15 +1,24 @@
+// The signed-in workbench: the shell (sidebar, assistant window, notices, Settings dialog), the page router and
+// the Spatial page with its instrument windows. AuthEntry.tsx loads this module once the session is ready and
+// remounts it when the account, workspace or role changes. Each page's code loads on demand (`pageCode`).
+// This file also renders the Onboard Computer panels that Spatial, Monitoring and Depth camera share:
+// Instruments (Status, Arms, Task, Trends), the camera feed and the history charts. Their readings come from
+// the shared readers in spatial/workcellReadings.tsx (GET /api/monitor, GET /api/telemetry and
+// GET /api/sim/telemetry, each polled only while a panel needs it) and from GET /api/tasks for the experiment
+// log. Window arrangements and Instruments choices are saved in the browser (`dozo.layout.5`,
+// `dozo.window.positions`, `dozo.instrument.*`, `dozo.panels.source`, `dozo.task`).
 import { DeviceParticipationProvider, type WorkcellDevice, useDeviceParticipation } from "./hardware/DeviceParticipation";
+import { LabStatusProvider } from "./hardware/labStatus";
+import { MonitoringPage } from "./spatial/MonitoringPage";
 import { armPowerState, packetVoltage } from "./spatial/monitorPresence";
 import { baseCount, calibratedBases, calibrationLabel } from "./spatial/sceneObservation";
 import { installAppNavigation, navigateInApp } from "./appNavigation";
+import { NavigationConfirmations } from "./ui/ConfirmAction";
 import { Select } from "./ui/Select";
 import { configuredDevices, site, siteLabels, workcellConfigured } from "./site";
 import React, { useEffect, useState } from "react";
 import { useAuth, useWorkcellAccess } from "./auth";
-const IntegrationsPage = React.lazy(() => import("./integrations/IntegrationsPage"));
-const AccessPage = React.lazy(() => import("./access/AccessPage"));
 import type { Layout } from "react-grid-layout";
-const Grid = React.lazy(() => import("./spatial/WindowGrid"));
 import {
   arms,
   fmt,
@@ -22,53 +31,103 @@ import {
   type Task,
 } from "./data";
 import { ChartPath } from "./chartSpecs";
-const Chart = React.lazy(() => import("./Charts").then(m => ({default: m.Chart})));
-const ResearchChart = React.lazy(() => import("./Charts").then(m => ({default: m.ResearchChart})));
+import { ChartTip } from "./ui/ChartInspector";
+import { WindowResize } from "./ui/WindowResize";
 import { DeviceSelect, InstanceMeasurements, instanceForMetric, isDevicePanel, metricGroups, spatialMetricNames, useMonitoringSources, type MonitoringCatalog } from "./hardware/SpatialMonitoring";
-const Scene = React.lazy(() =>
-  import("./spatial/Scene").then((module) => ({ default: module.Scene })),
-);
-const Camera = React.lazy(() => import("./camera/Camera").then(m => ({default: m.Camera})));
-const DepthCamera = React.lazy(() => import("./camera/Camera").then(m => ({default: m.DepthCamera})));
-const DataWorkspace = React.lazy(() => import("./research/DataWorkspace"));
-const AnnotationWorkspace = React.lazy(() => import("./research/AnnotationWorkspace"));
-const AugmentationWorkspace = React.lazy(() => import("./research/AugmentationWorkspace"));
-const TrainingWorkspace = React.lazy(() => import("./research/TrainingWorkspace"));
-const SimulationPage = React.lazy(() => import("./simulation/SimulationPage"));
-const RunHistoryPage = React.lazy(() => import("./research/recordings/RunHistoryPage"));
-const BenchmarksPage = React.lazy(() => import("./research/eval/BenchmarksPage"));
-const StudiesPage = React.lazy(() => import("./research/studies/StudiesPage"));
-const RsiPage = React.lazy(() => import("./research/rsi/RsiPage"));
-const ComputePage = React.lazy(() => import("./compute/ComputePage"));
-const NotificationsPage = React.lazy(() => import("./notifications/NotificationsPage"));
-const ComparePage = React.lazy(() => import("./research/eval/ComparePage"));
-const CheckpointsPage = React.lazy(() => import("./research/eval/CheckpointsPage"));
-const ArenaPage = React.lazy(() => import("./research/arena/ArenaPage"));
-const HardwarePage = React.lazy(() => import("./hardware/HardwarePage"));
-const HandbookPage = React.lazy(() => import("./HandbookPage"));
-const GettingStartedPage = React.lazy(() => import("./start/GettingStartedPage"));
-const HomePage = React.lazy(() => import("./start/HomePage"));
-import { SetupBanner } from "./start/SetupBanner";
-const AssistantPage = React.lazy(() => import("./assistant/AssistantPage"));
-const AssistantWindow = React.lazy(() => import("./assistant/AssistantWindow"));
+import { SceneLoading } from "./spatial/SceneTools";
 import { SettingsHost, normalizeSettingsLink } from "./settings/SettingsHost";
-import { routeAvailable, routeById, routeFromLocation, type RouteId } from "./routes";
+import { navRoute, routeAvailable, routeById, routeFromLocation, type RouteId } from "./routes";
 import { ErrorPreview, ForbiddenPage, NotFoundPage, PageBoundary } from "./errors/pages";
-import { PageLoading } from "./ui/LoadingState";
 import { ConnectedNav, Stamp } from "./ui/ConnectedNav";
 import { deviceState } from "./hostTelemetry";
-import { HistoryProvider, MonitorProvider, useCameraConnection, useDeviceHistory, useHostLive, useLastObservation, useSpatialCloudMemory, useMonitorReading, useMonitorReadStatus, useResearchArchive, useSamples } from "./spatial/workcellReadings";
+import { HistoryProvider, MonitorProvider, useCameraConnection, useDeviceHistory, useHostError, useHostLive, useLastObservation, useSpatialCloudMemory, useMonitorReading, useMonitorReadStatus, useResearchArchive, useSamples } from "./spatial/workcellReadings";
 import { RunNotices } from "./ui/RunNotices";
-import { EmptyState, Icon, Mark, StatusBadge, ToastProvider, type IconName } from "./ui";
+import { EmptyState, Icon, Mark, StatusBadge, Time, ToastProvider, type IconName } from "./ui";
 import { uiScale } from "./ui/useUiScale";
-import { usePreferences } from "./ui/preferences";
 import "./theme.css";
 import "./style.css";
 import "./instruments.css";
+import { PageLoading } from "./ui/LoadingState";
 import "./pages.css";
 import "./spatial/scene.css";
 
+// Each page's code loads when the page opens, so the shell, navigation and the page's title render first.
+// Once the first page is up, the rest download while the browser is idle; navigating later needs no network.
+const pageCode = {
+  IntegrationsPage: () => import("./integrations/IntegrationsPage"),
+  AccessPage: () => import("./access/AccessPage"),
+  DataWorkspace: () => import("./research/DataWorkspace"),
+  // Tabs of a dataset version; listed so their code also arrives while the browser is idle.
+  AnnotationWorkspace: () => import("./research/AnnotationWorkspace"),
+  AugmentationWorkspace: () => import("./research/AugmentationWorkspace"),
+  TrainingWorkspace: () => import("./research/TrainingWorkspace"),
+  SimulationPage: () => import("./simulation/SimulationPage"),
+  RunHistoryPage: () => import("./research/recordings/RunHistoryPage"),
+  BenchmarksPage: () => import("./research/eval/BenchmarksPage"),
+  StudiesPage: () => import("./research/studies/StudiesPage"),
+  RsiPage: () => import("./research/rsi/RsiPage"),
+  ComputePage: () => import("./compute/ComputePage"),
+  NotificationsPage: () => import("./notifications/NotificationsPage"),
+  ComparePage: () => import("./research/eval/ComparePage"),
+  CheckpointsPage: () => import("./research/eval/CheckpointsPage"),
+  ArenaPage: () => import("./research/arena/ArenaPage"),
+  HardwarePage: () => import("./hardware/HardwarePage"),
+  HandbookPage: () => import("./HandbookPage"),
+  GettingStartedPage: () => import("./start/GettingStartedPage"),
+  JobsPage: () => import("./start/JobsPage"),
+  HomePage: () => import("./start/HomePage"),
+  AssistantPage: () => import("./assistant/AssistantPage"),
+  AssistantWindow: () => import("./assistant/AssistantWindow"),
+  SettingsPage: () => import("./settings/SettingsPage"),
+};
+let prefetching = false;
+/**
+ * Rendered beside the first page that finished loading: the other pages download only after it is up.
+ * Runs once per document: one second later, at the next idle moment (at most 3 s more), it fetches every page's
+ * code and then sets `<html data-pages="ready">`, which the browser fixtures wait for.
+ */
+function PrefetchPages() {
+  useEffect(() => {
+    if (prefetching) return;
+    prefetching = true;
+    const all = () => void Promise.allSettled(Object.values(pageCode).map(load => load()))
+      .then(() => { document.documentElement.dataset.pages = "ready"; });
+    setTimeout(() => "requestIdleCallback" in window ? requestIdleCallback(all, { timeout: 3000 }) : all(), 1000);
+  }, []);
+  return null;
+}
+import { Camera, DepthCamera } from "./camera/Camera";
+import { Chart, ResearchChart } from "./Charts";
+const IntegrationsPage = React.lazy(pageCode.IntegrationsPage);
+const AccessPage = React.lazy(pageCode.AccessPage);
+import Grid from "./spatial/WindowGrid";
+const DataWorkspace = React.lazy(pageCode.DataWorkspace);
+const TrainingWorkspace = React.lazy(pageCode.TrainingWorkspace);
+const SimulationPage = React.lazy(pageCode.SimulationPage);
+const RunHistoryPage = React.lazy(pageCode.RunHistoryPage);
+const BenchmarksPage = React.lazy(pageCode.BenchmarksPage);
+const StudiesPage = React.lazy(pageCode.StudiesPage);
+const RsiPage = React.lazy(pageCode.RsiPage);
+const ComputePage = React.lazy(pageCode.ComputePage);
+const NotificationsPage = React.lazy(pageCode.NotificationsPage);
+const ComparePage = React.lazy(pageCode.ComparePage);
+const CheckpointsPage = React.lazy(pageCode.CheckpointsPage);
+const ArenaPage = React.lazy(pageCode.ArenaPage);
+const HardwarePage = React.lazy(pageCode.HardwarePage);
+const HandbookPage = React.lazy(pageCode.HandbookPage);
+const GettingStartedPage = React.lazy(pageCode.GettingStartedPage);
+const JobsPage = React.lazy(pageCode.JobsPage);
+const HomePage = React.lazy(pageCode.HomePage);
+const AssistantPage = React.lazy(pageCode.AssistantPage);
+const AssistantWindow = React.lazy(pageCode.AssistantWindow);
 
+// The 3D world (three.js) loads inside the Spatial viewport.
+const Scene = React.lazy(() =>
+  import("./spatial/Scene").then((module) => ({ default: module.Scene })),
+);
+
+// Spatial panels by ID, with their names: the workspace panels and one `plot-<metric>` window per monitoring
+// metric. Device panels (`isDevicePanel`) are named from the monitoring catalog instead.
 const panels: Record<string, string> = {
   scene: "Spatial view",
   video: "Camera feed",
@@ -83,6 +142,7 @@ const panels: Record<string, string> = {
 const workspacePanels = Object.keys(panels).filter(id => !id.startsWith("plot-"));
 // Instruments tabs that can be dragged out into their own window.
 const instrumentTabs = ["health", "arms", "tasks"];
+// Icons by panel ID, or by metric ID for a `plot-` window.
 const panelIcons: Record<string, IconName> = {
   scene: "spatial",
   video: "video",
@@ -111,6 +171,10 @@ const panelIcons: Record<string, IconName> = {
   arm_A: "arm",
   arm_B: "arm",
 };
+// The default tile of a panel on the instrument grid: [x, y, w, h] in cells of a 12-column grid whose 18 rows
+// fill the instrument overlay. A Simulation Computer chart (`plot-rtx-…`) takes the place of its Onboard
+// Computer counterpart, and any other panel gets a 4 by 5 tile on the bottom rows. The scene's entry only
+// records that the world view is open; the world always fills the viewport behind the windows.
 const config = (id: string): Layout => {
   const places: Record<string, number[]> = {
     scene: [0, 0, 12, 13],
@@ -137,6 +201,9 @@ const config = (id: string): Layout => {
     minH: id === "scene" ? 5 : 4,
   };
 };
+// Where a newly opened window goes: its last saved position (`dozo.window.positions`) if it has one, otherwise
+// the nearest free slot at or above its default row, scanning the columns from its default x, and below every
+// other window when no slot is free.
 function placeNewPanel(id:string, layout:Layout[]) {
   const saved = loadSetting<Record<string,Layout>>("dozo.window.positions", {})?.[id];
   const tile = config(id);
@@ -153,42 +220,47 @@ function placeNewPanel(id:string, layout:Layout[]) {
   }
   return {...tile, y:Math.max(tile.y, ...windows.map(item => item.y + item.h))};
 }
-/** Without a workcell only the Simulation Computer's charts exist. */
-export function panelAvailable(id: string, workcell: boolean): boolean {
-  return workcell || id.startsWith("plot-rtx-");
-}
 const tile = (id: string, [x, y, w, h]: number[]): Layout => ({...config(id), x, y, w, h});
-export function defaultLayout(workcell: boolean): Layout[] {
-  // The overlay fits 18 rows, so the bottom row shares its width between both computers, network and disk.
-  if (workcell) return [
-    ...["scene", "video", "instruments"].map(config),
-    tile("plot-utilization", [0, 13, 3, 5]), tile("plot-rtx-utilization", [3, 13, 3, 5]),
-    tile("plot-network", [6, 13, 3, 5]), tile("plot-disk", [9, 13, 3, 5]),
-  ];
-  return [
-    tile("plot-rtx-utilization", [0, 0, 12, 6]),
-    ...["cpu", "gpu", "memory", "vram"].map((id, n) => tile("plot-rtx-" + id, [3 * n, 6, 3, 5])),
-    tile("plot-rtx-network", [0, 11, 6, 5]),
-    tile("plot-rtx-disk", [6, 11, 6, 5]),
-  ];
+/** Spatial opens on the world, the camera and Instruments. Charts live on Monitoring and can be added as windows. */
+export function defaultLayout(): Layout[] {
+  return ["scene", "video", "instruments"].map(config);
 }
-// A workcell layout stays under its own key while the site has no workcell.
-const layoutKey = (workcell: boolean) => workcell ? "dozo.layout.4" : "dozo.layout.research.1";
-const validTile = (p: Layout) => p && [p.x, p.y, p.w, p.h].every(Number.isFinite) && p.w >= 1 && p.h >= 1 && p.w <= 12;
-function readLayout(workcell: boolean): Layout[] {
-  if (!workcell) {
-    const saved = loadSetting<Layout[] | null>(layoutKey(false), null);
-    if (!Array.isArray(saved)) return defaultLayout(false);
-    const entries = saved.filter((p, i) => validTile(p) && Object.hasOwn(panels, p.i) && panelAvailable(p.i, false)
-      && saved.findIndex(q => q?.i === p.i) === i);
-    return entries.length || !saved.length ? entries : defaultLayout(false);
-  }
+// The saved Spatial arrangement (Spatial exists only with a workcell). The stock version 5 arrangement has no
+// chart row; `stockV4` is the stock version 4 arrangement, recognized so an untouched one moves to the new default.
+const layoutKey = "dozo.layout.5";
+const stockV4 = [config("scene"), config("video"), config("instruments"), tile("plot-utilization", [0, 13, 3, 5]),
+  tile("plot-rtx-utilization", [3, 13, 3, 5]), tile("plot-network", [6, 13, 3, 5]), tile("plot-disk", [9, 13, 3, 5])];
+// Drop saved tiles that are unknown, repeated or malformed (non-finite, empty, or wider than the 12-column grid).
+const keepTiles = (saved: Layout[]) => saved.filter(
+  (p, i) =>
+    p &&
+    (Object.hasOwn(panels, p.i) || isDevicePanel(p.i)) &&
+    saved.findIndex((q) => q?.i === p.i) === i &&
+    [p.x, p.y, p.w, p.h].every(Number.isFinite) &&
+    p.w >= 1 &&
+    p.h >= 1 &&
+    p.w <= 12,
+);
+// The saved arrangement, or an older version's arrangement upgraded when version 5 has not been saved yet.
+function readLayout(): Layout[] {
+  const upgraded = loadSetting<Layout[] | null>(layoutKey, null);
+  if (Array.isArray(upgraded)) return keepTiles(upgraded);
+  const older = readLegacyLayout();
+  // Only the untouched stock arrangement loses its chart row. A customized one stays as it was.
+  const stock = older.length === stockV4.length && stockV4.every(initial => older.some(p =>
+    p.i === initial.i && p.x === initial.x && p.y === initial.y && p.w === initial.w && p.h === initial.h));
+  return stock ? defaultLayout() : older;
+}
+// The newest arrangement saved under versions 4 to 1, with the upgrades an older version needs; the default
+// when none was saved.
+function readLegacyLayout(): Layout[] {
   const current = loadSetting<Layout[] | null>("dozo.layout.4", null);
   const previous = loadSetting<Layout[] | null>("dozo.layout.3", null);
   let saved = current ?? previous ?? loadSetting<Layout[] | null>("dozo.layout.2", null);
   if (saved === null) {
     const old = loadSetting<Layout[] | null>("dozo.layout.1", null);
-    // Previously stored custom layouts and intentionally empty layouts survive the upgrade.
+    // Custom and intentionally empty version 1 layouts survive the upgrade; only the untouched version 1 stock
+    // arrangement is replaced.
     const original: Record<string, number[]> = {
       scene: [0, 0, 8, 9],
       video: [8, 0, 4, 9],
@@ -211,21 +283,11 @@ function readLayout(workcell: boolean): Layout[] {
     )
       saved = old;
   }
-  const entries = Array.isArray(saved)
-    ? saved.filter(
-        (p, i) =>
-          p &&
-          (Object.hasOwn(panels, p.i) || isDevicePanel(p.i)) &&
-          saved.findIndex((q) => q?.i === p.i) === i &&
-          [p.x, p.y, p.w, p.h].every(Number.isFinite) &&
-          p.w >= 1 &&
-          p.h >= 1 &&
-          p.w <= 12,
-      )
-    : defaultLayout(true);
+  const entries = Array.isArray(saved) ? keepTiles(saved) : defaultLayout();
   // An older dashboard could have its scene tile closed. Open the new world once.
   if (current === null && previous === null && !entries.some((p) => p.i === "scene"))
     entries.push(config("scene"));
+  // Untouched CPU, GPU and memory charts from before version 4 merge into the single utilization chart.
   if (!current && !entries.some(p => p.i === "plot-utilization")) {
     const legacy = ["plot-cpu", "plot-gpu", "plot-memory"];
     const stock = legacy.every(id => {
@@ -237,8 +299,11 @@ function readLayout(workcell: boolean): Layout[] {
   return entries;
 }
 const armName = (id: string) => id === "arm_A" ? siteLabels.arm_A : id === "arm_B" ? siteLabels.arm_B : id;
+// Values joined with " · " and one unit, for example "12.1 · 12.0 V".
 const pair = (values: unknown[], unit: string, digits = 1) =>
   values.map((v) => fmt(v, digits)).join(" · ") + " " + unit;
+// The Arms tab: polls the monitor at the live rate only while an arm is included in Device participation;
+// otherwise it shows the last observation.
 function ArmFeedback() {
   const {included} = useDeviceParticipation();
   const watching = included("arm_A") || included("arm_B");
@@ -246,12 +311,37 @@ function ArmFeedback() {
 }
 
 type ArmReadings = {monitor: Monitor | null; last: Monitor | null};
+// Base registration reads as a warning until every configured arm base is calibrated; no tone without arms or
+// before the first reading.
 function calibrationTone(count: number | undefined) {
   return !baseCount || count === undefined ? "" : count < baseCount ? "tone-warn" : "tone-success";
 }
+// Whether an arm's pose on screen is live: the current monitor reading has the arm online, the displayed
+// observation holds that same sample, and every joint angle is finite.
 function livePose(monitor: Monitor | null, last: Monitor | null, id: (typeof arms)[number]) {
   const arm = monitor?.arms[id];
   return !!arm?.online && arm.sample === last?.arms[id]?.sample && joints.every(j => Number.isFinite(arm.sample?.[j]));
+}
+// The tool position in the arm's base XY plane, as a dot on a square of plus or minus `span` mm (+X up, +Y to the
+// left). The reading is the element's description; with a position it is focusable, and hover or focus shows the
+// reading in a tip that Escape or leaving hides.
+function ToolPlane({ label, xyz, span, live }: { label: string; xyz: number[] | null; span: number; live: boolean }) {
+  const plane = React.useRef<HTMLDivElement>(null);
+  const [inspecting, setInspecting] = useState(false);
+  const reading = xyz && [
+    label + (live ? " · Base XY" : " · Last base XY"),
+    `X ${fmt(xyz[0], 2)} mm · Y ${fmt(xyz[1], 2)} mm`,
+    `Distance from origin ${fmt(Math.hypot(xyz[0], xyz[1]), 2)} mm`,
+  ].join("\n");
+  return <div className="tool-plane" role="img" aria-label={label + " tool position in the base XY plane"}
+    ref={plane} aria-description={reading ?? "Unavailable"} tabIndex={xyz ? 0 : undefined}
+    onPointerEnter={() => setInspecting(true)} onPointerLeave={() => setInspecting(false)}
+    onFocus={() => setInspecting(true)} onBlur={() => setInspecting(false)}
+    onKeyDown={e => { if (e.key === "Escape") setInspecting(false); }}>
+    <span>+X</span>
+    {xyz && <i style={{ left: 50 - 50 * xyz[1] / span + "%", top: 50 - 50 * xyz[0] / span + "%" }} />}
+    {inspecting && reading && <ChartTip anchor={plane} reading={reading} />}
+  </div>;
 }
 const Arms = React.memo(function Arms({ monitor, last }: ArmReadings) {
   const {included, ready} = useDeviceParticipation();
@@ -263,6 +353,7 @@ const Arms = React.memo(function Arms({ monitor, last }: ArmReadings) {
       v = ["x", "y", "z"].map((k) => a?.sample?.[k]);
     return v.every(Number.isFinite) ? (v as number[]) : null;
   });
+  // Both planes share one scale: at least 600 mm, growing in 100 mm steps until both tools fit.
   const span = Math.max(
     600,
     ...xyz.flatMap((v) =>
@@ -295,7 +386,7 @@ const Arms = React.memo(function Arms({ monitor, last }: ArmReadings) {
                   <small className={!included(id) || (pending && !live && !measured?.sample) ? "faint" : live ? armPowerState(packetVoltage(arm)) === "Online" ? "tone-success" : "tone-warn" : "tone-danger"}>
                     {!ready ? "Checking settings…" : !included(id) ? "Not monitored" : live ? armPowerState(packetVoltage(arm)) : measured?.sample ? "Last pose" : pending ? "Connecting…" : "No feedback"}
                   </small>
-                  {!live && measured?.received_at != null && <small>{clockTime(measured.received_at)}</small>}
+                  {!live && measured?.received_at != null && <small><Time at={measured.received_at} style="time-seconds" /></small>}
                 </th>
                 {joints.map((j) => (
                   <td key={j} className="num">
@@ -318,24 +409,14 @@ const Arms = React.memo(function Arms({ monitor, last }: ArmReadings) {
           ) : null;
         })}
         {xyz.map((v, i) => (
-          <div key={arms[i]} className="arm-tool">
+          <div key={arms[i]} className="arm-tool" data-arm={arms[i]}>
             <div>
               <span className="label">{armName(arms[i])} · tool X · Y · Z</span>
               <span className={"num" + (v ? "" : " faint")}>
                 {v ? v.map((n) => fmt(n, 0)).join(" · ") + " mm" : "Unavailable"}
               </span>
             </div>
-            <div className="tool-plane" role="img" aria-label={armName(arms[i]) + " tool position in the base XY plane"}>
-              <span>+X</span>
-              {v && (
-                <i
-                  style={{
-                    left: 50 - (50 * v[1]) / span + "%",
-                    top: 50 - (50 * v[0]) / span + "%",
-                  }}
-                />
-              )}
-            </div>
+            <ToolPlane label={armName(arms[i])} xyz={v} span={span} live={livePose(monitor, last, arms[i])} />
           </div>
         ))}
         <div>
@@ -356,6 +437,8 @@ const Arms = React.memo(function Arms({ monitor, last }: ArmReadings) {
     </div>
   );
 }, (before, after) => {
+  // Re-render only when something shown changes: liveness, the time of a pose that is no longer live, the
+  // connection state and error, joint and tool values, supply voltage, feedback rate or the registered bases.
   const a = before.last, b = after.last;
   if (a === b && before.monitor === after.monitor) return true;
   if (!a || !b || calibratedBases(a.scene) !== calibratedBases(b.scene)) return false;
@@ -370,11 +453,15 @@ const Arms = React.memo(function Arms({ monitor, last }: ArmReadings) {
       a.metrics?.arms?.[id]?.feedback_hz === b.metrics?.arms?.[id]?.feedback_hz;
   });
 });
+// The sample fields the Arms tab compares: joint angles (radians), tool position x, y, z (mm) and the supply
+// voltage `v` (hundredths of a volt).
 const jointFields = [...joints, "x", "y", "z", "v"];
-const clockTime = (at: number) =>
-  new Date(at * 1000).toLocaleTimeString("en-GB", { hour12: false });
+// An API state or stage name as words.
 const words = (s: string | undefined) => (s ?? "").replaceAll("_", " ");
 const noTasks: Task[] = [];
+// The Task tab: recent hardware experiments from GET /api/tasks, polled every `site.ui.tasks_poll_ms` while
+// the Onboard Computer is included in Device participation. A failed read or paused monitoring keeps the last
+// log on screen and says so.
 function TaskPanel() {
   const {ready, included} = useDeviceParticipation();
   const watching = included("workcell");
@@ -383,6 +470,10 @@ function TaskPanel() {
   if (!data) return <p className="label" role="status">{error || "Loading experiments…"}</p>;
   return <>{(error || !watching) && <small className="label">Showing the last experiment log</small>}<Tasks tasks={data.runs ?? noTasks} /></>;
 }
+// The experiment log: a picker of recent experiments (saved as `dozo.task`; a saved experiment that is no longer
+// listed selects nothing rather than another one), its state, the last three stages, elapsed time, the optional
+// pair of simulation and hardware observation images (GET /api/tasks/<id>/sim.jpg and real.jpg), and the stage
+// history, newest first. Re-renders only when the list's content changes.
 const Tasks = React.memo(function Tasks({ tasks }: { tasks: Task[] }) {
   const [id, set] = useState(() => loadSetting("dozo.task", ""));
   const [compare, showCompare] = useState(false);
@@ -432,7 +523,7 @@ const Tasks = React.memo(function Tasks({ tasks }: { tasks: Task[] }) {
             </div>
             <span className="label">
               {selected.method} · {selected.domain}
-              {selected.history[0] && " · " + new Date(selected.history[0].at * 1000).toLocaleDateString("en-CA")}
+              {selected.history[0] && <> · <Time at={selected.history[0].at} style="date" /></>}
             </span>
             <span className="mono task-chain">
               {recent.map((e, i) => (
@@ -480,7 +571,7 @@ const Tasks = React.memo(function Tasks({ tasks }: { tasks: Task[] }) {
         <ol className="task-log" aria-label="Stage history" reversed>
           {[...selected.history].reverse().map((h, i) => (
             <li key={h.at + h.state} data-latest={i === 0}>
-              <time className="mono">{clockTime(h.at)}</time>
+              <Time className="mono" at={h.at} style="time-seconds" />
               <span className="mono">stage {words(h.state)}</span>
             </li>
           ))}
@@ -490,11 +581,13 @@ const Tasks = React.memo(function Tasks({ tasks }: { tasks: Task[] }) {
   );
 }, (a, b) => a.tasks === b.tasks || JSON.stringify(a.tasks) === JSON.stringify(b.tasks));
 
+// The Status tab: one row per device the site profile binds (camera and arms) with its live state and its
+// last-seen and state-change times from the telemetry device history, then base registration, network uplink,
+// storage and temperatures. A device excluded in Device participation reads Not monitored.
 function Health() {
   const monitor = useMonitorReading();
   const last = useLastObservation();
   const history = useDeviceHistory();
-  const [preferences] = usePreferences();
   const {included, ready} = useDeviceParticipation();
   const deviceIds: Partial<Record<string,WorkcellDevice>> = {[siteLabels.camera]:"camera", [armName("arm_A")]:"arm_A", [armName("arm_B")]:"arm_B"};
 
@@ -533,12 +626,13 @@ function Health() {
     const device = deviceIds[k];
     return device ? configuredDevices[device] : k !== "Base registration" || baseCount > 0;
   });
+  // Sensor temperatures in °C. Each bar shows its reading against 0 to 100 °C; a row above 70 °C is marked hot.
   const temperatures = Object.entries(
     (m?.system?.temperatures_c as Record<string, number> | undefined) ?? {},
   ).filter(([, v]) => Number.isFinite(v));
   return (
     <div className="health">
-      {!monitor && last && <small className="label">Last observation · {clockTime(last.updated_unix_s)}</small>}
+      {!monitor && last && <small className="label">Last observation · <Time at={last.updated_unix_s} style="time-seconds" /></small>}
       <dl className="health-list">
         {rows.map(([k, v, tone]) => {
           const name = deviceIds[k], stamp = name ? history?.devices[name] : undefined;
@@ -548,8 +642,8 @@ function Health() {
             <dt>{k}</dt>
             <dd className={"mono " + (name && !monitoring ? "faint" : name && state !== "Online" ? state === "No signal" ? "tone-danger" : "tone-warn" : tone)}>
               {name && !monitoring ? ready ? "Not monitored" : "Checking settings…" : name && !monitor && state === "Online" ? "Last observed online" : name && state !== "Online" ? state : v}
-              {name && <small className="device-last-seen"><Stamp label="Last seen" at={stamp?.last_seen} utc={preferences.clock === "utc"}/></small>}
-              {monitoring && name && <small className="device-last-seen"><Stamp label={state === "Stale" ? "Last observed" : name.startsWith("arm_") ? "Link state since" : "State since"} at={state === "Stale" ? stamp?.observed_at : stamp?.state_since} utc={preferences.clock === "utc"}/></small>}
+              {name && <small className="device-last-seen"><Stamp label="Last seen" at={stamp?.last_seen}/></small>}
+              {monitoring && name && <small className="device-last-seen"><Stamp label={state === "Stale" ? "Last observed" : name.startsWith("arm_") ? "Link state since" : "State since"} at={state === "Stale" ? stamp?.observed_at : stamp?.state_since}/></small>}
             </dd>
           </div>;
         })}
@@ -573,6 +667,12 @@ function Health() {
     </div>
   );
 }
+// The Instruments window on Spatial: tabs for Status, Arms, Task and Trends (one chart, picked by source and
+// metric). The tab, source and metric are saved in the browser. Dragging a tab onto the scene, or the detach
+// button, opens it as its own window (`detach`); while detached, the tab says where it went and offers to dock it
+// (`dock`). A window docked from elsewhere arrives as a `dozo-dock` event that selects its tab here.
+// - `catalog`: the monitoring sources and metric names.
+// - `isDetached`: whether a tab or chart is open as its own window.
 function Instruments({
   catalog,
   detach,
@@ -656,7 +756,7 @@ function Instruments({
       </div>
       {tab === "trends" && (
         <div className="monitor-selectors">
-          <DeviceSelect catalog={catalog} value={source} label="Instrument monitoring device" onChange={chooseSource} />
+          <DeviceSelect catalog={catalog} value={source} label="Instrument monitoring source" onChange={chooseSource} />
           <Select aria-label="Instrument metric" value={key} onValueChange={value => {
             setMetric(value);
             saveSetting("dozo.instrument.metric", value);
@@ -685,26 +785,33 @@ function Instruments({
     </div>
   );
 }
+// A Simulation Computer chart fed by the shared archive reader, which polls only while a chart is mounted.
 function ResearchHistoryChart({id}: {id:string}) {
-  const {rows, live} = useResearchArchive();
-  return <ResearchChart key={id} id={id} rows={rows} live={live}/>;
+  const {rows, live, error} = useResearchArchive();
+  return <ResearchChart key={id} id={id} rows={rows} live={live} unavailable={!!error}/>;
 }
+// The chart for a metric ID: a device's own measurements, a Simulation Computer metric (`rtx-`), or an Onboard
+// Computer metric.
 function HistoryChart({id}: {id: string}) {
   const device = instanceForMetric(id);
   if (device) return <InstanceMeasurements key={device} id={device}/>;
   if (id.startsWith("rtx-")) return <ResearchHistoryChart id={id}/>;
   return <WorkcellHistoryChart id={id}/>;
 }
+// An Onboard Computer chart. It is live only while the Onboard Computer and the device behind the metric are
+// included in Device participation; otherwise it keeps the last samples and reads as paused.
 function WorkcellHistoryChart({id}: {id: string}) {
   const {included, ready} = useDeviceParticipation();
   const armsEnabled = included("arm_A") || included("arm_B");
   const arm = arms.find(key => id === key || id.startsWith(key + "-"));
+  // The device behind the metric: an arm's own series, the camera's, both arms' feedback and voltage, or the
+  // age chart that covers arms and camera alike. Host metrics need no device.
   const sensorEnabled = arm ? included(arm)
     : ["camera","depth","cloud","gaps","camera-age"].includes(id) ? included("camera")
     : ["feedback","voltage"].includes(id) ? armsEnabled : id === "age" ? armsEnabled || included("camera") : true;
   const live = useHostLive();
   const enabled = included("workcell") && sensorEnabled;
-  return <Chart id={id} rows={useSamples()} live={live && enabled} paused={ready && !enabled} />;
+  return <Chart id={id} rows={useSamples()} live={live && enabled} paused={ready && !enabled} unavailable={!!useHostError()} />;
 }
 function WorkcellCamera() {
   const online = useCameraConnection();
@@ -717,6 +824,8 @@ function WorkcellCamera() {
 function CameraMeasurements({monitor, pending, admitted}: {monitor: Monitor | null; pending: boolean; admitted: boolean}) {
   return <DepthCamera monitor={monitor} last={useLastObservation()} rows={useSamples()} historyLive={useHostLive()} pending={pending} admitted={admitted} />;
 }
+// The Depth camera page. It polls the monitor at the live rate while the camera is included; a denied read shows
+// an access message and an excluded camera says how to include it.
 function WorkcellDepth() {
   const {ready, included} = useDeviceParticipation();
   const monitor = useMonitorReading(included("camera") ? site.ui.monitor_poll_ms : null);
@@ -732,30 +841,41 @@ function WorkcellDepth() {
 }
 
 type SceneProps = Omit<React.ComponentProps<typeof Scene>, "monitor" | "monitorPending" | "lastObservation" | "cloudMemory">;
+// The 3D Spatial view with the current monitor reading, the last accepted observation and the shared point-cloud
+// memory. A monitor access denial remounts it, so no private geometry survives.
 function WorkcellScene(props: SceneProps) {
   const monitor = useMonitorReading();
   const {pending, denied} = useMonitorReadStatus();
   const last = useLastObservation();
   const cloudMemory = useSpatialCloudMemory();
-  return <Scene key={denied ? "denied" : "workcell"} monitor={monitor} monitorPending={pending} lastObservation={last} cloudMemory={cloudMemory ?? undefined} {...props} />;
+  return <React.Suspense fallback={<SceneLoading {...props} />}>
+    <Scene key={denied ? "denied" : "workcell"} monitor={monitor} monitorPending={pending} lastObservation={last} cloudMemory={cloudMemory ?? undefined} {...props} />
+  </React.Suspense>;
 }
 
+// The signed-in shell and router. It resolves the page from the address, applies the guards (an unknown or
+// uninstalled page is not found; an account without a workspace reaches only Account & access, the User guide
+// and Notifications; Spatial, Depth camera, Monitoring and panel windows need workcell access), and renders a
+// solo panel window (`?panel=<id>`), a page from `researchPages`, or Spatial with its instrument windows. It owns
+// the Spatial arrangement: open windows and their positions, detached Instruments tabs, the expanded panel and
+// the panels menu.
 function Workbench() {
   const catalog = useMonitoringSources();
   const [panelSource, setPanelSource] = useState(() => loadSetting("dozo.panels.source", "all"));
   const panelGroups = [
     {name:"Workspace", ids:workspacePanels},
     ...metricGroups(catalog, panelSource).map(group => ({name:group.name, ids:group.metrics.map(id => "plot-" + id)})),
-  ].map(group => ({...group, ids:group.ids.filter(id => panelAvailable(id, workcellConfigured))})).filter(group => group.ids.length);
+  ].filter(group => group.ids.length);
   const panelName = (id:string) => panels[id] ?? catalog.names[id.slice(5)] ?? "Device readings";
+  // The address the page was resolved from; the history listeners below replace it on every navigation.
   const [address, setAddress] = useState(() => new URL(location.href));
   const viewQuery = address.search;
   const located = routeFromLocation(address.hash, viewQuery);
-  // Without a workcell a depth camera bookmark opens Monitoring.
-  const routed = located === "depth" && !workcellConfigured ? "spatial" : located;
+  // Without a workcell a Spatial or depth camera bookmark opens Monitoring.
+  const routed = (located === "depth" || located === "spatial") && !workcellConfigured ? "monitoring" : located;
   // A page of a research component that is not installed does not exist here.
   const page = routed && routeAvailable(routed, site.research_components, workcellConfigured) ? routed : null;
-  const [layout, setLayout] = useState<Layout[]>(() => readLayout(workcellConfigured)),
+  const [layout, setLayout] = useState<Layout[]>(readLayout),
     [menu, showMenu] = useState<"panels" | null>(null),
     [expanded, expand] = useState(""),
     [hud, setHud] = useState(true),
@@ -763,7 +883,13 @@ function Workbench() {
     [fullError, setFullError] = useState("");
   const mayObserve = useWorkcellAccess();
   const identity=useAuth();
-  const physicalRoute = page === "spatial" || page === "depth" || new URLSearchParams(location.search).has("panel");
+  useEffect(() => {
+    // The 404 page titles itself.
+    const label = page && navRoute(page, workcellConfigured).label;
+    if (label) document.title = (label === "Overview" ? "Training" : label) + " · DOZO";
+  }, [page]);
+  // Pages and panel windows that show workcell measurements.
+  const physicalRoute = page === "spatial" || page === "depth" || page === "monitoring" || new URLSearchParams(location.search).has("panel");
   const { ref, width } = useWidth();
   // Panels detached from Instruments in this session, and the one that just landed.
   const [loose, setLoose] = useState<string[]>([]),
@@ -771,8 +897,9 @@ function Workbench() {
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null),
     [statusbar, setStatusbar] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (new URLSearchParams(location.search).has("panel")) return;
-    saveSetting(layoutKey(workcellConfigured), layout);
+    // Without a workcell there is no Spatial page and no arrangement to keep.
+    if (new URLSearchParams(location.search).has("panel") || !workcellConfigured) return;
+    saveSetting(layoutKey, layout);
     const positions = loadSetting<Record<string, Layout>>(
       "dozo.window.positions",
       {},
@@ -780,6 +907,7 @@ function Workbench() {
     for (const panel of layout) positions[panel.i] = panel;
     saveSetting("dozo.window.positions", positions);
   }, [layout]);
+  // The highlight on a window that just moved or docked fades after 1.4 s.
   useEffect(() => {
     if (!landed) return;
     const timer = setTimeout(() => setLanded(""), 1400);
@@ -798,6 +926,7 @@ function Workbench() {
     };
     const fullscreen = () => setFull(!!document.fullscreenElement);
     document.addEventListener("fullscreenchange", fullscreen);
+    // Escape closes the panels menu and the expanded panel, unless a dialog or an open list handles the key.
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented && !e.composedPath().some(item => item instanceof Element && item.closest('[role="listbox"]')) && !document.querySelector('dialog[open], [role="listbox"]')) {
         showMenu(null);
@@ -816,6 +945,7 @@ function Workbench() {
     };
   }, []);
   const open = (id: string) => layout.some((l) => l.i === id);
+  // Open or close a window. Its detached mark is cleared either way.
   const toggle = (id: string) => {
     expand("");
     setLoose((all) => all.filter((p) => p !== id));
@@ -829,6 +959,8 @@ function Workbench() {
     );
   };
   const [front, raise] = useState("");
+  // Open an Instruments tab or chart as its own window: at the drop cell when dragged (`at`, grid column and
+  // row), otherwise where a newly opened window goes (or where it already is); then raise and highlight it.
   const detach = (id: string, at?: { x: number; y: number }) => {
     if (!Object.hasOwn(panels, id) && !Object.hasOwn(catalog.names,id.slice(5))) return;
     if (at) {
@@ -848,11 +980,14 @@ function Workbench() {
     setLanded(id);
     raise(id);
   };
+  // Store the positions the grid reports after a drag or resize; the scene entry is kept as it was.
   const saveWindows = (items: Layout[]) =>
     setLayout((old) => [
       ...old.filter((p) => p.i === "scene"),
       ...items.map((p) => ({ ...p })),
     ]);
+  // Return a window to Instruments: save the tab (and a chart's metric, with the source reset to all) for
+  // Instruments to read, close the window, reopen Instruments if needed, and tell a mounted Instruments to switch.
   const dock = (id: string) => {
     saveSetting("dozo.instrument.tab", id.startsWith("plot-") ? "trends" : id);
     if (id.startsWith("plot-")) {
@@ -870,32 +1005,34 @@ function Workbench() {
     setLanded("instruments");
     window.dispatchEvent(new CustomEvent("dozo-dock", { detail: id }));
   };
+  // A panel opened in its own browser window (`?panel=<id>`) shows only that panel, without the shell.
   const solo = new URLSearchParams(location.search).get("panel");
   const spatial = page === "spatial";
-  const panelContent = (id: string) =>
+  // The body of a panel. The world gets the page's toolbar and status bar slots only on Spatial itself, and keeps
+  // its controls clear of windows along the bottom rows or the upper right while the instruments are shown.
+  // In a solo window, detaching from Instruments opens another browser window instead.
+  const content = (id: string) =>
     id === "scene" ? (
-      <React.Suspense fallback={<div className="stage scene-loading" role="status">Loading scene…</div>}>
-        <WorkcellScene
-          toolbar={!solo && spatial ? toolbar : null}
-          statusbar={!solo && spatial ? statusbar : null}
-          bottomRail={
-            !solo &&
-            !expanded &&
-            hud &&
-            layout.some(
-              (p) =>
-                p.i !== "scene" && (width < 720 || (p.y >= 11 && p.y < 18)),
-            )
-          }
-          sideRail={
-            !solo &&
-            !expanded &&
-            width >= 720 &&
-            hud &&
-            layout.some((p) => p.i !== "scene" && p.x >= 8 && p.y < 8)
-          }
-        />
-      </React.Suspense>
+      <WorkcellScene
+        toolbar={!solo && spatial ? toolbar : null}
+        statusbar={!solo && spatial ? statusbar : null}
+        bottomRail={
+          !solo &&
+          !expanded &&
+          hud &&
+          layout.some(
+            (p) =>
+              p.i !== "scene" && (width < 720 || (p.y >= 11 && p.y < 18)),
+          )
+        }
+        sideRail={
+          !solo &&
+          !expanded &&
+          width >= 720 &&
+          hud &&
+          layout.some((p) => p.i !== "scene" && p.x >= 8 && p.y < 8)
+        }
+      />
     ) : id === "video" ? (
       <WorkcellCamera />
     ) : id === "instruments" ? (
@@ -922,20 +1059,20 @@ function Workbench() {
     ) : (
       <HistoryChart id={id.slice(5)} />
     );
-  const content = (id: string) => <React.Suspense fallback={<div role="status">Loading panel…</div>}>
-    {panelContent(id)}
-  </React.Suspense>;
   const glyph = (id: string) => (
     <Icon name={panelIcons[id.replace(/^plot-/, "")] ?? "activity"} size={15} />
   );
+  // A chart window is titled with its metric path; other panels with their name.
   const name = (id: string) =>
     id.startsWith("plot-") && !isDevicePanel(id) ? <ChartPath id={id.slice(5)} /> : panelName(id);
+  // For a metric both computers report, a picker that switches the chart between the Onboard Computer and the
+  // Simulation Computer. A solo window navigates to the other panel; on Spatial the window keeps its place.
   const chartHostSwitch = (id:string) => {
     if (!id.startsWith("plot-") || !workcellConfigured) return null;
     const metric = id.slice(5).replace(/^rtx-/, "");
     if (!Object.hasOwn(spatialMetricNames,metric) || !Object.hasOwn(spatialMetricNames,"rtx-" + metric)) return null;
     const selected = id.startsWith("plot-rtx-") ? "research" : "workcell";
-    return <Select className="chart-host-switch" aria-label="Chart monitoring device" value={selected} onValueChange={value => {
+    return <Select className="chart-host-switch" aria-label="Chart monitoring source" value={selected} onValueChange={value => {
       if (value === selected) return;
       const next = "plot-" + (value === "research" ? "rtx-" : "") + metric;
       if (solo) {
@@ -944,7 +1081,8 @@ function Workbench() {
         navigateInApp(url);
         return;
       }
-      // Two hosts can show the same metric side by side. Keep both windows when swapping sources.
+      // Both computers can show the same metric side by side. Swapping sources exchanges the two windows' IDs,
+      // so both stay open.
       const swap = (key:string) => key === id ? next : key === next ? id : key;
       setLayout(old => old.map(item => ({...item, i:swap(item.i)})));
       setLoose(old => old.map(swap));
@@ -955,12 +1093,14 @@ function Workbench() {
       <option value="research">{siteLabels.research}</option>
     </Select>;
   };
+  // A window's title bar, which is also its drag handle (buttons, selects and links excepted): source picker,
+  // name, Dock for a detached Instruments tab or chart, separate browser window, expand and close.
   const title = (id: string) => {
     const detached = loose.includes(id) && (id.startsWith("plot-") || instrumentTabs.includes(id));
     return (
       <div className="panel-title">
         <span className="panel-grip" aria-hidden="true">
-          <Icon name="menu" size={14} />
+          <Icon name="grip" stroke={3.5} />
         </span>
         {chartHostSwitch(id)}
         <strong title={panelName(id)}>
@@ -976,6 +1116,8 @@ function Workbench() {
         <a
           className="icon-btn sm popout"
           onClick={(e) => {
+            // A plain click opens a sized popup without an opener. A modified click, or a blocked popup, falls
+            // back to the link, which opens a new tab.
             if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
             const child = window.open(
               e.currentTarget.href,
@@ -1005,6 +1147,7 @@ function Workbench() {
       </div>
     );
   };
+  // A window. Pressing on it raises it above the others; while it is expanded its grid place shows a note.
   const panel = ({ i }: Layout) => (
     <section
       key={i}
@@ -1028,6 +1171,7 @@ function Workbench() {
   );
   // Instrument windows need 720 px of content at the interface scale; below that they become a strip.
   const compact = width / uiScale() < 720;
+  // The instrument overlay's size sets the grid width and the row height.
   const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);
   const [overlaySize, setOverlaySize] = useState({ width: 0, height: 0 });
   useEffect(() => {
@@ -1042,7 +1186,10 @@ function Workbench() {
   // Fit all 18 instrument rows above the dedicated scene controls, including wrapped phone layouts.
   const rowHeight = Math.max(10, (overlaySize.height + 8) / 18 - 8);
   const instruments = layout.filter((p) => p.i !== "scene");
+  // Saved windows that reach below the overlay (after the browser window shrank) make it scroll instead of clipping.
   const scrollWindows = instruments.some(p => (p.y + p.h) * (rowHeight + 8) - 8 > overlaySize.height + 1);
+  // Fullscreen for the whole document. Where the browser refuses (an embedded frame, some phones), point to the
+  // browser's own command.
   const fullscreen = async () => {
     try {
       setFullError("");
@@ -1052,18 +1199,23 @@ function Workbench() {
       setFullError("Use your browser’s fullscreen command.");
     }
   };
-  if (!page) return <div className="app"><ConnectedNav active={null}/>
-    <main className="app-main"><NotFoundPage /></main></div>;
+  // The floating assistant window needs a signed-in account with an active workspace.
   const assistant = identity.status === "signed-in" && identity.workspace &&
-    <React.Suspense fallback={null}><AssistantWindow page={page} /></React.Suspense>;
+    <AssistantWindow page={page} />;
+  // An unknown address, or a page this installation does not include.
+  if (!page) return <div className="app"><ConnectedNav active={null}/>{assistant}
+    <main className="app-main" tabIndex={-1}><NotFoundPage /></main></div>;
+  // Signed in without a workspace grant: only Account & access, the User guide and Notifications work.
   if (page!=="access" && page!=="handbook" && page!=="notifications" && identity.status==="signed-in" && !identity.workspace) return <div className="app"><ConnectedNav active={page}/>
-    <main className="app-main"><EmptyState icon="folder" title="No workspace assigned"
+    <main className="app-main" tabIndex={-1}><EmptyState icon="folder" title="No workspace assigned"
       action={<a className="btn" href="./#access">Account & access</a>}>Ask a platform administrator for a workspace grant.</EmptyState></main></div>;
+  // `?error-preview=<kind>` shows an error page inside the shell for review.
   const preview = new URLSearchParams(viewQuery).get("error-preview");
   if (preview) return <div className="app"><ConnectedNav active={page}/>{assistant}
-    <main className="app-main"><ErrorPreview kind={preview} /></main></div>;
+    <main className="app-main" tabIndex={-1}><ErrorPreview kind={preview} /></main></div>;
+  // Workcell measurements need the workcell workspace or an administrator (or an installation without accounts).
   if (physicalRoute && !mayObserve) return <div className="app"><ConnectedNav active={page}/>{assistant}
-    <main className="app-main"><ForbiddenPage user={identity.user} workspace={identity.workspace}
+    <main className="app-main" tabIndex={-1}><ForbiddenPage user={identity.user} workspace={identity.workspace}
       role={identity.workspaces.find(w => w.id === identity.workspace)?.role} /></main></div>;
   if (solo && (Object.hasOwn(panels, solo) || isDevicePanel(solo)))
     return (
@@ -1089,11 +1241,15 @@ function Workbench() {
         {content(solo)}
       </main></HistoryProvider>
     );
-  // World transfer is a dialog in Scene Studio. Keep the same editor and unsaved scene.
-  const pageKey = page === "transfer" ? "simulation" : page;
+  // Keep the Training reader and its active measurements across views. World transfer
+  // also shares its page with the Scene editor so the current scene draft stays mounted.
+  // Studies remounts whenever its query changes, so each address opens a fresh view; Simulation remounts when it
+  // switches between runs and the Scene editor (`studio`); other pages keep their instance and read `viewQuery`.
+  const pageKey = routeById[page].hash;
   const LocalPage = researchPages[pageKey];
+  // Reset layout: the default windows, nothing detached, instruments shown, saved window positions forgotten.
   const resetLayout = () => {
-    setLayout(defaultLayout(workcellConfigured));
+    setLayout(defaultLayout());
     setLoose([]);
     setHud(true);
     saveSetting("dozo.window.positions", {});
@@ -1122,7 +1278,7 @@ function Workbench() {
               <Icon name="close" size={14} />
             </button>
           </header>
-          <div className="panel-source"><DeviceSelect catalog={catalog} value={panelSource} label="Panel monitoring device" onChange={value => {
+          <div className="panel-source"><DeviceSelect catalog={catalog} value={panelSource} label="Panel monitoring source" onChange={value => {
             setPanelSource(value);
             saveSetting("dozo.panels.source", value);
           }}/></div>
@@ -1150,11 +1306,10 @@ function Workbench() {
           ))}
         </section>
       )}
-      <main className="app-main">
+      <main className="app-main" tabIndex={-1}>
         {spatial && (
           <header className="spatial-head">
-            <h1>{workcellConfigured ? "Spatial" : "Monitoring"}</h1>
-            <SetupBanner />
+            <h1>Spatial</h1>
             <div className="spatial-tools" ref={setToolbar} />
             <div className="view-actions">
               {workcellConfigured && <button
@@ -1194,10 +1349,14 @@ function Workbench() {
         )}
         {LocalPage && (
           <React.Suspense fallback={<PageLoading title={routeById[page].label} />}>
-            <PageBoundary key={pageKey}><LocalPage key={pageKey === "studies" ? viewQuery : pageKey === "simulation" ? new URLSearchParams(viewQuery).get("studio") : undefined} /></PageBoundary>
+            <PageBoundary key={pageKey}>
+              <LocalPage viewQuery={viewQuery} key={pageKey === "studies" ? viewQuery : pageKey === "simulation" ? new URLSearchParams(viewQuery).get("studio") : undefined} />
+            </PageBoundary>
+            <PrefetchPages />
           </React.Suspense>
         )}
-        {page === "depth" && <React.Suspense fallback={<PageLoading title="Depth camera" />}><WorkcellDepth /></React.Suspense>}
+        {page === "depth" && <PageBoundary key="depth"><WorkcellDepth /></PageBoundary>}
+        {page === "monitoring" && <PageBoundary key="monitoring"><MonitoringPage chart={id => <HistoryChart id={id} />} /></PageBoundary>}
         <div
           className="flight-deck"
           onDragOver={(e) => {
@@ -1205,6 +1364,8 @@ function Workbench() {
               e.preventDefault();
           }}
           onDrop={(e) => {
+            // A dropped Instruments tab opens as a window at the drop cell: 12 columns across the overlay and
+            // rows of `rowHeight` plus the 8 px margin.
             const id = e.dataTransfer.getData("application/x-dozo-panel");
             if (id) {
               e.preventDefault();
@@ -1220,6 +1381,8 @@ function Workbench() {
               });
             }
           }}
+          // The deck stays in the document on every page because its width observer (useWidth) attaches once,
+          // on mount; only Spatial fills and shows it.
           ref={ref}
           style={{ display: spatial ? "grid" : "none" }}
         >
@@ -1253,7 +1416,7 @@ function Workbench() {
                     .map(panel)}
                 </div>
               ) : overlaySize.width > 0 && (
-                <React.Suspense fallback={null}><Grid
+                <Grid
                   width={overlaySize.width}
                   cols={12}
                   allowOverlap
@@ -1264,6 +1427,8 @@ function Workbench() {
                   layout={instruments}
                   draggableHandle=".panel-title"
                   draggableCancel="button,select,a"
+                  // Dropping a chart or Instruments tab window on the Instruments tab bar docks it; any other
+                  // drop saves the new arrangement.
                   onDragStop={(l, _old, p, _placeholder, event) => {
                     const tabs = document
                       .querySelector('[data-panel="instruments"] .line-tabs')
@@ -1283,13 +1448,15 @@ function Workbench() {
                   onResizeStop={(l) => saveWindows(l)}
                 >
                   {instruments.map(panel)}
-                </Grid></React.Suspense>
+                </Grid>
               )}
             </div>
           )}
           {spatial && open("scene") && <div className="spatial-statusbar" ref={setStatusbar} />}
         </div>
         {expanded && (
+          // An expanded panel is a modal dialog with a resize handle. Return to layout (focused first), Escape or a
+          // click on the backdrop closes it.
           <div className="backdrop" onClick={(e) => e.target === e.currentTarget && expand("")}>
             <section
               className="expanded"
@@ -1311,6 +1478,7 @@ function Workbench() {
                 </button>
               </div>
               {content(expanded)}
+              <WindowResize />
             </section>
           </div>
         )}
@@ -1318,7 +1486,9 @@ function Workbench() {
     </div></HistoryProvider>
   );
 }
-const researchPages: Partial<Record<RouteId, React.ComponentType>> = {
+// Pages by URL hash; routes that share a hash share one entry and one mounted page. Spatial, Monitoring and
+// Depth camera are rendered by Workbench itself, and Settings is a dialog (settings/SettingsHost.tsx).
+const researchPages: Partial<Record<RouteId, React.ComponentType<{ viewQuery: string }>>> = {
   access: AccessPage,
   integrations: IntegrationsPage,
   simulation: SimulationPage,
@@ -1328,12 +1498,7 @@ const researchPages: Partial<Record<RouteId, React.ComponentType>> = {
   compute: ComputePage,
   notifications: NotificationsPage,
   data: DataWorkspace,
-  annotation: AnnotationWorkspace,
-  augmentation: AugmentationWorkspace,
   training: TrainingWorkspace,
-  foundation: TrainingWorkspace,
-  metrics: TrainingWorkspace,
-  jobs: TrainingWorkspace,
   benchmarks: BenchmarksPage,
   compare: ComparePage,
   arena: ArenaPage,
@@ -1342,16 +1507,26 @@ const researchPages: Partial<Record<RouteId, React.ComponentType>> = {
   assistant: AssistantPage,
   handbook: HandbookPage,
   start: GettingStartedPage,
+  jobs: JobsPage,
   home: HomePage,
 };
 
+// Before the first render: open a `#settings` address as the Settings dialog over its page, and keep ordinary
+// workbench links inside this document (appNavigation.ts).
 normalizeSettingsLink();
 installAppNavigation();
 
+/**
+ * The signed-in application, loaded lazily by AuthEntry.tsx and remounted when the account, workspace or role
+ * changes. Provides toasts, Device participation, the shared Hardware status and the shared monitor reader to
+ * every page, and mounts the run notices, the Settings dialog and the navigation confirmations beside the
+ * workbench.
+ */
 export default function Application() {
-  return <ToastProvider><DeviceParticipationProvider><MonitorProvider>
+  return <ToastProvider><DeviceParticipationProvider><LabStatusProvider><MonitorProvider>
     <RunNotices />
     <SettingsHost />
+    <NavigationConfirmations />
     <Workbench />
-  </MonitorProvider></DeviceParticipationProvider></ToastProvider>;
+  </MonitorProvider></LabStatusProvider></DeviceParticipationProvider></ToastProvider>;
 }

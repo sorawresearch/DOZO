@@ -231,4 +231,6 @@ def serve_auth(handler, path):
     except PermissionError as e:
         return _reply(handler, 403, {"error": str(e)})
     except ValueError as e:
-        return _reply(handler, 400, {"error": str(e)})
+        # A field error names the form field it belongs to.
+        field = {"field": e.field} if getattr(e, "field", None) else {}
+        return _reply(handler, 400, {"error": str(e), **field})

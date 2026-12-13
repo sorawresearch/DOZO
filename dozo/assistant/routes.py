@@ -27,6 +27,7 @@ class ModelRoute:
             when the plan tool lists it for the model.
         efforts (list[str]): The levels the model lists; empty when nobody documents any.
         window (int | None): Context window in tokens, or None when unknown.
+        input_max (int | None): A separate input-only ceiling when documented.
         upstream (str | None): Base URL the relay forwards to. None for a plan.
         key (str | None): The credential for ``upstream``, or None (keyless local server, plan, scripted turn).
         plan (str | None): ``"claude-code"`` or ``"codex"`` for a plan.
@@ -45,6 +46,7 @@ class ModelRoute:
     key: str | None = None
     plan: str | None = None
     workdir: Path | None = None
+    input_max: int | None = None
 
     def relay_route(self):
         """The relay's view of this route.
@@ -126,7 +128,7 @@ def turn(root, user, workspace, place, *, scripted=False):
         return team, personal, ModelRoute(
             provider=provider, label=spec["label"], kind=family, api=registry.COMPLETIONS, model=model,
             effort=choice.get("effort"), efforts=opts["efforts"], window=opts["window"], plan=provider,
-            workdir=plan_workdir(root, provider))
+            workdir=plan_workdir(root, provider), input_max=opts["input_max"])
     if family == "local":
         default = team["providers"][provider]["base_url"]
         endpoint = choice.get("endpoint", default)
@@ -138,7 +140,7 @@ def turn(root, user, workspace, place, *, scripted=False):
         return team, personal, ModelRoute(
             provider=provider, label=spec["label"], kind=family, api=registry.COMPLETIONS, model=model,
             effort=registry.resolved_effort(choice.get("effort"), opts), efforts=opts["efforts"],
-            window=opts["window"], upstream=endpoint, key=key)
+            window=opts["window"], input_max=opts["input_max"], upstream=endpoint, key=key)
     key = store.provider_key(root, workspace, provider)
     catalogs = store.provider_catalogs(root, workspace)
     if not scripted:
@@ -149,4 +151,4 @@ def turn(root, user, workspace, place, *, scripted=False):
     return team, personal, ModelRoute(
         provider=provider, label=spec["label"], kind=family, api=spec["run_api"], model=model,
         effort=registry.resolved_effort(choice.get("effort"), opts), efforts=opts["efforts"], window=opts["window"],
-        upstream=spec["base_url"], key=key)
+        input_max=opts["input_max"], upstream=spec["base_url"], key=key)

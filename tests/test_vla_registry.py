@@ -187,6 +187,38 @@ class VlaRunTests(unittest.TestCase):
             self.assertEqual({key: benchmark[key] for key in report}, report)
             self.assertIsNone(benchmark["protocol_id"])
 
+    def test_latest_attempt_is_the_same_record_in_the_registry_and_the_checkpoint(self):
+        from dozo.training import checkpoints
+        parent = self.completed_fit()
+        entry, = checkpoints.index(self.root, self.config)
+        # The fixture report names a model; a report without one still starts from published weights.
+        self.assertEqual(entry["base_model"], "fixture")
+        children = [self.submit({"kind": "benchmark", "suite": "task", "parent_id": parent}) for _ in range(2)]
+        def score(args, directory, *_):
+            registry.write(directory / "benchmark.json", {"kind": "offline", "samples": 3, "metrics": {"token_accuracy": 0.5}})
+            return True
+        with patch.object(registry, "run_command", side_effect=score):
+            for child in children:
+                self.assertTrue(registry.execute(self.root, child["id"], sys.executable, []))
+        # A legacy record without the parent's weight digest, created at the same moment.
+        legacy = "vla-" + "f" * 32
+        folder = registry.run_path(self.root, legacy)
+        folder.mkdir()
+        registry.write(folder / "job.json", {**registry.record(registry.run_path(self.root, children[0]["id"])),
+                                             "id": legacy, "parent_artifact_digest": None})
+        for child in children:
+            path = registry.run_path(self.root, child["id"]) / "job.json"
+            registry.write(path, {**registry.record(path.parent), "created_at": 1000.0})
+        registry.write(folder / "job.json", {**registry.record(folder), "created_at": 1000.0})
+        runs = registry.registry_view(self.root)["runs"]
+        latest = next(r for r in runs if r["kind"] == "benchmark")
+        verified = sorted(c["id"] for c in children)[-1]
+        self.assertEqual(latest["id"], verified)
+        entry, = checkpoints.index(self.root, self.config)
+        self.assertEqual([b["id"] for b in entry["benchmarks"]], sorted((c["id"] for c in children), reverse=True))
+        self.assertEqual(entry["benchmarks"][0]["suite_label"], "Task")
+        self.assertEqual(entry["unverified_benchmarks"], 1)
+
     def test_persisted_projections_preserve_scope_files_and_seals(self):
         from dozo.training import checkpoints
         first = self.completed_fit()

@@ -2,12 +2,13 @@
 // Metrics.dc.html, Job.dc.html and Launch.dc.html.
 import { routeHref } from "../routes";
 import { LoadingState } from "../ui/LoadingState";
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { usePoll } from "../data";
 import { Banner, EmptyState, Skeleton } from "../ui";
 import { jobsPath, recordHref, versionsPath, type Dataset, type Job, type Recipe } from "./api";
 import { ResearchSettings, useResearchSettings } from "./ResearchSettings";
-import { isVla, vlaPath, type MetricDefinition, type VlaIndex } from "./vlaApi";
+import { isVla, suitesForRun, vlaPath, type MetricDefinition, type VlaIndex } from "./vlaApi";
+import { compareHref } from "./eval/evalData";
 import { TrainingMetricBrowser } from "./TrainingMetricBrowser";
 import { FoundationTraining } from "./FoundationTraining";
 import { TrainingOperations } from "./TrainingOperations";
@@ -19,9 +20,9 @@ import {
   Counters,
   Notices,
   RunCard,
-  RunPicker,
   TrainingHeader,
-  UtcClock,
+  alignTiles,
+  runTiles,
 } from "./TrainingReaderPanels";
 import "./training-reader.css";
 
@@ -32,10 +33,12 @@ const noSuites: VlaIndex["suites"] = [];
 function TrainingReader() {
   const { route, navigate } = useTrainingRoute();
   const settings = useResearchSettings();
+  // Metrics is a section of the Training page. Its old address still opens that section.
+  const page = route.view === "metrics" ? "overview" : route.view;
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [route.view, route.launch]);
-  const reading = route.view === "overview" || route.view === "metrics";
+  }, [page, route.launch]);
+  const reading = page === "overview";
   const vla = usePoll<VlaIndex>(route.view === "runs" ? null : reading ? vlaPath + "?view=registry" : vlaPath, settings.ui.jobs_poll_ms);
   const cpu = usePoll<{ jobs: Job[]; recipes: Recipe[] }>(
     route.view === "runs" || route.view === "foundation" ? null : jobsPath + "?view=registry",
@@ -67,14 +70,21 @@ function TrainingReader() {
   const second = useMetricRun(reading ? comparison : undefined, recipes, metrics, settings.ui.detail_poll_ms);
   const series = useMemo(() => first.series ? [first.series, ...(second.series ? [second.series] : [])] : [],
     [first.series, second.series]);
+  // An old Metrics link, or one to a chart, opens with the curves in view once they load.
+  const landed = useRef(route.view !== "metrics");
+  useEffect(() => {
+    if (landed.current || !first.series) return;
+    landed.current = true;
+    if (!route.chart) document.getElementById("training-curves")?.scrollIntoView({ block: "start" });
+  }, [first.series, route.chart]);
   const benchmark = useBenchmarkReports(
     gpuRuns,
     [primary?.id || "", comparison?.id || ""],
-    route.view === "overview",
+    reading,
     settings.ui.detail_poll_ms,
   );
   const versions = usePoll<{ versions: Dataset[] }>(
-    route.view === "overview" && primary && !isVla(primary) ? versionsPath : null,
+    reading && primary && !isVla(primary) ? versionsPath : null,
     settings.ui.versions_poll_ms,
   );
   const ready = (vla.data || vla.error) && (cpu.data || cpu.error);
@@ -83,7 +93,7 @@ function TrainingReader() {
   const active = all.filter((r) => ["starting", "queued", "running"].includes(r.state)).length;
 
   const openRun = (id: string) =>
-    navigate({ ...route, view: "runs", job: id, group: "", chart: "", version: "", compare: "", launch: "" });
+    navigate({ ...route, view: "runs", job: id, focus: false, group: "", chart: "", version: "", compare: "", launch: "" });
   const chooseMetric = (group: string, chart: string) =>
     navigate({
       ...route,
@@ -103,11 +113,11 @@ function TrainingReader() {
       linked && isVla(linked) && linked.kind === "benchmark" && view !== "runs"
         ? linked.parent_id || ""
         : route.job;
-    return { ...route, view, job, version: "", group: "", chart: "", launch: "" };
+    return { ...route, view, job, focus: false, version: "", group: "", chart: "", launch: "" };
   }
   const header = (tools?: ReactNode) => (
     <TrainingHeader
-      current={route.view}
+      current={page}
       href={(view) => recordHref("training", Object.fromEntries(new URLSearchParams(routeSearch(tabRoute(view)))))}
       open={(view) => navigate(tabRoute(view))}
     >
@@ -119,19 +129,19 @@ function TrainingReader() {
 
   if (route.view === "foundation")
     return (
-      <div className="page training">
-        {header()}
-        <FoundationTraining index={vla.data} error={vla.error} stage={route.stage ?? "finetune"}
+      <div className="page training view-foundation">
+        <FoundationTraining header={header} index={vla.data} error={vla.error} stage={route.stage ?? "finetune"}
           selected={route.model ?? ""} onChoose={chooseFoundation} onSaved={openRun} />
       </div>
     );
 
   if (route.view === "runs")
     return (
-      <div className="page training">
+      <div className="page training view-runs">
         <TrainingOperations
           key={route.launch + ":" + route.version}
           job={route.job}
+          focus={!!route.focus}
           version={route.version}
           launch={route.launch}
           header={header}
@@ -161,37 +171,13 @@ function TrainingReader() {
         ["Training runs", bothIndexesLoaded ? fits.length : "—"],
         ["Benchmarks", vla.data ? gpuRuns.filter((r) => r.kind === "benchmark").length : "—"],
         ["Active", bothIndexesLoaded ? active : "—", bothIndexesLoaded && active > 0],
-        ["UTC", <UtcClock />],
       ]}
     />
   );
-  const pickers = fits.length > 0 && (
-    <div className="tr-pickers">
-      <span className="tr-picker-box">
-        <i className="dot" style={{ background: "var(--series-1)" }} />
-        <span className="label">Primary</span>
-        <RunPicker label="Primary run" options={fits} selected={primary} recipes={recipes} onChange={choosePrimary} />
-      </span>
-      {compatible.length > 0 && (
-        <span className="tr-picker-box">
-          <i className="dot" style={{ background: "var(--series-2)" }} />
-          <span className="label">Compare</span>
-          <RunPicker
-            label="Compare run"
-            options={compatible}
-            selected={comparison}
-            recipes={recipes}
-            allowNone
-            onChange={chooseCompare}
-          />
-        </span>
-      )}
-    </div>
-  );
   const errors = [vla.error, cpu.error, first.error, second.error, benchmark.error].filter(Boolean);
-  // Overview always ends in the curves of the primary run: their section title is on screen while they load.
-  const curves = (body: ReactNode) => route.view !== "overview" ? body : (
-    <section aria-label="Training curves" className="to-section">
+  // The curves of the primary run have their section title on screen while they load.
+  const curves = (body: ReactNode) => (
+    <section aria-label="Training curves" className="to-section" id="training-curves">
       <div className="to-section-head">
         <h2>Training curves</h2>
       </div>
@@ -202,21 +188,24 @@ function TrainingReader() {
     benchmark.reports
       .filter((b) => b.run.parent_id === id)
       .sort((a, b) => Number(a.result.kind === "offline") - Number(b.result.kind === "offline"));
+  const [primaryTiles, compareTiles] = alignTiles([
+    runTiles(primary, first.detail, first.series, reportsFor(primary?.id), suites),
+    ...(compatible.length ? [runTiles(comparison, second.detail, second.series, reportsFor(comparison?.id), suites)] : []),
+  ]);
+  // Both runs saved policy weights that Compare checkpoints can score.
+  const compareLink = primary && comparison && isVla(primary) && isVla(comparison)
+    && [primary, comparison].every((r) => r.has_checkpoint && (r.kind !== "foundation" || suitesForRun(suites, r).length > 0)) && (
+    <a className="btn" href={compareHref([primary.id, comparison.id])}>Compare checkpoints</a>
+  );
 
   return (
     <div className={"page training view-" + route.view}>
       {header(
-        route.view === "overview" ? (
+        page === "overview" ? (
           <>
             {counters}
-            <button type="button" className="btn primary lg" onClick={() => openRun("")}>Manage training runs</button>
-          </>
-        ) : route.view === "metrics" ? (
-          <>
-            {primary && !isVla(primary) && (
-              <button type="button" className="btn tr-manage" onClick={() => openRun(primary.id)}>Manage runs</button>
-            )}
-            {pickers}
+            {compareLink}
+            <button type="button" className="btn primary lg" onClick={() => openRun(primary?.id ?? "")}>Manage training runs</button>
           </>
         ) : undefined,
       )}
@@ -227,18 +216,7 @@ function TrainingReader() {
           {benchmark.refreshing && <span className="label" role="status">Showing the last measured reports while newer results load.</span>}
           {errors.length > 0 && <Banner tone="danger">{errors.join(" · ")}</Banner>}
           {!ready ? (
-            route.view === "metrics" ? (
-              <section className="tm-browser" aria-label="Metrics explorer">
-                <div className="tm-layout">
-                  <nav className="card tm-tree" aria-label="Metric groups">
-                    <LoadingState label="Loading training runs…" />
-                  </nav>
-                  <div className="card tr-loading" aria-busy="true">
-                    <Skeleton height={140} />
-                  </div>
-                </div>
-              </section>
-            ) : (
+            reading && (
               <>
                 <div className="tr-runs" aria-label="Compared training runs" role="group">
                   <section className="card tr-run" aria-label="Primary run">
@@ -260,9 +238,7 @@ function TrainingReader() {
             )
           ) : (
             <>
-              {route.view === "overview" && (
-                <Notices runs={all} recipes={recipes} suites={suites} openRun={openRun} />
-              )}
+              <Notices runs={all} recipes={recipes} suites={suites} openRun={openRun} />
               {absent && (
                 <Banner tone="warn">
                   Training run unavailable: <span className="mono">{route.job}</span>. Select a run to continue.
@@ -295,8 +271,7 @@ function TrainingReader() {
                 </div>
               ) : (
                 <>
-                  {route.view === "overview" && (
-                    <div className="tr-runs" aria-label="Compared training runs" role="group">
+                  <div className="tr-runs" aria-label="Compared training runs" role="group">
                       <RunCard
                         role="Primary"
                         color="--series-1"
@@ -306,8 +281,7 @@ function TrainingReader() {
                         detail={first.detail}
                         recipes={recipes}
                         versions={versions.data?.versions}
-                        reports={reportsFor(primary?.id)}
-                        suites={suites}
+                        tiles={primaryTiles}
                         choose={choosePrimary}
                         inspect={openRun}
                       />
@@ -321,25 +295,13 @@ function TrainingReader() {
                           detail={second.detail}
                           recipes={recipes}
                           versions={versions.data?.versions}
-                          reports={reportsFor(comparison?.id)}
-                          suites={suites}
+                          tiles={compareTiles}
                           allowNone
                           choose={chooseCompare}
                           inspect={openRun}
                         />
                       )}
                     </div>
-                  )}
-                  {route.view === "metrics" && primary && !isVla(primary) && !comparison && !cpu.error && (
-                    <Banner>
-                      {compatible.length ? (
-                        <>Choose a second run in Compare to overlay its curves.</>
-                      ) : (
-                        <>To compare curves, train another run with the same recipe and dataset version.
-                          The Compare selector appears when a matching run is available.</>
-                      )}
-                    </Banner>
-                  )}
                   {primary && !first.series && !first.error ? curves(
                     <div className="card tr-loading" aria-busy="true">
                       <span className="label" role="status">
@@ -352,15 +314,7 @@ function TrainingReader() {
                       </div>
                     </div>
                   ) : (
-                    first.series &&
-                    (route.view === "metrics" ? (
-                      <TrainingMetricBrowser
-                        series={series}
-                        group={route.group}
-                        chart={route.chart}
-                        navigate={chooseMetric}
-                      />
-                    ) : (
+                    first.series && (
                       <TrainingOverview
                         primary={primary}
                         compare={comparison}
@@ -372,12 +326,23 @@ function TrainingReader() {
                         loadingReports={benchmark.pending}
                         unscored={benchmark.unscored}
                         openRun={openRun}
-                        openChart={(key) =>
-                          chooseMetric(first.series?.metrics.find((m) => m.key === key)?.group || "", key)
-                        }
-                        openMetrics={(group) => chooseMetric(group, "")}
+                        curves={curves(
+                          <>
+                            {primary && !isVla(primary) && !comparison && !cpu.error && (
+                              <Banner>
+                                {compatible.length ? (
+                                  <>Choose a second run in Compare to overlay its curves.</>
+                                ) : (
+                                  <>To compare curves, train another run with the same recipe and dataset version.
+                                    The Compare selector appears when a matching run is available.</>
+                                )}
+                              </Banner>
+                            )}
+                            <TrainingMetricBrowser series={series} group={route.group} chart={route.chart} navigate={chooseMetric} />
+                          </>,
+                        )}
                       />
-                    ))
+                    )
                   )}
                 </>
               )}

@@ -50,10 +50,16 @@ export function setupModelLighting(renderer: T.WebGLRenderer, scene: T.Scene, zU
   if (zUp) {
     lights.rotation.x = Math.PI / 2;
     scene.environmentRotation.x = Math.PI / 2;
+    key.position.set(-4, 6, 3);
+    key.intensity = 2.1;
+    const rim = new T.DirectionalLight(0xc7dcff, 1.15);
+    rim.position.set(3, 2, -4);
+    lights.add(rim);
   }
   scene.add(lights);
   let reflection: T.WebGLRenderTarget | undefined;
   return {
+    key,
     enableReflections() {
       if (reflection) return;
       // A neutral room gives glossy and metallic surfaces reflected light without an HDR download.
@@ -69,6 +75,7 @@ export function setupModelLighting(renderer: T.WebGLRenderer, scene: T.Scene, zU
     dispose() {
       scene.environment = null;
       reflection?.dispose();
+      key.dispose();
     },
   };
 }

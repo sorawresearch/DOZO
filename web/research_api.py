@@ -1,4 +1,40 @@
-"""HTTP adapters for DOZO's dataset registry and training queue on the research host."""
+"""HTTP adapters for DOZO's dataset registry and training queue on the Simulation Computer.
+
+``preview_server.Handler`` calls ``serve_research`` for GET and HEAD under ``/api/research/``, ``/api/data/`` and
+``/api/training/``, and for a POST or PUT whose ``write_action`` names an action. Before that,
+``access_gateway.allow`` and ``workspace_scope.authorize`` checked the session, the workspace role and the grant of
+the record in the path, and ``Handler.operator_request`` checked a same-origin request whose ``X-Workcell-Action``
+equals the action, from an editor (a platform administrator for ``settings``). Here ``workspace_scope.dependencies``
+checks every input a request names, lists keep the workspace's records and new records are published with a
+grant in the selected workspace. ``operator`` in a reply tells the workbench whether the caller may edit.
+
+Reads:
+  /api/research/config, /api/research/settings, /api/research/config/<sha256>   site settings, current or archived
+  /api/research/node-reclamation, /api/research/workspace-defaults
+  /api/data/sources                    archived runs with a recording that can become a dataset version
+  /api/data/versions[/<id>[/manifest|/samples|/preview|/episodes|/augmentation|/pinned-labels.json]]
+  /api/data/versions/<id>/annotations[/export|/<run>], .../sources/<run>/native|result|frames/<step>/<camera>
+  /api/training/jobs[/<id>[/checkpoint|/prediction]], /api/training/checkpoints
+  /api/training/vla[?view=notices|registry], /api/training/vla/runs/<id>[/files/<name>|/live-frame/...]
+  /api/training/foundation/preflight?model&stage[&dataset&parameters]
+Writes, all with ``X-Dozo-Config`` set to the research settings revision (missing 428, stale 409):
+  PUT  /api/research/config, /api/research/node-reclamation          administrators only
+  PUT  /api/research/workspace-defaults {"expected", "overrides"}
+  PUT  /api/training/checkpoints/<id>
+  PUT  /api/data/versions/<id>/annotations/<run> {"label", "status", "revision"}
+  PUT  /api/data/versions/<id>/augmentation {"recipe", "revision"}
+  POST /api/data/versions                                             201 the new version
+  POST /api/training/jobs                                             202 the queued training run
+  POST /api/training/jobs/<id>/cancel|retry {}                        200
+  POST /api/training/vla/runs[/<id>/cancel], also ``X-Dozo-VLA-Config``  202 the run, 200 on cancel
+  POST /api/training/foundation/datasets                              201 the dataset binding
+Errors are ``{"error": message}`` (see ``serve_research``).
+
+Stores: ``DatasetStore`` over the run archive under ``var/runs``, ``TrainingQueue``, VLA run folders and the
+checkpoint index, ``WorkspaceSettings``, the research settings and node policy, the foundation dataset registry
+and Hugging Face imports (``dozo.hub.imports``). ``read_body`` and ``send_snapshot`` are shared by the scene,
+study, world transfer, RSI and resource-management modules.
+"""
 
 from contextlib import contextmanager
 import hashlib
@@ -38,13 +74,20 @@ FOUNDATION_DATASETS = "/api/training/foundation/datasets"
 ID = r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,150}"
 CAMERAS = ("cam_high", "cam_left_wrist", "cam_right_wrist")
 TRAINING_NOTE = ("CPU dynamics training reads the version's original numeric transitions and records the saved "
-                 "recipe in the job metadata. OpenVLA reads pinned LIBERO demonstrations or Scene Studio "
+                 "recipe in the job metadata. OpenVLA reads pinned LIBERO demonstrations or scene editor "
                  "RGB/action episodes. Neither loader applies these image transforms.")
 VERSION_NOTE = ("Previews render in your browser. Saving a recipe stores its settings; it does not export images "
                 "or create a dataset version.")
 
 
 def write_action(path, method="POST"):
+    """Return the ``X-Workcell-Action`` a ``method`` write to ``path`` must carry, or None for no such route.
+
+    ``train`` covers training runs, VLA runs, foundation dataset bindings, checkpoints and workspace training
+    defaults. ``dataset`` covers dataset versions, labels and augmentation recipes. ``settings`` covers the site
+    research settings and node reclamation, which ``preview_server`` limits to platform administrators. The
+    server answers 404 when this returns None.
+    """
     if method == "PUT":
         if path == DEFAULTS:
             return "train"
@@ -67,11 +110,21 @@ def write_action(path, method="POST"):
 
 
 def source_folder(root, run_id):
+    """Folder of an archived run under ``var/runs``.
+
+    A ``cli~`` ID is resolved through its validated ancestry and may yield None.
+    """
     archive = root / "var/runs"
     return cli_folder(archive, run_id) if run_id.startswith("cli~") else archive / run_id
 
 
 def selected_sources(root, ids, store):
+    """Validate the run IDs of a new dataset version and return ``[(run record, folder)]`` in request order.
+
+    ``ids`` must be 1 to ``dataset.max_sources`` distinct run IDs, each archived, out of Trash and holding a
+    finalized recording the store accepts. Raises ``ValueError`` (400) otherwise. Workspace grants were already
+    checked by ``workspace_scope.dependencies``.
+    """
     if (not isinstance(ids, list) or not 1 <= len(ids) <= store.config.dataset.max_sources or
             any(not isinstance(i, str) or not re.fullmatch(RECORD_ID, i) for i in ids) or
             len(set(ids)) != len(ids)):
@@ -88,7 +141,12 @@ def selected_sources(root, ids, store):
 
 
 def source_media(root, source, trashed, scope=None):
-    """Which recordings of a pinned source are still in the archive. Frames are not part of the version."""
+    """Which recordings of a pinned source are still in the archive. Frames are not part of the version.
+
+    Returns ``{"cameras", "step_frames", "replay", "still", "reason"}``: the cameras with a first step frame,
+    whether per-step frames, a replay video and an observation still exist, and a reason to show when nothing
+    does. A run outside the workspace (``scope``), in Trash or gone from the archive reports no media.
+    """
     run_id = source["run_id"]
     none = dict(cameras=[], step_frames=False, replay=False, still=False)
     if scope and not scope.allowed("run", run_id):
@@ -107,6 +165,13 @@ def source_media(root, source, trashed, scope=None):
 
 
 def step_frame(root, store, version_id, run_id, step, camera):
+    """Path of one recorded PNG frame of a version's source run, checked before it is opened.
+
+    ``step`` is the zero-based observation index, at most the source's ``sample_count``, and ``camera`` one of
+    ``CAMERAS``. Every folder on the way must be a real directory and the frame a regular file, never a symbolic
+    link. Raises ``KeyError`` (404) for a source the version does not pin, an unknown camera or step, a run in
+    Trash or a missing frame.
+    """
     manifest = store.get(version_id)
     source = next((s for s in manifest["sources"] if s["run_id"] == run_id), None)
     if source is None or camera not in CAMERAS or not 0 <= step <= source["sample_count"] or run_id in trash_ids(root):
@@ -120,6 +185,11 @@ def step_frame(root, store, version_id, run_id, step, camera):
 
 
 def read_body(handler, max_bytes):
+    """Read the request body as a JSON object of 1 to ``max_bytes`` bytes.
+
+    Requires a decimal ``Content-Length`` and no ``Transfer-Encoding``. Raises ``ValueError`` (400) for a
+    missing, empty or oversized body, invalid JSON or a value that is not an object.
+    """
     length = handler.headers.get("Content-Length", "")
     if (handler.headers.get("Transfer-Encoding") or not length.isdecimal() or
             not 0 < int(length) <= max_bytes):
@@ -134,7 +204,12 @@ def read_body(handler, max_bytes):
 
 
 def send_snapshot(handler, stream, mime, chunk_bytes, filename=None):
-    """All bytes have been verified before the HTTP status or data is sent."""
+    """All bytes have been verified before the HTTP status or data is sent.
+
+    Sends the seekable ``stream`` as a 200 reply of type ``mime`` with its exact ``Content-Length`` and
+    ``no-store``, so a damaged record never yields a partial 200. ``filename`` makes it an attachment.
+    ``chunk_bytes`` is the copy buffer size. HEAD sends the headers only.
+    """
     size = stream.seek(0, 2)
     stream.seek(0)
     handler.send_response(200)
@@ -149,11 +224,13 @@ def send_snapshot(handler, stream, mime, chunk_bytes, filename=None):
 
 
 def workspace_versions(handler):
+    """The ``WorkspaceSettings`` store of the selected workspace, or of ``legacy`` without a resource scope."""
     ctx = getattr(handler, "resource_scope", None)
     return WorkspaceSettings(handler.server.launch_root, ctx.workspace if ctx else "legacy")
 
 
 def workspace_view(handler, config):
+    """The workspace training defaults view: the saved overrides, if any, over the site defaults."""
     versions = workspace_versions(handler)
     revision = versions.heads("training").get("defaults")
     values = versions.get("training", revision) if revision else {}
@@ -161,6 +238,12 @@ def workspace_view(handler, config):
 
 
 def workspace_receipt(handler, config, values, revision):
+    """Build the workspace defaults reply.
+
+    It is the public research settings with ``values`` applied to ``training``, plus ``workspace_revision``
+    (the saved revision, None before the first save), ``overrides``, ``site_defaults`` of the keys a workspace
+    may override and ``operator``, whether the caller may edit.
+    """
     view = config.public()
     site_defaults = {k: view["training"][k] for k in WORKSPACE_TRAINING}
     view["training"].update(values)
@@ -169,6 +252,13 @@ def workspace_receipt(handler, config, values, revision):
 
 
 def get_research(handler, path, config):
+    """Answer a GET or HEAD under ``/api/research/``, ``/api/data/`` or ``/api/training/``.
+
+    ``config`` is the current research settings. Lists of dataset versions, sources, training runs, VLA runs and
+    checkpoints keep the selected workspace's records. Record routes were authorized by
+    ``workspace_scope.authorize``; a dataset frame and a checkpoint prediction also check the run or dataset
+    version they read. Store errors propagate to ``serve_research``. An unknown path answers 404.
+    """
     if path == NODE_POLICY:
         from dozo.core.node_policy import read_policy
         return handler.json_reply(200, read_policy(handler.server.launch_root))
@@ -204,6 +294,7 @@ def get_research(handler, path, config):
         include = (lambda key: scope.visible("vla", key)) if scope else None
         view = parse_qs(urlsplit(handler.path).query).get("view")
         if view == ["notices"]:
+            # One notice index per server, created on first use and shared by later requests.
             index = getattr(handler.server, "vla_notices", None)
             if index is None:
                 index = vars(handler.server).setdefault("vla_notices", vla_runs.NoticeRegistry())
@@ -213,6 +304,8 @@ def get_research(handler, path, config):
         return handler.json_reply(200, vla_runs.overview(root, operator, handler.gpu_status, include=include))
     frame = re.fullmatch(r"/api/training/vla/runs/(vla-[a-f0-9]{32})/live-frame/[a-zA-Z0-9_]+/[0-9]+/[0-9]+/([a-f0-9]{64})\.png", path)
     if frame:
+        # A live frame exists only while its evaluation runs, and only at the URL the current report names; the
+        # SHA-256 in the URL is checked against the bytes before they are sent.
         folder = vla_runs.run_path(root, frame[1])
         job = vla_runs.record(folder)
         if job["kind"] != "benchmark" or job["state"] != "running":
@@ -247,6 +340,8 @@ def get_research(handler, path, config):
                                             "protocol":vla_runs.snapshot(folder, job)})
         file = vla_runs.resource(folder, job, name, verify=False)
         mime = "application/x-ndjson" if file.suffix == ".jsonl" else None
+        # A completed run's files are sealed by its artifact manifest and sent only after they match it. A run
+        # still in progress is writing them, so they are sent as they are.
         if job["state"] == "completed":
             sha = vla_runs.artifact_manifest(folder, job)[file.relative_to(folder).as_posix()]
             with verified_copy(file, sha, config.api) as stream:
@@ -254,6 +349,7 @@ def get_research(handler, path, config):
         return send_file(handler, file, mime=mime)
     if path == "/api/data/sources":
         store = DatasetStore(root, config)
+        # A run counts as versioned when a dataset version the workspace can see pins it.
         if scope:
             versions = store.list(lambda key: scope.visible("dataset", key))
             versioned = {s["run_id"] for version in versions
@@ -277,6 +373,7 @@ def get_research(handler, path, config):
             {**v, "labels": counts.get(v["id"], {"labeled": 0, "review": 0})} for v in versions]})
     frame = re.fullmatch(rf"{DATA}/({ID})/sources/({RECORD_ID})/frames/(?P<step>[0-9]{{1,7}})/(?P<camera>[a-z_]+)", path)
     if frame:
+        # The route authorized the version; the run whose frame is opened must be visible too.
         if scope:
             scope.require("run", frame[2])
         file = step_frame(root, DatasetStore(root, config), frame[1], frame[2], int(frame["step"]), frame["camera"])
@@ -284,6 +381,7 @@ def get_research(handler, path, config):
     episodes = re.fullmatch(rf"{DATA}/({ID})/episodes", path)
     if episodes:
         store = DatasetStore(root, config)
+        # ``?view=registry`` returns episode summaries only; ``?run_id=`` returns one source's episode.
         query = parse_qs(urlsplit(handler.path).query, strict_parsing=True, max_num_fields=1)
         if query and query != {"view":["registry"]} and not (set(query) == {"run_id"} and len(query["run_id"]) == 1):
             raise ValueError("Choose the episode registry or a single run ID.")
@@ -414,7 +512,7 @@ def register_foundation_dataset(handler, root, body):
     from dozo.robot_learning.training.publisher import registry
     required = {"model", "stage", "id", "label", "import_id", "settings"}
     if not required <= set(body) <= required | {"folder"} or not all(isinstance(body[k], str) for k in required - {"settings"}):
-        raise ValueError("Supply the model, stage, dataset ID, label, Hub import and settings.")
+        raise ValueError("Supply the model, stage, dataset ID, label, Hugging Face import and settings.")
     scope = getattr(handler, "resource_scope", None)
     workspace = scope.workspace if scope else "legacy"
     model = registry.models().get(body["model"])
@@ -447,6 +545,17 @@ def register_foundation_dataset(handler, root, body):
 
 
 def post_research(handler, path, config):
+    """Apply one research write (the POST and PUT routes in the module docstring) and send its reply.
+
+    ``config`` is the current research settings. Every write must carry their revision in ``X-Dozo-Config``:
+    a missing header replies 428 and a stale one raises ConfigChanged (409), so a form built from old
+    settings never writes. ``dependencies`` then checks that every record the body names is granted to the
+    selected workspace before anything is read or queued. Creates run inside ``native_publication`` so the
+    new record's grant is reserved before the store writes and published only when the record exists;
+    ``require`` afterwards confirms the caller can open what was created. Saves that carry a loaded
+    ``revision`` or ``expected`` value raise StaleWrite or ConfigChanged on conflict. Raises ValueError for
+    a malformed body and ScopeDenied for an input outside the workspace; ``serve_research`` maps both.
+    """
     expected = handler.headers.get("X-Dozo-Config")
     if expected is None:
         return handler.json_reply(428, {"error": "Fetch the research settings and submit their revision in X-Dozo-Config."})
@@ -469,6 +578,7 @@ def post_research(handler, path, config):
             with checked_defaults(expected), ownership_write(handler):
                 revision = workspace_versions(handler).save("training", "defaults", values, body["expected"])
         except PermissionError as exc:
+            # An OS permission error (with errno) is a storage fault; one without errno is lost editor access.
             if exc.errno is not None:
                 raise
             return handler.json_reply(403, {"error": "Workspace access changed. Refresh before saving."})
@@ -487,6 +597,7 @@ def post_research(handler, path, config):
             return handler.json_reply(403, {"error": "Workspace access changed. Refresh before registering."})
         return handler.json_reply(201, binding)
     if path.startswith("/api/training/vla/runs"):
+        # VLA runs carry their own catalog revision as well, so a launch matches the recipes the operator reviewed.
         revision = handler.headers.get("X-Dozo-VLA-Config")
         if not revision:
             return handler.json_reply(428, {"error": "Load and review the training settings before launching."})
@@ -536,6 +647,8 @@ def post_research(handler, path, config):
             raise ValueError("Choose a dataset version and a registered training recipe.")
         ctx = getattr(handler, "resource_scope", None)
 
+        # A request_id replay may name a run queued before workspaces existed; it is reused only when its
+        # grant already belongs to this user in this workspace.
         def owns_legacy_job(identity):
             grant = ctx.catalog.entry("training", identity)
             if not grant or (grant["workspace"], grant["owner"]) != (ctx.workspace, ctx.user):
@@ -560,6 +673,7 @@ def post_research(handler, path, config):
         result = queue.cancel(job[1])
     else:
         scope = getattr(handler, "resource_scope", None)
+        # A retry re-reads the saved inputs, so they must still be granted to this workspace.
         if scope:
             saved = queue.get(job[1])
             scope.require("dataset", saved["version_id"])
@@ -570,6 +684,14 @@ def post_research(handler, path, config):
 
 
 def serve_research(handler, path, *, writing=False):
+    """Dispatch a research, data or training request and translate errors into JSON replies.
+
+    ``writing`` selects ``post_research`` (POST or PUT after the operator checks) over ``get_research``.
+    Errors map to statuses as follows: a changed or archived configuration, a stale revision or an
+    integrity failure is 409; a record outside the selected workspace (ScopeDenied) and an unknown ID
+    (KeyError) are both 404, the first without naming the record; an invalid configuration or storage fault is 503 and logged; a malformed request is 400.
+    A client that disconnects mid-reply is recorded as ``disconnected`` without a reply.
+    """
     try:
         (post_research if writing else get_research)(handler, path, research_config())
     except (ConfigChanged, ArchivedConfigError, StaleWrite) as exc:

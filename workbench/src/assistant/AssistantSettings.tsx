@@ -1,20 +1,30 @@
 // Research assistant settings. Personal settings belong to you in this workspace; providers, tools,
 // limits and instructions belong to the workspace and are changed by its editors. Both save with a
 // revision, so a change made elsewhere is never overwritten. Design: design/prototype/RASettings.dc.html.
+// Server contract (web/ra_api.py through raApi.ts): POST /api/ra/settings saves both drafts in one batch,
+// /api/ra/keys stores or clears a provider key, /api/ra/models/refresh re-reads a provider's model list and
+// /api/ra/plan-access (site administrators) chooses who may use a signed-in plan. Each returns the whole
+// Settings, which replaces the page's copy. Site administrators also read /api/admin/directory for the account list.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { RAMark } from "./RAMark";
+import { ContextWindow } from "./ContextWindow";
 import { ProviderMark } from "./ProviderMark";
 import { readJson, unavailableRead, type Account, type Directory } from "../access/api";
 import { Select } from "../ui/Select";
-import { Banner, Icon, Segmented, type IconName } from "../ui";
+import { Banner, Icon, PanelPending, Segmented, Skeleton, Time, type IconName } from "../ui";
 import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
-import { availableModels, planModels as planModelsOf } from "./models";
-import { modelOptions, ra, useSources, type ModelChoice, type ModelOptions, type PersonalValues, type Permission, type Settings, type SourcesRead,
+import { availableModels, planModels as planModelsOf, providerReason } from "./models";
+import { modelOptions, ra, useSources, type ModelChoice, type PersonalValues, type Permission, type Settings, type SourcesRead,
   type WorkspaceValues } from "./raApi";
 
+/**
+ * The settings read the assistant page owns: `data` is the last successful read (null before it or after access
+ * loss), `error` the latest failure, `reload` reads again and `set` installs a Settings a write returned.
+ */
 type State = { data: Settings | null; error: string; reload: () => Promise<Settings | undefined>; set: (s: Settings) => void };
 const outside = () => false;
 
+/** One settings card with its scope badge: "Workspace · editors" (shared, editor-only) or "Personal". */
 function Section({ id, icon, title, note, scope, children }: { id: string; icon: IconName; title: string; note: string; scope: "workspace" | "personal"; children: ReactNode }) {
   return <section className="card ras-section" id={"ras-" + id} aria-labelledby={"ras-h-" + id}>
     <header><Icon name={icon} size={18} /><div><h2 id={"ras-h-" + id}>{title}</h2><span className="label">{note}</span></div>
@@ -22,13 +32,21 @@ function Section({ id, icon, title, note, scope, children }: { id: string; icon:
     {children}
   </section>;
 }
+/** A label and optional note beside one setting's controls. */
 function Row({ label, note, children }: { label: string; note?: string; children: ReactNode }) {
   return <div className="ras-row"><div className="ras-k"><span>{label}</span>{note && <small>{note}</small>}</div><div className="ras-v">{children}</div></div>;
 }
-function Switch({ on, label, disabled, onChange }: { on: boolean; label: string; disabled?: boolean; onChange: (v: boolean) => void }) {
+/** An accessible on/off switch; `on` undefined (not loaded) draws a dash instead of a guess. */
+function Switch({ on, label, disabled, onChange }: { on: boolean | undefined; label: string; disabled?: boolean; onChange: (v: boolean) => void }) {
+  if (on === undefined) return <span className="label">—</span>;
   return <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} className={"ra-switch" + (on ? " on" : "")} onClick={() => onChange(!on)}><i /></button>;
 }
 
+/**
+ * The workspace's enabled models for one hosted provider: the provider's last fetched list with a checkbox per
+ * model, a filter once it is long, and Refresh for editors. A failed refresh keeps showing the last list with
+ * its time. Viewers see the list read-only.
+ */
 function HostedModels({ info, selected, editor, busy, onChange, onRefresh }: {
   info: Settings["providers"][string]; selected: string[]; editor: boolean; busy: boolean;
   onChange: (models: string[]) => void; onRefresh: () => void;
@@ -38,8 +56,8 @@ function HostedModels({ info, selected, editor, busy, onChange, onRefresh }: {
   return <div className="ras-catalog">
     <div className="ras-catalog-head"><b>Workspace models</b>
       {editor && <button type="button" className="btn sm" disabled={busy} onClick={onRefresh} aria-label={"Refresh " + info.label + " models"}>Refresh models</button>}</div>
-    {info.fetched_at !== null && <small className="ras-provider-note">Updated {new Date(info.fetched_at * 1000).toLocaleString()} · {selected.length} of {info.models.length} enabled</small>}
-    {info.error && <small role="status">{info.checked_at !== null && new Date(info.checked_at * 1000).toLocaleString() + " · "}{info.error} {info.fetched_at !== null ? "Showing the last saved list." : "Refresh to try again."}</small>}
+    {info.fetched_at !== null && <small className="ras-provider-note">Updated <Time at={info.fetched_at} /> · {selected.length} of {info.models.length} enabled</small>}
+    {info.error && <small role="status">{info.checked_at !== null && <><Time at={info.checked_at} />{" · "}</>}{info.error} {info.fetched_at !== null ? "Showing the last saved list." : "Refresh to try again."}</small>}
     {info.fetched_at === null && !info.error && <small className="ras-provider-note">Refresh to load models for this key.</small>}
     {info.fetched_at !== null && !info.models.length && <small className="ras-provider-note">The provider returned no models.</small>}
     {info.models.length > 12 && <input className="input" type="search" placeholder="Filter models" aria-label={"Filter " + info.label + " models"} value={filter} onChange={e => setFilter(e.target.value)} />}
@@ -92,11 +110,23 @@ function PlanAccounts({ app, shipped, chosen, accounts, busy, onChange }: { app:
   </div>;
 }
 
+/**
+ * The Assistant settings view on the assistant page. Keeps two drafts, workspace values (editors only) and the
+ * caller's personal values, against `base`, the Settings they were started from. Save sends only the dirty
+ * drafts with their revisions; a revision conflict reports the server's message and the drafts stay for review.
+ * A server refresh replaces a draft only while it is clean, and losing editor access resets the workspace draft
+ * to the server's values. Losing access to the settings (`data` null) clears every draft, key field and message.
+ * A dirty draft asks before page navigation discards it. A `?provider=` link scrolls to that provider's card.
+ * @param props.state The page's settings read (see `State`).
+ */
 export default function AssistantSettings({ state }: { state: State }) {
   const { data, error, reload, set } = state;
   const [base, setBase] = useState<Settings | null>(null);
-  const [team, setTeam] = useState<WorkspaceValues | null>(null);
-  const [mine, setMine] = useState<PersonalValues | null>(null);
+  const [workspaceDraft, setTeam] = useState<WorkspaceValues | null>(null);
+  const [personalDraft, setMine] = useState<PersonalValues | null>(null);
+  // Never draw a previous draft between access loss and the effect that clears it.
+  const team = data ? workspaceDraft : null;
+  const mine = data ? personalDraft : null;
   const [saving, setSaving] = useState(false);
   const [discovering, setDiscovering] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: "danger" | "success"; text: string } | null>(null);
@@ -137,6 +167,7 @@ export default function AssistantSettings({ state }: { state: State }) {
   }, [drafted]);
   const teamDirty = !!base && !!team && JSON.stringify(team) !== JSON.stringify(base.workspace.values);
   const mineDirty = !!base && !!mine && JSON.stringify(mine) !== JSON.stringify(base.personal.values);
+  // Reconcile drafts with each server read; see the component comment for the rules.
   useEffect(() => {
     if (!data) {
       setBase(null); setTeam(null); setMine(null); setKeyDraft({}); setEditingLocal({}); setMessage(null);
@@ -153,15 +184,15 @@ export default function AssistantSettings({ state }: { state: State }) {
     if (next) { setBase(next); setTeam(next.workspace.values); setMine(next.personal.values); setMessage(null); }
   }
   useDraftNavigationGuard((teamDirty || mineDirty) && !saving, "Discard your unsaved assistant settings?", outside);
-  if (!base || !data || !team || !mine) return error ? <Banner tone="warn" action={<button className="btn sm" onClick={reloadDraft}>Retry</button>}>{error}</Banner> : <p className="label">Loading settings…</p>;
-  const editor = data.editor;
-  const changes = (teamDirty ? Object.keys(team).filter(k => JSON.stringify(team[k as keyof WorkspaceValues]) !== JSON.stringify(data.workspace.values[k as keyof WorkspaceValues])) : [])
-    .concat(mineDirty ? Object.keys(mine).filter(k => JSON.stringify(mine[k as keyof PersonalValues]) !== JSON.stringify(data.personal.values[k as keyof PersonalValues])) : []);
+  const loaded = !!base && !!data && !!team && !!mine;
+  const editor = loaded && data.editor;
+  const changes = (loaded && teamDirty ? Object.keys(team).filter(k => JSON.stringify(team[k as keyof WorkspaceValues]) !== JSON.stringify(data.workspace.values[k as keyof WorkspaceValues])) : [])
+    .concat(loaded && mineDirty ? Object.keys(mine).filter(k => JSON.stringify(mine[k as keyof PersonalValues]) !== JSON.stringify(data.personal.values[k as keyof PersonalValues])) : []);
   const words: Record<string, string> = { providers: "Providers", tools: "Tools", limits: "Limits", instructions: "Instructions", models: "Models", enabled_models: "Workspace models",
     max_output_tokens: "Longest answer", page_context: "Page context", launcher: "Launcher", retention_days: "Keep conversations" };
 
   async function save() {
-    if (error) return;
+    if (error || !loaded) return;
     setSaving(true); setMessage(null);
     try {
       const next = await ra.saveBatch({
@@ -175,6 +206,8 @@ export default function AssistantSettings({ state }: { state: State }) {
       setMessage({ tone: "danger", text: cause instanceof Error ? cause.message : "Settings could not be saved." });
     } finally { setSaving(false); }
   }
+  // Store (`value`) or clear (null) a provider key. A hosted key is checked by listing its models, shown as
+  // "discovering"; a local server change re-reads the local model sources.
   async function key(provider: string, value: string | null) {
     if (error) return;
     const local = data!.providers[provider].kind === "local";
@@ -194,6 +227,8 @@ export default function AssistantSettings({ state }: { state: State }) {
     catch (cause) { if (unavailableRead(cause)) void reload(); setMessage({ tone: "danger", text: cause instanceof Error ? cause.message : "Could not refresh models." }); }
     finally { setSaving(false); setDiscovering(null); }
   }
+  // Save which accounts may use a signed-in plan. The choice shows at once (`planDraft`) and is dropped after the
+  // reply, which then carries the saved list.
   async function openPlan(engine: string, accounts: string[]) {
     const access = data!.plan_access;
     if (error || !access) return;
@@ -208,28 +243,27 @@ export default function AssistantSettings({ state }: { state: State }) {
     } finally { setPlanDraft(({ [engine]: _saved, ...rest }) => rest); }
   }
   function discard() { setEditingLocal({}); setBase(data); setTeam(data!.workspace.values); setMine(data!.personal.values); setMessage(null); }
-  const kind = (provider: string) => data.providers[provider]?.kind ?? "hosted";
-  const planModels = (provider: string) => planModelsOf(data, sources, provider);
-  const available = (provider: string) => availableModels(data, team.enabled_models, sources, provider);
-  const enabled = Object.entries(data.providers).filter(([p]) => team.providers[p]?.enabled && (kind(p) === "local" || available(p).length));
-  // The official options of a model, as the server resolves them: the provider's live list, else the registry.
-  const options = (choice: ModelChoice): ModelOptions => {
-    if (kind(choice.provider) === "local") {
-      const endpoint = choice.endpoint ?? team.providers[choice.provider]?.base_url;
-      return modelOptions(data, choice, sources.local.data?.find(server => server.endpoint === endpoint)?.models.find(m => m.id === choice.model));
-    }
-    if (kind(choice.provider) === "plan") return modelOptions(data, choice, sources.plans.data?.[choice.provider]?.models.find(m => m.id === choice.model));
-    return modelOptions(data, choice);
-  };
-  const label = (effort: string) => data.registry.efforts.find(e => e.id === effort)?.label ?? effort;
+  const kind = (provider: string) => data?.providers[provider]?.kind ?? "hosted";
+  const planModels = (provider: string) => data ? planModelsOf(data, sources, provider) : [];
+  const available = (provider: string) => loaded ? availableModels(data, team.enabled_models, sources, provider) : [];
+  // Providers a model can be chosen from: plans once the Simulation Computer reported them, local servers that are
+  // enabled and serving, and hosted providers without a blocking reason.
+  const enabled = loaded ? Object.entries(data.providers).filter(([p, info]) => {
+    if (info.kind === "plan" && !sources.plans.data) return false;
+    if (info.kind === "local") return team.providers[p]?.enabled && sources.local.data?.length;
+    return !providerReason(data, sources, p, team);
+  }) : [];
+  const label = (effort: string) => data?.registry.efforts.find(e => e.id === effort)?.label ?? effort;
+  // The provider, server and model selects for one place the assistant answers (the page or the floating window).
   const model = (place: "chat" | "window", title: string, note: string) => {
+    if (!loaded) return <Row label={title} note={note}>{!error && <Skeleton width="80%" height={32} />}</Row>;
     const choice = mine.models[place];
     const ids = available(choice.provider);
     const local = kind(choice.provider) === "local";
     const providerAvailable = enabled.some(([p]) => p === choice.provider);
     const chooseModel = (provider: string, id: string, extra: Partial<ModelChoice> = {}) =>
       setMine({ ...mine, models: { ...mine.models, [place]: { provider, model: id, ...extra } } });
-    const opts = options(choice);
+    const opts = modelOptions(data, choice, sources, team);
     const defaultServer = team.providers.local?.base_url;
     const server = local ? sources.local.data?.find(entry => entry.endpoint === (choice.endpoint ?? defaultServer)) : undefined;
     const names = kind(choice.provider) === "plan" ? Object.fromEntries(planModels(choice.provider).map(m => [m.id, m.name])) : {};
@@ -264,7 +298,7 @@ export default function AssistantSettings({ state }: { state: State }) {
         {(!providerAvailable || !ids.includes(choice.model)) && <option value="" disabled>Choose an enabled model</option>}
         {providerAvailable && ids.map(id => <option key={id} value={id}>{names[id] && names[id] !== id ? `${names[id]} · ${id}` : id}</option>)}
       </Select>}
-      {providerAvailable && <div className="ras-model-facts">
+      {providerAvailable && (local || ids.includes(choice.model)) && <div className="ras-model-facts">
         {opts.efforts.length ? <Select className="input" aria-label={title + " effort"}
           value={choice.effort && opts.efforts.includes(choice.effort) ? choice.effort : ""}
           onValueChange={effort => {
@@ -274,8 +308,9 @@ export default function AssistantSettings({ state }: { state: State }) {
           <option value="">{opts.effort_default ? "Default · " + label(opts.effort_default) : "Provider default"}</option>
           {opts.efforts.map(effort => <option key={effort} value={effort}>{label(effort)}</option>)}
         </Select> : <small className="ras-provider-note">No effort setting is documented for this model.</small>}
-        <small className="ras-provider-note">{opts.window ? `Context window ${opts.window.toLocaleString()} tokens` : "Context window unknown"}
-          {local && server && !server.running ? " · Server not reachable" : ""}</small>
+        <ContextWindow choice={choice} maximum={opts.window} label={title + " context window"}
+          onChange={next => setMine({ ...mine, models: { ...mine.models, [place]: next } })} />
+        {local && server && !server.running && <small className="ras-provider-note">Server not reachable</small>}
         {choice.effort && !opts.efforts.includes(choice.effort) && <small className="ras-provider-note">
           {label(choice.effort)} isn't listed for this model, so the default applies.</small>}
         {opts.note && <small className="ras-provider-note">{opts.note}</small>}
@@ -285,10 +320,11 @@ export default function AssistantSettings({ state }: { state: State }) {
 
   // A provider turns on only once it works: a key that listed models, a model server that answers, or a plan opened
   // to this account and signed in on the Simulation Computer. Turning one off is always allowed.
-  const verified = (p: string, info: Settings["providers"][string]) => info.kind === "hosted" ? !!data.keys[p]?.set && info.fetched_at !== null
+  const verified = (p: string, info: Settings["providers"][string]) => loaded && (info.kind === "hosted" ? !!data.keys[p]?.set && info.fetched_at !== null
     : info.kind === "local" ? !!sources.local.data?.find(e => e.endpoint === team.providers.local.base_url)?.running
-    : !!data.plans[p]?.allowed && !!sources.plans.data?.[p]?.installed && ![null, "signed-out"].includes(sources.plans.data[p].sign_in);
+    : !!data.plans[p]?.allowed && !!sources.plans.data?.[p]?.installed && ![null, "signed-out"].includes(sources.plans.data[p].sign_in));
   const providerCard = (p: string, info: Settings["providers"][string]) => {
+          if (!loaded) return null;
           const k = data.keys[p], local = info.kind === "local", plan = info.kind === "plan", on = team.providers[p].enabled;
           const status = local ? sources.local : sources.plans;
           const ready = (info.kind === "hosted" || (!status.checking && !status.error)) && verified(p, info);
@@ -301,7 +337,7 @@ export default function AssistantSettings({ state }: { state: State }) {
             {info.base_url && <small className="ras-provider-note">API endpoint · <code>{info.base_url}</code></small>}
             {plan && <>
               <PlanStatus engine={p} allowed={!!data.plans[p]?.allowed} admin={!!data.plan_access} sources={sources} />
-              <small className="ras-provider-note">Runs the {APPS[p]?.app ?? info.label} signed in on the Simulation Computer, under that account's plan and terms. RA does not price plan usage.</small>
+              <small className="ras-provider-note">Runs the {APPS[p]?.app ?? info.label} signed in on the Simulation Computer, under that account's plan and terms. The assistant does not price plan usage.</small>
               {data.plan_access && <PlanAccounts app={APPS[p]?.app ?? info.label} shipped={data.plan_access.profile[p] ?? []}
                 chosen={planDraft[p] ?? data.plan_access.accounts[p] ?? []} accounts={directory} busy={directoryStatus !== "ready" || p in planDraft}
                 onChange={accounts => void openPlan(p, accounts)} />}
@@ -329,7 +365,7 @@ export default function AssistantSettings({ state }: { state: State }) {
             </div>}
             {keyEndpoint && <small className="ras-provider-note">The key is sent only to <code>{keyEndpoint}</code>.</small>}
             {discovering === p && <small role="status">Fetching models…</small>}
-            {!plan && <small className="ras-provider-note">{k?.set ? `Set by ${k.updated_by} · ${new Date((k.updated_at ?? 0) * 1000).toLocaleDateString()}` : on && !local ? "Needs a key before RA can use it" : ""}</small>}
+            {!plan && <small className="ras-provider-note">{k?.set ? <>Set by {k.updated_by} · <Time at={k.updated_at} style="date" /></> : on && !local ? "Needs a key before the assistant can use it" : ""}</small>}
             {info.kind === "hosted" && k?.set && <HostedModels info={info} editor={editor} busy={saving} selected={available(p)} onRefresh={() => void refresh(p)}
               onChange={ids => setTeam({ ...team, enabled_models: { ...team.enabled_models, [p]: ids.slice().sort() } })} />}
           </div>;
@@ -340,38 +376,39 @@ export default function AssistantSettings({ state }: { state: State }) {
       {([["providers", "key", "API providers"], ["plans", "star", "Subscription plans"], ["models", "chip", "Models"], ["tools", "agent", "Tools and limits"], ["context", "eye", "Page context"],
         ["instructions", "language", "Instructions"], ["conversations", "history", "Conversations"], ["launcher", "bot", "Launcher"]] as const).map(([id, icon, label]) =>
         <a key={id} href={"#ras-" + id} onClick={e => { e.preventDefault(); document.getElementById("ras-" + id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}><Icon name={icon} size={16} />{label}</a>)}
-      <p className="label">{editor ? "You can change workspace settings." : "Workspace settings are read-only for viewers."}</p>
-      {error && <Banner tone="warn" action={<button className="btn sm" onClick={reload}>Retry</button>}>Showing the last verified assistant settings. {error}</Banner>}
-      {sourceError && <Banner tone="warn" action={<button type="button" className="btn sm" disabled={checking} onClick={loadSources}>Retry</button>}>
+      {loaded && <p className="label">{editor ? "You can change workspace settings." : "Workspace settings are read-only for viewers."}</p>}
+      {!loaded && <PanelPending label="Loading settings…" error={error} retry={reloadDraft} />}
+      {loaded && error && <Banner tone="warn" action={<button className="btn sm" onClick={reload}>Retry</button>}>Showing the last verified assistant settings. {error}</Banner>}
+      {loaded && sourceError && <Banner tone="warn" action={<button type="button" className="btn sm" disabled={checking} onClick={loadSources}>Retry</button>}>
         Provider status could not be refreshed. {sourceError}
       </Banner>}
-      {!data.agent.ready && <Banner tone="warn">{data.agent.message}</Banner>}
+      {loaded && !data.agent.ready && <Banner tone="warn">{data.agent.message}</Banner>}
     </nav>
-    <fieldset className="ras-body" disabled={!!error} style={{border:0, margin:0, padding:0, minWidth:0}}>
-      {message && <Banner tone={message.tone}>{message.text}{message.tone === "danger" && <button type="button" className="btn sm" onClick={reloadDraft}>Reload settings</button>}</Banner>}
+    <fieldset className="ras-body" disabled={!loaded || !!error} style={{border:0, margin:0, padding:0, minWidth:0}}>
+      {loaded && message && <Banner tone={message.tone}>{message.text}{message.tone === "danger" && <button type="button" className="btn sm" onClick={reloadDraft}>Reload settings</button>}</Banner>}
 
       <Section id="providers" icon="key" title="API providers" scope="workspace" note="API keys or a model server on the Simulation Computer. Keys stay on the Simulation Computer and are never sent back to a browser. A provider turns on once it is verified.">
-        <div className="ras-providers">{Object.entries(data.providers).filter(([, info]) => info.kind !== "plan").map(([p, info]) => providerCard(p, info))}</div>
+        <div className="ras-providers">{loaded && Object.entries(data.providers).filter(([, info]) => info.kind !== "plan").map(([p, info]) => providerCard(p, info))}</div>
       </Section>
 
       <Section id="plans" icon="star" title="Subscription plans" scope="workspace" note="Claude Code or Codex signed in on the Simulation Computer, under that account's plan and terms.">
         {admin && directory && directoryStatus === "failed" && <Banner tone="warn">Accounts could not be refreshed. Reload the page before editing plan access.</Banner>}
-        <div className="ras-providers">{Object.entries(data.providers).filter(([, info]) => info.kind === "plan").map(([p, info]) => providerCard(p, info))}</div>
+        <div className="ras-providers">{loaded && Object.entries(data.providers).filter(([, info]) => info.kind === "plan").map(([p, info]) => providerCard(p, info))}</div>
       </Section>
 
       <Section id="models" icon="chip" title="Models" scope="personal" note="Choose from the models enabled for this workspace. Effort levels and windows are the provider's own.">
         {model("chat", "Full-page conversations", "Research tasks with tools and results")}
         {model("window", "The window on a page", "Fast answers about what you are looking at")}
         <Row label="Longest answer" note="Output tokens per reply, 256 to 64,000">
-          <input className="input mono ras-num" type="number" min={256} max={64000} step={256} value={mine.max_output_tokens}
-            onChange={e => setMine({ ...mine, max_output_tokens: Math.round(Number(e.target.value)) })} />
+          <input className="input mono ras-num" type="number" min={256} max={64000} step={256} value={mine?.max_output_tokens ?? ""}
+            onChange={e => mine && setMine({ ...mine, max_output_tokens: Math.round(Number(e.target.value)) })} />
         </Row>
       </Section>
 
-      <Section id="tools" icon="agent" title="Tools and limits" scope="workspace" note="RA acts as you, with your workspace role. A viewer's assistant cannot make changes whatever is set here.">
+      <Section id="tools" icon="agent" title="Tools and limits" scope="workspace" note="The assistant acts as you, with your workspace role. A viewer's assistant cannot make changes whatever is set here.">
         {(["read", "act"] as const).map(kind => <div key={kind} className="ras-tools">
           <span className="ras-tool-group"><Icon name={kind === "read" ? "eye" : "bolt"} size={15} />{kind === "read" ? "Read · looks things up, nothing changes" : "Act · changes the lab"}</span>
-          {data.tools.filter(t => t.kind === kind).map(t => <div key={t.name} className="ras-tool">
+          {loaded && data.tools.filter(t => t.kind === kind).map(t => <div key={t.name} className="ras-tool">
             <span className="mono">{t.label}</span><small>{t.description}</small>
             <Segmented label={t.label} value={team.tools[t.name] ?? "off"} onChange={(v: Permission) => editor && setTeam({ ...team, tools: { ...team.tools, [t.name]: v } })}
               options={(t.name === "workspace_write_text" || t.name === "workspace_manage_file")
@@ -379,53 +416,53 @@ export default function AssistantSettings({ state }: { state: State }) {
           </div>)}
         </div>)}
         <div className="ras-limits">
-          {([["max_steps", "Steps per task", 1, 200, "then it stops"], ["spend_per_day_usd", "Spend per member per day ($)", 0, 1000, "0 means no limit · " + "today $" + data.spent_today_usd.toFixed(2)],
+          {([["max_steps", "Steps per task", 1, 200, "then it stops"], ["spend_per_day_usd", "Spend per member per day ($)", 0, 1000, "0 means no limit" + (loaded ? " · today $" + data.spent_today_usd.toFixed(2) : "")],
             ["tasks_at_once", "Tasks at once", 1, 8, "per member"]] as const).map(([k, label, min, max, note]) => <label key={k} className="ras-field">{label}
-            <input className="input mono" type="number" min={min} max={max} disabled={!editor} value={team.limits[k]}
-              onChange={e => setTeam({ ...team, limits: { ...team.limits, [k]: Math.round(Number(e.target.value)) } })} /><small>{note}</small></label>)}
+            <input className="input mono" type="number" min={min} max={max} disabled={!editor} value={team?.limits[k] ?? ""}
+              onChange={e => team && setTeam({ ...team, limits: { ...team.limits, [k]: Math.round(Number(e.target.value)) } })} /><small>{note}</small></label>)}
         </div>
       </Section>
 
       <Section id="context" icon="eye" title="Page context" scope="personal" note="What the window may read from the page you are on. It shows what it read before sending.">
-        <Row label="Let RA read the current page" note="Off: the window answers from its tools only">
-          <Switch on={mine.page_context.enabled} label="Let RA read the current page" onChange={v => setMine({ ...mine, page_context: { ...mine.page_context, enabled: v } })} /></Row>
+        <Row label="Let the assistant read the current page" note="Off: the window answers from its tools only">
+          <Switch on={mine?.page_context.enabled} label="Let the assistant read the current page" onChange={v => mine && setMine({ ...mine, page_context: { ...mine.page_context, enabled: v } })} /></Row>
         <Row label="Visible tables and values" note="Up to three tables, 40 rows each, with their units">
-          <Switch on={mine.page_context.tables} label="Visible tables" onChange={v => setMine({ ...mine, page_context: { ...mine.page_context, tables: v } })} /></Row>
+          <Switch on={mine?.page_context.tables} label="Visible tables" onChange={v => mine && setMine({ ...mine, page_context: { ...mine.page_context, tables: v } })} /></Row>
         <Row label="Your selection" note="Highlighted text, cells or rows">
-          <Switch on={mine.page_context.selection} label="Selection" onChange={v => setMine({ ...mine, page_context: { ...mine.page_context, selection: v } })} /></Row>
+          <Switch on={mine?.page_context.selection} label="Selection" onChange={v => mine && setMine({ ...mine, page_context: { ...mine.page_context, selection: v } })} /></Row>
         <Row label="Never read" note="Form fields, Account and access, and Settings are never read. Keys and tokens are removed before sending.">
           <span className="label"><Icon name="lock" size={14} /> Always</span></Row>
       </Section>
 
-      <Section id="instructions" icon="language" title="Instructions" scope="workspace" note="Added to every conversation in this workspace, after RA's own instructions.">
-        <div className="ras-pad"><textarea className="input mono ras-instructions" disabled={!editor} maxLength={4000} value={team.instructions}
-          onChange={e => setTeam({ ...team, instructions: e.target.value })} aria-label="Workspace instructions" />
-          <small className="label">{team.instructions.length.toLocaleString()} of 4,000 characters</small></div>
+      <Section id="instructions" icon="language" title="Instructions" scope="workspace" note="Added to every conversation in this workspace, after the assistant's own instructions.">
+        <div className="ras-pad"><textarea className="input mono ras-instructions" disabled={!editor} maxLength={4000} value={team?.instructions ?? ""}
+          onChange={e => team && setTeam({ ...team, instructions: e.target.value })} aria-label="Workspace instructions" />
+          <small className="label">{team?.instructions.length.toLocaleString() ?? "—"} of 4,000 characters</small></div>
       </Section>
 
       <Section id="conversations" icon="history" title="Conversations" scope="personal" note="Stored on the Simulation Computer under var/dozo/ra, per account and workspace. Pinned conversations are kept.">
         <Row label="Keep conversations">
-          <Segmented label="Keep conversations" value={String(mine.retention_days)} onChange={v => setMine({ ...mine, retention_days: Number(v) as 30 | 180 | 0 })}
+          <Segmented label="Keep conversations" value={String(mine?.retention_days ?? "")} onChange={v => mine && setMine({ ...mine, retention_days: Number(v) as 30 | 180 | 0 })}
             options={[["30", "30 days"], ["180", "180 days"], ["0", "Always"]] as const} /></Row>
       </Section>
 
       <Section id="launcher" icon="bot" title="Launcher" scope="personal" note="The launcher is at the lower right on desktop and in the top bar on phones. ⌘J or Ctrl+J also opens the assistant.">
         <Row label="Show the button on every page">
-          <Switch on={mine.launcher.visible} label="Show the launcher" onChange={v => setMine({ ...mine, launcher: { ...mine.launcher, visible: v } })} /></Row>
-        <Row label="Floating window position"><Segmented label="Floating window position" value={mine.launcher.side} onChange={v => setMine({ ...mine, launcher: { ...mine.launcher, side: v } })} options={[["left", "Bottom left"], ["right", "Bottom right"]] as const} /></Row>
+          <Switch on={mine?.launcher.visible} label="Show the launcher" onChange={v => mine && setMine({ ...mine, launcher: { ...mine.launcher, visible: v } })} /></Row>
+        <Row label="Floating window position"><Segmented label="Floating window position" value={mine?.launcher.side ?? ""} onChange={v => mine && v && setMine({ ...mine, launcher: { ...mine.launcher, side: v } })} options={[["left", "Bottom left"], ["right", "Bottom right"]] as const} /></Row>
         <Row label="Assistant figure" note="Shown on the launcher, the window and replies">
           <div className="ras-figures" role="radiogroup" aria-label="Assistant figure">
             {([["arm", "Arm bot"], ["antenna", "Antenna bot"]] as const).map(([id, name]) => (
-              <button key={id} type="button" role="radio" aria-checked={mine.launcher.mark === id} className="ras-figure"
-                onClick={() => setMine({ ...mine, launcher: { ...mine.launcher, mark: id } })}>
+              <button key={id} type="button" role="radio" aria-checked={mine?.launcher.mark === id} className="ras-figure"
+                onClick={() => mine && setMine({ ...mine, launcher: { ...mine.launcher, mark: id } })}>
                 <span className="ra-tile" aria-hidden="true"><RAMark size={28} figure={id} /></span>{name}
               </button>))}
           </div></Row>
-        <Row label="“Ask RA” on a selection" note="Select text in a page to ask about exactly that">
-          <Switch on={mine.launcher.selection} label="Ask RA on a selection" onChange={v => setMine({ ...mine, launcher: { ...mine.launcher, selection: v } })} /></Row>
+        <Row label="“Ask the assistant” on a selection" note="Select text in a page to ask about exactly that">
+          <Switch on={mine?.launcher.selection} label="Ask the assistant on a selection" onChange={v => mine && setMine({ ...mine, launcher: { ...mine.launcher, selection: v } })} /></Row>
       </Section>
     </fieldset>
-    {(teamDirty || mineDirty) && <div className="ras-savebar" role="region" aria-label="Unsaved settings">
+    {loaded && (teamDirty || mineDirty) && <div className="ras-savebar" role="region" aria-label="Unsaved settings">
       <i /><span>{changes.length} unsaved {changes.length === 1 ? "change" : "changes"}</span><span className="label">{changes.map(c => words[c] ?? c).join(" · ")}</span>
       <button type="button" className="btn" disabled={saving} onClick={discard}>Discard</button>
       <button type="button" className="btn primary" disabled={saving || !!error} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</button>

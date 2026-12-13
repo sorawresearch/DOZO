@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 
 from .assets import digest, fetch_blob, locked, material_url, package_key, relative, tree
 from .store import publish
-from .mesh_preview import layer_files
+from .mesh_preview import layer_files, material_cached
 
 
 def repository_name(value):
@@ -142,6 +142,7 @@ def library_preview(store, repository, revision, package):
     matches = [a for a in catalog['assets'] if a.get('source') and
                package_key(a['source']) == package_key(source)]
     local = next((a for a in matches if a['installed']), next(iter(matches), None))
+    installed = bool(local and local['installed'])
     thumb = card['thumbnail_blob']
     within_limit = card['package_bytes'] <= store.limits['max_package_bytes']
     image = '/api/scenes/asset-thumbnail?' + query if thumb and thumb[0] <= store.limits['max_thumbnail_bytes'] else None
@@ -153,8 +154,9 @@ def library_preview(store, repository, revision, package):
     return dict(source=source, catalog_revision=catalog['revision'], package_bytes=card['package_bytes'], package_files=card['package_files'],
                 thumbnail_url=image, poster_url=poster,
                 mesh_url='/api/scenes/asset-mesh?' + query, material_url=material_url(source, store.limits),
+                geometry_first=not installed and not material_cached(store, source),
                 publisher_url=f"https://huggingface.co/datasets/{source['repository']}/tree/{revision}/{quote(package)}",
-                asset_id=local['id'] if local else None, installed=bool(local and local['installed']),
+                asset_id=local['id'] if local else None, installed=installed,
                 installable=within_limit and bool(source['license']))
 
 

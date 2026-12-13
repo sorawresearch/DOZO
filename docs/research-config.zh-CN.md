@@ -1,19 +1,19 @@
 # 数据与训练工作台配置
 
 
-在侧栏或手机菜单点击 **Settings**。弹窗会保留当前场景或训练工作区。进入 **Research defaults**，调整训练、数据集、加载器或刷新默认值，点 **Save changes** 手动保存。研究主机返回此次保存的配置版本。另一位操作员先保存时，当前草稿保留，并提示冲突；**Reload shared defaults** 会用服务器最新值替换共享配置草稿。既有记录保留原始配置版本。在打开较早的工作区中，点 **Reload workspace defaults** 可加载最新默认值后再发起作业。
+在侧栏或手机菜单点击 **Settings**。弹窗会保留当前场景或训练工作区。管理员在 **Site administration** 下进入 **Site defaults**，调整训练、数据集、加载器或刷新默认值，点 **Save changes** 手动保存。工作区编辑者在 **Research defaults** 中设置本工作区的训练默认值。Simulation Computer 返回此次保存的配置版本。另一位操作员先保存时，当前草稿保留，并提示冲突；**Reload shared defaults** 会用服务器最新值替换共享配置草稿。既有记录保留原始配置版本。在打开较早的工作区中，点 **Reload workspace defaults** 可加载最新默认值后再发起作业。
 
 同一窗口可以同时修改工作区和站点默认值。**Save changes** 先按打开时的站点版本保存工作区覆盖项。若后续分区保存失败，请按提示核对已保存的分区，仅重试尚未保存的修改。普通账号目录更新会重新验证权限，并保留无关草稿。会话或权限变更仍可能关闭受保护的编辑器。
 
-工作台统一使用深色界面和紧凑表格，旧版保存的主题和行距选择不再生效。**Preferences** 用于当前浏览器的时钟和通知，同样需要手动保存。从关闭按钮、遮罩、Escape 或浏览器返回键退出时，有未保存修改会提示 **Keep editing** 或 **Discard changes**。**Devices & access** 显示实时设备状态、连接地址和标定信息。
+工作台统一使用深色界面和紧凑表格，旧版保存的主题和行距选择不再生效。**Preferences → Time zone**（默认 UTC，可选 Local）决定当前浏览器中工作台所有时间的写法，同样需要手动保存。通知在 Notifications 页面设置。从关闭按钮、遮罩、Escape 或浏览器返回键退出时，有未保存修改会提示 **Keep editing** 或 **Discard changes**。**Devices & access** 显示连接地址和标定信息，机器和设备的实时硬件状态以及设备接入设置请打开其中链接的 **Hardware → Status**。
 
-研究主机服务根据部署上限校验修改，然后原子替换 `configs/research/workbench.overrides.json`。该文件只记录与 `workbench.json` 的差异，代码重新部署后继续生效。HTTP 写入使用 `PUT /api/research/config`、动作头 `settings` 和当前 `X-Dozo-Config` 版本。获授权的浏览器可从任一工作台入口操作。
+研究服务根据部署上限校验修改，然后原子替换 `configs/research/workbench.overrides.json`。该文件只记录与 `workbench.json` 的差异，代码重新部署后继续生效。HTTP 写入使用 `PUT /api/research/config`、动作头 `settings` 和当前 `X-Dozo-Config` 版本。获授权的浏览器可从任一工作台入口操作。
 
 ## 修改示例
 
-把 `training.default_epochs` 改为 `24`，新作业就会预填 24 轮。该值须小于等于 `training.max_epochs`。在研究主机同目录修改一个副本，再重命名覆盖配置文件。刷新网页后核对新值。HTTP 服务在下一次请求时读取并检查整个文件。工作进程发现版本变化后会释放作业，由管理进程重新加载配置。配置无效时研究接口返回 HTTP 503，可查看服务日志指明的字段，修正文件或恢复上一份有效配置。
+把 `training.default_epochs` 改为 `24`，新训练运行就会预填 24 轮。该值须小于等于 `training.max_epochs`。在研究主机同目录修改一个副本，再重命名覆盖配置文件。刷新网页后核对新值。HTTP 服务在下一次请求时读取并检查整个文件。工作进程发现版本变化后会释放作业，由管理进程重新加载配置。配置无效时研究接口返回 HTTP 503，可查看服务日志指明的字段，修正文件或恢复上一份有效配置。
 
-训练作业保存生效的配方、轮次、学习率、数据摘要和父作业。续跑使用当时保存的参数。每个数据版本记录全部来源的实际划分。同名、来源及分配完全相同的发布会返回原有版本，保留它首次发布时的配置来源。
+训练运行保存生效的配方、轮次、学习率、数据摘要和父运行。续跑使用当时保存的参数。每个数据版本记录全部来源的实际划分。同名、来源及分配完全相同的发布会返回原有版本，保留它首次发布时的配置来源。
 
 ## 字段说明
 
@@ -26,8 +26,8 @@
 | `dataset.preview_page_size`、`max_preview_page_size` | `8`、`64` | 检查器默认每页样本数，以及接口允许的一次预览上限。 |
 | `dataset.capture_threads` | `4` | 一个网页服务进程中所有数据发布请求共享的采集线程数。 |
 | `dataset.validation_fraction` | `0.2` | 对唯一轨迹内容的哈希排序，按此比例向下取整，取靠前的组作为验证集。只有一组时全部用于训练。有两组及以上至少保留一组验证。 |
-| `training.default_recipe` | `state-transition-linear` | 工作台仅在配方可用且兼容所选数据集时采用该默认值，其他情况请自行选择。直接调用训练 API 并省略配方时，系统会回退到第一个兼容的数值配方。微调沿用父作业的配方。 |
-| `training.default_epochs`、`max_epochs` | `12`、`500` | 新作业的默认更新轮数和最大可用轮数。 |
+| `training.default_recipe` | `state-transition-linear` | 工作台仅在配方可用且兼容所选数据集时采用该默认值，其他情况请自行选择。直接调用训练 API 并省略配方时，系统会回退到第一个兼容的数值配方。微调沿用父运行的配方。 |
+| `training.default_epochs`、`max_epochs` | `12`、`500` | 新训练运行的默认更新轮数和最大可用轮数。 |
 | `training.default_learning_rate`、`finetune_learning_rate`、`max_learning_rate` | `0.03`、`0.01`、`1` | 从头训练和微调的默认学习率，以及允许的最大正学习率。 |
 | `training.workers` | `2` | 服务启动的进程数和同时运行的作业上限。单独启动工作进程时可指定更少的数量。 |
 | `training.heartbeat_seconds`、`lease_seconds`、`idle_seconds` | `4`、`30`、`0.25` | 心跳间隔、任务占用有效期以及两次队列检查间的最长等待时间。本机提交可提前唤醒管理进程。心跳和空闲间隔都应短于有效期。 |
@@ -42,7 +42,7 @@
 | `ui.versions_poll_ms`、`sources_poll_ms` | `30000`、`60000` | 数据版本列表和可选源实验的刷新间隔，单位毫秒。 |
 | `ui.jobs_poll_ms`、`detail_poll_ms` | `2500`、`60000` | 作业状态和数据集详情的刷新间隔，单位毫秒。 |
 
-研究主机把生效的 `ui` 刷新间隔（包括管理员保存的覆盖值）写入 `/workbench/site.js` 的 `research_ui`。数据和训练页面从第一次读取起就按这些间隔刷新，不必等待 `/api/research/workspace-defaults`。修改在浏览器标签页重新加载工作台后生效。
+Simulation Computer 把生效的 `ui` 刷新间隔（包括管理员保存的覆盖值）写入 `/workbench/site.js` 的 `research_ui`。数据和训练页面从第一次读取起就按这些间隔刷新，不必等待 `/api/research/workspace-defaults`。修改在浏览器标签页重新加载工作台后生效。
 
 ## API 调用与追溯
 
@@ -54,7 +54,7 @@
 
 ## 已注册的研究
 
-`configs/robot_learning/studies.json` 保存运行限制和 RSI 内部执行条目。新工作区没有预注册的用户研究。请先安装研究模块，再到需要它的各个工作区[注册研究](studies.zh-CN.md)。网关将修订保存到 `var/dozo/studies/registry/<workspace>.json`。启动或取消运行时，将当前工作区返回的目录版本填入 `X-Dozo-Study-Config`，它涵盖发布配置和工作区登记内容。注册表格式错误时需要先修正。
+`configs/robot_learning/studies.json` 保存运行限制和 RSI 内部执行条目。新工作区没有预注册的用户研究。请先安装研究模块，再到需要它的各个工作区[注册研究](studies.zh-CN.md#在页面上注册研究)。网关将修订保存到 `var/dozo/studies/registry/<workspace>.json`。启动或取消运行时，将当前工作区返回的目录版本填入 `X-Dozo-Study-Config`，它涵盖发布配置和工作区登记内容。注册表格式错误时需要先修正。
 
 每次运行都会保存注册表版本、所属研究条目的摘要以及准入时生效的限制。修改或删除条目后，已有的运行仍可读取，已固定的文件仍可下载。只要研究 ID 和阶段 ID 仍然存在，就可以继续选择旧版本下的父运行。
 

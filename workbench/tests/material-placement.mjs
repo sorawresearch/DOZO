@@ -38,9 +38,10 @@ export async function checkMaterialPlacement(page, origin, url, sha) {
   });
   const requests = [];
   const confirmations = [];
-  let archive = false, failMaterials = false, holdMaterial;
+  let archive = false, failMaterials = false, cold = false, holdMaterial;
   await page.route("**/api/scenes/asset-material?**", async route => {
     if (holdMaterial) await holdMaterial;
+    if (failMaterials === "denied") return route.fulfill({status:403,json:{error:"Access denied"}});
     if (failMaterials) return route.fulfill({status:503,json:{error:"Material not available"}});
     assert.equal(new URL(route.request().url()).searchParams.get("revision"), sha);
     const key = new URL(route.request().url()).search;
@@ -54,10 +55,10 @@ export async function checkMaterialPlacement(page, origin, url, sha) {
   });
   await page.route("**/api/scenes/asset-preview?**", async route => {
     const pkg = new URL(route.request().url()).searchParams.get("package");
-    await route.fulfill({json:{source:{package:pkg,repository:"test/props",revision:sha,label:pkg,license:"CC0"}, package_bytes:1024,package_files:1,
+    await route.fulfill({json:{source:{package:pkg,repository:"test/props",revision:sha,label:pkg,license:"CC0"}, package_bytes:cold ? 640*1048576 : 1024,package_files:1,geometry_first:cold,
       material_url:pinned.replace("package=box", "package=" + pkg), mesh_url:pinned.replace("asset-material","asset-mesh").replace("package=box", "package=" + pkg),
       thumbnail_url:pinned.replace("asset-material","asset-thumbnail").replace("package=box","package=" + pkg),
-      poster_url:pinned.replace("asset-material","asset-thumbnail").replace("package=box","package=" + pkg) + "&poster=1",installed:true}});
+      poster_url:pinned.replace("asset-material","asset-thumbnail").replace("package=box","package=" + pkg) + "&poster=1",installed:!cold,installable:!cold}});
   });
   // Use a builtin's normal file persistence and supply independent current/pinned media as the service does.
   const media = {kind:"usd",label:"Checker model",size_m:[1,1.6,1],installed:true};
@@ -75,18 +76,12 @@ export async function checkMaterialPlacement(page, origin, url, sha) {
   const dialog = page.getByRole("dialog",{name:"Online asset library"});
   const gallery = dialog.locator('.online-photo[data-preview-state="ready"] canvas');
   const button = name => dialog.getByRole("button",{name,exact:true});
-  const delay = await page.evaluate(async () => (await (await fetch("/api/scenes/catalog")).json()).limits.preview_selection_delay_ms);
-  const expectPoster = async (pkg, expectedTransfers) => {
-    await dialog.getByRole("img",{name:"Publisher preview of " + pkg}).evaluate(img => img.decode());
-    await button("Preview in 3D").waitFor();
-    // Wait past the configured selection delay to catch any scheduled conversion/download.
-    await page.waitForTimeout(delay + 180);
-    assert.equal(glbTransfers.length, expectedTransfers, "Poster state must not request geometry or materials: " + pkg);
+  const expectModel = async (pkg, transfers) => {
+    await dialog.locator(`.online-photo[data-preview-state="ready"][data-mesh-url*="package=${pkg}"] canvas`).waitFor();
+    assert.equal(glbTransfers.length, transfers, "Only the settled selection should request a model");
+    assert.deepEqual(glbTransfers.at(-1), ["/api/scenes/asset-material", pkg]);
   };
-  await expectPoster("box", 0);
-  await button("Preview in 3D").focus();
-  await page.keyboard.press("Enter");
-  await gallery.waitFor();
+  await expectModel("box", 1);
   const colors = async canvas => {
     const [pink,cyan] = await visibleTexture(canvas);
     assert.ok(pink > 60 && cyan > 60, 'Expected both embedded texture colors, found ' + [pink,cyan]);
@@ -101,25 +96,22 @@ export async function checkMaterialPlacement(page, origin, url, sha) {
   await colors(gallery);
   assert.deepEqual(glbTransfers, [["/api/scenes/asset-material","box"], ["/api/scenes/asset-material","crate"]]);
   await button("Next").click();
-  await expectPoster("object-29", 2);
+  await expectModel("object-29", 3);
   await button("Previous").click();
-  await expectPoster("box", 2);
+  await expectModel("box", 4);
   await dialog.getByLabel("Find packages").fill("filtered");
   await button("Search packages").click();
-  await expectPoster("object-8", 2);
+  await expectModel("object-8", 5);
   await dialog.getByLabel("Find packages").fill("");
   await button("Search packages").click();
-  await expectPoster("box", 2);
+  await expectModel("box", 6);
   await button("Close").click();
-  await page.getByRole("button",{name:"Browse asset sources"}).click();
-  await expectPoster("box", 2);
-  await button("Preview in 3D").click();
-  await gallery.waitFor();
+  await page.getByRole("button",{name:"Browse online library"}).click();
+  await expectModel("box", 7);
   await colors(gallery);
-  assert.equal(glbTransfers.length, 3, "Explicit re-view revalidates the saved representation");
-  assert.equal(confirmations.length, 1);
-  assert.equal(requests.length, 2, "Cached model body is reused after the gateway confirms access");
-  console.log("Online asset preview CDP: 0 GLB requests on open; 1 body per explicitly selected model; no GLB on paging, filtering or passive reopen; one body-free validation on explicit re-view.");
+  assert.equal(confirmations.length, 3, "Each return to the first model revalidates access");
+  assert.equal(requests.length, 4, "Each unique model transfers its body only once");
+  console.log("Online asset preview CDP: auto-render on open, selection, paging, filtering and reopen, with conditional reads on return.");
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
   const stage = page.getByRole("img",{name:"3D scene viewport"});
   const handle = page.locator('[draggable=true][data-asset="cube"]');
@@ -128,9 +120,13 @@ export async function checkMaterialPlacement(page, origin, url, sha) {
   await colors(stage);
   await handle.dragTo(stage,{targetPosition:{x:100,y:150}});
   await page.getByRole("button",{name:"cube-2",exact:true}).waitFor();
-  assert.equal(requests.length,2,"gallery and both scene objects share one transfer per unique model with browser HTTP cache disabled");
+  assert.equal(requests.length,4,"gallery and both scene objects share one transfer per unique model with browser HTTP cache disabled");
   await page.getByLabel("Scene name",{exact:true}).fill("Pinned checker material");
-  await page.getByRole("button",{name:"Save scene",exact:true}).click();
+  const [save] = await Promise.all([
+    page.waitForResponse(r => r.url() === origin + "/api/scenes" && r.request().method() === "POST"),
+    page.getByRole("button",{name:"Save scene",exact:true}).click(),
+  ]);
+  if (!save.ok()) assert.fail("Saving the scene with a pinned material failed: " + await save.text());
   await page.waitForURL(u=>/^scene-[0-9a-f]{64}$/.test(u.searchParams.get("scene")||""));
   archive=true;
   await Promise.all([page.waitForResponse(r=>r.url().includes(pinned)),page.reload()]);
@@ -140,7 +136,6 @@ export async function checkMaterialPlacement(page, origin, url, sha) {
   assert.equal(requests.at(-1), new URL(pinned, origin).search, "saved revision must load its pinned material after the catalog changes");
   failMaterials=true;
   await page.goto(url);
-  await button("Preview in 3D").click();
   await dialog.getByText("Geometry only",{exact:true}).waitFor();
   failMaterials=false;
   let finishMaterial;
@@ -156,5 +151,34 @@ export async function checkMaterialPlacement(page, origin, url, sha) {
   assert.ok(await gallery.evaluate((canvas, prior) => canvas === prior, beforeRetry));
   await beforeRetry.dispose();
   await colors(gallery);
+  // A cold model is usable during conversion. Upgrading to the textured GLB must
+  // not reset a camera the user has moved, or download the mesh a second time.
+  cold = true;
+  const beforeCold = glbTransfers.length;
+  holdMaterial = new Promise(resolve => { finishMaterial = resolve; });
+  await button("crate").click();
+  const pending = dialog.getByText("Loading materials…", {exact:true});
+  await pending.waitFor();
+  await dialog.getByText(/exceeds the .* MiB download limit/).waitFor();
+  assert.ok(await button("Download to library").isDisabled());
+  await gallery.press("ArrowLeft");
+  await gallery.press("ArrowLeft");
+  await gallery.press("ArrowLeft");
+  const moved = await gallery.elementHandle();
+  finishMaterial();
+  await pending.waitFor({state:"hidden"});
+  await colors(gallery);
+  assert.ok(await gallery.evaluate((canvas, prior) => canvas === prior, moved));
+  await moved.dispose();
+  const angle = await gallery.screenshot();
+  await gallery.press("Home");
+  assert.ok(!angle.equals(await gallery.screenshot()), "The material upgrade preserved the adjusted camera");
+  assert.deepEqual(glbTransfers.slice(beforeCold), [["/api/scenes/asset-mesh","crate"], ["/api/scenes/asset-material","crate"]]);
+
+  // An authorization change supersedes any provisional geometry.
+  failMaterials = "denied";
+  await button("box").click();
+  await dialog.locator('.online-photo[data-preview-state="error"]').waitFor();
+  assert.ok(await dialog.locator(".asset-orbit canvas").isHidden());
   await session.detach();
 }

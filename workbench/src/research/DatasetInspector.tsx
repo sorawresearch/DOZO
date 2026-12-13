@@ -1,46 +1,72 @@
+// One dataset version on the Datasets page (#data?version=ID). Source: design/prototype/DatasetInspector.dc.html.
+// Reads the version's manifest (GET /api/data/versions/ID/manifest, once per opening) and its episode index
+// (GET /api/data/versions/ID/episodes?view=registry, through useEpisodes). The tabs show episodes and their media,
+// state/action pairs, a paged signal explorer, source lineage with downloads, the changes against the previous
+// version, and the Annotation and Augmentation editors. An editor can also open "Train on this version" and start
+// the next version from Version details. The selected tab is kept in ?tab= so reloads and Back restore it.
 import { Select } from "../ui/Select";
-// One dataset version. Source: design/prototype/DatasetInspector.dc.html.
 import { useResearchSettings } from "./ResearchSettings";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { usePoll } from "../data";
-import { Banner, EmptyState, Icon } from "../ui";
+import { Banner, EmptyState, Icon, Time } from "../ui";
 import { LoadingState } from "../ui/LoadingState";
+import { useWorkbenchPrompt } from "../ui/useWorkbenchPrompt";
 import {
   channelName,
   initialParam,
   recordHref,
   resource,
   splitName,
-  timestamp,
   versionsPath,
   type Dataset,
   type DatasetDetail,
 } from "./api";
 import { DetailDialog } from "./WorkspaceTools";
+// The signal explorer and the two editors load with their tab, so opening a version fetches only the episode views.
 const SamplePreview = lazy(() => import("./SamplePreview").then(m => ({default: m.SamplePreview})));
+const AnnotationTab = lazy(() => import("./AnnotationWorkspace"));
+const AugmentationTab = lazy(() => import("./AugmentationWorkspace"));
 import { EpisodeGrid } from "./data/EpisodeGrid";
 import { PairPreview } from "./data/PairPreview";
 import { useEpisodes } from "./data/media";
 import "./data/data.css";
 
+/** The version's views in tab order, each with its icon name. The label's kebab-case form is its ?tab= key. */
 const tabs = [
   ["Episodes", "video"],
   ["Pairs", "pair"],
   ["Signals", "curve"],
   ["Sources", "branch"],
   ["Version changes", "tag"],
+  ["Annotation", "edit"],
+  ["Augmentation", "wand"],
 ] as const;
+/** A tab's label, which also names its ?tab= key. */
 type Tab = (typeof tabs)[number][0];
 
+/** The ?tab= value of a tab, e.g. "version-changes". The training page receives it as `datasetTab`. */
 function tabKey(tab: Tab) {
   return tab.toLowerCase().replaceAll(" ", "-");
 }
 
+/** The tab named by ?tab=, or Episodes for a missing or unknown key. */
 function tabFromLocation(): Tab {
   const key = initialParam("tab");
   return tabs.find(([name]) => tabKey(name) === key)?.[0] ?? "Episodes";
 }
 
+/**
+ * One dataset version. The parent remounts it (key = id) for each version, so every read and draft belongs to one ID.
+ *
+ * @param id The version ID to show.
+ * @param versions The listed versions of the workspace. They name the version before its manifest answers and
+ *   supply the version picker and the previous version for Version changes.
+ * @param canEdit Whether the caller is a workspace editor (the list's `operator` flag). It shows "Train on this
+ *   version" and "New version"; the server checks the role again on every write.
+ * @param newVersion Opens the builder for the next version of this one.
+ * @param back Returns to the library.
+ * @param open Opens another version by ID.
+ */
 export function DatasetInspector({
   id,
   versions,
@@ -59,6 +85,8 @@ export function DatasetInspector({
   const config = useResearchSettings();
   const [showDetails, setDetails] = useState(false);
   const [tab, setTab] = useState(tabFromLocation);
+  // Back and Forward between entries of this version restore their tab. A popstate to another page or version
+  // is left to the parent, which remounts this view.
   useEffect(() => {
     const restore = () => {
       if (location.hash === "#data" && initialParam("version") === id) setTab(tabFromLocation());
@@ -66,18 +94,38 @@ export function DatasetInspector({
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, [id]);
-  function change(next: Tab) {
+  // Annotation and Augmentation keep drafts; leaving their tab or this version asks first.
+  // The editors report their dirty state through onDirty; a ref is enough because only these handlers read it.
+  const drafted = useRef(false);
+  const onDirty = useCallback((dirty: boolean) => { drafted.current = dirty; }, []);
+  const { ask, prompt } = useWorkbenchPrompt();
+  // Resolves true when there is no draft or the user chose to discard it.
+  async function leave() {
+    return !drafted.current || !!await ask({
+      title: tab === "Annotation" ? "Discard unsaved labels?" : "Discard unsaved recipe changes?", action: "Discard changes" });
+  }
+  // Writes ?tab= into the current history entry (replace, not push), so tabs do not add Back steps.
+  function rememberTab(next: Tab) {
     const url = new URL(location.href);
     url.searchParams.set("tab", tabKey(next));
     history.replaceState(history.state, "", url);
+  }
+  async function change(next: Tab) {
+    if (next === tab || !await leave()) return;
+    rememberTab(next);
     setTab(next);
   }
+  // The run the Pairs tab shows; set when an episode card opens its pairs.
   const [pairRun, setPairRun] = useState<string | null>(null);
+  // A saved version is immutable, so its manifest is read once (live = false) rather than polled.
   const { data: detail, error } = usePoll<DatasetDetail>(resource(versionsPath, id) + "/manifest", config.ui.detail_poll_ms, 0, false);
+  // Passing `id` starts the episode index read beside the manifest instead of after it.
   const { episodes, indexed } = useEpisodes(detail, 0, id);
   // The list the page came from already names this version and its counts.
   const head: Dataset | undefined = detail ?? versions.find((v) => v.id === id);
   const family = versions.filter((v) => head && v.name === head.name).sort((a, b) => b.version - a.version);
+  // `family` is ordered newest first, so the first lower number is the version just before this one. Its manifest
+  // is read only while Version changes is open.
   const previous = family.find((v) => head && v.version < head.version);
   const prior = usePoll<DatasetDetail>(
     tab === "Version changes" && previous ? resource(versionsPath, previous.id) + "/manifest" : null,
@@ -100,22 +148,27 @@ export function DatasetInspector({
         </Banner>
       </div>
     );
+  // Label and media counts are meaningful only from the episode index; the manifest fallback has neither, so
+  // they show "—" until `indexed`.
   const labeled = episodes?.filter((e) => e.annotation).length;
   const withFrames = indexed ? episodes!.filter((e) => e.media && !e.media.reason).length : null;
   const cameras = new Set(episodes?.flatMap((e) => e.media?.cameras ?? []));
   const oldSources = new Map(prior.data?.sources.map((s) => [s.run_id, s]));
   const sources = detail?.sources ?? [];
   const currentSources = new Map(sources.map((s) => [s.run_id, s]));
+  // A kept run whose pinned native data, channel projection or result digest differs from the previous version.
   const updated = sources.filter((s) => {
     const p = oldSources.get(s.run_id);
     return p && (s.sha256 !== p.sha256 || s.channel_sha256 !== p.channel_sha256 || s.result_sha256 !== p.result_sha256);
   });
   const reassigned = sources.filter((s) => oldSources.has(s.run_id) && oldSources.get(s.run_id)?.split !== s.split);
+  // The training link carries this version and the open tab, so Back and Cancel on the training form return here.
   const version = { version: id };
   return (
     <article className="page ds-page" aria-label="Dataset details">
+      {prompt}
       <header className="page-header">
-        <button className="icon-btn bordered" onClick={back} aria-label="Back to Datasets">
+        <button className="icon-btn bordered" onClick={async () => { if (await leave()) back(); }} aria-label="Back to Datasets">
           <Icon name="left" />
         </button>
         <div className="page-title">
@@ -126,7 +179,13 @@ export function DatasetInspector({
                 className="btn mono ds-vselect"
                 aria-label="Version"
                 value={id}
-                onValueChange={open}
+                onValueChange={async (next) => {
+                  if (!await leave()) return;
+                  open(next);
+                  // The other version opens on the same tab. This runs after open(), whose address rewrite
+                  // drops ?tab=, and before the remounted view reads the address.
+                  rememberTab(tab);
+                }}
               >
                 {family.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -139,7 +198,7 @@ export function DatasetInspector({
             )}
           </div>
           {head && <span className="mono label">
-            {channelName(head.channel)} · saved {timestamp(head.created_at)} · fp {head.digest.slice(0, 4)}…
+            {channelName(head.channel)} · saved <Time at={head.created_at} /> · fp {head.digest.slice(0, 4)}…
             {head.digest.slice(-4)}
           </span>}
         </div>
@@ -148,14 +207,6 @@ export function DatasetInspector({
             <Icon name="file" size={14} />
             Version details
           </button>
-          <a className="btn" href={recordHref("annotation", version)} target="_top">
-            <Icon name="edit" size={14} />
-            Annotate
-          </a>
-          <a className="btn" href={recordHref("augmentation", version)} target="_top">
-            <Icon name="wand" size={14} />
-            Augment
-          </a>
           {canEdit && (
             <a className="btn primary lg" href={recordHref("training", { ...version, datasetTab: tabKey(tab) })}>
               Train on this version
@@ -219,11 +270,14 @@ export function DatasetInspector({
       {detail && tab === "Pairs" && episodes && (
         <PairPreview detail={detail} episodes={episodes} runId={pairRun} onRun={setPairRun} />
       )}
+      {/* The explorer pages by the workspace preview size, so it waits for the loaded workspace defaults. */}
       {detail && tab === "Signals" && (
         <section className="card ds-pad">
           <Suspense fallback={<p role="status">Loading sample…</p>}>{config.ready ? <SamplePreview detail={detail} /> : <p role="status">Loading sample…</p>}</Suspense>
         </section>
       )}
+      {/* Each pinned source downloads as its native trajectory (JSONL) and its result record (JSON), as frozen into this version. */}
+      {/* Both come from /api/data/versions/ID/sources/RUN/native and /result. */}
       {detail && tab === "Sources" && (
         <section className="card ds-table-card" aria-labelledby="lineage-title">
           <div className="card-head">
@@ -290,6 +344,15 @@ export function DatasetInspector({
           </div>
         </section>
       )}
+      {/* The editors report unsaved drafts through onDirty, so tab and version changes can ask before discarding. */}
+      {detail && (tab === "Annotation" || tab === "Augmentation") && (
+        <Suspense fallback={<LoadingState label={"Loading " + tab.toLowerCase() + "…"} />}>
+          {tab === "Annotation" ? <AnnotationTab version={detail} onDirty={onDirty} />
+            : <AugmentationTab version={detail} onDirty={onDirty} />}
+        </Suspense>
+      )}
+      {/* Counts compare with the listed summary of the previous version; source lists compare with its manifest. */}
+      {/* After a failed re-read the last comparison stays on screen with a note. */}
       {detail && tab === "Version changes" && (
         <section className="card ds-pad ds-changes">
           <h2 className="h2">Version changes</h2>
@@ -353,6 +416,9 @@ export function DatasetInspector({
           )}
         </section>
       )}
+      {/* Version details: identity, the settings revision it was built under (GET /api/research/config/REV), */}
+      {/* the pinned labels, the channel schema, and downloads of the manifest and of every transition as JSONL */}
+      {/* (GET /api/data/versions/ID/samples). */}
       {detail && showDetails && (
         <DetailDialog title="Version details" close={() => setDetails(false)}>
           <h3>

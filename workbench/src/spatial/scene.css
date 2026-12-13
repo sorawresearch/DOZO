@@ -1,5 +1,6 @@
-/* The projection stays transparent over this backdrop so measured RGB samples keep their
-   sensor colours. Source: design/prototype/Workcell.dc.html. */
+/* The Spatial 3D scene (Scene.tsx, SceneTools.tsx) and its device markers (spatialMarkers.ts). main.tsx imports it.
+   The projection stays transparent over this backdrop so measured RGB samples keep their
+   sensor colors. Source: design/prototype/Workcell.dc.html. */
 .scene-stage,
 .scene-stage .canvas {
   background: radial-gradient(
@@ -8,6 +9,7 @@
     var(--bg) 82%
   );
 }
+/* Draw the canvas focus ring just inside its edge. */
 .scene-stage .canvas canvas {
   outline-offset: -1px;
 }
@@ -26,14 +28,12 @@
   left: 12px;
   max-width: calc(100% - 24px);
 }
+/* Viewpoint buttons keep the shared button height and disabled style; only their padding and text are tighter. */
 .view-switch > button {
-  height: 26px;
   padding: 0 10px;
   font-size: 12px;
 }
-.view-switch > button:disabled {
-  opacity: 0.4;
-}
+/* The Layers button anchors its menu; the open state matches the menu surface. */
 .layers-anchor {
   position: relative;
   flex: none;
@@ -41,6 +41,7 @@
 .scene-layers[aria-expanded="true"] {
   background: var(--popover);
 }
+/* The layers menu: a popover under the Layers button that scrolls when taller than the space below the top bar. */
 .scene-options {
   position: absolute;
   z-index: 40;
@@ -57,6 +58,7 @@
   font-size: 13px;
   color: var(--text);
 }
+/* Menu title with the "Open spatial window" link pushed to the right. */
 .scene-options-head {
   display: flex;
   align-items: center;
@@ -78,6 +80,7 @@
 .world-popout:hover {
   color: var(--text);
 }
+/* One checkbox row per layer; the whole row is the click target. */
 .layer-row {
   display: flex;
   align-items: center;
@@ -95,6 +98,7 @@
   width: 15px;
   height: 15px;
 }
+/* Calibration facts as label and value rows under a rule. */
 .scene-facts {
   margin: 6px 0 0;
   padding: 6px 0 0;
@@ -113,6 +117,7 @@
   margin: 0;
   font-size: 12px;
 }
+/* The Refit button and its status note, wrapping under each other in a narrow menu. */
 .scene-refit {
   display: flex;
   flex-wrap: wrap;
@@ -124,7 +129,8 @@
   font-size: 12px;
 }
 
-/* Readouts and walking hints along the bottom of the world. */
+/* Readouts and walking hints along the bottom of the world. The strip ignores the pointer so a drag over it still
+   looks around; its buttons opt back in. With instruments along the bottom it sits above them. */
 .scene-readouts {
   position: absolute;
   left: 16px;
@@ -139,6 +145,7 @@
 .scene-stage.scene-with-footer .scene-readouts {
   bottom: calc(28dvh + 6px);
 }
+/* Status pills take the remaining width and wrap before the walk hints. */
 .scene-foot {
   flex: 1 1 auto;
   display: flex;
@@ -146,6 +153,7 @@
   gap: 8px;
   min-width: 0;
 }
+/* One-line status pill, truncated with an ellipsis; tabular numerals keep point counts from jittering. */
 .scene-pill {
   display: inline-flex;
   align-items: center;
@@ -156,18 +164,20 @@
   border: 1px solid var(--rule);
   background: color-mix(in srgb, var(--surface) 95%, transparent);
   color: var(--text);
-  font: 12px/16px var(--mono);
+  font: 12px/16px var(--sans);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* State colors always sit beside the pill's text: a live cloud's icon, and an arm pill missing base calibration. */
 .scene-pill.cloud-live .icon {
   color: var(--success);
 }
 .scene-pill.tone-warn {
   color: var(--warn);
 }
+/* Key hints on translucent chips so they stay legible over the point cloud. A pointer-lock error reads in warn. */
 .walk-hint {
   display: flex;
   flex-wrap: wrap;
@@ -198,6 +208,8 @@
   display: inline-flex;
   gap: 4px;
 }
+/* Phones: the readouts clear the bottom tab bar (72 px plus the safe area) and the instrument strip, the grid scale
+   and drag hint drop out, tool buttons become icons and the layers menu spans the screen under the top bar. */
 @media (max-width: 719px) {
   .scene-readouts {
     left: 16px;
@@ -222,15 +234,17 @@
     position: fixed;
     left: 16px;
     right: 16px;
-    top: auto;
+    top: calc(var(--bar-height) + 12px);
     width: auto;
   }
 }
+/* Touch screens: hide keyboard and mouse-look hints and give rows and step buttons 40 px targets. */
 @media (pointer: coarse) {
   .walk-hint .key-hint,
   .walk-hint .mouse-look {
     display: none;
   }
+  .layer-row { min-height: 40px; }
   .step-pair .btn {
     width: 40px;
     height: 40px;
@@ -238,8 +252,22 @@
 }
 .view-switch {
   scrollbar-width: none;
+  /* One row: a narrow header scrolls the views instead of dropping one onto the canvas. */
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow-x: auto;
+}
+.view-switch > button { flex: none; white-space: nowrap; }
+/* A narrower desktop header keeps the tool buttons as icons so the viewpoints fit. */
+@media (max-width: 1360px) {
+  .spatial-head .scene-tools .btn-text { display: none; }
+  .spatial-head .scene-tools .scene-layers { width: var(--control-md); padding: 0; }
 }
 
+/* Device markers: an overlay the size of the canvas, a size container so markers clamp to it in cq units. Markers
+   without a map position stack in a column at the top left; the stack starts below the floating tools when present,
+   and anchored markers stay clear of the compact instrument strip on narrow screens (--panel-clearance). */
 .scene-markers {
   position: absolute;
   inset: 0;
@@ -254,6 +282,7 @@
 .flight-deck:has(> .compact-instruments) .scene-markers { --panel-clearance: min(28dvh, 220px); }
 .scene-markers::before { content: ""; height: 6px; }
 .scene-stage:has(.scene-tools.floating) .scene-markers::before { height: 44px; }
+/* A marker's left border and text take its state color: warn by default, success online, danger offline. */
 .scene-marker:not(.anchored) { margin-inline-start: 10px; }
 .scene-marker {
   color: var(--warn);
@@ -262,12 +291,15 @@
   border-inline-start: 3px solid currentColor;
   border-radius: 4px;
   padding: 3px 6px;
-  font: 12px/1.35 var(--mono);
+  font: 12px/1.35 var(--sans);
+  font-variant-numeric: tabular-nums;
 }
 .scene-marker[data-state="Online"] { color: var(--success); }
 .scene-marker[data-state="Offline"] { color: var(--danger); }
 .scene-marker strong { font-weight: 600; }
 .scene-marker small { display: block; color: var(--muted); }
+/* An anchored marker sits at its projected position (--map-x, --map-y, set by spatialMarkers.ts), clamped inside the
+   overlay. Arm B's label extends to the left and the camera's sits above its point, so the labels do not overlap. */
 .scene-marker.anchored {
   max-width: calc(50cqw - 8px);
   position: absolute;

@@ -185,7 +185,9 @@ class SceneHttpTest(unittest.TestCase):
         source = dict(repository='owner/props', revision='b'*40, package='set', entrypoint='part/alternative.usdc')
         url = material_url(source, limits)
         self.assertEqual(self.request(url.replace('part%2F','..%2F'))[0], 400)
-        self.assertEqual(self.request(url.replace('pbr1-', 'old-'))[0], 400)
+        self.assertIn('variant=pbr2-', url)
+        self.assertEqual(self.request(url.replace('pbr2-', 'old-'))[0], 400)
+        self.assertEqual(self.request(url.split('variant=')[0] + 'variant=pbr2-1024')[0], 400)
         path = self.server.launch_root/'appearance.glb'
         path.write_bytes(b'glTF-material')
         def cached(store, card, abandoned, materials, variant):
@@ -202,6 +204,10 @@ class SceneHttpTest(unittest.TestCase):
                 self.assertEqual(response.getheader('Content-Type'), 'model/gltf-binary')
                 self.assertIn('must-revalidate', response.getheader('Cache-Control'))
                 self.assertEqual(response.read(), path.read_bytes())
+                conn.request('GET', url.split('variant=')[0] + 'variant=pbr1-1024')
+                legacy = conn.getresponse()
+                self.assertEqual(legacy.status, 200)
+                self.assertEqual(legacy.read(), path.read_bytes())
             finally:
                 conn.close()
 

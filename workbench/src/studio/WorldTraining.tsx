@@ -1,17 +1,39 @@
+// Multi-world training on the World transfer page's Training step: pick demonstration recordings from the
+// accepted worlds of one or more experiments, assign each to the train or validation split, and submit one
+// fine-tune training run over them (POST /api/training/vla/runs with `world_sources`, through submitVlaRun).
+// Reads GET /api/scenes/runs for completed world-bound demonstrations, GET /api/training/vla for recipes,
+// readiness and this experiment's earlier training runs, and GET /api/scenes/worlds/{id} when the source
+// experiment is not the one on screen. The server pins the recordings and checks the workspace and splits.
 import { useRef, useState } from "react";
 import { usePoll } from "../data";
 import { useComputeAllocation } from "../research/ComputeAllocation";
-import { recordHref, timestamp } from "../research/api";
+import { recordHref } from "../research/api";
 import { submitVlaRun } from "../research/VlaLaunch";
 import { type VlaIndex, vlaPath } from "../research/vlaApi";
 import { site } from "../site";
-import { Banner } from "../ui";
+import { Banner, Time } from "../ui";
 import { Select } from "../ui/Select";
 import { liveRun, sceneApi, sceneRequest, type SceneRun } from "./sceneApi";
 import { transferPath, worldScene, type Transfer, type WorldSummary } from "./worldTransfer";
 
+/**
+ * One recording in a world training request: the experiment and world it was recorded in, the completed
+ * demonstration run, and the split it trains or validates.
+ */
 export type WorldSource = { family_id: string; world_id: string; run_id: string; split: "train" | "validation" };
 
+/**
+ * Source picker and submit form for training across worlds.
+ *
+ * A recording is eligible when it is a completed demonstration with a manifest, recorded on an accepted
+ * world's scene for the experiment's task and bound to that experiment and world. Each world and each run can
+ * be added once. Submitting needs at least one training and one validation recording, editor access, a
+ * ready trainer and recipe, a valid GPU allocation, current reads, and no live simulation or training run.
+ *
+ * @param props.current The experiment open on the page; its training runs are listed above the form.
+ * @param props.families The workspace's experiments, offered as source families.
+ * @param props.writable False when the page cannot write (no edit access or a stale read).
+ */
 export function WorldTraining({
   current,
   families,
@@ -28,7 +50,9 @@ export function WorldTraining({
   const [job, setJob] = useState(""),
     [error, fail] = useState(""),
     [busy, setBusy] = useState(false);
+  // Closes the gap between a click and the busy state so a double click submits once.
   const active = useRef(false);
+  // Read a source experiment other than the current one once (live = false).
   const other = usePoll<Transfer>(
     requested !== current.id ? transferPath + "/" + encodeURIComponent(requested) : null,
     site.ui.catalog_poll_ms,
@@ -40,6 +64,7 @@ export function WorldTraining({
   const index = usePoll<VlaIndex>(vlaPath, site.ui.tasks_poll_ms);
   const recipes = index.data?.recipes.filter((r) => r.input === "scene_demonstrations") ?? [];
   const [requestedRecipe, setRecipe] = useState("");
+  // The chosen recipe, else the world LoRA recipe, else the first scene recipe.
   const recipe =
     recipes.find((r) => r.id === requestedRecipe) ??
     recipes.find((r) => r.id === "openvla-world-lora") ??
@@ -62,6 +87,7 @@ export function WorldTraining({
           )
           .map((r) => ({ family_id: family.id, world_id: w.id, run_id: r.id })),
       ) ?? [];
+  // Recordings not yet added: a world or run already in the list cannot be added again.
   const available = episodes.filter(
     (e) =>
       !sources.some((s) => (s.family_id === e.family_id && s.world_id === e.world_id) || s.run_id === e.run_id),
@@ -69,6 +95,7 @@ export function WorldTraining({
   const input = available.find((r) => r.run_id === choice) ?? available[0];
   const simulationsActive = readings.data?.runs.some(liveRun);
   const trainingActive = index.data?.runs.some((r) => r.state === "starting" || r.state === "running");
+  // Training runs whose recorded sources include this experiment.
   const savedJobs = index.data?.runs.filter((r) => r.scene_input?.sources?.some((source) => source.family_id === current.id)) ?? [];
   const ready =
     !!index.data?.readiness.ready &&
@@ -86,6 +113,8 @@ export function WorldTraining({
     !simulationsActive &&
     !trainingActive;
   const hasSplits = sources.some((s) => s.split === "train") && sources.some((s) => s.split === "validation");
+  // Submit the run with the site settings revision read just before the write and the VLA index revision the
+  // form was built from. Success clears the list and links the new training run.
   async function train() {
     if (!ready || !hasSplits || active.current || !index.data || !recipe) return;
     active.current = true;
@@ -114,7 +143,7 @@ export function WorldTraining({
           <ul className="world-sources">
             {savedJobs.map((r) => <li key={r.id}>
               <a href={recordHref("training", { job: r.id })}>{r.label} · {r.id.slice(-8)}</a>
-              <span>{r.state}{r.has_checkpoint ? " · Checkpoint saved" : ""} · {timestamp(r.created_at)}</span>
+              <span>{r.state}{r.has_checkpoint ? " · Checkpoint saved" : ""} · <Time at={r.created_at} /></span>
             </li>)}
           </ul>
         </details>
@@ -172,6 +201,7 @@ export function WorldTraining({
         disabled={!input || busy || !writable}
         onClick={() => {
           if (!input) return;
+          // After the first training recording, switch the split to Validation for the next one.
           setSources([...sources, { ...input, split }]);
           if (!sources.length && split === "train") setSplit("validation");
         }}
@@ -223,10 +253,10 @@ export function WorldTraining({
         <p className="label">
           {!index.data || !readings.data ? "Checking training availability…"
             : simulationsActive ? "A simulation is using the runner. Submit training when it finishes."
-            : trainingActive ? "A training job is active. Wait for it to finish before submitting another."
+            : trainingActive ? "A training run is active. Wait for it to finish before submitting another."
             : !index.data.operator ? "A workspace editor can submit training runs."
             : !index.data.readiness.ready ? index.data.readiness.message
-            : !recipe ? "No scene training recipe is available on this host."
+            : !recipe ? "No scene training recipe is available on this Simulation Computer."
             : recipe.readiness?.ready === false ? recipe.readiness.message
             : !compute.valid ? "Select an available GPU and a valid wall time."
             : "Waiting for current runner and experiment status…"}

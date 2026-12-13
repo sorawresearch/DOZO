@@ -90,13 +90,13 @@ python3 scripts/deploy_project.py simulation --user "$DOZO_USER" --root "$DOZO_R
 | 区域 | 可以做的事 |
 | --- | --- |
 | **仿真** | 在场景编辑器里搭建场景、保存版本，用 Isaac Sim 或 MuJoCo 运行。随发行附带的桌面任务是黄色方块抓取。Isaac 还有 D455 工作站重建预设。完成的 Isaac 舞台可以在 Isaac Lab 里回放。 |
-| **World transfer** | 把一次观测做成变体世界、示范、OpenVLA 微调、留出评测，以及可选的交接给已调试的工作站。入口是 **Simulation → Scene editor → World transfer**。 |
+| **World transfer** | 把一次观测做成变体世界、示范、OpenVLA 微调、留出评测，以及可选的交接给已调试的工作站。入口是 **Loops → World transfer**。 |
 | **数据** | 录制示范、标注，并发布不可变的数据集版本。 |
-| **训练** | 把已注册的方法排到选定的 GPU 上。作业保留曲线、检查点，以及它使用的数据集版本。 |
+| **训练** | 把已注册的方法排到选定的 GPU 上。训练运行保留曲线、检查点，以及它使用的数据集版本。 |
 | **评测** | 打开一次运行、它的原生结果和回放。给检查点或基准打分。 |
-| **Model Arena** | 把已发布的模型、协议和本实验室自己的结果放在一起看。 |
-| **研究助手** | 在工作区里提问。它可以查找运行、数据集和 Arena 记录，也可以提交一份文本文件等待批准。它没有主机 shell，也不能控制机器人。 |
-| **硬件** | 登记设备型号和单台设备，然后标定 Jetson 工作站。实体反馈与仿真成功分开保存。 |
+| **Model arena** | 把已发布的模型、协议和本实验室自己的结果放在一起看。 |
+| **科研助手** | 在工作区里提问。它可以查找运行、数据集和 Arena 记录，也可以提交一份文本文件等待批准。它没有主机 shell，也不能控制机器人。 |
+| **硬件** | 登记设备型号和单台设备，然后标定工作站。实体反馈与仿真成功分开保存。 |
 
 这条回路在 DOZO 里的名称是 **World transfer**。它包括从相机画面重建、技能召回，以及可选的交接给已调试的工作站。Workcell 是实体工作站：它可以提供采集，调试完成的工作站也可以接收交接。步骤见[世界迁移指南](docs/world-transfer.zh-CN.md)。
 
@@ -140,7 +140,7 @@ python3 scripts/deploy_project.py simulation --user "$DOZO_USER" --root "$DOZO_R
 
 ## 从场景到结果
 
-Agentic robotics、视觉语言动作和世界模型共用[场景定义](dozo/scenes)、[数据集版本](dozo/data)、[训练作业](dozo/training)和[评测](dozo/robot_learning/evaluation)。模型建议、已执行的控制和实测结果分开保存。源码从上面表格里的包进入：[Agentic Policy Base](dozo/robot_learning/policies/agentic_robotics/agentic_policy_base)、[VLA](dozo/robot_learning/policies/vla) 和[世界模型](dozo/robot_learning/world_models)。
+Agentic robotics、视觉语言动作和世界模型共用[场景定义](dozo/scenes)、[数据集版本](dozo/data)、[训练运行](dozo/training)和[评测](dozo/robot_learning/evaluation)。模型建议、已执行的控制和实测结果分开保存。源码从上面表格里的包进入：[Agentic Policy Base](dozo/robot_learning/policies/agentic_robotics/agentic_policy_base)、[VLA](dozo/robot_learning/policies/vla) 和[世界模型](dozo/robot_learning/world_models)。
 
 1. 在 **Simulation** 里创建场景，加入资产和机器人，然后保存版本。[场景编辑器](docs/scene-studio.zh-CN.md)
 2. 录制示范并发布数据集版本。在 **Training** 里选择方法、GPU 和预算。[数据与训练](docs/data-training.zh-CN.md)

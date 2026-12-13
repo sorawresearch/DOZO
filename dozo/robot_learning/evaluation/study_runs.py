@@ -5,6 +5,21 @@ admitted request, the recipe's files, the captured log and ``job.json``. A detac
 supervisor owns the run through a file lock, so a reader can tell a live run from one whose
 process died. A completed run pins the SHA-256 of every file it produced. A later phase may
 only consume a completed parent run of the same study and workspace, after rehashing it.
+
+A run is ``waiting`` (admitted and pinned, not started), ``queued`` (handed to a supervisor
+or a registered machine), ``running``, then ``completed``, ``failed`` or ``cancelled``.
+Sweeps live as one JSON file each under ``var/dozo/studies/sweeps``. The ``live-runs-v1``,
+``live-sweeps-v1`` and ``machine-assignments-v1`` directories beside them are rebuildable
+indexes of candidate records; the native ``job.json`` or sweep file is always authoritative.
+All times are seconds since the epoch.
+
+Callers: ``web/study_api.py`` (``/api/studies/...``, which resolves the workspace and
+requires editor access for writes), ``web/compute_api.py`` (the machine agent routes under
+``/api/compute/agent/jobs``, the Jobs list and machine removal), ``web/resource_catalog.py``,
+``web/notification_api.py``, ``study_cli`` and the RSI driver and line store. Functions that
+take a workspace scope every read and write to it and answer ``KeyError`` for a run of
+another workspace, so a caller cannot tell it from a missing one. Run as a module, this file
+is the detached supervisor of one local run (see ``supervise``).
 """
 
 import argparse
@@ -37,26 +52,34 @@ from dozo.data.native import native_directory, open_native, plain_directory, reg
 from dozo.robot_learning.evaluation import study_registry
 
 RUN_ID = re.compile(r"study-run-[0-9a-f]{32}")
+# A run in ACTIVE holds a slot of its study, sweep or owner cap; ENDED states are final.
 ACTIVE = {"queued", "running"}
 ENDED = {"completed", "failed", "cancelled"}
 # Files the platform writes itself. The log can receive output until the process group is gone.
 PRIVATE = {".runtime-environment", "job.json", "log.txt", "supervisor.log", "worker.lock", "remote.lock", "cancel", "notes.json"}
 WAITING = "waiting"  # Admitted, with its parameters and parents pinned, but not started: it waits for room.
 SWEEP_ID = re.compile(r"study-sweep-[0-9a-f]{32}")
-TAG = re.compile(r"[a-z0-9][a-z0-9_-]{0,23}")
+TAG = re.compile(r"[a-z0-9][a-z0-9_-]{0,23}")  # A run tag: a lowercase word of at most 24 characters.
+# A file a recipe may leave: relative path segments that never start with a dot, so ".." and hidden files fail.
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*")
 INPUT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")  # An owner's input file: one plain name.
 RESERVED = PRIVATE | {"request.json", "progress.json", "report.json"}  # Names the platform or every recipe writes.
-MAX_REMOTE_LOG = 64 << 20
-INTERPRETER_ENV = "DOZO_STUDY_PYTHON"
+MAX_REMOTE_LOG = 64 << 20  # Bytes of log.txt a remote run may deliver (64 MiB).
+INTERPRETER_ENV = "DOZO_STUDY_PYTHON"  # Development override for the recipe interpreter.
 SEED_NOTE = "Seeds are study parameters. The platform adds no randomness of its own."
 
 
 def directory(root):
+    """The folder that holds one subfolder per study run under the installation ``root``."""
     return Path(root) / "var/dozo/studies/runs"
 
 
 def run_folder(root, identity):
+    """The folder of run ``identity``, which need not exist yet.
+
+    Raises KeyError for a value that is not a study run ID, so a request path never names another
+    directory, and IntegrityError when the run folder is a symbolic link. Applies no workspace rule.
+    """
     if not isinstance(identity, str) or not RUN_ID.fullmatch(identity):
         raise KeyError("Unknown study run")
     folder = directory(root) / identity
@@ -66,7 +89,11 @@ def run_folder(root, identity):
 
 
 def interpreter(root):
-    """The Python that runs a recipe: a development override, the host simulator venv, or this one."""
+    """The Python that runs a recipe on the Simulation Computer.
+
+    In order: the ``DOZO_STUDY_PYTHON`` development override, the installation's simulator venv
+    (``.mujoco-venv``), or the interpreter running this module. The path is not checked to be executable.
+    """
     override = os.environ.get(INTERPRETER_ENV)
     if override:
         return Path(override)
@@ -75,22 +102,33 @@ def interpreter(root):
 
 
 def code_revision(module=None):
+    """The source revision of the installed ``dozo`` package plus the recipe ``module``'s package, or None.
+
+    Admission records it on the run; a run whose revision changes before it starts fails with ``code_changed``.
+    """
     from dozo.core.execution_revision import execution_revision
     return execution_revision(PACKAGE_ROOT, module)
 
 
 def _read(folder):
+    """Read ``job.json`` without following a symbolic link. Raises OSError or ValueError when unreadable."""
     with open_native(folder / "job.json") as stream:
         return json.load(stream)
 
 
 def phase_title(job):
-    phases = (job.get("study_entry") or {}).get("phases") or []
+    """The display title of the run's phase from its pinned study entry, else the phase ID, else "study"."""
+    phases =(job.get("study_entry") or {}).get("phases") or []
     return next((p.get("title") for p in phases if p.get("id") == job.get("phase")), None) or job.get("phase") or "study"
 
 
 def _save(folder, job):
-    """Write a run's record. A run that ends outside a sweep is announced once; its sweep announces the others."""
+    """Write a run's record. A run that ends outside a sweep is announced once; its sweep announces the others.
+
+    The live-run marker is published before ``job.json`` while the run is waiting or active, and removed
+    after a terminal state is written, so a crash can only leave an extra candidate for the dispatcher.
+    The notification goes to the run's workspace and links to the run on the Studies page.
+    """
     live = folder.parent.parent / "live-runs-v1" / folder.name
     if job["state"] in ACTIVE or job["state"] == WAITING:
         _mark_candidate(live)
@@ -112,7 +150,8 @@ def _save(folder, job):
     where = (job.get("remote") or {}).get("machine") or "the Simulation Computer"
     detail = (f"{title} · {len(job.get('artifact_sha256') or {})} files pinned · {where}" if state == "completed"
               else f"{job.get('message') or job.get('reason') or state} · {title}")
-    notifications.emit(folder.parents[4], "study-run:" + job["id"], "finished" if state == "completed" else "failed",
+    # folder is ROOT/var/dozo/studies/runs/<id>, so parents[4] is the installation root.
+    notifications.emit(folder.parents[4],"study-run:" + job["id"], "finished" if state == "completed" else "failed",
                        {"completed": "success", "failed": "danger"}.get(state, "neutral"),
                        f"Run {state} · {phase_title(job)}", detail, job.get("workspace"), f"?run={job['id']}#studies",
                        {"type": "study-run", "id": job["id"]}, job.get("finished_at"))
@@ -148,7 +187,13 @@ def _save_sweep(root, path, sweep):
 
 
 def status(folder):
-    """Read a run. A run whose supervisor died is closed with that reason."""
+    """Read a run. A run whose supervisor died is closed with that reason.
+
+    A local active run is live while its supervisor holds ``worker.lock``; a free lock means the supervisor
+    is gone and the run is closed as failed with ``supervisor_lost``. A remote run is checked against its
+    deadline and its machine's report silence instead. Applies no workspace rule; raises OSError or
+    ValueError when ``job.json`` is unreadable.
+    """
     job = _read(folder)
     if job["state"] in ACTIVE and job.get("remote"):
         return _remote_liveness(folder)
@@ -158,6 +203,7 @@ def status(folder):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return job
+            # Reread under the lock: the supervisor may have closed the run before releasing it.
             job = _read(folder)
             if job["state"] in ACTIVE:
                 job.update(state="failed", reason="supervisor_lost", finished_at=time.time(),
@@ -167,7 +213,15 @@ def status(folder):
 
 
 def run_records(root, *, include_linked_root=False, owner_kind=None, poll=True):
-    """Compute also counts jobs on a linked storage volume. Never follow a linked run."""
+    """Yield ``(folder, job)`` for every readable run of every workspace; callers apply the workspace rule.
+
+    The runs directory is read only when it is a plain directory, unless ``include_linked_root`` is set:
+    Compute also counts jobs on a linked storage volume, and then a missing link target raises
+    FileNotFoundError instead of reading as an empty installation. A run folder that is itself a link is
+    never followed. ``owner_kind`` keeps only runs a research component of that kind owns. With ``poll``
+    each record goes through ``status``, which may close a run whose supervisor died; without it the
+    record is read as stored. Unreadable or half-created runs are skipped.
+    """
     folder = directory(root)
     if not include_linked_root and not plain_directory(folder):
         return
@@ -191,8 +245,13 @@ def run_records(root, *, include_linked_root=False, owner_kind=None, poll=True):
 
 
 def has_records(root, workspace):
-    """Check ownership without polling supervisors or changing the state of any run."""
-    for base, ids in ((sweep_directory(root), SWEEP_ID), (directory(root), RUN_ID)):
+    """Check ownership without polling supervisors or changing the state of any run.
+
+    True when any run or sweep record belongs to ``workspace``. The resource catalog uses it to tell
+    whether a workspace still holds study records. Raises ValueError when the linked study volume is
+    missing or a record names no workspace, so an unreadable store never reads as empty.
+    """
+    for base, ids in((sweep_directory(root), SWEEP_ID), (directory(root), RUN_ID)):
         try:
             entries = os.scandir(base)
         except FileNotFoundError:
@@ -221,6 +280,10 @@ def has_records(root, workspace):
 
 
 def runs(root, workspace, study_id=None, *, poll=True):
+    """Run records of ``workspace`` (every workspace when None), optionally of one study, newest first.
+
+    With ``poll`` each row is checked through ``status`` and carries the ``tags`` of its note.
+    """
     rows = []
     for folder, row in run_records(root, poll=poll):
         if workspace in (None, row["workspace"]) and (study_id is None or row["study_id"] == study_id):
@@ -231,6 +294,11 @@ def runs(root, workspace, study_id=None, *, poll=True):
 
 
 def get(root, workspace, identity):
+    """Return ``(folder, job)`` for a run of ``workspace``, polled through ``status``.
+
+    Raises KeyError for a malformed ID, a missing record or a run of another workspace alike, so the
+    response never reveals that another workspace's run exists.
+    """
     folder = run_folder(root, identity)
     if not regular(folder / "job.json"):
         raise KeyError("Unknown study run")
@@ -241,7 +309,11 @@ def get(root, workspace, identity):
 
 
 def verify(folder, job):
-    """Rehash every pinned file of a completed run."""
+    """Rehash every pinned file of a completed run and return its ``{name: sha256}`` map.
+
+    Raises ValueError unless the run completed with a pinned ``report.json``, and IntegrityError when a
+    pinned file is missing, unreadable or no longer has its recorded digest.
+    """
     pinned = job.get("artifact_sha256")
     if job["state"] != "completed" or not isinstance(pinned, dict) or "report.json" not in pinned:
         raise ValueError("Choose a completed run of the required phase.")
@@ -258,6 +330,7 @@ def verify(folder, job):
 
 
 def file_hash_stream(stream):
+    """The hex SHA-256 of a binary stream, read to its end in 8 MiB blocks."""
     digest = hashlib.sha256()
     for block in iter(lambda: stream.read(8 << 20), b""):
         digest.update(block)
@@ -265,7 +338,12 @@ def file_hash_stream(stream):
 
 
 def seal(folder, limit):
-    """Pin every regular file the recipe left in its folder."""
+    """Pin every regular file the recipe left in its folder: ``{relative POSIX name: sha256}``.
+
+    Platform files in PRIVATE are skipped; ``request.json`` and ``progress.json`` are pinned with the rest.
+    Raises IntegrityError for a symbolic link, a special file, a name outside NAME, or more than ``limit``
+    files, so a run with such output never completes.
+    """
     pinned = {}
     for path in sorted(folder.rglob("*")):
         name = path.relative_to(folder).as_posix()
@@ -282,7 +360,12 @@ def seal(folder, limit):
 
 
 def read_report(folder, job):
-    """The validated report of a run, or the reason it cannot be shown."""
+    """The validated report of a run, or the reason it cannot be shown.
+
+    Returns ``(report, None)`` for a valid report, ``(None, problem)`` for one that is too large, has a
+    non-finite number or fails the study's report schema, and ``(None, None)`` when there is none yet.
+    The size limit is the one the run was admitted under.
+    """
     path = folder / "report.json"
     if not regular(path):
         return None, None
@@ -303,6 +386,10 @@ def read_report(folder, job):
 
 
 def read_progress(folder):
+    """The recipe's ``progress.json`` as ``{"stage", "done", "total"}`` with ``0 <= done <= total``, or None.
+
+    Reads at most 4 KiB; a missing, partial or malformed file reads as None.
+    """
     try:
         with open_native(folder / "progress.json") as stream:
             value = json.loads(stream.read(4096))
@@ -316,6 +403,7 @@ def read_progress(folder):
 
 
 def log_tail(folder, size):
+    """The last ``size`` bytes of ``log.txt`` decoded as UTF-8 with replacement, or "" when unreadable."""
     try:
         with open_native(folder / "log.txt") as stream:
             stream.seek(0, os.SEEK_END)
@@ -326,6 +414,12 @@ def log_tail(folder, size):
 
 
 def detail(root, workspace, identity):
+    """One run of ``workspace`` for ``GET /api/studies/runs/<run>``.
+
+    Adds ``progress``, the validated ``report`` or ``report_error``, ``files`` (name, sha256 and current
+    size in bytes, None when the file is gone), ``log_available``, ``log_tail`` and ``notes`` to the record.
+    Raises KeyError for a run of another workspace.
+    """
     folder, job = get(root, workspace, identity)
     report, problem = read_report(folder, job)
     files = []
@@ -337,6 +431,7 @@ def detail(root, workspace, identity):
     tail_size = job["limits"]["log_tail_bytes"]
     capture = (job.get("remote") or {}).get("log_capture")
     if capture and capture["truncated"]:
+        # A truncated remote log ends with the agent's reserved tail; show no more than that tail.
         tail_size = min(tail_size, capture["tail_bytes"])
     return {**job, "progress": read_progress(folder), "report": report, "report_error": problem,
             "log_available": regular(folder / "log.txt"),
@@ -344,6 +439,11 @@ def detail(root, workspace, identity):
 
 
 def read_notes(folder):
+    """The run's note: ``{"note", "tags", "updated_by", "updated_at", "revision"}``.
+
+    Returns {} when no note was saved and ``{"error": ...}`` when ``notes.json`` is malformed, so an
+    editor is told to restore it rather than silently overwriting it.
+    """
     try:
         with open_native(folder / "notes.json") as stream:
             notes = json.load(stream)
@@ -361,7 +461,14 @@ def read_notes(folder):
 
 
 def save_notes(root, workspace, identity, actor, body):
-    """An editor's note and tags on a run. They describe the run; they are not part of its pinned files."""
+    """An editor's note and tags on a run. They describe the run; they are not part of its pinned files.
+
+    ``body`` is ``{"note", "tags", optional "base_revision"}``. The note is at most 2000 characters and
+    is stored stripped; tags are deduplicated in order. Each save increments ``revision``. Returns the saved
+    note. Raises KeyError for a run of another workspace, ValueError for a malformed body, IntegrityError
+    when the stored note is unreadable, and ConfigChanged when ``base_revision`` is not the current
+    revision. The HTTP caller checks editor access and refuses runs RSI owns.
+    """
     folder, _ = get(root, workspace, identity)
     if not isinstance(body, dict) or set(body) - {"base_revision"} != {"note", "tags"}:
         raise ValueError("Send a note and a list of tags.")
@@ -380,6 +487,7 @@ def save_notes(root, workspace, identity, actor, body):
             raise IntegrityError(current["error"])
         revision = current.get("revision", 0)
         note, tags = note.strip(), list(dict.fromkeys(tags))
+        # A retry of the same author's save is answered with the stored note before the revision check.
         if (current.get("updated_by"), current.get("note"), current.get("tags")) == (actor, note, tags):
             return current
         if base is not None and base != revision:
@@ -394,6 +502,9 @@ def _prepare(root, workspace, body, *, owner=None, request_revision=None):
     """Check a launch request against the workspace's catalog. Returns what admission needs.
 
     A study a research component starts (``managed_by``) is admitted only through ``launch_managed``.
+    Returns ``(entry, limits, catalog_revision, phase, resolved_params, chosen_parents, placement)``.
+    Raises KeyError for an unknown study, ValueError for a malformed request, and ConfigChanged (from
+    the catalog) when ``request_revision`` is not the current catalog revision.
     """
     studies, limits, revision = study_registry.catalog(root, workspace, expected_revision=request_revision)
     keys = {"study_id", "phase", "params", "parents", "placement", "queue"}
@@ -420,7 +531,12 @@ def _prepare(root, workspace, body, *, owner=None, request_revision=None):
 
 
 def _revision_inputs(root, workspace, entry, phase, params, placement):
-    """Pin each RSI revision this phase takes: ``({file name: bytes}, {parameter: {"revision", "sha256", "line"}})``."""
+    """Pin each RSI revision this phase takes: ``({file name: bytes}, {parameter: {"revision", "sha256", "line"}})``.
+
+    Each revision is read from the workspace's RSI store and becomes a read-only input file of the run.
+    Raises ValueError when RSI is not installed, the run would leave the Simulation Computer, or a
+    revision parameter is empty.
+    """
     names = [p["name"] for p in study_registry.applicable(entry, phase) if p["type"] == study_registry.REVISION_TYPE]
     if not names:
         return {}, {}
@@ -429,7 +545,7 @@ def _revision_inputs(root, workspace, entry, phase, params, placement):
     if not research_components.enabled(root, "rsi"):
         raise ValueError("RSI is not installed.")
     if placement != "local":
-        raise ValueError("RSI inputs run on the research host.")
+        raise ValueError("RSI inputs run on the Simulation Computer.")
     files, pinned = {}, {}
     for name in names:
         if params[name] == "":
@@ -441,6 +557,12 @@ def _revision_inputs(root, workspace, entry, phase, params, placement):
 
 
 def _parents(root, workspace, entry, chosen):
+    """Verify each chosen parent run and return ``(pins, folders)`` keyed by the required phase.
+
+    A parent must be a completed run of the same study, phase and workspace whose pinned files still
+    hash to their digests. ``pins`` goes into ``job.json``; ``folders`` (absolute paths) goes into the
+    recipe's ``request.json``. Raises ValueError or IntegrityError otherwise.
+    """
     parents, folders = {}, {}
     for needed, identity in chosen.items():
         try:
@@ -456,7 +578,12 @@ def _parents(root, workspace, entry, chosen):
 
 def _create(root, workspace, actor, entry, limits, revision, phase, params, parents, parent_folders, placement,
             *, admitted_code, sweep=None, position=None, identity=None, owner=None, files=None, rsi_inputs=None):
-    """Write a run that is admitted and pinned but not started. Pinned input files are in place before job.json."""
+    """Write a run that is admitted and pinned but not started. Pinned input files are in place before job.json.
+
+    The folder is staged under a temporary name and renamed into place, so the run appears whole or not
+    at all. Returns ``(folder, job)`` with the job in the ``waiting`` state. Raises FileExistsError when
+    the identity is already taken.
+    """
     identity = identity or "study-run-" + uuid.uuid4().hex
     target = run_folder(root, identity)
     pinned = study_registry.pure(entry)
@@ -503,8 +630,12 @@ def _create(root, workspace, actor, entry, limits, revision, phase, params, pare
 def _start(root, folder, job, place):
     """Start a waiting run where its placement allows, or raise ConfigChanged/ValueError and leave it waiting.
 
-    Placement "local" runs on this host, a machine ID on that machine, and "spread" on the least busy
-    registered machine that can take it, else on this host. The caller holds the launch lock.
+    Placement "local" runs on the Simulation Computer, a machine ID on that machine, and "spread" on the
+    least busy registered machine that can take it, else on the Simulation Computer. The caller holds the
+    launch lock. A run whose recipe sources changed since admission is closed as failed and returned.
+    A remote run is marked ``queued`` with a deadline and waits for its machine's agent; a local run gets
+    a detached supervisor process that inherits the run's ``worker.lock`` and, for a GPU study, the
+    simulation GPU lease. Returns the updated job.
     """
     entry = job["study_entry"]
     expected = job.get("code_revision") or {}
@@ -519,7 +650,7 @@ def _start(root, folder, job, place):
     if placement != "local":
         try:
             if place is None:
-                raise ValueError("Registered machines are unavailable on this host.")
+                raise ValueError("Registered machines are unavailable on this Simulation Computer.")
             remote = place(entry, "auto" if placement == "spread" else placement)
         except ValueError:
             if placement != "spread":
@@ -532,12 +663,14 @@ def _start(root, folder, job, place):
         return job
     python = interpreter(root)
     if not os.access(python, os.X_OK):
-        raise ValueError("The study interpreter is not installed on this host.")
+        raise ValueError("The study interpreter is not installed on this Simulation Computer.")
     env = dict(os.environ, PYTHONPATH=os.pathsep.join(
         filter(None, (str(PACKAGE_ROOT), os.environ.get("PYTHONPATH")))), PYTHONUNBUFFERED="1")
     with ExitStack() as stack:
         lease = None
         if entry["needs_gpu"]:
+            # Simulation runs and other GPU work share this lease on the simulation card. The supervisor
+            # and the recipe inherit the descriptor, so the lease lasts until the recipe's process group ends.
             from dozo.training import gpu_devices
             (root / "logs").mkdir(exist_ok=True)
             lease = stack.enter_context((root / "logs/simulation-gpu.lock").open("a"))
@@ -553,6 +686,7 @@ def _start(root, folder, job, place):
             env["CUDA_VISIBLE_DEVICES"] = ""
         job.update(state="queued", message=None, deadline=now + job["run_timeout_s"], python=str(python))
         with (folder / "worker.lock").open("a") as lock, (folder / "supervisor.log").open("wb") as log:
+            # Take worker.lock before writing "queued", so status() never sees an active run with a free lock.
             fcntl.flock(lock, fcntl.LOCK_EX)
             _save(folder, job)
             fds = (lock.fileno(),) + ((lease.fileno(),) if lease else ())
@@ -561,6 +695,7 @@ def _start(root, folder, job, place):
                     [sys.executable, "-m", "dozo.robot_learning.evaluation.study_runs", str(root), job["id"],
                      *map(str, fds)], pass_fds=fds, cwd=PACKAGE_ROOT, start_new_session=True,
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env)
+                # Reap the detached supervisor when it exits so it does not linger as a zombie.
                 threading.Thread(target=child.wait, daemon=True).start()
             except OSError:
                 job.update(state="failed", reason="launch_failed", finished_at=time.time(),
@@ -572,6 +707,11 @@ def _start(root, folder, job, place):
 
 @contextmanager
 def _launch_lock(root, stop=None):
+    """Hold ``launch.lock``, which serializes admission, dispatch, sweep control and cancellation.
+
+    Yields True once held. With a ``stop`` event the lock is polled every 0.1 s and the context yields
+    False without the lock if ``stop`` is set first, so a stopping dispatcher never blocks.
+    """
     base = directory(root)
     base.mkdir(parents=True, exist_ok=True)
     with (base / "launch.lock").open("a") as guard:
@@ -591,17 +731,31 @@ def _launch_lock(root, stop=None):
 
 
 def _standalone_active(root, workspace, study_id):
+    """Active runs of a study in a workspace that count toward ``max_active_runs_per_study``.
+
+    Runs of a sweep or of an owning component have their own limits and are not counted.
+    """
     return sum(1 for _, row in _live_records(root)
                if row["workspace"] == workspace and row["study_id"] == study_id
                and row["state"] in ACTIVE and not row.get("sweep") and not row.get("owner"))
 
 
 def _owner_active(root, workspace, kind):
+    """Active runs a research component of ``kind`` owns in a workspace, checked against its cap."""
     return sum(1 for _, row in _live_records(root, owner_kind=kind)
                if row["workspace"] == workspace and row["state"] in ACTIVE)
 
 
 def launch(root, workspace, actor, body, place=None, *, request_revision=None, ownership=nullcontext()):
+    """Admit one phase of a study for ``POST /api/studies/runs`` and ``study_cli launch``.
+
+    ``body`` holds ``study_id``, ``phase`` and optional ``params``, ``parents`` (``{phase: run ID}``),
+    ``placement``, ``queue`` and ``request_id``. A repeated ``request_id`` from the same workspace and
+    actor with the same request returns the run it already admitted; with a different request it raises
+    ConfigChanged. ``request_revision`` is the catalog revision the client reviewed (None from the CLI).
+    ``ownership`` is the gateway's workspace write grant, held while the run is first published. The
+    caller has already checked editor access. Returns the run record (see ``_launch``).
+    """
     from dozo.core.submissions import submit
     if not isinstance(body, dict):
         raise ValueError("Send a study request object.")
@@ -617,7 +771,12 @@ class ExecutionChanged(ConfigChanged):
 
 
 def recover_managed(root, workspace, actor, key, study_id, phase, kind, line, generation):
-    """Look up the exact RSI attempt, including a publication interrupted before the handoff."""
+    """Look up the exact RSI attempt, including a publication interrupted before the handoff.
+
+    Returns the run admitted under request ID ``key``, or None when no run was published for it.
+    Raises IntegrityError when the reserved run belongs to another line or generation, and
+    ConfigChanged when it does not match its reservation.
+    """
     from dozo.core.submissions import published
 
     def original_request(folder):
@@ -642,7 +801,7 @@ def launch_managed(root, workspace, actor, body, owner, files, place=None, *, re
     Owned runs never count toward `max_active_runs_per_study`, nor standalone runs toward a cap. `files` maps
     plain names to bytes; each is written read-only into the run folder before the run can start and pinned
     in `inputs_sha256`, and a run whose input changed before it closed fails with `input_changed`. The run
-    is placed on this host. `body["request_id"]` is required: a repeated ID with the same request returns
+    is placed on the Simulation Computer. `body["request_id"]` is required: a repeated ID with the same request returns
     the same run, so an owner that crashes between admitting a run and recording it finds that run again.
     The ownership context validates and holds the owner under the launch lock through publication.
     """
@@ -675,6 +834,9 @@ def _launch(root, workspace, actor, body, place, identity, owner=None, files=Non
     `body["placement"]` is "local" (default), "spread" or a registered machine's ID, resolved by
     `place(entry, choice)`. With `body["queue"]` true a run that cannot start now waits instead of being
     refused, and the dispatcher starts it when its study and placement have room. An owned run always waits.
+    Without `queue`, a busy study raises ConfigChanged, and a run `_start` refuses with ConfigChanged or
+    ValueError is removed before that error is raised. Raises ExecutionChanged when `expected_code` no
+    longer matches the recipe sources.
     """
     root = Path(root)
     entry, limits, revision, phase, params, chosen, placement = _prepare(
@@ -711,8 +873,14 @@ def _launch(root, workspace, actor, body, place, identity, owner=None, files=Non
 
 
 def check_module(root, module, timeout=30):
-    """Checks for registering a recipe: it imports with this host's study interpreter, and its entry point
-    accepts the platform's arguments. The module is code an administrator installed; nothing new is fetched."""
+    """Checks for registering a recipe: it imports with the Simulation Computer's study interpreter, and its
+    entry point accepts the platform's arguments. The module is code an administrator installed; nothing new
+    is fetched.
+
+    Each check runs the interpreter with the GPU hidden and stops after ``timeout`` seconds. Returns
+    ``{"module", "interpreter", "ok", "checks": [{"label", "ok", "detail"}]}`` where ``detail`` holds up to
+    the last 600 characters of output from a failed check. Raises ValueError for a name that is not a
+    dotted Python identifier. Serves the registry's ``check`` action, which requires editor access."""
     if not isinstance(module, str) or not module or len(module) > 200 or not all(part.isidentifier() for part in module.split(".")):
         raise ValueError("Name an importable module, for example my_package.my_study.")
     python = interpreter(root)
@@ -728,7 +896,7 @@ def check_module(root, module, timeout=30):
         except OSError as error:
             return None, str(error)
     imported, output = run(["-c", "import importlib, sys; importlib.import_module(sys.argv[1])", module])
-    checks = [{"label": "Module imports on this host", "ok": imported == 0, "detail": None if imported == 0 else output.strip()}]
+    checks = [{"label": "Module imports on the Simulation Computer", "ok": imported == 0, "detail": None if imported == 0 else output.strip()}]
     if imported == 0:
         code, output = run(["-m", module, "--help"])
         accepts = code == 0 and all(flag in output for flag in ("--phase", "--out", "--request"))
@@ -743,16 +911,19 @@ def check_module(root, module, timeout=30):
 # `max_parallel` at a time, and stops the sweep after `stop_after_failures` failed runs.
 
 def sweep_directory(root):
+    """The folder that holds one ``<sweep ID>.json`` per sweep under the installation ``root``."""
     return Path(root) / "var/dozo/studies/sweeps"
 
 
 def _sweep_path(root, identity):
+    """The record path of sweep ``identity``; KeyError for a value that is not a sweep ID."""
     if not isinstance(identity, str) or not SWEEP_ID.fullmatch(identity):
         raise KeyError("Unknown sweep")
     return sweep_directory(root) / f"{identity}.json"
 
 
 def _read_sweep(root, identity):
+    """Read a sweep record of any workspace; KeyError when it is missing or not a regular file."""
     path = _sweep_path(root, identity)
     if not regular(path):
         raise KeyError("Unknown sweep")
@@ -760,6 +931,13 @@ def _read_sweep(root, identity):
 
 
 def create_sweep(root, workspace, actor, body, place=None, *, request_revision=None, ownership=nullcontext()):
+    """Admit a sweep for ``POST /api/studies/sweeps``. Returns its detail (see ``sweep_detail``).
+
+    ``body`` is a launch request plus ``vary`` (``{parameter: [values]}``), ``max_parallel`` (1 to 16)
+    and ``stop_after_failures`` (0 means never), and an optional ``request_id``. A repeated request ID
+    with the same request returns the existing sweep unless its admission was interrupted, which raises
+    ConfigChanged. The caller has already checked editor access and the catalog revision.
+    """
     from dozo.core.submissions import submit
     if not isinstance(body, dict):
         raise ValueError("Send a sweep request object.")
@@ -828,6 +1006,10 @@ def _create_sweep(root, workspace, actor, body, place, identity, ownership, requ
 
 
 def sweep_detail(root, workspace, identity):
+    """A sweep of ``workspace`` with ``counts`` per run state and ``run_rows``, one summary per readable run.
+
+    Raises KeyError for an unknown sweep or one of another workspace.
+    """
     sweep = _read_sweep(root, identity)
     if sweep["workspace"] != workspace:
         raise KeyError("Unknown sweep")
@@ -846,6 +1028,7 @@ def sweep_detail(root, workspace, identity):
 
 
 def sweeps(root, workspace, study_id=None):
+    """Sweeps of ``workspace``, optionally of one study, newest first, each as ``sweep_detail`` returns it."""
     folder = sweep_directory(root)
     out = []
     for path in sorted(folder.glob("study-sweep-*.json")) if folder.is_dir() else []:
@@ -859,7 +1042,12 @@ def sweeps(root, workspace, study_id=None):
 
 
 def control_sweep(root, workspace, identity, action):
-    """pause · resume · cancel (the runs that have not started) · stop (also cancel the running ones)."""
+    """pause · resume · cancel (the runs that have not started) · stop (also cancel the running ones).
+
+    Pause keeps waiting runs from starting; runs already active continue. Both cancel and stop end the
+    sweep as ``cancelled``. Returns the sweep detail. Raises KeyError for a sweep of another workspace and
+    ConfigChanged while admission is unfinished or after the sweep has ended.
+    """
     if action not in ("pause", "resume", "cancel", "stop"):
         raise ValueError("Pause, resume, cancel or stop a sweep.")
     with _launch_lock(root):
@@ -879,6 +1067,10 @@ def control_sweep(root, workspace, identity, action):
 
 
 def _end_sweep(root, sweep, state, message, stop_running=False):
+    """Cancel the sweep's waiting runs (and active ones with ``stop_running``) and mark it ended in memory.
+
+    The caller holds the launch lock and saves the sweep record.
+    """
     for run_id in sweep["runs"]:
         folder = run_folder(Path(root), run_id)
         try:
@@ -897,6 +1089,13 @@ def dispatch(root, placer=None, *, reconcile=False, stop=None, owner_kind=None, 
     With `owner_kind`, only waiting runs that owner kind started are considered, sweeps are left as they are,
     and no other run is started or rewritten: a component's shell command can start its own runs on a host
     whose gateway places the others.
+
+    The gateway's dispatcher thread calls this when the live-run index changes, when woken by a write and
+    on a short retry cadence, with ``reconcile`` set periodically to rebuild the indexes from the native
+    records. ``stop`` makes a shutting-down dispatcher return early without the lock. ``workspace`` limits
+    the pass to one workspace's waiting runs, as when a sweep has just been admitted. A run that cannot
+    start keeps waiting with the reason in its message. Sweeps that reach their failure limit or finish
+    are settled in the same pass.
     """
     root, started = Path(root), []
     with _launch_lock(root, stop) as locked:
@@ -1025,6 +1224,7 @@ def _settle_sweeps(root, active, stop_only=False):
 
 
 def _state(root, run_id):
+    """The polled state of a run, or None when its record is unreadable."""
     try:
         return status(run_folder(Path(root), run_id))["state"]
     except (OSError, ValueError, KeyError):
@@ -1039,7 +1239,11 @@ def live_managed_ids(root, workspace, kind, line):
 
 @contextmanager
 def cancellation(root, workspace):
-    """Reserve dispatch before a cancellation takes workspace authority or an owning line lock."""
+    """Reserve dispatch before a cancellation takes workspace authority or an owning line lock.
+
+    Yields ``stop(identity)``, which cancels a run of ``workspace`` (KeyError for another workspace's run)
+    while the launch lock keeps the dispatcher from starting it in between.
+    """
     def stop(identity):
         folder, job = get(root, workspace, identity)
         return _cancel_run(folder, job, "Cancelled before the recipe started.")
@@ -1049,11 +1253,18 @@ def cancellation(root, workspace):
 
 
 def cancel(root, workspace, identity):
+    """Cancel one run of ``workspace`` for ``POST /api/studies/runs/<run>/cancel`` and ``study_cli cancel``.
+
+    Returns the run record. A waiting run, or a remote run its machine has not taken, closes at once; an
+    active run gets a ``cancel`` request that its supervisor or machine acts on. Raises KeyError for a run
+    of another workspace. The HTTP caller checks editor access and refuses runs RSI owns.
+    """
     with cancellation(root, workspace) as stop:
         return stop(identity)
 
 
 def _cancel_run(folder, job, message):
+    """Request cancellation through the ``cancel`` file and close the run here when nothing else would."""
     if job["state"] in ACTIVE:
         (folder / "cancel").touch()
     if job["state"] == WAITING or job["state"] == "queued" and job.get("remote"):
@@ -1068,6 +1279,7 @@ def _cancel_run(folder, job, message):
 
 
 def _stop(child):
+    """Stop the recipe's process group: SIGTERM, up to 5 s to exit, then SIGKILL and reap the leader."""
     signal_child_group(child.pid, signal.SIGTERM)
     deadline = time.monotonic() + 5
     while child_exit_code(child.pid, block=False) is None and time.monotonic() < deadline:
@@ -1077,7 +1289,11 @@ def _stop(child):
 
 
 def _close(folder, job, returncode):
-    """Record how a finished recipe ended: its exit status, then its report, then its pinned files."""
+    """Record how a finished recipe ended: its exit status, then its report, then its pinned files.
+
+    Updates ``job`` in memory; the caller saves it. Only a zero exit with a valid report, sealable files
+    and unchanged pinned inputs completes the run. Raises IntegrityError from ``seal``.
+    """
     job["exit_code"] = returncode
     if returncode:
         job.update(state="failed", reason="exit_code", message=f"The recipe exited with status {returncode}.")
@@ -1100,6 +1316,11 @@ def _close(folder, job, returncode):
 # gateway then closes it with the same report validation and file pinning as a local run.
 
 def _remote_liveness(folder, machine=None):
+    """Read a remote run under ``remote.lock`` and close it when its deadline passed or its machine went silent.
+
+    With ``machine``, a run placed elsewhere is returned unchanged. Silence is measured from the last
+    report against ``silence_s`` (seconds, 120 for an older record without it).
+    """
     with (folder / "remote.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         job = _read(folder)
@@ -1131,6 +1352,7 @@ def _remote_liveness(folder, machine=None):
 
 
 def _owned(root, machine, identity):
+    """``(folder, job)`` of a run placed on ``machine``; KeyError for any other run, so an agent reaches only its own."""
     folder = run_folder(Path(root), identity)
     if not regular(folder / "job.json"):
         raise KeyError("Unknown study run")
@@ -1147,6 +1369,7 @@ def _assignment_path(folder, machine):
 
 
 def _index_directory(path):
+    """Create an index directory and fsync its parent so the new entry survives a crash."""
     try:
         path.mkdir()
     except FileExistsError:
@@ -1159,12 +1382,14 @@ def _index_directory(path):
 
 
 def _mark_candidate(path):
+    """Publish an empty index marker; its name is the record ID and its content carries nothing."""
     if not path.is_file():
         _index_directory(path.parent)
         write_json(path, {})
 
 
 def _mark_assignment(folder, machine):
+    """Mark the run as a candidate in ``machine``'s assignment index, creating the index levels it needs."""
     path = _assignment_path(folder, machine)
     if not path.is_file():
         _index_directory(path.parent.parent)
@@ -1172,7 +1397,13 @@ def _mark_assignment(folder, machine):
 
 
 def _live_records(root, *, reconcile=False, stop=None, owner_kind=None):
-    """Under the launch lock, repair from native records once and then verify only live candidates."""
+    """Under the launch lock, repair from native records once and then verify only live candidates.
+
+    Yields ``(folder, job)`` for waiting and active runs. A rebuild (``reconcile`` or a missing
+    ``initialized`` marker) scans every run; afterward only the markers in ``live-runs-v1`` are read, and
+    a marker whose run has ended or vanished is removed. A filtered rebuild (``owner_kind``) never marks the
+    index ready, because it did not visit every run.
+    """
     base = directory(root).parent / "live-runs-v1"
     ready = base / "initialized"
     if reconcile or not ready.is_file():
@@ -1211,6 +1442,10 @@ def _live_records(root, *, reconcile=False, stop=None, owner_kind=None):
 
 
 def _initialize_assignments(root):
+    """Build the per-machine assignment index from the native records once, under the launch lock.
+
+    Returns the index directory. Later writers keep it current through ``_save``.
+    """
     base = directory(root).parent / "machine-assignments-v1"
     ready = base / "initialized"
     if not ready.is_file():
@@ -1226,6 +1461,7 @@ def _initialize_assignments(root):
 
 
 def _discard_stale_assignment(folder, machine, marker):
+    """Remove ``machine``'s marker for a run that is gone, ended or placed elsewhere."""
     # A queued writer publishes the hint while holding launch.lock. Do not drop its in-flight hint.
     with (folder.parent / "launch.lock").open("a") as lock:
         try:
@@ -1242,7 +1478,12 @@ def _discard_stale_assignment(folder, machine, marker):
 
 
 def remote_assignments(root, machine):
-    """Read this machine's candidates; the native run, deadline, cancellation and owner remain authoritative."""
+    """Read this machine's candidates; the native run, deadline, cancellation and owner remain authoritative.
+
+    Returns the IDs of queued runs placed on ``machine`` that no one has asked to cancel, in ID order.
+    The agent's heartbeat (``POST /api/compute/agent/heartbeat``) lists them; ``machine`` is the ID its key
+    authenticated. Each candidate is checked for timeout and silence first, and stale markers are removed.
+    """
     base = _initialize_assignments(root) / hashlib.sha256(machine.encode()).hexdigest()
     out = []
     for marker in sorted(base.glob("study-run-*")):
@@ -1264,7 +1505,11 @@ def remote_assignments(root, machine):
 
 
 def remote_removed(root, machine):
-    """Revoked credentials can never deliver again. Release the removed machine's active reservations."""
+    """Revoked credentials can never deliver again. Release the removed machine's active reservations.
+
+    Called by Compute after an administrator removes a machine. Every active run placed on it, in any
+    workspace, fails with ``machine_removed``.
+    """
     for row in runs(root, None):
         if row["state"] not in ACTIVE or (row.get("remote") or {}).get("machine") != machine:
             continue
@@ -1279,11 +1524,20 @@ def remote_removed(root, machine):
 
 
 def _tail_reserve(job):
+    """Bytes at the end of a remote log the agent keeps when the log exceeds MAX_REMOTE_LOG."""
     return min(job["limits"]["log_tail_bytes"], MAX_REMOTE_LOG // 2)
 
 
 def remote_start(root, machine, identity, claim=None):
-    """The agent takes a queued run. Returns what it needs to run the registered recipe."""
+    """The agent takes a queued run. Returns what it needs to run the registered recipe.
+
+    Serves ``POST /api/compute/agent/jobs/<run>/start``. ``claim`` (32 hex digits) opts into outbox
+    delivery: a later start with the same claim on a running run is a replay and returns the same spec,
+    so an agent that restarted can resume delivery. The spec names the module, phase, parameters,
+    deadline (seconds since the epoch) and remaining ``timeout_s``, the parent runs' pinned files and the
+    log limits. Raises KeyError for a run not placed on ``machine``, ValueError for a malformed claim,
+    and ConfigChanged when the run is no longer queued or was cancelled (which closes it).
+    """
     folder, _ = _owned(root, machine, identity)
     with (folder / "remote.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -1312,7 +1566,11 @@ def remote_start(root, machine, identity, claim=None):
 
 
 def remote_code(root, machine, identity, sha):
-    """Bind dispatch to the archive before any recipe receives it; replay must use that same archive."""
+    """Bind dispatch to the archive before any recipe receives it; replay must use that same archive.
+
+    ``sha`` is the SHA-256 of the code bundle Compute built for the run. Returns the bound digest, which
+    is the first one recorded when a digest was already bound.
+    """
     folder, _ = _owned(root, machine, identity)
     with (folder / "remote.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -1326,7 +1584,12 @@ def remote_code(root, machine, identity, sha):
 
 
 def remote_parent_file(root, machine, identity, phase, name):
-    """A pinned file of one of the run's parents, rehashed before it is sent."""
+    """A pinned file of one of the run's parents, rehashed before it is sent.
+
+    Returns ``(path, sha256)``; the HTTP caller streams the file through a verified copy that checks the
+    digest. Raises KeyError unless the run is placed on ``machine`` and ``name`` is pinned by its parent
+    for ``phase``.
+    """
     folder, job = _owned(root, machine, identity)
     parent = job["parents"].get(phase)
     if not parent or name not in parent["artifact_sha256"]:
@@ -1336,7 +1599,15 @@ def remote_parent_file(root, machine, identity, phase, name):
 
 
 def remote_report(root, machine, identity, progress=None, log=None, offset=None, log_b64=None):
-    """Append or confirm the same log bytes at their native byte offset."""
+    """Append or confirm the same log bytes at their native byte offset.
+
+    Serves ``POST /api/compute/agent/jobs/<run>/report``. Either ``offset`` with ``log_b64`` (at most
+    1 MiB per block; bytes already stored at that offset must match, so a retried block is idempotent) or
+    a legacy ``log`` string appended as UTF-8. ``progress`` replaces ``progress.json``. Each report renews
+    the machine's liveness. Returns ``{"stop": bool, "reason"?, "log_offset"?}``: ``stop`` asks the agent to
+    end the recipe because of cancellation, the deadline or a run that already ended. Raises ValueError
+    for a malformed or oversized block and ConfigChanged when the bytes disagree with the stored log.
+    """
     folder, _ = _owned(root, machine, identity)
     with (folder / "remote.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -1350,6 +1621,8 @@ def remote_report(root, machine, identity, progress=None, log=None, offset=None,
             if len(data) > 1 << 20 or offset + len(data) > MAX_REMOTE_LOG:
                 raise ValueError("Log block exceeds its limit.")
             with (folder / "log.txt").open("a+b") as stream:
+                # Compare any bytes already stored at offset, then append only the new suffix. A gap
+                # (offset past the end) is refused, so the stored log never has holes.
                 end = stream.tell()
                 stream.seek(offset)
                 overlap = min(len(data), end - offset)
@@ -1365,6 +1638,7 @@ def remote_report(root, machine, identity, progress=None, log=None, offset=None,
         if isinstance(progress, dict):
             write_json(folder / "progress.json", progress)
         job["remote"]["reported_at"] = time.time()
+        # A report from a machine marked offline clears the "waiting to reconnect" message.
         if job["remote"].pop("connection", None) == "offline":
             job["message"] = ""
         _save(folder, job)
@@ -1376,7 +1650,15 @@ def remote_report(root, machine, identity, progress=None, log=None, offset=None,
 
 
 def remote_file(root, machine, identity, name, stream, length, expected, max_bytes):
-    """Verify the body before publishing once or acknowledging an identical retry."""
+    """Verify the body before publishing once or acknowledging an identical retry.
+
+    Serves ``PUT /api/compute/agent/jobs/<run>/files/<name>``. Reads exactly ``length`` bytes (at most
+    ``max_bytes``) from ``stream`` and requires their SHA-256 to equal ``expected``. ``name`` is a relative
+    path that stays inside the run folder and is not a platform file. A repeat upload with the same
+    contents succeeds without writing; different contents raise ConfigChanged. Raises IntegrityError for a
+    short or corrupted body or when the run would exceed its file limit, and ConfigChanged unless the run
+    is running.
+    """
     folder, job = _owned(root, machine, identity)
     if job["state"] != "running":
         raise ConfigChanged("This run is not running.")
@@ -1401,6 +1683,7 @@ def remote_file(root, machine, identity, name, stream, length, expected, max_byt
             raise IntegrityError(f"{name} did not arrive intact.")
         partial.flush()
         os.fsync(partial.fileno())
+        # Recheck the state under remote.lock: the run may have closed while the body was streaming.
         with (folder / "remote.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             job = _read(folder)
@@ -1413,6 +1696,7 @@ def remote_file(root, machine, identity, name, stream, length, expected, max_byt
             if sum(1 for p in folder.rglob("*") if p.is_file() and p.name not in PRIVATE) >= job["limits"]["max_artifact_files"]:
                 raise IntegrityError(f"The recipe left more than {job['limits']['max_artifact_files']} files.")
             target.parent.mkdir(parents=True, exist_ok=True)
+            # A hard link publishes the verified bytes under their final name in one step.
             os.link(partial.name, target)
             parent = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
             try:
@@ -1422,7 +1706,16 @@ def remote_file(root, machine, identity, name, stream, length, expected, max_byt
 
 
 def remote_finish(root, machine, identity, exit_code, stopped=None, problem=None, artifacts=None, runtime=None, log_bytes=None):
-    """Close once after verifying all expected outputs. Replays return the same receipt."""
+    """Close once after verifying all expected outputs. Replays return the same receipt.
+
+    Serves ``POST /api/compute/agent/jobs/<run>/finish`` and closes a run whose code bundle could not be
+    built. ``stopped`` is "cancelled" or "timeout" when the agent stopped the recipe on request;
+    ``problem`` is the agent's own failure. With ``artifacts`` (``{name: sha256}``) the uploaded files
+    must match the manifest exactly, ``log_bytes`` (the original log size) must match what was stored up to
+    MAX_REMOTE_LOG, and ``runtime`` must name the dispatched code bundle; the receipt is the SHA-256 of
+    this request. A run that is no longer running is returned as is, unless a different manifest is sent,
+    which raises ConfigChanged. Otherwise the run is closed like a local one and the job is returned.
+    """
     folder, _ = _owned(root, machine, identity)
     if log_bytes is not None and (artifacts is None or type(log_bytes) is not int or not 0 <= log_bytes < 2**53):
         raise ValueError("Send the original log byte count with the delivery manifest.")
@@ -1484,7 +1777,15 @@ def remote_finish(root, machine, identity, exit_code, stopped=None, problem=None
 
 
 def supervise(root, identity, lockfd, leasefd=None):
-    """Run the recipe of an admitted job and close the job with what actually happened."""
+    """Run the recipe of an admitted job and close the job with what actually happened.
+
+    Runs in the detached supervisor process ``_start`` launches. ``lockfd`` is the inherited descriptor
+    that holds the run's ``worker.lock`` and ``leasefd`` the simulation GPU lease, if any; both pass on to
+    the recipe guard and are closed when the run is recorded. Pinned inputs are rehashed before the recipe
+    starts. The recipe runs under ``recipe_guard`` in its own process group with ``--phase``, ``--out``
+    (the run folder) and ``--request``. Every outcome, including an exception here, ends in a terminal
+    record with ``finished_at``.
+    """
     folder = run_folder(Path(root), identity)
     job = json.loads((folder / "job.json").read_bytes())
     child = None
@@ -1507,6 +1808,7 @@ def supervise(root, identity, lockfd, leasefd=None):
                  "--request", str(folder / "request.json")],
                 cwd=PACKAGE_ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                 start_new_session=True, pass_fds=(lockfd, leasefd) if leasefd is not None else (lockfd,))
+            # Poll every 0.2 s for an operator's cancel request and the admitted wall-time deadline.
             while child_exit_code(child.pid, block=False) is None:
                 if (folder / "cancel").exists():
                     _stop(child)
@@ -1526,6 +1828,7 @@ def supervise(root, identity, lockfd, leasefd=None):
             _stop(child)
         job.update(state="failed", reason="supervisor_error", message=str(exc) or type(exc).__name__)
     finally:
+        # The recipe guard records the interpreter and resolved sources; a source change overrides any result.
         environment = folder / ".runtime-environment"
         if regular(environment):
             with open_native(environment) as stream:

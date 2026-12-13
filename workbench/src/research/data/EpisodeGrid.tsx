@@ -1,5 +1,8 @@
 import { Select } from "../../ui/Select";
-// Episodes of a version as video cards, with filters and the modality coverage table.
+// The Episodes tab of a dataset version: every source run as a card or table row with a scrubbable frame preview,
+// filters by split, outcome and label status, and the "Modalities in this version" coverage table. It reads no API
+// itself: the inspector passes the manifest and the episode index (useEpisodes), and the cards load their images
+// straight from the run archive. Opening an episode shows its transitions in the Pairs tab.
 import { useRef, useState } from "react";
 import { EmptyState, Icon, Segmented, Skeleton, type IconName } from "../../ui";
 import {
@@ -13,15 +16,31 @@ import {
   type DatasetDetail,
   type Episode,
 } from "../api";
+import { ChartMark } from "../ChartReading";
 import { frameKind } from "./media";
+import { plural } from "../../ui/plural";
 
+/** Episodes per page of the grid or list. */
 const PAGE = 12;
+/** Text and status color of each label state. An episode without a label record reads as `none`. */
 const annotationView = {
   labeled: ["Labeled", "var(--success)"],
   review: ["Needs review", "var(--warn)"],
   none: ["Unlabeled", "var(--faint)"],
 } as const;
 
+/**
+ * The episode browser of a dataset version.
+ *
+ * Filters apply in the browser to the loaded episode list and return the pager to its first page. Label status, the
+ * annotation filter and the count of runs without frames need the episode index, so they are hidden or shown as "—"
+ * when `indexed` is false.
+ *
+ * @param detail The version manifest; its schema feeds the coverage table.
+ * @param episodes The version's episodes, or undefined while they load (skeleton cards are shown).
+ * @param indexed Whether the episode index answered, as opposed to the manifest fallback without media or labels.
+ * @param openPair Opens one run in the Pairs tab.
+ */
 export function EpisodeGrid({
   detail,
   episodes,
@@ -39,7 +58,9 @@ export function EpisodeGrid({
     [annotation, setAnnotation] = useState(""),
     [layout, setLayout] = useState<"grid" | "list">("grid"),
     [offset, setOffset] = useState(0);
+  // Offer only the known cameras that at least one episode recorded; a card without the chosen camera shows its first one.
   const cameras = Object.keys(cameraNames).filter((c) => episodes?.some((e) => e.media?.cameras.includes(c)));
+  // A missing outcome becomes "", which the filter lists as "No outcome recorded".
   const outcomes = Array.from(new Set((episodes ?? []).map((e) => e.outcome ?? "")));
   const shown = (episodes ?? []).filter(
     (e) =>
@@ -48,7 +69,9 @@ export function EpisodeGrid({
       (!annotation || (e.annotation?.status ?? "none") === annotation),
   );
   const page = shown.slice(offset, offset + PAGE);
+  // Only the index knows which runs lack frames; the manifest fallback has no media record.
   const noFrames = indexed ? shown.filter((e) => e.media?.reason).length : null;
+  /** Wrap a filter setter so a new filter value also returns to the first page. */
   const filter = (set: (v: string) => void) => (value: string) => {
     set(value);
     setOffset(0);
@@ -93,7 +116,7 @@ export function EpisodeGrid({
           onChange={setLayout}
           options={[
             ["grid", <Icon key="g" name="grid" size={14} label="Grid view" />],
-            ["list", <Icon key="l" name="menu" size={14} label="List view" />],
+            ["list", <Icon key="l" name="list" size={14} label="List view" />],
           ]}
         />
       </div>
@@ -161,7 +184,7 @@ export function EpisodeGrid({
       )}
       <div className="ds-pager">
         <span className="mono label">
-          {shown.length ? offset + 1 + "–" + Math.min(shown.length, offset + PAGE) : 0} of {shown.length} episodes
+          {shown.length ? offset + 1 + "–" + Math.min(shown.length, offset + PAGE) : 0} of {plural(shown.length, "episode")}
           {noFrames ? " · " + noFrames + " without recorded frames" : ""}
         </span>
         <button className="btn" disabled={offset === 0} onClick={() => setOffset(offset - PAGE)}>
@@ -176,6 +199,7 @@ export function EpisodeGrid({
   );
 }
 
+/** A short description of what an episode recorded: camera count, a replay video, one image, none, or unknown without the index. */
 function mediaText(e: Episode) {
   if (!e.media) return "Unknown";
   if (e.media.reason) return "No frames";
@@ -184,6 +208,19 @@ function mediaText(e: Episode) {
   return e.media.replay ? "Replay video" : "1 image";
 }
 
+/**
+ * One episode card: a frame preview with outcome, split, duration and media pills, then the run ID, label status,
+ * instruction and transition count. The whole preview is a button that opens the episode's pairs.
+ *
+ * Moving a mouse or pen across the preview scrubs it: per-step frames follow the pointer, and a replay video (or, for an
+ * unindexed run, a replay the archive may have) is mounted while the pointer stays over the preview and seeks to the
+ * pointer's position. Touch input does not scrub, so a tap only opens the episode.
+ *
+ * @param detail The version manifest, whose ID addresses the per-step frames.
+ * @param episode The episode to show.
+ * @param camera The camera chosen above the grid; the card falls back to its first recorded camera.
+ * @param open Opens the episode in the Pairs tab.
+ */
 function EpisodeCard({
   detail,
   episode: e,
@@ -200,19 +237,27 @@ function EpisodeCard({
   const [failed, setFailed] = useState(false);
   const [hover, setHover] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
+  // Pointer position across the preview, 0 to 1. A ref, so the video's loadedmetadata handler reads the latest value.
   const fraction = useRef(0);
   const cam = e.media?.cameras.includes(camera) ? camera : e.media?.cameras[0] || "cam_high";
+  // Per-step frames follow the scrub position. Otherwise the run's recorded frame is the poster when the run has a
+  // still or the index is unavailable; a replay-only run has no poster.
   const poster = kind === "steps" ? frameUrl(detail.id, e.run_id, step, cam)
     : !e.media || e.media.still ? runMedia(e.run_id, "frame") : undefined;
+  // A failed poster hides the preview, except for a replay run, whose video can still load on hover. A per-step frame
+  // that fails never sets `failed`: one missing step does not mean the run has no frames.
   const missing = kind === "none" || (failed && kind !== "video");
   const o = outcomeView(e.outcome);
   const [text, color] = annotationView[e.annotation?.status ?? "none"];
+  /** Scrub the preview to the pointer's horizontal position. Touch is ignored so scrolling the grid does not scrub. */
   function scrub(event: React.PointerEvent<HTMLElement>) {
     if (event.pointerType === "touch") return;
     const box = event.currentTarget.getBoundingClientRect();
     fraction.current = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+    // Steps run from 0 to sample_count; the last one is the final next state.
     if (kind === "steps") setStep(Math.round(fraction.current * e.sample_count));
     else if (kind === "video" || (kind === "unknown" && !failed)) setHover(true);
+    // A mounted video seeks here; a video that is still loading applies `fraction` in its loadedmetadata handler.
     const v = video.current;
     if (v?.duration) v.currentTime = fraction.current * v.duration;
   }
@@ -257,6 +302,7 @@ function EpisodeCard({
       <div className="ds-ecard-body">
         <div className="ds-inline">
           <span className="mono ds-ecard-id">{e.run_id}</span>
+          {/* Label status comes from the episode index; the manifest fallback (media null) knows no labels. */}
           {e.annotation !== undefined && e.media !== null && (
             <span className="ds-inline ds-small" style={{ color }}>
               <span className="dot" style={{ background: color, width: 6, height: 6 }} />
@@ -266,19 +312,30 @@ function EpisodeCard({
         </div>
         <span className="ds-clamp">{e.instruction ?? taskName(e.task)}</span>
         <span className="mono label">
-          {e.sample_count.toLocaleString()} transitions · {e.simulator}
+          {plural(e.sample_count, "transition")} · {e.simulator}
         </span>
       </div>
     </article>
   );
 }
 
+/**
+ * The "Modalities in this version" table: each recorded stream, its type and format, and how many of the version's
+ * `run_count` episodes have it. State and action signals are pinned in the version, so they always cover every
+ * episode. Camera frames, replays and stills stay in the run archive and are counted from the episode index, so those
+ * rows appear only when `indexed` is true. A coverage of null means it cannot be counted and reads "—".
+ *
+ * @param detail The version manifest: run count, features and the channel schema (units, action features).
+ * @param episodes The episode index, or undefined while it loads.
+ * @param indexed Whether the episode index answered.
+ */
 function Modalities({ detail, episodes, indexed }: { detail: DatasetDetail; episodes?: Episode[]; indexed: boolean }) {
   const n = detail.run_count;
   const schema = typeof detail.schema === "object" ? detail.schema : {};
   const units = Array.isArray(schema.units) ? Array.from(new Set(schema.units as string[])).join(", ") : "";
   const actions = Array.isArray(schema.action_features) ? (schema.action_features as string[]) : null;
   const count = (test: (e: Episode) => boolean) => (episodes ?? []).filter(test).length;
+  // Rows: icon, modality name, type, format note, episodes covered (null when it cannot be counted).
   const rows: [IconName, string, string, string, number | null][] = [];
   if (indexed) {
     for (const c of Object.keys(cameraNames))
@@ -288,8 +345,10 @@ function Modalities({ detail, episodes, indexed }: { detail: DatasetDetail; epis
   }
   rows.push(["joint", "state", "Signal", detail.features.length + " × float · " + units + " · pinned", n]);
   if (actions) rows.push(["gripper", "action", "Signal", actions.length + " × float · command target · pinned", n]);
+  // Instructions are counted only when every episode's facts are loaded; a legacy capture would otherwise count as missing.
   rows.push(["language", "instruction", "Text", "Recorded in the first observation", indexed && episodes?.every(e => e.facts_loaded !== false) ? count((e) => !!e.instruction) : null]);
   rows.push(["edit", "annotations", "Labels", "outcome · quality · segments · boxes", indexed ? count((e) => !!e.annotation) : null]);
+  // Hide streams no episode recorded, but always list state, instruction and annotations so their absence shows.
   const visible = rows.filter((r) => r[4] !== 0 || ["state", "instruction", "annotations"].includes(r[1]));
   return (
     <section className="card ds-table-card" aria-labelledby="modalities-title">
@@ -301,7 +360,7 @@ function Modalities({ detail, episodes, indexed }: { detail: DatasetDetail; epis
       </div>
       {!indexed && (
         <div className="ds-pad-x ds-pad-b">
-          <span className="label">This research host does not index recorded media, so camera coverage is unavailable.</span>
+          <span className="label">This Simulation Computer does not index recorded media, so camera coverage is unavailable.</span>
         </div>
       )}
       <div className="table-scroll">
@@ -327,14 +386,15 @@ function Modalities({ detail, episodes, indexed }: { detail: DatasetDetail; epis
                 <td className="ds-muted">{type}</td>
                 <td className="mono label">{format}</td>
                 <td>
-                  <div className="progress ds-coverage">
+                  <ChartMark className="progress ds-coverage" reading={name + " · " + (have == null ? "Coverage unavailable"
+                    : `${have} of ${n} episodes recorded · ${n - have} missing`)}>
                     <span
                       style={{
-                        width: have == null ? 0 : (100 * have) / n + "%",
+                        width: have == null || !n ? 0 : (100 * have) / n + "%",
                         background: have === n ? "var(--text)" : "var(--warn)",
                       }}
                     />
-                  </div>
+                  </ChartMark>
                 </td>
                 <td className={"num mono" + (have != null && have < n ? " ds-warn" : "")}>
                   {have == null ? "—" : have + " / " + n}

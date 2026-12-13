@@ -1,21 +1,26 @@
-/* Metric charts and the metrics explorer. Source: design/prototype/Chart.dc.html, Metrics.dc.html. */
+/* Metric cards shared by the explorer, training overview and study reports.
+   The tc- rules style TrainingChart (LossPlot.tsx) and the benchmark suite cards of TrainingOverview; the tm- rules
+   style the metrics explorer (TrainingMetricBrowser). Trace colors come from the --series tokens, set inline. */
+/* A chart card on --surface with the container radius. Readings are monospace; titles and notes use the text face. */
 .tc-card {
   min-width: 0;
   background: var(--surface);
   border: 1px solid var(--rule);
-  border-radius: var(--radius-element);
-  padding: 14px 16px 12px;
+  border-radius: var(--radius-container);
+  padding: 18px 20px 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  font: 12px/16px var(--mono);
+  gap: 14px;
+  font: 13px/18px var(--mono);
   color: var(--text);
 }
+/* Bare: no card chrome, for a chart inside a dialog or the expanded view. */
 .tc-card.bare {
   border: 0;
   padding: 0;
   background: transparent;
 }
+/* The header is a size container, so its layout follows the card width rather than the window (see @container). */
 .tc-head {
   container-type: inline-size;
   display: flex;
@@ -24,7 +29,9 @@
   flex-wrap: wrap;
   min-width: 0;
 }
+/* Metric name at the 16 px section size, with the path or caption stacked beneath it. */
 .tc-title {
+  font: 600 16px/20px var(--sans);
   overflow-wrap: anywhere;
   flex: 1 1 0;
   min-width: 0;
@@ -32,9 +39,10 @@
   flex-direction: column;
   gap: 2px;
 }
+/* The group/key path: 12 px mono on one line, cut with an ellipsis. */
 .tc-path {
   margin: 0;
-  font: inherit;
+  font: 12px/18px var(--mono);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -42,13 +50,15 @@
 .tc-faint {
   color: var(--faint);
 }
+/* Unit or description line: muted text face on one line. */
 .tc-caption {
-  font: 11px/16px var(--sans);
-  color: var(--faint);
+  font: 12px/18px var(--sans);
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The title button that opens a chart: no button chrome, so it reads as the heading it is. */
 .tc-open {
   display: inline-flex;
   justify-content: flex-start;
@@ -61,19 +71,30 @@
   font: inherit;
   text-align: left;
 }
+.tc-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* The expand icon fades with --dur-fast and --ease, the control-feedback motion tokens. */
 .tc-open .icon {
+  flex: none;
   color: var(--faint);
-  opacity: 0;
-  transition: opacity 175ms;
+  transition: opacity var(--dur-fast) var(--ease);
 }
-.tc-card:hover .tc-open .icon,
-.tc-open:focus-visible .icon {
-  opacity: 1;
+.tc-open .tc-faint {
+  flex: none;
+  color: var(--muted);
 }
-.tc-open:hover .tc-path {
+/* With a hovering pointer the icon appears on card hover or keyboard focus; touch screens always show it. */
+@media (hover: hover) {
+  .tc-card:not(:hover) .tc-open:not(:focus-visible) .icon { opacity: 0; }
+}
+.tc-open:hover .tc-label {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* Latest (or inspected) readings, one per trace, right-aligned beside the title. */
 .tc-values {
   flex: none;
   max-width: 100%;
@@ -82,6 +103,7 @@
   align-items: flex-end;
   gap: 2px;
 }
+/* A named legend (several traces with names) moves the readings to a full-width grid row under the header. */
 .tc-values.tc-legend {
   order: 1;
   flex: 1 1 100%;
@@ -93,17 +115,21 @@
   min-width: 0;
   padding-block: 3px;
 }
+/* Line swatch of a named trace; its border carries the trace's color token and dash style. */
 .tc-swatch {
   flex: none;
-  width: 18px;
-  border-top-width: 2px;
+  width: 16px;
+  border-top-width: 3px;
+  border-radius: 999px;
 }
 .tc-name {
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: var(--sans);
+  color: var(--muted);
   margin-right: auto;
 }
+/* The x position of the readings (latest, or the inspected step or time) in 11 px faint text. */
 .tc-x {
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -117,27 +143,46 @@
   text-overflow: ellipsis;
   text-align: right;
 }
+/* Narrow cards: the x position and the readings wrap onto their own rows and long titles wrap. */
 @container (max-width: 360px) {
   .tc-head > .tc-x {
     order: 1;
     flex-basis: 100%;
     text-align: left;
   }
+  .tc-open .tc-label { white-space: normal; }
+  /* Leave the title and its actions on the first row, including draggable charts. */
+  .tc-values:not(.tc-legend) {
+    order: 1;
+    flex-basis: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+  }
 }
+/* One reading per trace. It is a toggle button: pressed shows the trace, unpressed strikes it through and dims its mark. */
 .tc-value {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 0;
-  font: inherit;
+  font: 500 13px/18px var(--mono);
   color: var(--text);
   max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
 }
+.tc-value .tc-faint {
+  font: 400 11px/16px var(--mono);
+}
+.tc-value:hover .tc-name,
+.tc-value:focus-visible .tc-name {
+  color: var(--text);
+}
 .tc-value .dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
 }
 button.tc-value[aria-pressed="false"] {
   color: var(--faint);
@@ -146,6 +191,7 @@ button.tc-value[aria-pressed="false"] {
 button.tc-value[aria-pressed="false"] :is(.dot, .tc-swatch) {
   opacity: 0.35;
 }
+/* The plot area; the crosshair cursor signals that pointing reads the values under it. */
 .tc-plot {
   position: relative;
   width: 100%;
@@ -153,6 +199,7 @@ button.tc-value[aria-pressed="false"] :is(.dot, .tc-swatch) {
   overflow: hidden;
   cursor: crosshair;
 }
+/* Notes under a chart, and the empty note that takes the plot's place, in 12 px faint text. */
 .tc-empty,
 .tc-note {
   margin: 0;
@@ -164,7 +211,8 @@ button.tc-value[aria-pressed="false"] :is(.dot, .tc-swatch) {
   text-align: center;
 }
 
-/* Shared chart controls */
+/* Shared chart controls: Step/Time and Linear/Log segments, the smoothing slider (--accent) and the run color key.
+   A disabled segment uses --disabled; its title gives the reason. */
 .tm-controls {
   display: flex;
   flex-wrap: wrap;
@@ -191,6 +239,7 @@ button.tc-value[aria-pressed="false"] :is(.dot, .tc-swatch) {
   font-size: 12px;
   color: var(--text);
 }
+/* Run color key: a dot and the run label, truncated at 260 px. */
 .tm-key {
   display: flex;
   flex-wrap: wrap;
@@ -210,7 +259,7 @@ button.tc-value[aria-pressed="false"] :is(.dot, .tc-swatch) {
   max-width: 260px;
 }
 
-/* Metrics explorer */
+/* Metrics explorer: a toolbar (filter, then the chart controls) over the group tree and the chart column. */
 .tm-browser {
   display: flex;
   flex-direction: column;
@@ -230,12 +279,15 @@ button.tc-value[aria-pressed="false"] :is(.dot, .tc-swatch) {
   font-size: 11px;
   color: var(--faint);
 }
+/* Tree and main column side by side; the main column takes nearly all the free width (flex-grow 999) and the
+   pair wraps to one column when the main column would drop below 520 px. */
 .tm-layout {
   display: flex;
   flex-wrap: wrap;
   gap: 16px;
   align-items: flex-start;
 }
+/* The group tree stays in view while the chart grid scrolls. */
 .tm-tree {
   flex: 1 0 240px;
   max-width: 300px;
@@ -246,6 +298,8 @@ button.tc-value[aria-pressed="false"] :is(.dot, .tc-swatch) {
   position: sticky;
   top: 16px;
 }
+/* Tree rows: a fold button and a group button with its count, then indented metric leaves. Hover tints with
+   --rule-soft; the current group or chart takes --accent-dim. */
 .tm-node-row {
   display: flex;
   align-items: center;
@@ -262,8 +316,8 @@ button.tc-value[aria-pressed="false"] :is(.dot, .tc-swatch) {
   gap: 6px;
   text-align: left;
 }
+.tm-node-row .tm-node { flex: 1 1 0; }
 .tm-node {
-  flex: 1 1 0;
   min-width: 0;
   width: 100%;
   padding: 0 10px;
@@ -300,6 +354,7 @@ button.tc-value[aria-pressed="false"] :is(.dot, .tc-swatch) {
   background: var(--accent-dim);
   color: var(--text);
 }
+/* Main column: heading, expanded chart, then the grid of metric cards. */
 .tm-main {
   flex: 999 1 520px;
   min-width: 0;
@@ -319,11 +374,13 @@ button.tc-value[aria-pressed="false"] :is(.dot, .tc-swatch) {
   line-height: 24px;
   font-weight: 500;
 }
+/* Cards at least 360 px wide, or the full column when it is narrower. */
 .tm-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+  gap: 18px;
 }
+/* The expanded chart: heading with description and link actions, the chart, then the per-run statistics table. */
 .tm-expanded {
   padding: 16px 20px;
   display: flex;
@@ -349,6 +406,7 @@ button.tc-value[aria-pressed="false"] :is(.dot, .tc-swatch) {
   font-size: 14px;
   font-weight: 500;
 }
+/* Statistics table: monospace values on compact 38 px rows. */
 .tm-stats caption {
   text-align: left;
   padding-bottom: 6px;
@@ -362,10 +420,19 @@ button.tc-value[aria-pressed="false"] :is(.dot, .tc-swatch) {
   font-weight: 400;
   white-space: nowrap;
 }
+/* The empty state's dashed outline marks a place for charts rather than a card with content. */
 .tm-none {
   border-style: dashed;
 }
+/* Phone: tighter cards and grid, the tree in normal flow at full width, and a shorter smoothing slider. */
 @media (max-width: 719px) {
+  .tc-card:not(.bare) {
+    padding: 14px;
+    gap: 10px;
+  }
+  .tm-grid {
+    gap: 12px;
+  }
   .tm-tree {
     position: static;
     max-width: none;

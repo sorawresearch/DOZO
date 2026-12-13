@@ -1,3 +1,15 @@
+// World transfer page: one experiment from a real or simulated camera capture, through generated worlds and
+// multi-world training, to a simulation evaluation, a physical handover package and the imported station
+// trial. SceneStudio renders it in place of the Scene editor while `transfer=open` is in the page address.
+//
+// Reads GET /api/scenes/worlds (experiments and the world profile), GET /api/scenes/worlds/{id} (one
+// experiment with its worlds and evidence events), its capture image, GET /api/scenes/runs, the reference
+// scene, the VLA index for training splits and, for handovers, the hardware library. A new experiment is
+// POST /api/scenes/worlds; later writes are POSTs under /api/scenes/worlds/{id}/... that carry the
+// experiment revision they were made from, so the server appends evidence only when that revision is
+// current, and return the updated experiment. Every write also carries the scene catalog revision.
+// Experiments belong to the active workspace; physical handover, station and trial actions also need
+// workcell rights (an administrator, or an editor of the workcell workspace).
 import { EvaluationMatrix } from "./EvaluationMatrix";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "../auth";
@@ -5,7 +17,7 @@ import { usePoll } from "../data";
 import { libraryPath, type Library } from "../hardware/libraryApi";
 import { type VlaIndex, vlaPath } from "../research/vlaApi";
 import { site } from "../site";
-import { Banner, Dialog, Icon, PanelPending, Segmented, type IconName } from "../ui";
+import { Banner, Icon, PanelPending, Segmented, Time, secondsFromIso, useToast, type IconName } from "../ui";
 import { LoadingState } from "../ui/LoadingState";
 import { Select } from "../ui/Select";
 import { useWorkbenchPrompt } from "../ui/useWorkbenchPrompt";
@@ -38,7 +50,9 @@ import {
   type WorldsCatalog,
 } from "./worldTransfer";
 import "./worldTransfer.css";
+import { plural } from "../ui/plural";
 
+// The capture draft guard treats every navigation as leaving the draft, including within the editor.
 const leave = () => false;
 // Steps in workflow order. The keys stay stable because they are kept in the page address.
 const tabs = [
@@ -47,12 +61,34 @@ const tabs = [
   ["training", "Training"],
   ["transfer", "Evaluation & handover"],
 ] as const;
+// What each step does, shown before an experiment exists.
+const stepPlans: Record<(typeof tabs)[number][0], string> = {
+  evidence: "Import a camera capture",
+  worlds: "Generate and check layouts",
+  training: "Train across worlds",
+  transfer: "Test, then hand over",
+};
+// World list filters on the Worlds step.
 const filters = [["all", "All"], ["accepted", "Accepted"], ["rejected", "Rejected"]] as const;
+// Meters to millimeters with one decimal; `signed` adds "+" to nonnegative offsets.
 const mm = (metres: number) => (metres * 1000).toFixed(1);
 const signed = (metres: number) => (metres >= 0 ? "+" : "") + mm(metres);
 const words = (key: string) => key.replaceAll("_", " ");
 const checkCount = (w: World) => Object.values(w.checks).filter(Boolean).length + " of " + Object.keys(w.checks).length + " checks pass";
+/**
+ * Opens a world's scene in the Scene editor and closes World transfer. SceneStudio implements it: after the
+ * discard decision for unsaved edits it reads the scene, binds the run panel to the experiment's world,
+ * robot, target and grasp task through the page address, and selects `run` when given.
+ *
+ * @param signal Aborts the open when the page unmounts.
+ * @param scene The scene revision ID of the world.
+ * @param mode The run type to preselect: record demonstrations or test a checkpoint.
+ * @param family The transfer experiment the world belongs to.
+ * @param worldId The world ID ("reference" or a generated world).
+ * @param run An optional run ID to show.
+ */
 export type OpenWorld = (
+  signal: AbortSignal,
   scene: string,
   mode: "demonstrate" | "policy",
   family: Transfer,
@@ -60,7 +96,22 @@ export type OpenWorld = (
   run?: string,
 ) => Promise<void>;
 
-export function WorldTransferDialog({
+/**
+ * World transfer workspace: an experiment picker, the four steps (Capture, Worlds, Training, Evaluation &
+ * handover) and related tools. The experiment, world, step and selected run come from and are written back
+ * to the page address (`worldExperiment`, `world`, `transferTab`, `sceneRun`).
+ *
+ * @param props.scene The scene open in the editor, used as the reference layout of a new experiment; null
+ *   when none is saved.
+ * @param props.catalogError The scene catalog read error, or "".
+ * @param props.retryCatalog Retries the scene catalog read.
+ * @param props.clean True when the editor has no unsaved changes and the scene is not in Trash; a new
+ *   experiment needs a clean saved scene.
+ * @param props.close Returns to the Scene editor.
+ * @param props.openExample Loads the example layout into an empty editor; throws when its assets are missing.
+ * @param props.openWorld Opens a world's scene in the editor's run panel.
+ */
+export function WorldTransferPage({
   scene,
   catalog,
   catalogError,
@@ -88,8 +139,8 @@ export function WorldTransferDialog({
     () => tabs.find(([key]) => key === entry.get("transferTab"))?.[0] ?? "worlds",
   );
   const [rev, refresh] = useState(0),
-    [busy, setBusy] = useState(""),
-    [error, setError] = useState("");
+    [busy, setBusy] = useState("");
+  const toast = useToast();
   const [dirty, setDirty] = useState(false);
   const [checkFamily, setCheckFamily] = useState("");
   const [confirmedPixel, setConfirmedPixel] = useState(false);
@@ -97,6 +148,7 @@ export function WorldTransferDialog({
   const [trial, setTrial] = useState<File | null>(null);
   const [runId, setRun] = useState(entry.get("sceneRun") || ""),
     [device, setDevice] = useState("");
+  // `lock` allows one action at a time; `scope` aborts in-flight actions when the page unmounts.
   const lock = useRef(false);
   const scope = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -106,16 +158,20 @@ export function WorldTransferDialog({
   }, []);
   const operator = !!catalog?.operator, revision = catalog?.revision ?? "";
   const auth = useAuth();
+  // Physical handover, station and trial controls need workcell edit rights; the server checks the same rule.
   const canPrepare = auth.status === "open" || auth.admin || Boolean(auth.access?.workcell_edit);
   const interval = site.ui.catalog_poll_ms;
   const all = usePoll<WorldsCatalog>(transferPath, interval, rev, false);
   const path = transferPath + "/" + encodeURIComponent(id);
+  // The experiment a write returned, shown until a poll catches up with an equal or newer revision.
   const [confirmed, setConfirmed] = useState<Transfer | null>(null);
+  // A world just saved as a scene, until the experiment's materialized event names that scene.
   const [savedWorld, setSavedWorld] = useState<{ family: string; world: string; scene: string } | null>(null);
   const selected = usePoll<Transfer>(id ? path : null, interval, rev, false);
   const observed = selected.data?.id === id ? selected.data : null;
   const newest =
     confirmed?.id === id && (!observed || confirmed.revision > observed.revision) ? confirmed : observed;
+  // Access loss or a deleted experiment hides the record and drops the locally held write results.
   const detail = all.unavailable || selected.unavailable ? null : newest;
   useEffect(() => {
     if (selected.unavailable || all.unavailable) {
@@ -129,6 +185,7 @@ export function WorldTransferDialog({
       ? (worldScene(detail, world) ??
         (savedWorld?.family === detail.id && savedWorld.world === world.id ? savedWorld.scene : undefined))
       : undefined;
+  // Policy runs of the selected world, read only on the Evaluation & handover step.
   const runs = usePoll<{ runs: SceneRun[] }>(
     tab === "transfer" && detail && sceneId ? sceneApi + "/runs" : null,
     site.ui.run_poll_ms,
@@ -143,6 +200,7 @@ export function WorldTransferDialog({
     rev,
     false,
   );
+  // Registered RoArm-M3 arms bound to an arm observation slot can receive a handover.
   const arms =
     devices.data?.devices.filter(
       (d) => d.model_id === "roarm-m3" && (d.observation === "arm_A" || d.observation === "arm_B"),
@@ -157,6 +215,8 @@ export function WorldTransferDialog({
   const events = detail?.events.filter((e) => e.receipt.world_id === world?.id) ?? [];
   const evaluated = Boolean(run && events.some((e) => e.event === "evaluation" && e.receipt.run_id === run.id));
   const prepared = events.filter((e) => e.event === "handover");
+  // Writes need edit access and a current, error-free read of the list and the open experiment, since each
+  // write carries the revision it was made from.
   const writable =
     !!catalog &&
     operator &&
@@ -169,6 +229,7 @@ export function WorldTransferDialog({
   async function discard() {
     return !dirty || Boolean(await ask({ title: "Discard the capture import?", action: "Discard import" }));
   }
+  // Open another experiment (or "" for a new one) on its Worlds step and reset every per-world choice.
   function select(experiment: string, world = "reference") {
     setSavedWorld(null);
     setConfirmed(null);
@@ -179,30 +240,30 @@ export function WorldTransferDialog({
     setDevice("");
     setTrial(null);
     setCalibration("");
-    setError("");
     setDirty(false);
     setConfirmedPixel(false);
     rememberTransfer(experiment, world, true);
   }
+  // Select a world within the experiment; run, arm, calibration and trial choices belong to the old world.
   function changeWorld(value: string) {
     setWorldId(value);
     setRun("");
     setDevice("");
     setTrial(null);
     setCalibration("");
-    setError("");
     rememberTransfer(id, value, true, tab);
   }
+  // Run one labeled action at a time. Errors go to a toast; afterwards every read refreshes. Nothing is
+  // applied after the page unmounts.
   async function perform(label: string, work: (signal: AbortSignal) => Promise<void>) {
     if (lock.current || !scope.current) return;
     const { signal } = scope.current;
     lock.current = true;
     setBusy(label);
-    setError("");
     try {
       await work(signal);
     } catch (reason) {
-      if (!signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+      if (!signal.aborted) toast({tone: "danger", title: reason instanceof Error ? reason.message : String(reason)});
     } finally {
       if (!signal.aborted) {
         setBusy("");
@@ -211,6 +272,8 @@ export function WorldTransferDialog({
       lock.current = false;
     }
   }
+  // Record the selected policy run as this world's simulation evaluation, or prepare a handover package for
+  // the chosen arm (with an optional calibration ID). The server verifies the run's plan and report.
   async function record(kind: "evaluation" | "handover") {
     if (!writable || !world || !detail || !run || !sceneId) return;
     await perform(kind === "evaluation" ? "Recording evaluation" : "Preparing handover", async (signal) => {
@@ -234,11 +297,14 @@ export function WorldTransferDialog({
   const profile = all.data?.profile;
   const capture = detail?.capture;
   const pixel = capture?.target_pixel;
+  // A measured reference needs a measured capture with aligned depth, camera serial and calibration, arm
+  // registration and a marked target pixel, and is made only once from an experiment without a measured parent.
   const canPlaceTarget = operator && !detail?.measured_parent && capture?.origin === "measured" &&
     capture.depth && capture.camera_serial && capture.calibration_id && capture.robot_device_id &&
     capture.base_registration && capture.base_from_color && pixel;
   const roles = detail ? detail.worlds.map(role) : [];
   const tally = (r: WorldRole) => roles.filter((x) => x === r).length;
+  // The furthest stage reached, for the Evaluation & handover step's status line.
   const progress =
     detail?.real_validation === "operator_reviewed" ? "Operator reviewed"
     : detail?.real_validation === "physical_trace_recorded" ? "Physical trial imported"
@@ -246,6 +312,7 @@ export function WorldTransferDialog({
     : detail?.events.some((e) => e.event === "evaluation") ? "Evaluation recorded"
     : detail?.events.some((e) => e.event === "evaluation_reserved") ? "Sealed trial reserved"
     : "Not started";
+  // Per step: [status line, done].
   const stepStatus: Record<(typeof tabs)[number][0], [string, boolean]> = detail ? {
     evidence: [detail.capture.device_id + " · " + (detail.grounding ? words(detail.grounding.status) : detail.capture.origin + " capture"), true],
     worlds: [`${detail.accepted_count} of ${detail.world_count} accepted`, detail.accepted_count > 0],
@@ -254,12 +321,14 @@ export function WorldTransferDialog({
     transfer: [progress, detail.real_validation === "operator_reviewed"],
   } : { evidence: ["", false], worlds: ["", false], training: ["", false], transfer: ["", false] };
   // The four steps are named before the experiment answers; their status lines fill in with it.
+  // Without an experiment the capture import is the current step and the later steps say what they do.
   const steps = tabs.map(([key, label], i) => {
-    const [line, done] = stepStatus[key];
-    const state = tab === key ? "current" : done ? "done" : "todo";
+    const [line, done] = id ? stepStatus[key] : [stepPlans[key], false];
+    const current = id ? tab === key : key === "evidence";
+    const state = current ? "current" : done ? "done" : "todo";
     return (
       <button key={key} type="button" className={"wt-step " + state} aria-label={label}
-        aria-describedby={"wt-step-" + key} aria-current={tab === key ? "step" : undefined}
+        aria-describedby={"wt-step-" + key} aria-current={current ? "step" : undefined} disabled={!id}
         onClick={() => {
           setTab(key);
           rememberTransfer(id, worldId, true, key);
@@ -275,6 +344,8 @@ export function WorldTransferDialog({
     );
   });
   const shown = detail?.worlds.filter((w) => filter === "all" || w.accepted === (filter === "accepted")) ?? [];
+  // Handover state for the selected world: a package counts only when handoverStatus finds nothing to
+  // recheck, and station trials count only against the package handed over for the selected run.
   const reserved = run && events.some((e) => e.event === "evaluation_reserved" && e.receipt.run_id === run.id);
   const receiver = detail ? stationProtocol(detail, device || detail.capture.robot_device_id) : undefined;
   const executable = prepared.filter(e => detail && handoverStatus(detail, e) === null);
@@ -282,6 +353,7 @@ export function WorldTransferDialog({
   const trials = events.filter((e) => e.event === "physical_trial" && e.receipt.trial_id);
   const matchingTrials = trials.filter(e => handedOver && e.receipt.package_sha256 === handedOver.receipt.package_sha256);
   const assessed = events.some(e => e.event === "physical_assessment" && matchingTrials.some(t => t.receipt.trial_id === e.receipt.trial_id));
+  // The evidence chain from capture to physical assessment, as [label, state].
   const chain: [string, "done" | "active" | "todo"][] = detail && world ? [
     ["Capture " + detail.capture.rgb.sha256.slice(0, 4), "done"],
     ["World " + world.id, "done"],
@@ -292,19 +364,22 @@ export function WorldTransferDialog({
     ["Physical assessment", assessed ? "done" : matchingTrials.length ? "active" : "todo"],
   ] : [];
   const chainIcon: Record<string, IconName> = { done: "ok", active: "running", todo: "clock" };
+  // A qualified handover with no imported trial yet: the station has not reported back.
   const waiting = handedOver && !matchingTrials.length ? handedOver : null;
   const scored = run?.metrics?.task_success;
   return (
-    <Dialog
-      open
-      wide
-      title="World transfer"
-      subtitle="From one real capture to generated worlds, a trained checkpoint, a sealed trial and a supervised run on the arm."
-      icon="world"
-      onClose={async () => {
-        if (!lock.current && (await discard())) close();
-      }}
-    >
+    <section className="world-transfer-view" aria-labelledby="world-transfer-title">
+      <header className="page-header">
+        <div className="page-title">
+          <h1 id="world-transfer-title">World transfer</h1>
+          <span className="label">From one real capture to generated worlds, a trained checkpoint, a sealed trial and a supervised run on the arm.</span>
+        </div>
+        <div className="page-tools">
+          <button type="button" className="btn" onClick={() => { if (!lock.current) close(); }}>
+            <Icon name="left" size={14} />Back to scene editor
+          </button>
+        </div>
+      </header>
       <div className="world-transfer">
         <div className="wt-toolbar">
           <label className="field">
@@ -336,29 +411,27 @@ export function WorldTransferDialog({
             </button>
           )}
         </div>
+        <nav className="wt-steps" aria-label="Transfer steps">{steps}</nav>
         {!id && (
           <div className="world-intro">
             <p>Teach a RoArm-M3 to grasp the yellow cube. Record demonstrations on two layouts, train a policy and test it on a third. You can complete these steps in simulation with both arms disconnected.</p>
             <a href="/docs/en/world-transfer.html" target="_blank" rel="noreferrer">Experiment walkthrough <Icon name="right" size={13} /></a>
           </div>
         )}
-        {(error || all.error || selected.error) && (
+        {(all.error || selected.error) && (
           <Banner
             tone="warn"
             action={
               <button
                 className="btn sm"
                 disabled={!!busy}
-                onClick={() => {
-                  setError("");
-                  refresh((r) => r + 1);
-                }}
+                onClick={() => refresh(r => r + 1)}
               >
                 Refresh
               </button>
             }
           >
-            {error || selected.error || all.error}
+            {selected.error || all.error}
           </Banner>
         )}
         {busy && (
@@ -374,7 +447,7 @@ export function WorldTransferDialog({
               <div className="world-evaluation">
                 <h3>{!scene ? "Set up a reference scene" : "Save the reference scene"}</h3>
                 <p className="label">{!scene
-                  ? "In Scene editor, place a RoArm-M3 and a Yellow cube on the ground or a table. Name the scene, save it, then reopen World transfer to import the camera capture."
+                  ? "In the scene editor, place a RoArm-M3 and a Yellow cube on the ground or a table. Name the scene, save it, then reopen World transfer to import the camera capture."
                   : "Save the current layout as a scene revision, then reopen World transfer. The experiment will keep that exact layout."}</p>
                 {!scene && clean && (
                   <button className="btn primary" disabled={!!busy || !writable} onClick={() =>
@@ -383,7 +456,6 @@ export function WorldTransferDialog({
                       if (!signal.aborted) openExample(layout);
                     })}>Load example layout</button>
                 )}
-                <button className="btn sm" onClick={close}>Return to scene editor</button>
               </div>
             ) : profile ? (
               <WorldCaptureForm
@@ -410,13 +482,9 @@ export function WorldTransferDialog({
           ) : (
             <p className="label">Select a saved experiment to inspect its evidence.</p>
           ))}
-        {id && (!detail || !world) && <nav className="wt-steps" aria-label="Transfer steps">{steps}</nav>}
         {id && !detail && !selected.error && <LoadingState label="Opening transfer experiment…" />}
         {id && detail && world && (
           <>
-            <nav className="wt-steps" aria-label="Transfer steps">
-              {steps}
-            </nav>
             {tab === "training" ? (
               <section className="wt-section" aria-label="Training step">
                 <div className="wt-stats">
@@ -459,13 +527,13 @@ export function WorldTransferDialog({
                     <div><dt>Capture origin</dt><dd>{detail.capture.origin}</dd></div>
                     <div><dt>Device instance</dt><dd>{detail.capture.device_id}</dd></div>
                     {capture?.camera_serial && <div><dt>Camera serial</dt><dd>{capture.camera_serial}</dd></div>}
-                    <div><dt>Captured at</dt><dd>{new Date(detail.capture.captured_at).toLocaleString()}</dd></div>
+                    <div><dt>Captured at</dt><dd><Time at={secondsFromIso(detail.capture.captured_at)} style="seconds" /></dd></div>
                     <div><dt>RGB shape</dt><dd>{detail.capture.rgb.shape.join(" × ")}</dd></div>
                     <div><dt>Aligned depth</dt><dd>{detail.capture.depth?.shape.join(" × ") || "Unavailable"}</dd></div>
                     {pixel && <div><dt>Marked pixel (column, row)</dt><dd>{pixel.join(", ")}</dd></div>}
-                    {detail.measured_parent && <div><dt>Target placement</dt><dd>Measured top-face centre</dd></div>}
+                    {detail.measured_parent && <div><dt>Target placement</dt><dd>Measured top-face center</dd></div>}
                     {detail.grounding?.world_xyz_m?.length === 3 && (
-                      <div><dt>Top-face centre in the scene</dt>
+                      <div><dt>Top-face center in the scene</dt>
                         <dd>{detail.grounding.world_xyz_m.map((v, i) => "xyz"[i] + " " + mm(v)).join(" · ")} mm</dd></div>
                     )}
                     {detail.grounding && <div><dt>Grounding</dt><dd>{words(detail.grounding.status)}</dd></div>}
@@ -476,14 +544,14 @@ export function WorldTransferDialog({
                   </dl>
                 </div>
                 {capture?.origin === "measured" && detail.grounding?.status === "linked_only" && (
-                  <p className="label">The RGB image is archived. You can simulate the authored layout. To locate the cube from the camera, import aligned depth, the top-face centre pixel, accepted camera calibration and surveyed arm base registration with the capture.</p>
+                  <p className="label">The RGB image is archived. You can simulate the authored layout. To locate the cube from the camera, import aligned depth, the top-face center pixel, accepted camera calibration and surveyed arm base registration with the capture.</p>
                 )}
                 {canPlaceTarget && (
                   <div className="world-evaluation">
                     <label>
                       <input type="checkbox" checked={confirmedPixel} disabled={!!busy || !writable}
                         onChange={(e) => setConfirmedPixel(e.target.checked)} />{" "}
-                      I confirm the marked pixel is the centre of the cube’s top face.
+                      I confirm the marked pixel is the center of the cube’s top face.
                     </label>
                     <button className="btn primary" disabled={!!busy || !writable || !confirmedPixel}
                       onClick={() => perform("Creating measured reference", async (signal) => {
@@ -558,11 +626,11 @@ export function WorldTransferDialog({
                       (sceneId ? (
                         <div className="world-actions">
                           <button className="btn primary" disabled={!!busy}
-                            onClick={() => perform("Opening world", () => openWorld(sceneId, "policy", detail, world.id))}>
+                            onClick={() => perform("Opening world", signal => openWorld(signal, sceneId, "policy", detail, world.id))}>
                             <Icon name="play" size={15} />Test a checkpoint
                           </button>
                           <button className="btn" disabled={!!busy}
-                            onClick={() => perform("Opening world", () => openWorld(sceneId, "demonstrate", detail, world.id))}>
+                            onClick={() => perform("Opening world", signal => openWorld(signal, sceneId, "demonstrate", detail, world.id))}>
                             <Icon name="external" size={15} />Open scene
                           </button>
                         </div>
@@ -605,7 +673,7 @@ export function WorldTransferDialog({
                     const updated = await sceneRequest<Transfer>(transferPath + "/" + detail.id + "/position-check", revision,
                       {revision: detail.revision, observation_family_id: checkFamily, annotation: "cube_top_face_center"}, signal);
                     if (!signal.aborted) setConfirmed(updated);
-                  })}>Confirm top-face centre and check position</button>
+                  })}>Confirm top-face center and check position</button>
                   {detail.events.filter(e => e.event === "position_check").slice(-1).map(e =>
                     <p className="label" key={e.created_at}>Independent position {e.receipt.passed ? "passed" : "outside tolerance"} ·
                       XY {(e.receipt.xy_error_m == null ? "—" : (e.receipt.xy_error_m * 1000).toFixed(1))} mm · Z {(e.receipt.z_error_m == null ? "—" : (e.receipt.z_error_m * 1000).toFixed(1))} mm</p>)}
@@ -664,7 +732,7 @@ export function WorldTransferDialog({
                               className="btn sm"
                               disabled={!!busy}
                               onClick={() =>
-                                perform("Opening run", () => openWorld(sceneId, "policy", detail, world.id, run.id))
+                                perform("Opening run", signal => openWorld(signal, sceneId, "policy", detail, world.id, run.id))
                               }
                             >
                               <Icon name="play" size={14} />View run and replay
@@ -795,7 +863,7 @@ export function WorldTransferDialog({
                     {waiting && (
                       <p className="wt-waiting" role="status">
                         <Icon name="clock" size={14} />Waiting for the station receipt · handover to {waiting.receipt.device_id}
-                        {waiting.created_at ? " prepared " + new Date(waiting.created_at * 1000).toLocaleString() : ""}
+                        {waiting.created_at ? <> prepared <Time at={waiting.created_at} /></> : ""}
                       </p>
                     )}
                     <PhysicalEpisodes key={detail.id} family={detail} path={path} revision={revision}
@@ -805,7 +873,7 @@ export function WorldTransferDialog({
                       <div key={e.receipt.trial_id} className="world-evaluation">
                         <p className="label">
                           Operator-imported trial · {e.receipt.trial_id} · {e.receipt.outcome} ·{" "}
-                          {e.receipt.steps_completed} steps
+                          {plural(e.receipt.steps_completed, "step")}
                         </p>
                         <PhysicalAssessment
                           path={path}
@@ -895,10 +963,11 @@ export function WorldTransferDialog({
         </section>
       </div>
       {prompt}
-    </Dialog>
+    </section>
   );
 }
 
+// A selectable world tile: the top-view map, its role, the XY offset from the reference and the check summary.
 function WorldCard({ world, role, selected, map, onSelect }: {
   world: World; role: WorldRole; selected: boolean; map: ReactNode; onSelect: () => void;
 }) {

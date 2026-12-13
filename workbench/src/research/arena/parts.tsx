@@ -1,5 +1,6 @@
 // Shared arena parts. Source: design/prototype/ArenaParts.dc.html and ArenaMark.dc.html.
 import { useState, type CSSProperties, type ReactNode } from "react";
+import { ChartMark } from "../ChartReading";
 import { Icon, Mark } from "../../ui";
 import type { Computers, Family, Model, SourceState } from "./arenaApi";
 import { budgetLabel, fitLabel, fitRow, gapTone, scoreColor, type Fit } from "./arenaModel";
@@ -41,8 +42,8 @@ export function ScoreCell({ value, marks = {}, empty = "—" }: { value: number 
   if (value == null) return <span className="ar-cell empty">{empty}</span>;
   const c = scoreColor(value);
   const bg = marks.thirdParty
-    ? `repeating-linear-gradient(135deg, ${c}${marks.sorted ? "B3" : "40"} 0 3px, ${c}${marks.sorted ? "73" : "1A"} 3px 6px)`
-    : marks.sorted && !marks.deviation ? `linear-gradient(160deg, ${c}CC, ${c}66)` : c + (marks.deviation ? "26" : "2E");
+    ? `repeating-linear-gradient(135deg, ${c}${marks.sorted ? "4D" : "40"} 0 3px, ${c}${marks.sorted ? "24" : "1A"} 3px 6px)`
+    : marks.sorted && !marks.deviation ? c + "4D" : c + (marks.deviation ? "26" : "2E");
   const cls = ["ar-cell", marks.ours && "ours", marks.best && "best", marks.deviation && "dev", marks.sorted && "sorted"].filter(Boolean).join(" ");
   return (
     <span className={cls} title={marks.title} style={{ background: bg, ["--c" as string]: c, borderColor: marks.best && !marks.ours ? c + "AA" : undefined }}>
@@ -64,11 +65,11 @@ export function FitGlyph({ model, computers }: { model: Model; computers: Comput
     budgetLabel(computers.simulation) + " · " + row.simulation.map((f, i) => sim[i] + " " + fitWord[f]).join(", ") +
     " · " + budgetLabel(computers.onboard) + " · " + row.onboard.map((f, i) => onb[i] + " " + fitWord[f]).join(", ");
   return (
-    <span className="ar-fit" title={title} aria-label={title}>
+    <ChartMark className="ar-fit" reading={title}>
       {row.simulation.map((f, i) => <i key={"s" + i} className={f} />)}
       <span className="sep" />
       {row.onboard.map((f, i) => <i key={"o" + i} className={f} />)}
-    </span>
+    </ChartMark>
   );
 }
 export function FitChip({ fit }: { fit: Fit }) {
@@ -132,9 +133,10 @@ export function MemoryBar({ need, capacity, label }: { need: number | null; capa
   if (need == null) return <span className="ar-membar"><span className="text">{label}</span></span>;
   const fits = need <= capacity, ratio = need / capacity;
   return (
-    <span className={"ar-membar" + (fits ? "" : " over")}>
+    <ChartMark className={"ar-membar" + (fits ? "" : " over")}
+      reading={`${label} · reference capacity ${Number(capacity.toFixed(2))} GB`}>
       <i style={{ width: Math.min(100, ratio * 100) + "%" }} className={!fits ? "no" : ratio > 0.85 ? "tight" : "fits"} />
       <span className="text" style={{ color: fits && ratio > 0.2 ? "#151412" : undefined }}>{label}</span>
-    </span>
+    </ChartMark>
   );
 }

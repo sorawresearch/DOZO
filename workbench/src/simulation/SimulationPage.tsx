@@ -1,19 +1,8 @@
-import { lazy, Suspense } from "react";
 import { Simulation } from "./Simulation";
+import SceneStudio from "../studio/SceneStudio";
 
-const SceneStudio = lazy(() => import("../studio/SceneStudio"));
-export default function SimulationPage() {
-  return new URLSearchParams(location.search).get("studio") === "scene" ? (
-    <Suspense
-      fallback={
-        <p className="page" role="status">
-          Loading scene editor…
-        </p>
-      }
-    >
-      <SceneStudio />
-    </Suspense>
-  ) : (
-    <Simulation />
-  );
+// History traversal can change location before the user decides whether to leave a draft.
+export default function SimulationPage({ viewQuery }: { viewQuery: string }) {
+  const query = new URLSearchParams(viewQuery);
+  return query.get("studio") === "scene" ? <SceneStudio /> : <Simulation linkedId={query.get("run") ?? ""} />;
 }

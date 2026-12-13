@@ -348,12 +348,16 @@ function CalibrationDialog({ close }: { close: () => void }) {
                       <button
                         className="btn"
                         disabled={busy || !canCapture}
-                        title={canCapture ? undefined : "Include Arm A and the camera in Device participation to capture a pose."}
+                        aria-describedby={canCapture ? undefined : "capture-availability"}
                         onClick={() => void submit("capture", { slot })}
                       >
                         Capture stationary pose
                       </button>
                     </div>
+                    {!canCapture && <p id="capture-availability" className="label" role="status">
+                      {admission.error || (!admission.ready ? "Checking device participation…" :
+                        "Include the Onboard Computer, Arm A and the camera in Device participation to capture a pose.")}
+                    </p>}
                     {session.pending && (
                       <div className="cal-form">
                         <p>

@@ -1,7 +1,9 @@
 import { signInFixture } from "./gateway-login.mjs";
 import assert from "node:assert/strict";
+import { decideDraft } from "./draft-decisions.mjs";
 import { chromium } from "playwright-core";
 import { checkWorkspaceNavigation } from "./workspace-navigation.mjs";
+import { openAccountItem } from "./account-menu.mjs";
 
 const hosts = JSON.parse(process.argv[2]);
 assert.ok(Object.values(hosts).every(s => new URL(s).hostname === "127.0.0.1"));
@@ -13,10 +15,10 @@ try {
   const errors = [];
   page.on("pageerror", e => errors.push(e.message)); peer.on("pageerror", e => errors.push(e.message));
   const get = async () => (await context.request.get(hosts.research+"/api/research/config")).json();
-  const show = p => p.getByRole("button",{name:"Settings",exact:true}).click();
+  const show = p => openAccountItem(p, "Settings");
   const dialog = p => p.getByRole("dialog",{name:"Settings",exact:true});
   const button = (p,name) => dialog(p).getByRole("button",{name,exact:true});
-  const openShared = async p => {await show(p);await button(p,"Research defaults").click();};
+  const openShared = async p => {await show(p);await button(p,"Site defaults").click();};
   const saved = async p => {
     const response=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().endsWith("/api/research/config"));
     await button(p,"Save changes").click();return (await response).status();
@@ -31,7 +33,21 @@ try {
   await page.goto(workspace);
   await page.getByLabel("Scene name",{exact:true}).fill("Retain this draft");
   await show(page);
-  await button(page,"Devices & access").click();
+  // Sections are grouped by owner. Password and authenticator are managed on Account & access, not repeated here.
+  await button(page, "Sign-in policy").waitFor();
+  const groups = await dialog(page).getByRole("navigation", { name: "Settings sections" }).getByRole("group").evaluateAll(
+    nodes => nodes.map(node => [node.getAttribute("aria-label"), [...node.querySelectorAll("button")].map(b => b.textContent)]));
+  assert.deepEqual(groups, [["Personal", ["Preferences"]], ["Lab", ["Research defaults", "Devices & access", "Components"]],
+    ["Site administration", ["Site defaults", "Gateway & nodes", "Sign-in policy"]]]);
+  await dialog(page).getByRole("link", { name: "Account & access", exact: true }).waitFor();
+  // Every section keeps the same dialog height, so the section list never moves.
+  const heights = [];
+  for (const name of ["Preferences", "Research defaults", "Devices & access", "Components", "Site defaults", "Gateway & nodes", "Sign-in policy"]) {
+    await button(page, name).click();
+    heights.push((await dialog(page).boundingBox()).height);
+  }
+  assert.equal(new Set(heights).size, 1, JSON.stringify(heights));
+  await button(page,"Gateway & nodes").click();
   await dialog(page).getByLabel("Studio idle timeout (s)").fill("2");
   await dialog(page).getByRole("button",{name:"Save node policy"}).click();
   await dialog(page).getByText("Node policy saved.",{exact:true}).waitFor();
@@ -40,6 +56,29 @@ try {
   const workspaceEpochs = dialog(page).getByLabel("Workspace Epochs");
   await workspaceEpochs.fill("3");
   await dialog(page).getByText("Unsaved changes",{exact:true}).waitFor();
+  const resize = button(page, "Resize window");
+  const normal = await dialog(page).boundingBox();
+  const grip = await resize.boundingBox();
+  const x = grip.x + grip.width / 2, y = grip.y + grip.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 80, y - 65, { steps: 5 });
+  await page.mouse.up();
+  const resized = await dialog(page).boundingBox();
+  assert.ok(resized.width > normal.width && resized.height < normal.height);
+  assert.ok(Math.abs(resized.x + resized.width / 2 - (normal.x + normal.width / 2)) < 1, "The dialog stays centred while dragging");
+  await resize.press("ArrowDown");
+  assert.ok((await dialog(page).boundingBox()).height > resized.height);
+  await page.setViewportSize({width: 800, height: 530});
+  const bounded = await dialog(page).boundingBox();
+  assert.ok(bounded.x > 0 && bounded.y > 0 && bounded.x + bounded.width < 800 && bounded.y + bounded.height < 530);
+  await page.setViewportSize({width: 390, height: 844});
+  assert.ok(await resize.isHidden());
+  assert.ok((await dialog(page).boundingBox()).width <= 390);
+  await page.setViewportSize({width: 1440, height: 960});
+  await resize.press("Enter");
+  assert.equal((await dialog(page).boundingBox()).width, normal.width);
+  assert.equal(await workspaceEpochs.inputValue(), "3", "A resize does not replace a draft");
   await button(page,"Components").click();
   assert.equal(await button(page,"Save changes").isEnabled(),true);
   await page.evaluate(()=>history.back());
@@ -117,6 +156,24 @@ try {
   await page.waitForFunction(() => matchMedia("(prefers-color-scheme: light)").matches);
   assert.deepEqual(await appearance(), fixed);
   await button(page,"Local").click();
+  // A legacy settings hash while the overlay is already open keeps the existing instance.
+  const stagedSettings = await dialog(page).elementHandle();
+  await page.evaluate(() => { location.hash = "settings"; });
+  await page.waitForURL(workspace);
+  assert.ok(await stagedSettings.evaluate(node => node.isConnected && node.open));
+  await stagedSettings.dispose();
+  assert.equal(await button(page, "Local").getAttribute("aria-pressed"), "true");
+  // One departure would lose both the edited scene underneath Settings and the staged clock.
+  await dialog(page).getByRole("link", { name: "Notification preferences" }).click();
+  const bothDrafts = page.getByRole("alertdialog", { name: "Discard all unsaved changes?" });
+  await bothDrafts.getByText("Discard unsaved settings?").waitFor();
+  await bothDrafts.getByText("Discard unsaved scene changes?").waitFor();
+  assert.equal(await page.evaluate(() => window.dispatchEvent(
+    new Event("dozo:before-account-change", { cancelable: true }))), false);
+  assert.equal(await page.getByRole("alertdialog").count(), 1, "Concurrent departures share no approval");
+  await decideDraft(page, "Discard all unsaved changes?", "Escape");
+  assert.equal(page.url(), workspace);
+  assert.equal(await button(page,"Local").getAttribute("aria-pressed"), "true");
   await page.keyboard.press("Escape");
   await page.getByRole("alertdialog").getByRole("button",{name:"Keep editing"}).click();
   await page.mouse.click(2,2);
@@ -148,7 +205,7 @@ try {
   await peer.waitForFunction((n)=>document.querySelector("dialog[open] input[type=number]")?.value===String(n),start+1);
   await epoch(peer).fill(String(start+2));assert.equal(await saved(peer),200);
   await peer.reload(); await dialog(peer).waitFor();
-  await button(peer,"Research defaults").click(); assert.equal(await epoch(peer).inputValue(),String(start+2));
+  await button(peer,"Site defaults").click(); assert.equal(await epoch(peer).inputValue(),String(start+2));
   await epoch(peer).fill(String(start+3));await button(peer,"Close").last().click();
   await peer.getByRole("alertdialog").getByRole("button",{name:"Discard changes"}).click();
   await dialog(peer).waitFor({state:"hidden"});
@@ -162,24 +219,38 @@ try {
   await localPeer.goto(hosts.research+"/workbench/#settings");
   await button(page,"Preferences").click();await button(localPeer,"Preferences").click();
   await button(page,"UTC").click();
-  await dialog(localPeer).getByRole("switch",{name:"Checkpoint saved"}).click();await button(localPeer,"Save changes").click();
+  // Browser notices apply at once on the Notifications page, which makes this tab's staged clock stale.
+  const notices=await context.newPage();
+  await notices.goto(hosts.research+"/workbench/#notifications");
+  await notices.getByRole("region",{name:"This browser"}).getByRole("switch",{name:"Checkpoint saved"}).click();
+  await notices.close();
   await dialog(page).getByText("Saved preferences changed in another tab.",{exact:false}).waitFor();
   assert.equal(await button(page,"Save changes").isEnabled(),false);
   await button(page,"Use current preferences").click();
-  assert.equal(await dialog(page).getByRole("switch",{name:"Checkpoint saved"}).getAttribute("aria-checked"),"true");
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem("dozo.preferences")).notices.checkpoints),true);
   assert.equal(await button(page,"Local").getAttribute("aria-pressed"),"true");
   // A browser storage failure after the shared commit reports which scope was saved.
-  await button(page,"UTC").click();await button(page,"Research defaults").click();
+  await button(page,"UTC").click();await button(page,"Site defaults").click();
   await epoch(page).fill(String(start+4));
   await page.evaluate(()=>{const put=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){
     if(key==="dozo.preferences")throw Error("Browser storage is unavailable");return put.call(this,key,value);
   };});
   assert.equal(await saved(page),200);
-  await dialog(page).getByText("Research defaults saved. Browser storage is unavailable").waitFor();
+  await dialog(page).getByText("Site defaults saved. Browser storage is unavailable").waitFor();
   assert.equal((await get()).training.default_epochs,start+4);
   await button(page,"Close").last().click();
   await page.getByRole("alertdialog").getByRole("button",{name:"Discard changes"}).click();
   await dialog(page).waitFor({state:"hidden"});
+  const sameDocument = await localPeer.evaluate(() => performance.timeOrigin);
+  await button(localPeer, "UTC").click();
+  await dialog(localPeer).getByRole("link", { name: "Notification preferences" }).click();
+  await decideDraft(localPeer, "Discard unsaved settings?", "Discard changes");
+  await localPeer.waitForURL("**/#notifications");
+  await dialog(localPeer).waitFor({ state: "hidden" });
+  assert.equal(await localPeer.evaluate(() => performance.timeOrigin), sameDocument);
+  await localPeer.goBack();
+  await localPeer.waitForURL("**/#home");
+  assert.ok(await dialog(localPeer).isHidden());
   // Release polling and media requests from the completed settings scenario before
   // opening the independent workspace and preview pages on the same loopback origin.
   await Promise.all([page.close(), peer.close(), localPeer.close()]);

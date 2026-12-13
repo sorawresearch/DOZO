@@ -5,6 +5,11 @@ writes events as JSON lines. When the model calls a tool the worker writes a req
 side checks the workspace permission, asks the member if the tool needs approval, runs it as the
 member, and writes the result back. The worker never holds a provider key or address: it reaches its
 model through the gateway's loopback relay with a per-turn token, sent on stdin only.
+
+Callers: ``web/ra_api.py`` checks ``status`` and then calls ``start`` for ``POST /api/ra/sessions/<id>/turns``,
+long-polls ``Turn.updates`` and reads ``Turn.partial`` for ``GET /api/ra/sessions/<id>``, and routes the ``stop``,
+``approvals`` and ``delete`` actions to ``Turn.stop``, ``Turn.decide`` and ``remove_if_idle``. Live turns exist only
+in the memory of one gateway process; the handler reports a transcript left ``running`` by a restart as interrupted.
 """
 from collections import deque
 from functools import lru_cache
@@ -174,7 +179,7 @@ def _runtime():
     minimum = minimum_node(config)
     if "assistant" not in installed_components(CONFIG_DIR.parent):
         return None, {"ready": False, "node_version": None, "minimum_node_version": ".".join(map(str, minimum)),
-                      "message": "The research assistant runtime is disabled on this host."}
+                      "message": "The research assistant runtime is disabled on this Simulation Computer."}
     node = shutil.which(os.environ.get("DOZO_RA_NODE", config["node"]))
     version = None
     if node:
@@ -185,7 +190,7 @@ def _runtime():
     required = ".".join(map(str, minimum))
     info = {"node_version": version, "minimum_node_version": required}
     if not node_supported(version, minimum):
-        reason = f"RA requires Node.js {required} or newer on the Simulation Computer (found {version or 'no usable runtime'}). " \
+        reason = f"The assistant requires Node.js {required} or newer on the Simulation Computer (found {version or 'no usable runtime'}). " \
                  "Set DOZO_RA_NODE to the installed Node executable and restart the gateway."
         return None, {**info, "ready": False, "message": reason}
     base = PACKAGE_ROOT
@@ -197,7 +202,7 @@ def _runtime():
         if path == base / "dozo/assistant/runtime/ra-worker.mjs" and not source_dependencies_ready(path.parent):
             continue
         return [node, str(path)], {**info, "ready": True, "message": None}
-    return None, {**info, "ready": False, "message": "Build the RA worker with npm --prefix dozo/assistant/runtime run build and deploy it."}
+    return None, {**info, "ready": False, "message": "Build the assistant worker with npm --prefix dozo/assistant/runtime run build and deploy it."}
 
 
 def worker_command():
@@ -461,7 +466,7 @@ class Turn(threading.Thread):
         """Spawn the worker, stream one turn, and record ``done``, ``stopped``, or ``failed``.
 
         The ``init`` object is ``{t, sessionId, model, apiKey, maxTokens,
-        system, tools, messages, prompt, faux}``. ``model`` is
+        system, tools, messages, prompt, faux, contextLimit?, inputLimit?}``. ``model`` is
         ``routes.ModelRoute.worker_model`` with the relay base URL, and
         ``apiKey`` is the route's relay token. ``tools`` is a list of
         ``{name, label, description, parameters}`` for tools that are not ``off``.
@@ -497,6 +502,12 @@ class Turn(threading.Thread):
             "tools": [{"name": t.name, "label": t.label, "description": t.description, "parameters": t.parameters} for t in available],
             "messages": history(events), "prompt": prompt, "faux": os.environ.get("DOZO_RA_FAUX"),
         }
+        if "context_window" in model:
+            # A local server or a refreshed directory may have reduced the window since selection.
+            requested = model["context_window"]
+            init["contextLimit"] = min(requested, self.route.window or requested)
+            if self.route.input_max:
+                init["inputLimit"] = self.route.input_max
         if self.stopping.is_set():
             return self.record({"type": "turn", "state": "stopped", "error": self.reason})
         # The worker gets no provider key and no proxy settings: only the relay token on stdin.
@@ -648,13 +659,13 @@ class Turn(threading.Thread):
                     return finish("blocked", "Turn stopped.", "stopped", error=True)
                 self.approvals[approval] = gate
             self.record({"type": "approval", "id": approval, "tool": call_id, "name": name, "label": base["label"],
-                         "describe": base["describe"], "state": "waiting"})
+                         "describe": base["describe"], "kind": tool.kind, "state": "waiting"})
             answered = gate["event"].wait(store.profile()["worker"]["approval_timeout_s"])
             with self.control:
                 decision = gate["decision"] if answered else "deny"
                 self.approvals.pop(approval, None)
             self.record({"type": "approval", "id": approval, "tool": call_id, "name": name, "label": base["label"],
-                         "describe": base["describe"], "state": "approved" if decision == "approve" else "denied"})
+                         "describe": base["describe"], "kind": tool.kind, "state": "approved" if decision == "approve" else "denied"})
             if decision != "approve":
                 return finish("denied", "The user denied this action. Do not retry it; continue without it.", "denied", error=True)
         try:
@@ -675,6 +686,7 @@ class Turn(threading.Thread):
         finish("done", result["text"], result.get("summary", "done"), result.get("parts", ()))
 
 
+# The system prompt of every turn. ``_run`` appends the workspace instructions when they are set.
 SYSTEM = """You are RA, the research assistant inside DOZO, an open platform for physical AI research.
 DOZO carries a capture into simulation and training, then back to evaluation and a commissioned station.
 Answer with evidence. Every number carries its unit, episodes, protocol and source. Separate a published result from a lab measurement,
@@ -728,7 +740,7 @@ def start(caller, sid, team, personal, place, text, context, route):
         KeyError: The session file does not exist.
     """
     if "assistant" not in installed_components(caller.root):
-        raise RuntimeError("The research assistant runtime is disabled on this host.")
+        raise RuntimeError("The research assistant runtime is disabled on this Simulation Computer.")
     with _live_lock:
         if sid in _live and _live[sid].is_alive():
             raise RuntimeError("This conversation is already working. Wait for it or stop it.")

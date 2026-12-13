@@ -1,5 +1,6 @@
 """The compute agent's readings, log delivery and gateway sample and hardware cleaning."""
 import base64
+import fcntl
 import hashlib
 import json
 import os
@@ -20,6 +21,33 @@ ORIN = ("12-01-2026 08:15:44 RAM 22400/62841MB (lfb 5x4MB) SWAP 0/31420MB CPU [2
 
 
 class AgentTest(unittest.TestCase):
+    def test_log_boundary_precedes_artifact_hashing(self):
+        with TemporaryDirectory() as root:
+            runner = agent.Runner("gateway", "key", None, "study-run-" + "a" * 32, Path(root), sys.executable)
+            runner.journal = runner.base / "delivery.json"
+            out = runner.base / "out"
+            out.mkdir(parents=True)
+            (out / "result.txt").write_bytes(b"OK")
+            state = {"log_limit": 8, "log_tail_reserve": 2, "log_offset": 0}
+            log = runner.base / "log.txt"
+            with log.open("wb", buffering=0) as helper:
+                fcntl.flock(helper, fcntl.LOCK_EX)
+                helper.write(b"0123456789")
+                digest = agent._digest_file
+
+                def append_during_hash(stream):
+                    helper.write(b"XY")
+                    return digest(stream)
+
+                with patch.object(agent, "_digest_file", side_effect=append_during_hash):
+                    runner._queue_delivery(state, 0, None, None)
+
+            saved = json.loads(runner.journal.read_bytes())
+            self.assertEqual((saved["phase"], saved["log_bytes"]), ("snapshot", 10))
+            agent._snapshot_log(runner.base, saved)
+            self.assertEqual((runner.base / "delivery.log").read_bytes(), b"01234589")
+            self.assertEqual(log.read_bytes(), b"0123456789XY")
+
     def test_inherited_stdout_cannot_change_a_pending_delivery(self):
         for limit, expected in ((8, b"01234589"), (16, b"0123456789")):
             with self.subTest(limit=limit), TemporaryDirectory() as root:

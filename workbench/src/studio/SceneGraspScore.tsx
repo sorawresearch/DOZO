@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { usePoll } from "../data";
 import { site } from "../site";
 import { Icon } from "../ui";
+import { ChartInspector } from "../ui/ChartInspector";
 import { experimentNames, sceneApi, sceneRequest, type SceneRun } from "./sceneApi";
 import { graspTask } from "./worldTransfer";
 
@@ -13,7 +14,7 @@ type Plan = {
     evaluation: { min_lift_mm: number; min_bilateral_fraction: number; max_table_contact_steps: number };
   };
 };
-// One native physics step: world Z of the cube centre in metres, pads touching it (0 to 2), support contact.
+// One native physics step: world Z of the cube center in meters, pads touching it (0 to 2), support contact.
 type Sample = [number, number, boolean];
 type Hold = { hz: number; lift: number[]; bilateral: boolean[] };
 
@@ -56,8 +57,10 @@ function HoldStrip({ hold, threshold }: { hold: Hold; threshold?: number }) {
   });
   const share = hold.bilateral.filter(Boolean).length / n;
   return (
-    <svg className="sr-strip" viewBox={`0 0 ${w} ${h}`} role="img"
-      aria-label={`Lift at each of ${n} steps, lowest ${Math.min(...hold.lift).toFixed(1)} mm; two-finger contact on ${(100 * share).toFixed(1)}% of steps`}>
+    <ChartInspector items={hold.lift} position={(_, i) => x(i) / w}
+      label={`Lift at each of ${n} steps, lowest ${Math.min(...hold.lift).toFixed(1)} mm; two-finger contact on ${(100 * share).toFixed(1)}% of steps`}
+      describe={(v, i) => `Step ${i + 1} of ${n} · Lift ${lift(v)}\nTwo-finger contact ${hold.bilateral[i] ? "yes" : "no"}`}>
+    <svg className="sr-strip" viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
       {threshold !== undefined && <>
         <line x1="0" x2={w} y1={y(threshold)} y2={y(threshold)} className="sr-strip-threshold" />
         <text x={w - 2} y={y(threshold) - 4} textAnchor="end" className="sr-strip-text">{threshold} mm</text>
@@ -68,6 +71,7 @@ function HoldStrip({ hold, threshold }: { hold: Hold; threshold?: number }) {
           className={both ? "sr-strip-on" : "sr-strip-off"} />
       ))}
     </svg>
+    </ChartInspector>
   );
 }
 

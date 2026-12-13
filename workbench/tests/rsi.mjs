@@ -1,11 +1,21 @@
+// RSI lines as an editor runs them, with the rsi research component installed and without it: starting a line,
+// answering a promotion while the generation records are stale, unreadable or missing, pause and rollback, the gain
+// and calibration plots, refused writes, generation runs shown read-only on Studies, a study that takes an RSI
+// revision as input, and what stays readable once the component is removed.
 // Run via PYTHONPATH=. python3 workbench/tests/rsi_fixture.py. The harness starts two installations: `on` lists
 // the rsi research component in its receipt, `off` has no receipt. Both register the coin-flip study and the
 // rsi-input study, whose one parameter is an RSI revision. At the end the script removes the `on` receipt, so
 // RSI is off in an installation that holds generation runs.
+// Each installation is a loopback gateway on its own temporary root with the study dispatcher and the RSI driver.
+// The RSI profile is a temporary copy with small line defaults, so a generation of the example plug-in takes
+// seconds. argv[2] is JSON with both origins and the path of the `on` receipt. Route stubs only replay or hold
+// reads of the line under test; every write goes to the real gateway.
 import assert from "node:assert/strict";
+import { decideDraft } from "./draft-decisions.mjs";
 import { rmSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { choose } from "./controls.mjs";
+import { openAccountItem } from "./account-menu.mjs";
 
 const { on, off, on_receipt: onReceipt } = JSON.parse(process.argv[2]);
 const TITLE = "Fixture tilted lift";
@@ -21,6 +31,7 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
   const navLink = (name) => page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name, exact: true });
+  /** The RSI line section, in the given data-state when one is named (awaiting_approval, paused, completed). */
   const line = (state) => page.locator(`section.rsi-line[aria-label="RSI line"]${state ? `[data-state="${state}"]` : ""}`);
   const approval = page.getByRole("region", { name: "Pending approval" });
   const revisions = page.getByRole("region", { name: "Lineage" });
@@ -40,8 +51,9 @@ try {
     await shown.or(line("completed")).first().waitFor({ timeout: 120000 });
     assert.equal(await heading.count(), 1, `Generation ${g} no longer promotes under seed ${SEED}. Choose settings that promote in both generations.`);
   };
+  /** Open Settings → Components, wait for the RSI row to read `expected` ("Installed" or "Not installed"), then close. */
   const settingsRow = async (expected) => {
-    await button("Settings").click();
+    await openAccountItem(page, "Settings");
     const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
     await button("Components", dialog).click();
     await dialog.locator(".settings-row").filter({ has: page.getByText("RSI", { exact: true }) }).getByText(expected, { exact: true }).waitFor();
@@ -50,6 +62,8 @@ try {
   };
 
   // ---- Component on ---------------------------------------------------------------------------------
+  // The handbook's RSI topic links to the page. The page opens empty in the `local` workspace, the catalog lists
+  // the example plug-in with the fixture's line defaults, and Settings lists RSI as installed.
   const guideHeading = page.getByRole("heading", { name: "Run RSI lines", exact: true });
   const guideLinks = page.getByRole("navigation", { name: "Open in DOZO" });
   await page.goto(on + "/workbench/?topic=rsi&lang=en#handbook");
@@ -69,6 +83,10 @@ try {
   await button("New line").click();
   const dialog = page.getByRole("dialog", { name: "New line" });
   await dialog.getByRole("textbox", { name: "Title" }).fill(TITLE);
+  // Escape on a dirty form asks first, and Escape on that prompt keeps the draft. No plug-in is preselected.
+  await page.keyboard.press("Escape");
+  await decideDraft(page, "Discard the settings you entered for this line?", "Escape");
+  assert.equal(await dialog.getByRole("textbox", { name: "Title" }).inputValue(), TITLE);
   assert.equal(await dialog.locator('input[name="plugin"]:checked').count(), 0);
   assert.ok(await button("Start line", dialog).isDisabled());
   await dialog.getByText("Example rule table", { exact: true }).click();
@@ -101,6 +119,7 @@ try {
   // The summary follows the choices.
   await dialog.getByRole("complementary", { name: "This line" }).getByText(CREDIT, { exact: true }).waitFor();
   await dialog.getByRole("textbox", { name: "Generations" }).fill("2");
+  // A seed outside the safe integer range (±2^53 − 1) is refused.
   await dialog.getByRole("textbox", { name: "Seed" }).fill("9007199254740993");
   await dialog.getByText(/Enter a value from -9007199254740991 to 9007199254740991/).waitFor();
   assert.ok(await button("Start line", dialog).isDisabled());
@@ -117,10 +136,29 @@ try {
   const initial = await revisions.locator("li[data-revision]").filter({ hasText: "Initial" }).getAttribute("data-revision");
   assert.equal(await revisions.locator("li[data-current]").getAttribute("data-revision"), initial);
   // A delayed response can have the right line and pending generation but the wrong revision.
+  // `endpoint` matches the line's detail reads, both the head (part=line) and the generation records.
   const endpoint = (address) => address.pathname === "/api/rsi/lines/" + lineId;
   const snapshot = await json(on + "/api/rsi/lines/" + lineId + "?part=generations");
+  const { candidate, assigned } = snapshot.generations[0].decision.gate;
+  // The candidate's pass count explains itself on hover, stays open once clicked, and closes on Escape.
+  const passes = approval.getByRole("button", { name: /^Candidate · / });
+  const passTip = page.getByRole("tooltip").filter({ hasText: `Candidate · ${candidate} of ${assigned} passed` });
+  await passes.hover();
+  await passTip.waitFor();
+  await passes.click();
+  await page.mouse.move(1, 1);
+  assert.ok(await passTip.isVisible());
+  await passes.press("Escape");
+  await passTip.waitFor({ state: "hidden" });
   let evidence = "older";
   const releaseReads = Promise.withResolvers();
+  /**
+   * Answer the line's reads from the evidence state in `evidence`. "held" keeps every read pending until
+   * releaseReads resolves. The head (part=line) passes through, except under "staleHead" (503). The generation
+   * records (part=generations) replay `snapshot`: "older" and "newer" shift its revision n so the two parts
+   * disagree, "current" keeps it, "interrupted" records an approval without its decision, "missing" drops the
+   * decision and the credit, "unreadable" and "staleHead" answer 409, and "outage" answers 503.
+   */
   const replayEvidence = async (route) => {
     if (evidence === "held") await releaseReads.promise;
     if (evidence === "staleHead" && new URL(route.request().url()).searchParams.get("part") === "line")
@@ -138,14 +176,17 @@ try {
     const n = snapshot.n + (evidence === "older" ? -1 : evidence === "newer" ? 1 : 0);
     return route.fulfill({ json: { ...snapshot, n } });
   };
+  /** Switch the replayed evidence to `mode` and announce a write to /api/rsi/lines, so the page reads the line again. */
   const refreshEvidence = async (mode) => {
     evidence = mode;
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("dozo:catalog-write", { detail: "/api/rsi/lines" })));
   };
+  /** Assert that the approval card offers neither Approve promotion nor Decline. */
   const noVerdict = async () => {
     assert.equal(await button("Approve promotion", approval).count(), 0);
     assert.equal(await button("Decline", approval).count(), 0);
   };
+  // Generation records one revision behind the head say so, keep the line and lineage shown, and offer no verdict.
   await page.route(endpoint, replayEvidence);
   await page.reload();
   const mismatch = page.getByText(/line and generation records have different revisions/);
@@ -163,6 +204,7 @@ try {
   await decline.waitFor();
   await approval.getByText(/next generation still requires the original decision file/).waitFor();
   assert.equal(await button("Approve promotion", approval).count(), 0);
+  // Decline sends the line revision it was shown and the catalog revision; a conflict reply is shown as is.
   const declineURL = on + "/api/rsi/lines/" + lineId + "/decline";
   await page.route(declineURL, route => route.fulfill({ status: 409, json: { error: "Another editor already answered this approval." } }));
   const [request] = await Promise.all([page.waitForRequest(declineURL), decline.click()]);
@@ -170,6 +212,8 @@ try {
   assert.equal(request.headers()["x-dozo-rsi-config"], catalog.revision);
   await page.getByText("Another editor already answered this approval.").waitFor();
   await page.unroute(declineURL);
+  // On a phone an unreadable decision file still allows Decline and the card fits. When the head read fails too,
+  // the last verified reading stays without a verdict; current records bring Approve back.
   evidence = "unreadable";
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
@@ -184,6 +228,7 @@ try {
   await refreshEvidence("current");
   await button("Approve promotion", approval).waitFor();
   // Both requests are still pending. Historical evidence stays mounted but cannot authorize a verdict.
+  // Resolves when the page requests `part` ("line" or "generations") of the line.
   const pendingRead = part => page.waitForRequest(request => {
     const url = new URL(request.url());
     return endpoint(url) && url.searchParams.get("part") === part;
@@ -197,6 +242,8 @@ try {
     evidence = "outage";
     releaseReads.resolve();
   }
+  // After an outage of the generation records, and with records newer than the head, the verified evidence
+  // stays mounted without a verdict. Unstubbed reads let the editor approve, and generation 1 then waits.
   await page.getByText(/Showing the last verified generation records/).waitFor();
   await promotionAwaits(0);
   await noVerdict();
@@ -212,6 +259,7 @@ try {
   const approved = await revisions.locator("li[data-current]").getAttribute("data-revision");
   assert.notEqual(approved, initial);
   await revisions.locator(`li[data-revision="${approved}"]`).getByText("Approved", { exact: true }).waitFor();
+  // The evolution tree and the Generations table select together; the promoted node names its generation.
   const generations = page.getByRole("table", { name: "Generations" });
   assert.equal(await generations.locator("tbody tr").count(), 2);
   const tree = page.locator("svg.rsi-evolution");
@@ -229,8 +277,17 @@ try {
   await button("Pause").click();
   await line("paused").waitFor();
   await approval.getByText("The line is paused. Resume it to answer this approval.").waitFor();
-  page.once("dialog", (prompt) => prompt.accept());
-  await button("Roll back to this revision", revisions.locator(`li[data-revision="${initial}"]`)).click();
+  await button("Cancel line").click();
+  const cancelLine = page.getByRole("alertdialog", { name: "Cancel this line?" });
+  await button("Keep line", cancelLine).click();
+  await line("paused").waitFor();
+  const rollback = button("Roll back to this revision", revisions.locator(`li[data-revision="${initial}"]`));
+  const decision = page.getByRole("alertdialog", { name: /^Roll back to revision/ });
+  await rollback.click();
+  await button("Cancel", decision).click();
+  assert.equal(await revisions.locator("li[data-current]").getAttribute("data-revision"), approved);
+  await rollback.click();
+  await button("Roll back", decision).click();
   await revisions.locator("li[data-current]").getByText("Rolled back", { exact: true }).waitFor();
   const restored = await revisions.locator("li[data-current]").getAttribute("data-revision");
   assert.ok(![initial, approved].includes(restored));
@@ -359,14 +416,15 @@ try {
   await line("paused").and(page.locator(`[data-line="${lineId}"]`)).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("line"), lineId);
 
-  // A study with an RSI revision parameter takes the line's current revision, on this host, one run at a time.
+  // A study with an RSI revision parameter takes the line's current revision, on the Simulation Computer, one run
+  // at a time. The run pins the revision's line and SHA-256, and its input links back to the line.
   await page.goto(on + "/workbench/?study=rsi-input#studies");
   await page.getByRole("heading", { name: "RSI revision input" }).waitFor();
   await button("Run phase", page.locator('.study-pipeline [data-phase="read"]')).click();
   const form = page.getByRole("form", { name: "Run Read" });
   assert.ok(await button("Sweep", form.getByRole("group", { name: "Run mode" })).isDisabled());
   await form.getByText("A sweep cannot take an RSI revision. Launch each run on its own.").waitFor();
-  await form.getByText("RSI inputs run on the research host.").waitFor();
+  await form.getByText("RSI inputs run on the Simulation Computer.").waitFor();
   assert.equal(await form.getByRole("radiogroup", { name: "Run on" }).count(), 0);
   const picker = form.getByRole("combobox", { name: "revision" });
   // The picker waits for the workspace's lines.
@@ -399,6 +457,7 @@ try {
 
   // A live generation run offers no Cancel run either. Generations end within seconds here, so each run's
   // reading is replayed as running; under the same reading the ordinary run offers Cancel run.
+  /** Open run `id` on Studies with its reading replayed as running, and check whether Cancel run is offered. */
   const live = async (id, cancellable) => {
     const reading = await json(on + "/api/studies/runs/" + id);
     const address = `**/api/studies/runs/${id}`;
@@ -422,6 +481,7 @@ try {
   // Only the coin flip is listed: neither the managed study nor the one that takes a revision.
   assert.deepEqual((await json(off + "/api/studies/catalog")).studies.map((s) => s.id), ["coin-flip"]);
   assert.equal(await page.getByRole("combobox", { name: "Study" }).count(), 0);
+  // A link to the managed study says it is unavailable, and the RSI pages answer with the 404 page.
   await page.goto(off + "/workbench/?study=rsi-generation#studies");
   await page.getByRole("heading", { name: "Study unavailable" }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("study"), "rsi-generation");
@@ -435,6 +495,7 @@ try {
     await page.getByText("Error 404").waitFor();
     assert.equal(await navLink("RSI").count(), 0);
   }
+  // The RSI API answers 404 to reads and writes, and Settings lists RSI as not installed.
   for (const path of ["/api/rsi/catalog", "/api/rsi/lines", "/api/rsi/lines/" + lineId])
     assert.equal((await page.request.get(off + path)).status(), 404);
   assert.equal((await post("/api/rsi/lines", { "X-Workcell-Action": "rsi", "X-Dozo-RSI-Config": catalog.revision }, {})).status, 404);

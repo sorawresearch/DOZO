@@ -1,5 +1,6 @@
 // The authority sets and revokes the HttpOnly cookie. Browser storage carries no credentials.
 import { useSyncExternalStore } from "react";
+import { requestAccountChange } from "./navigationDecision";
 import { site } from "./site";
 
 export type Workspace = { id: string; name: string; role: string };
@@ -224,7 +225,7 @@ export async function signIn(user: string, password: string, remember: boolean, 
   notify();
 }
 export async function signOut() {
-  if (!window.dispatchEvent(new Event("dozo:before-account-change", { cancelable: true }))) return false;
+  if (!await requestAccountChange()) return false;
   await authChange("logout", {});
   publish({ ...empty, status: "signed-out" });
   notify();
@@ -232,7 +233,7 @@ export async function signOut() {
 }
 export async function selectWorkspace(workspace: string) {
   if (workspace === state.workspace) return true;
-  if (!window.dispatchEvent(new Event("dozo:before-account-change", { cancelable: true }))) return false;
+  if (!await requestAccountChange()) return false;
   receive(await authChange("workspace", { workspace }));
   notify();
   return true;

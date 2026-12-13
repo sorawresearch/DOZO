@@ -55,6 +55,20 @@ try {
   console.log("Signed-in Arena fixture", JSON.stringify({firstNavigationAndWorkspaceMs:firstPaint,
     snapshotMedianMs:Number(timings.sort((a,b)=>a-b)[3].toFixed(1)), snapshotBytes:responseBytes,
     models:data.models.length, checkpoints:data.checkpoints.length, results:data.lab.length}));
+  await page.setViewportSize({width:1024,height:768});
+  await page.evaluate(() => document.fonts.ready);
+  assert.ok(await matrix.locator(".mx-cell").first().evaluate(cell => {
+    const bounds = cell.getBoundingClientRect();
+    return bounds.right <= innerWidth && bounds.bottom <= innerHeight;
+  }), "The first reported score and rank are visible on a tablet before scrolling");
+  for (const width of [1024, 961, 820]) {
+    await page.setViewportSize({width,height:768});
+    assert.ok(await main.locator(".mx-heading").evaluate(header => {
+      const [columns, upload] = Array.from(header.querySelectorAll(".btn"), button => button.getBoundingClientRect());
+      return columns.top === upload.top && upload.right <= header.getBoundingClientRect().right;
+    }), "Columns and Import stay together at " + width);
+  }
+  await page.setViewportSize({width:1440,height:1000});
   // Open a reported score in the same ranking context, then revisit the matrix.
   const openLibero = matrix.getByRole("link",{name:/^OpenVLA · LIBERO .*76\.5 /});
   const liberoHeader = matrix.locator("thead").getByRole("link",{name:"LIBERO",exact:true});
@@ -104,7 +118,7 @@ try {
   }
   const tray = main.getByRole("region",{name:"Models to compare"});
   await tray.getByRole("link",{name:"Compare", exact:true}).click();
-  const benchmarkSelect = main.getByRole("combobox",{name:"Comparison benchmark"});
+  const benchmarkSelect = main.getByRole("combobox",{name:"Comparison benchmark"}).and(main.locator(":enabled"));
   assert.match(await benchmarkSelect.innerText(), /RoboDojo Sim/);
   const cards = main.locator(".arc-card");
   for (const [i, score] of scores.entries()) {
@@ -149,6 +163,13 @@ try {
   assert.equal(await benchmarkSelect.innerText(),data.protocols.robocasa.label,"the Compare tab reopens the chosen benchmark");
   assert.equal(new URL(page.url()).searchParams.get("models"),pair.join(","));
   await go("?view=compare&models=openvla,pi05-libero-lerobot,pi05-libero&benchmark=libero");
+  // Every selected model has its own series color, and lab checkpoints are compared on their own page.
+  await main.locator(".arc-pick").nth(2).waitFor();
+  const pickColours = await main.locator(".arc-pick").evaluateAll(picks => picks.map(el => getComputedStyle(el).borderColor));
+  assert.equal(new Set(pickColours).size, 3, "each compared model has a distinct colour");
+  assert.equal(new URL(await main.getByRole("link",{name:"Compare lab checkpoints"}).getAttribute("href"), origin).hash, "#compare");
+  // Run in the lab opens a lab suite with recorded runs, where a checkpoint can be benchmarked.
+  assert.match(new URL(await main.getByRole("link",{name:"Run in the lab"}).getAttribute("href"), origin).searchParams.get("tab"), /^lab:/);
   const specs = main.locator(".arp-table-card").filter({hasText:"Specifications"});
   await specs.getByText("Parameters",{exact:true}).waitFor();
   const parameters = specs.locator(".arc-cell");
@@ -221,7 +242,9 @@ try {
         "\nwindow.dozoSite.ui.insights_poll_ms = 1200; window.dozoSite.ui.library_poll_ms = 650;"});
     });
     await outage.goto(origin + "/workbench/#arena");
-    const visibleMatrix = outage.getByRole("table", {name: "Benchmark matrix"});
+    // The column headings persist. It is the protected rows that must clear on access loss.
+    const visibleMatrix = outage.getByRole("table", {name: "Benchmark matrix"})
+      .filter({ has: outage.locator('tbody th[scope="row"]') });
     await visibleMatrix.waitFor();
     const sync = outage.getByRole("status", {name: "Data connection"});
     let mode = "timeout", requests = 0;
@@ -261,6 +284,11 @@ try {
     await outage.close();
   }
   const search = main.getByRole("searchbox",{name:"Search models or publishers"});
+  await search.fill("no-matching-model-fixture");
+  await main.getByRole("button", {name:"Clear filters"}).click();
+  assert.equal(await search.inputValue(), "");
+  assert.ok(await search.evaluate(el => document.activeElement === el));
+  await matrix.waitFor();
   await search.fill("pi0.5");
   const variant = data.models.find(m => m.id === "pi05-robodojo");
   const official = data.published.find(s => s.model === variant.id && s.benchmark === "robodojo-sim" && s.suite === "average");
@@ -297,6 +325,13 @@ try {
   const openColumns = () => main.getByRole("button",{name:/^Columns · /}).click();
   const settings = page.getByRole("dialog",{name:"Columns"});
   await openColumns();
+  const columnsResize = settings.getByRole("button", {name: "Resize window"});
+  const beforeResize = await settings.boundingBox();
+  await columnsResize.press("ArrowLeft");
+  const wider = await settings.boundingBox();
+  assert.ok(wider.width > beforeResize.width && wider.height === beforeResize.height, "Columns widens from the left edge");
+  await columnsResize.press("Enter");
+  assert.equal((await settings.boundingBox()).width, beforeResize.width);
   await settings.getByRole("checkbox",{name:"Meta-World MT50",exact:true}).check();
   await settings.getByRole("button",{name:"4 suites"}).first().click();
   await settings.getByRole("checkbox",{name:"LIBERO · Long",exact:true}).check();
@@ -423,6 +458,15 @@ try {
   await openMemory.getByRole("link",{name:"OpenVLA",exact:true}).press("Enter");
   await main.getByRole("heading",{name:"Published results",exact:true}).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("model"),receipt.model);
+  const memoryBar = main.locator("button.ar-membar").first();
+  await memoryBar.hover();
+  const memoryTip = page.getByRole("tooltip").filter({ hasText: /18 GB · reference capacity/ });
+  await memoryTip.waitFor();
+  await memoryBar.click();
+  await page.mouse.move(2, 2);
+  assert.ok(await memoryTip.isVisible());
+  await memoryBar.press("Escape");
+  await memoryTip.waitFor({ state:"hidden" });
   await page.goBack();
 
   // Click the reported value using the visible log and score axes, independent of SVG symbol markup.
@@ -536,7 +580,8 @@ try {
   await page.keyboard.press("Escape");
   await launch.getByRole("button",{name:"Cancel",exact:true}).click();
 
-  // Fixture timestamps tie. Pin the registry order across filesystems without changing scores or protocols.
+  // Fixture timestamps tie, and the service puts the attempt that records its exact weights first.
+  // Reorder the registry by ID instead, so a legacy attempt reads as the newest one.
   const compareRegistry = "**/api/training/vla?view=registry";
   await page.route(compareRegistry, async route => {
     const response = await route.fetch({headers:{...route.request().headers(),"if-none-match":""}});
@@ -544,7 +589,47 @@ try {
     snapshot.runs.sort((a,b) => b.created_at - a.created_at || b.id.localeCompare(a.id));
     await route.fulfill({json:snapshot});
   });
+  // The two newest checkpoints in this order (f, c) have no shared protocol.
+  // Only f and b have verified latest attempts for the same suite.
+  await page.goto(origin + "/workbench/#compare");
+  await main.getByRole("region",{name:"Translation RMSE by task"}).waitFor();
+  const automatic = new URL(page.url()).searchParams;
+  assert.deepEqual(automatic.get("runs").split(",").map(id => id.slice(-6)).sort(), ["bbbbbb", "ffffff"]);
+  assert.equal(automatic.get("suite"), "pi05-libero-heldout-actions");
+  await main.locator(".ev-compare-summary .delta").first().waitFor();
+
+  // Legacy aggregates identify the suite on the run, without repeating it in the report.
+  await page.goto(origin + "/workbench/?view=overview&job=vla-" + "c".repeat(32) + "&compare=vla-" + "a".repeat(32) + "#training");
+  const compared = main.getByRole("group",{name:"Compared training runs"});
+  const success = "LIBERO Spatial · ten tasks · Task success · Latest attempt ";
+  await compared.getByRole("region",{name:"Primary run"}).getByTitle(success + "222222",{exact:true}).locator("..").getByText("60%").waitFor();
+  await compared.getByRole("region",{name:"Compare run"}).getByTitle(success + "000000",{exact:true}).locator("..").getByText("80%").waitFor();
+  await compared.getByTitle("LIBERO · held-out action prediction · Token accuracy · Latest attempt eeeeee",{exact:true}).locator("..").getByText("37.5%").waitFor();
+  assert.doesNotMatch(await compared.innerText(), /undefined/);
+  await main.getByRole("table",{name:/LIBERO Spatial · ten tasks/}).getByText("60%",{exact:true}).waitFor();
   await page.goto(origin + "/workbench/#checkpoints");
+  // Performance is the latest saved evaluation of the exact weights, the record Compare and Model arena rank.
+  const registryTable = main.getByRole("table",{name:"Checkpoint registry"});
+  const rowOf = suffix => registryTable.getByRole("row").filter({has:page.getByRole("checkbox",{name:new RegExp("Select .*" + suffix + "$")})});
+  await rowOf("aaaaaa").locator(".ck-performance").getByText("50.0%",{exact:true}).waitFor();
+  assert.match(await rowOf("aaaaaa").locator(".ck-performance").innerText(), /Token accuracy · LIBERO/);
+  assert.match(await rowOf("bbbbbb").locator(".ck-performance").innerText(), /0\.0625[\s\S]*native controller units[\s\S]*Translation RMSE/);
+  // Every policy checkpoint with a benchmark suite can be compared, foundation checkpoints included.
+  assert.equal(await rowOf("bbbbbb").getByRole("checkbox").isEnabled(), true);
+  assert.equal(await main.getByRole("button",{name:"Previous"}).count(), 0, "one page of checkpoints has no pagination");
+  // The checkpoint name opens its own page, with an address that can be shared.
+  await registryTable.getByRole("link",{name:/cccccc$/}).click();
+  assert.equal(new URL(page.url()).searchParams.get("checkpoint"), "vla-" + "c".repeat(32));
+  await main.getByRole("heading",{level:1,name:/cccccc$/}).waitFor();
+  const summaryStats = main.getByRole("region",{name:"Checkpoint summary"});
+  await summaryStats.getByText("75.0%").waitFor();
+  assert.match(await summaryStats.innerText(), /Published openvla weights/);
+  assert.doesNotMatch(await summaryStats.innerText(), /From scratch/);
+  await main.getByRole("table",{name:"Saved evaluations"}).getByRole("link",{name:"Run 000051"}).waitFor();
+  await main.getByRole("button",{name:"Run benchmark"}).click();
+  await page.getByRole("dialog",{name:"Run task benchmark"}).getByRole("button",{name:"Cancel",exact:true}).click();
+  await page.goBack();
+  await registryTable.waitFor();
   for (const suffix of ["cccccc", "aaaaaa"]) {
     await main.getByRole("checkbox",{name:new RegExp("Select .*" + suffix + "$")}).check();
   }
@@ -554,7 +639,9 @@ try {
   const verified = tokenRow.getByRole("cell",{name:"75.0%",exact:true});
   const historical = tokenRow.getByRole("cell",{name:"37.5%",exact:true});
   await verified.getByText(/^Protocol /).waitFor();
-  await historical.getByText(/^Unranked · .+/).waitFor();
+  await historical.getByText("Unranked",{exact:true}).waitFor();
+  // The reason is stated once for the table, not in every cell.
+  assert.equal(await main.getByText(/^Unranked · .+/).count(), 1);
   await main.getByText(/newest attempt per checkpoint and suite/).waitFor();
   assert.equal(await tokenRow.locator(".delta, .best").count(),0);
   const tokenLab = data.lab.filter(r => r.suite === "libero-heldout-actions");
@@ -756,6 +843,20 @@ try {
     await main.locator(".ar-page h1").first().waitFor();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"mobile overflow: "+path);
     if (!path) {
+      await matrix.locator('tbody th[scope="row"]').first().waitFor();
+      for (const menu of await main.locator(".mx-menu").all()) {
+        const trigger = menu.locator("summary");
+        await trigger.click();
+        assert.ok(await menu.getByRole("group").evaluate(el => {
+          const panel = el.getBoundingClientRect();
+          const card = el.closest(".mx-card").getBoundingClientRect();
+          return panel.left >= card.left && panel.right <= card.right && el.scrollWidth <= el.clientWidth + 1;
+        }), "Both matrix filters open fully inside the mobile card");
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Escape");
+        assert.ok(await trigger.evaluate(el => document.activeElement === el && !el.parentElement.open),
+          "Escape closes a matrix filter and restores focus");
+      }
       const search = await main.getByRole("searchbox",{name:"Search models or publishers"}).boundingBox();
       assert.ok(search.width >= 180 && search.height >= 40, "the mobile search remains readable and touchable");
       const region = main.getByRole("region",{name:/Benchmark matrix, scroll/});
@@ -797,6 +898,8 @@ try {
       "all Arena tabs, including Sources, remain visible on phones");
     if (path === "?tab=libero") {
       await scatter.locator("svg text").first().waitFor();
+      assert.ok(await main.locator(".ab-published .ab-inlab.two > *").evaluateAll(labels =>
+        labels.every(el => el.scrollWidth <= el.clientWidth + 1)), "Local scores retain their units and benchmark names");
       await memoryData.locator("summary").click();
       await openMemory.waitFor();
       assert.ok(await scatter.evaluate(el => el.parentElement.scrollWidth <= el.parentElement.clientWidth + 1),

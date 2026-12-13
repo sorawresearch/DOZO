@@ -61,7 +61,7 @@ try {
   const originalCanvas = await card.locator("canvas").elementHandle();
   assert.equal(await card.locator(".uplot").count(), 1);
   assert.equal(await page.evaluate(() => performance.getEntriesByType("resource")
-    .some(entry => entry.name.includes("/plotEngine-"))), false, "live telemetry must not load ECharts");
+    .some(entry => /\/(?:ResearchPlot|plotEngine)-/.test(entry.name))), false, "live telemetry must not load ECharts");
   const baseline = process.env.DOZO_CHART_BASELINE === "1";
   if (!baseline) assert.equal(idlePaints, 0, "empty archive deltas must not repaint a chart");
   rows.push(sample(start+2,24)); // Same numeric measurement at a new timestamp is a real plateau.

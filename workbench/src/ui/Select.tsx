@@ -30,8 +30,8 @@ export function Select({ id, className = "", value, onValueChange, disabled, chi
   return (
     <Menu.Root value={selected ? ":" + selected.value : ""} onValueChange={(key) => onValueChange(key.slice(1))}
       onOpenChange={open => {
-        // A dialog or fullscreen top layer can change without rerendering this trigger.
-        if (open && trigger) setPortal(trigger.closest("dialog[open]") ?? trigger.ownerDocument.fullscreenElement ?? trigger.ownerDocument.body);
+        // Keep nested choices inside the current disclosure, dialog or fullscreen surface.
+        if (open && trigger) setPortal(trigger.closest("dialog[open], [data-select-root]") ?? trigger.ownerDocument.fullscreenElement ?? trigger.ownerDocument.body);
       }} disabled={disabled || !items.length}>
       <Menu.Trigger ref={setTrigger} id={id} type="button" value={selected?.value ?? ""} {...aria} data-size={size} className={`dozo-select ${className}`.trim()}>
         <span className="dozo-select-text">{selected?.label ?? "No options"}</span>
@@ -39,6 +39,7 @@ export function Select({ id, className = "", value, onValueChange, disabled, chi
       </Menu.Trigger>
       <Menu.Portal container={portal}>
         <Menu.Content position="popper" sideOffset={4} collisionPadding={8} data-size={size} className="dozo-select-menu">
+          <Menu.ScrollUpButton className="dozo-select-scroll"><Icon name="up" size={14} /></Menu.ScrollUpButton>
           <Menu.Viewport className="dozo-select-items">
             {items.map((item) => (
               <Menu.Item key={item.value} value={":" + item.value} data-value={item.value}
@@ -48,6 +49,7 @@ export function Select({ id, className = "", value, onValueChange, disabled, chi
               </Menu.Item>
             ))}
           </Menu.Viewport>
+          <Menu.ScrollDownButton className="dozo-select-scroll"><Icon name="down" size={14} /></Menu.ScrollDownButton>
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>

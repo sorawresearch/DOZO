@@ -4,7 +4,7 @@
   "execution": {"default_wall_time_s": 3600, "max_wall_time_s": 86400, "inventory_cache_s": 4},
   "recipes": [
     {"id":"openvla-lora","label":"OpenVLA 7B · LoRA","description":"Adapt the published policy on aligned LIBERO RGB, instructions and 7D endpoint commands. Reserve separate demonstrations for evaluation.","config":"robot_learning/policies/vla/openvla/finetune.json"},
-    {"id":"openvla-scene-lora","label":"OpenVLA 7B · Scene Studio LoRA","description":"Fit a LoRA adapter to RGB and measured TCP motion from a saved simulation. Hold out complete episodes.","input":"scene_demonstrations","config":"robot_learning/policies/vla/openvla/finetune.json","scene_profile":"robot_learning/policies/vla/openvla/scene-finetune.json"},
+    {"id":"openvla-scene-lora","label":"OpenVLA 7B · Scene editor LoRA","description":"Fit a LoRA adapter to RGB and measured TCP motion from a saved simulation. Hold out complete episodes.","input":"scene_demonstrations","config":"robot_learning/policies/vla/openvla/finetune.json","scene_profile":"robot_learning/policies/vla/openvla/scene-finetune.json"},
     {"id":"openvla-world-lora","label":"OpenVLA 7B · World transfer LoRA","description":"Train on selected transfer demonstrations and evaluate held-out worlds. Records the sampling and optimization budget.","input":"scene_demonstrations","config":"robot_learning/policies/vla/openvla/finetune.json","scene_profile":"robot_learning/policies/vla/openvla/world-finetune.json"}
   ],
   "suites": [

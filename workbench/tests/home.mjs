@@ -2,15 +2,16 @@
 // a failed save keeps the draft, the saved layout follows the account to a fresh browser, a stale window is told to
 // reload, Reset to default returns to the role default, and the administrator's Home stays the administrator default.
 import assert from "node:assert/strict";
+import { decideDraft } from "./draft-decisions.mjs";
 import { chromium } from "playwright-core";
 
 const origin = JSON.parse(process.argv[2]).research;
 assert.equal(new URL(origin).hostname, "127.0.0.1");
 // The role defaults with Get started first, as an empty workspace draws them.
-const memberDefault = [["Get started", "next M", "start M"], ["Activity", "running L", "runs M", "activity M"],
-  ["Results", "checkpoints M", "benchmarks M", "datasets S", "gpu S"]];
-const adminDefault = [["Get started", "next M", "start M", "tools M"], ["Activity", "running L", "activity M", "runs M"],
-  ["Compute", "gpu M", "machines M"], ["Results", "checkpoints M", "benchmarks M", "datasets S"]];
+const memberDefault = [["Get started", "next L"], ["Activity", "running L", "runs M", "activity M"],
+  ["Results", "checkpoints M", "benchmarks M", "datasets M", "gpu M"]];
+const adminDefault = [["Get started", "next L"], ["Activity", "running L", "activity M", "runs M"],
+  ["Compute", "gpu M", "machines M"], ["Results", "checkpoints M", "benchmarks M", "datasets L"]];
 const browser = await chromium.launch({ channel: "chrome" });
 const errors = [];
 
@@ -63,15 +64,12 @@ try {
   await admin.getByRole("region", { name: "Machines", exact: true }).waitFor();
   const adminHome = await arrangement(admin);
   isDefault(adminHome, adminDefault);
-  for (const width of [960, 1180, 1366, 1720]) {
-    await admin.setViewportSize({width, height:850});
-    const buttons = admin.locator('[data-widget="tools"] .home-card-links .btn');
-    await buttons.first().waitFor();
-    const edges = await buttons.evaluateAll(links => links.map(link => link.getBoundingClientRect().right));
-    const launcher = await admin.locator(".ra-fab").boundingBox();
-    if (launcher) assert.ok(edges.every(right => right < launcher.x), "tool actions clear the launcher at " + width);
-  }
-  await admin.setViewportSize({width:1440, height:900});
+  // No card repeats its section's title, and a card listing one machine takes one grid row.
+  await admin.getByRole("region", { name: "Notifications", exact: true }).waitFor();
+  assert.equal(await admin.getByRole("region", { name: "Activity", exact: true }).count(), 0);
+  const machines = admin.getByRole("region", { name: "Machines", exact: true });
+  await machines.locator(".home-rows, .home-empty").first().waitFor();
+  if (await machines.locator(".home-rows > li").count() <= 1) assert.ok((await machines.boundingBox()).height <= 125, "Machines sizes to its content");
   // Cancel via keyboard while the pointer is still down. Escape must not restore the abandoned draft.
   await button(admin, "Customize").click();
   await button(admin, "Move Running work").hover();
@@ -132,7 +130,8 @@ try {
   // A deleted section's widgets return to the Add widget list.
   await button(a, "Delete section Get started").click();
   await button(a, "Add widget to Mine").click();
-  for (const name of [/^Next step/, /^Start from/]) await dialog.getByRole("button", { name }).waitFor();
+  await dialog.getByRole("button", { name: /^Next step/ }).waitFor();
+  assert.equal(await dialog.getByRole("button", { name: /^(Start from|Closed-loop tools)/ }).count(), 0);
   await a.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
 
@@ -146,17 +145,17 @@ try {
   await a.route("**/api/home/layout", refuse);
   await button(a, "Done").click();
   try {
-    a.once("dialog", dialog => dialog.dismiss());
     assert.equal(await a.evaluate(() => window.dispatchEvent(new CustomEvent("dozo:before-route", {
       cancelable:true, detail:new URL("#compute", location.href).href,
     }))), false, "navigation still asks about a pending save");
+    await decideDraft(a, "Discard your changes to Home?");
   } finally { saving.resolve(); }
   await a.getByRole("alert").filter({ hasText: "Home layouts are unavailable." }).waitFor();
   await button(a, "Done").waitFor();
   await a.unroute("**/api/home/layout", refuse);
   await button(a, "Done").click();
   await button(a, "Customize").waitFor();
-  const saved = [["Activity", "runs M", "running S", "activity M"], ["Results", "gpu S", "checkpoints M", "benchmarks M", "datasets S"],
+  const saved = [["Activity", "runs M", "running S", "activity M"], ["Results", "gpu M", "checkpoints M", "benchmarks M", "datasets M"],
     ["Mine", "machines M"]];
   assert.deepEqual(await arrangement(a), saved);
   assert.equal(await a.getByRole("alert").filter({ hasText: "Home layouts are unavailable." }).count(), 0);
@@ -167,7 +166,7 @@ try {
   assert.deepEqual(await arrangement(b), saved);
 
   // The stale window cannot overwrite it, and Reload shows it.
-  await c.getByRole("group", { name: "Size of Datasets", exact: true }).getByRole("button", { name: "M", exact: true }).click();
+  await c.getByRole("group", { name: "Size of Datasets", exact: true }).getByRole("button", { name: "S", exact: true }).click();
   await button(c, "Done").click();
   await c.getByText("Home changed in another window.", { exact: true }).waitFor();
   await button(c, "Reload").click();

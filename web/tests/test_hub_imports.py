@@ -1,4 +1,12 @@
-"""Verify scoped HTTP access, pinned bytes, cache ownership, cancellation and recovery."""
+"""Verify scoped HTTP access, pinned bytes, cache ownership, cancellation and recovery.
+
+Covers Hugging Face imports (Integrations, ``/api/hub/imports``): ``dozo.hub.imports.Imports`` (the
+catalog and content-addressed snapshot cache), ``dozo.hub.worker.Worker`` (the download queue) and
+``web/hub_api.py``. ``HubImportTest`` drives the store and worker directly over a temporary root, with
+``Source`` standing in for the Hugging Face API and file downloads, so no test touches the network.
+``HubImportHttpTest`` reuses the loopback research gateway from ``test_workcell_entry`` with a ``demo``
+workspace and a second account, ``alex``, whose role each test changes.
+"""
 
 # ruff: noqa: E402
 from concurrent.futures import ThreadPoolExecutor
@@ -29,6 +37,13 @@ EDITOR_HEADERS = {"X-Workcell-Action": "hub"}
 
 
 class Source:
+    """A fake Hugging Face endpoint: metadata pins ``SHA`` and lists two allowed and two refused files.
+
+    ``data`` is the ``adapter.json`` payload (with its git blob ID), ``lfs`` the weight bytes (with their
+    SHA-256). ``calls`` records every URL; ``before_bytes`` runs before each file download so a test can
+    cancel, swap content or block mid-transfer.
+    """
+
     def __init__(self, data=PAYLOAD):
         self.data = data
         self.calls = []
@@ -36,6 +51,7 @@ class Source:
         self.before_bytes = lambda: None
 
     def open(self, url, timeout):
+        """Answer a metadata URL with the listing, or a file URL with its bytes; a file URL must name the pinned commit."""
         self.calls.append(url)
         if "/api/" in url:
             sha = hashlib.sha1(f"blob {len(self.data)}\0".encode() + self.data).hexdigest()
@@ -63,12 +79,18 @@ class Source:
 
 
 class Authority:
+    """An account authority that always lets the owner publish."""
+
     def ownership_write(self, workspace, owner, actor):
+        """Allow the write; returns a no-op context manager instead of taking the ownership lock."""
         return nullcontext()
 
 
 class HubImportTest(unittest.TestCase):
+    """Store and worker behavior: pinning, verification, sharing, quotas, cancellation and recovery."""
+
     def setUp(self):
+        """Create a disposable import root, a worker with the permissive authority, and route downloads to ``Source``."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
@@ -80,12 +102,16 @@ class HubImportTest(unittest.TestCase):
         self.addCleanup(self.network.stop)
 
     def submit(self, **changes):
+        """Queue ``BUNDLE`` with ``changes`` for ``owner`` in workspace ``lab``; return the import ID."""
         return self.store.submit("lab", "owner", {**BUNDLE, **changes})["id"]
 
     def state(self, identity):
+        """The import's state (``queued``, ``downloading``, ``ready``, ``failed`` or ``cancelled``)."""
         return self.store.detail("lab", identity)["import"]["state"]
 
     def test_commit_pins_data_both_digest_types_cache_references_and_reopen(self):
+        """A branch resolves to one commit; files are verified by blob ID or SHA-256 and shared by reference."""
+        # Resubmitting the same request while it is queued returns the same import.
         first = self.submit()
         self.assertEqual(self.submit(), first)
         self.assertTrue(self.worker.run_one())
@@ -94,6 +120,7 @@ class HubImportTest(unittest.TestCase):
         self.assertEqual((detail["import"]["state"], detail["import"]["commit"]), ("ready", SHA))
         self.assertEqual([item["path"] for item in detail["files"]], ["adapter.json", "weights.safetensors"])
         self.assertIn("release%2Fv1", self.source.calls[0])
+        # Only allowed files are kept; reads are scoped to the workspace and bounded in size.
         value, provenance = read_import_json(self.root, "lab", first, "adapter.json", 4096)
         self.assertEqual(value, {"features": [1, 2]})
         self.assertEqual(provenance["sha256"], hashlib.sha256(PAYLOAD).hexdigest())
@@ -103,6 +130,8 @@ class HubImportTest(unittest.TestCase):
             read_import_json(self.root, "lab", first, "adapter.json", 3)
         with self.assertRaises(KeyError):
             self.store.open_file("lab", first, "loader.py")
+        # The pinned commit is the same import; a new branch resolution shares the cached snapshot, which
+        # is removed only with its last reference.
         self.assertEqual(self.submit(revision=SHA), first)
         second = self.submit()
         self.worker.run_one()
@@ -116,6 +145,7 @@ class HubImportTest(unittest.TestCase):
         self.assertFalse(has_imports(self.root, "lab"))
 
     def test_dataset_import_registers_for_training_and_is_kept_while_registered(self):
+        """A ready dataset import of the workspace can back a foundation training dataset, which pins it."""
         from types import SimpleNamespace
         from research_api import register_foundation_dataset
         from dozo.data.integrity import IntegrityError
@@ -159,6 +189,7 @@ class HubImportTest(unittest.TestCase):
         self.assertFalse(snapshot.exists())
 
     def test_revoked_editor_cannot_publish_a_validated_binding(self):
+        """Editor access is checked after validation, at publication; a revocation meanwhile saves nothing."""
         from types import SimpleNamespace
         from research_api import register_foundation_dataset
         from dozo.robot_learning.training.publisher import registry
@@ -183,6 +214,7 @@ class HubImportTest(unittest.TestCase):
             registry.read_binding(self.root, "lab", "pi05", "finetune", "demos")
 
     def test_foundation_registration_rejects_import_deleted_during_validation(self):
+        """Deleting the import during validation fails the registration whether or not its snapshot is shared."""
         from types import SimpleNamespace
         from research_api import register_foundation_dataset
         from dozo.data.integrity import IntegrityError
@@ -208,6 +240,7 @@ class HubImportTest(unittest.TestCase):
                         registry.read_binding(self.root, "lab", "pi05", "finetune", "demos")
 
     def test_foundation_registration_matches_the_selected_subtree_to_the_import(self):
+        """A registered folder must match the import's manifest exactly; damage fails the import, not the adapter."""
         from types import SimpleNamespace
         from research_api import register_foundation_dataset
         from dozo.robot_learning.training.publisher import registry
@@ -240,6 +273,7 @@ class HubImportTest(unittest.TestCase):
                     with self.assertRaises(KeyError):
                         registry.read_binding(self.root, "lab", "pi05", "finetune", "episodes")
             adapter.assert_not_called()
+            # A fresh import repairs the snapshot, and the registration then validates the selected folder.
             repaired = self.submit(kind="dataset")
             self.worker.run_one()
             result = register_foundation_dataset(handler, self.root, {**body, "import_id": repaired})
@@ -247,6 +281,7 @@ class HubImportTest(unittest.TestCase):
             self.assertEqual(adapter.return_value.validate.call_args.args[0].dataset, folder)
 
     def test_same_size_weight_damage_is_quarantined_and_repaired_for_all_references(self):
+        """Same-size corruption is caught on read, fails every import sharing the snapshot, and one repair heals all."""
         first = self.submit()
         self.worker.run_one()
         second = self.submit()
@@ -257,6 +292,8 @@ class HubImportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "verified import"):
             self.store.open_file("lab", first, location.name)
         self.assertEqual([self.state(i) for i in (first, second)], ["failed", "failed"])
+        # A repair import at the pinned commit rewrites the snapshot; a stale damage report for the old
+        # directory (matched by device and inode) does not fail the repaired one.
         old_directory = location.parent.stat()
         repair = self.submit(revision=SHA)
         self.worker.run_one()
@@ -281,12 +318,48 @@ class HubImportTest(unittest.TestCase):
         self.worker.run_one()
         self.assertEqual(location.read_bytes(), self.source.lfs)
 
+    def quarantine_unusable_file(self, damage):
+        """Make a snapshot file unusable with ``damage``; reads and pinned reuse must both fail the import."""
+        def spoil(location):
+            if damage == "directory":
+                location.unlink()
+                location.mkdir()
+            else:
+                location.chmod(0)
+                self.addCleanup(lambda: location.exists() and location.chmod(0o644))
+        first = self.submit()
+        self.worker.run_one()
+        location = Path(self.store.detail("lab", first)["import"]["local_path"]) / "weights.safetensors"
+        spoil(location)
+        with self.assertRaisesRegex(ValueError, "verified import"):
+            self.store.open_file("lab", first, location.name)
+        self.assertEqual(self.state(first), "failed")
+        # A repair at the pinned commit replaces the snapshot.
+        self.submit(revision=SHA)
+        self.worker.run_one()
+        self.assertEqual(self.state(first), "ready")
+        self.store.open_file("lab", first, location.name)[0].close()
+        # A pinned submission hashes the snapshot before reusing it and finds the same damage.
+        spoil(location)
+        self.submit(revision=SHA)
+        self.assertEqual(self.state(first), "failed")
+
+    def test_snapshot_file_replaced_by_a_directory_is_quarantined(self):
+        """A manifest file that became a directory fails like other damage, for reads and reuse."""
+        self.quarantine_unusable_file("directory")
+
+    def test_unreadable_snapshot_file_is_quarantined(self):
+        """A manifest file the gateway can no longer read fails like other damage, for reads and reuse."""
+        self.quarantine_unusable_file("unreadable")
+
     def test_validation_quota_and_integrity_failure_leave_no_partial_artifacts(self):
+        """Unsafe paths and repository URLs are refused; quota and digest failures leave no staged files."""
         for files in (["../x.json"], ["load.py"], ["pickle.bin"], ["file/../x.json"]):
             with self.assertRaises(ValueError):
                 self.submit(files=files)
         with self.assertRaises(ValueError):
             self.submit(repository="http://example.invalid/a")
+        # Over quota the import fails after the metadata call, before any file download.
         self.store.limits["workspace_storage_bytes"] = 1
         identity = self.submit()
         self.worker.run_one()
@@ -294,6 +367,7 @@ class HubImportTest(unittest.TestCase):
         self.assertEqual(len(self.source.calls), 1)
         self.store.limits["workspace_storage_bytes"] = 4096
         identity = self.submit()
+        # Bytes that change after metadata fail verification and leave staging empty.
         self.source.before_bytes = lambda: setattr(self.source, "data", b"Z" * len(PAYLOAD))
         self.worker.run_one()
         detail = self.store.detail("lab", identity)
@@ -302,6 +376,7 @@ class HubImportTest(unittest.TestCase):
         self.assertEqual(list((self.store.base / "staging").iterdir()), [])
 
     def test_cancel_in_flight_and_recover_interrupted_pinned_revision(self):
+        """Cancelling mid-download cleans staging; an interrupted download resumes at its recorded commit."""
         identity = self.submit()
         self.source.before_bytes = lambda: self.store.cancel("lab", identity)
         self.worker.run_one()
@@ -320,6 +395,7 @@ class HubImportTest(unittest.TestCase):
         self.assertIn("/revision/" + SHA + "?", self.source.calls[-3])
 
     def test_worker_handoff_restarts_an_active_transfer_at_the_same_commit(self):
+        """A standby worker takes over a stopped worker's transfer and re-resolves the same commit, not the branch."""
         identity = self.submit()
         started, release = threading.Event(), threading.Event()
 
@@ -357,6 +433,7 @@ class HubImportTest(unittest.TestCase):
                 standby.join(3)
 
     def test_large_index_filtered_page_shared_snapshot_and_legacy_upgrade(self):
+        """The file list pages, filters case-insensitively and revalidates; a pre-index catalog still reads."""
         total = self.store.limits["max_import_files"]
         identity = self.submit()
         entries = (
@@ -376,6 +453,7 @@ class HubImportTest(unittest.TestCase):
         _, filtered = self.store.detail_page("lab", identity, limit=30, search=f"SHARD-{total - 1:05}")
         self.assertEqual(filtered["matched_files"], 1)
         self.assertEqual(len(self.store.list("lab")), 1)
+        # A catalog from before the file index (manifest column, user_version 0) upgrades on open.
         legacy = [{"path": "old.json", "size": 3, "sha256": "a" * 64}]
         with self.store.db(True) as db:
             db.execute("DROP TABLE snapshot_files")
@@ -386,6 +464,7 @@ class HubImportTest(unittest.TestCase):
         self.assertEqual(Imports(self.root).detail("lab", identity)["files"], legacy)
 
     def test_adapter_json_refuses_duplicate_fields_non_finite_and_tampering(self):
+        """Adapter JSON with duplicate keys or non-finite numbers is refused, and so is a tampered file."""
         for data in (b'{"a":1,"a":2}', b'{"a":NaN}', b'{"a":1e999}'):
             self.source.data = data
             identity = self.submit(files=["adapter.json"])
@@ -404,7 +483,10 @@ class HubImportTest(unittest.TestCase):
 
 
 class HubImportHttpTest(unittest.TestCase):
+    """The HTTP routes: roles, origin, workspace scope, paging, ranges, and checks repeated at commit time."""
+
     def setUp(self):
+        """Start the gateway fixture with workspace ``demo``, sign ``alex`` in as its viewer, and stub the worker launch."""
         self.fx = http_fixture.WorkcellEntryTest()
         self.fx.setUp()
         self.addCleanup(self.fx.doCleanups)
@@ -424,6 +506,7 @@ class HubImportHttpTest(unittest.TestCase):
         self.addCleanup(mock.stop)
 
     def role(self, value):
+        """Set ``alex``'s role in ``demo`` (``viewer``, ``editor`` or None to withdraw)."""
         self.auth.manage(
             "admin",
             {
@@ -436,9 +519,11 @@ class HubImportHttpTest(unittest.TestCase):
         )
 
     def call(self, suffix="", method="GET", **kw):
+        """Request ``/api/hub/imports`` plus ``suffix``; return ``(status, headers, body bytes)``."""
         return self.fx.call(self.research, "/api/hub/imports" + suffix, method, **kw)
 
     def completed_import(self):
+        """Make ``alex`` an editor and complete one import of ``BUNDLE`` in ``demo``; return its catalog row."""
         self.role("editor")
         row = self.store.submit("demo", "alex", BUNDLE)
         with patch.object(provider, "open_url", Source().open):
@@ -446,6 +531,8 @@ class HubImportHttpTest(unittest.TestCase):
         return self.store.detail("demo", row["id"])["import"]
 
     def check_concurrent_import(self, pending, revoke):
+        """Run ``pending`` while file verification is held, prove the account database is not locked meanwhile
+        (an administrator's import in another workspace answers 202), apply ``revoke``, and expect 403."""
         self.auth.select_workspace(self.fx.admin, "legacy")
         started, resume = threading.Event(), threading.Event()
         verify = imports.verified_file
@@ -468,11 +555,13 @@ class HubImportHttpTest(unittest.TestCase):
             self.assertEqual(request.result(timeout=2)[0], 403)
 
     def test_download_verification_releases_accounts_and_rechecks_session_before_sending(self):
+        """A download whose session ends during verification is refused before any byte is sent."""
         original = self.completed_import()
         path = "/" + original["id"] + "/file?path=adapter.json"
         self.check_concurrent_import(lambda: self.call(path, token=self.token), lambda: self.auth.sign_out(self.token))
 
     def test_pinned_verification_releases_accounts_and_rechecks_editor_before_writing(self):
+        """A pinned resubmission whose editor role is withdrawn during verification records and audits nothing."""
         original = self.completed_import()
         self.check_concurrent_import(
             lambda: self.call(method="POST", token=self.token, data={**BUNDLE, "revision": SHA}, headers=EDITOR_HEADERS),
@@ -483,6 +572,7 @@ class HubImportHttpTest(unittest.TestCase):
             self.assertIsNone(db.execute("SELECT 1 FROM audit WHERE actor='alex' AND action='hub_import'").fetchone())
 
     def test_download_rejects_a_replaced_file_after_verification(self):
+        """A file swapped after verification is detected and the download answers 409."""
         original = self.completed_import()
         verify = imports.verified_file
 
@@ -498,6 +588,7 @@ class HubImportHttpTest(unittest.TestCase):
         self.assertEqual(status, 409)
 
     def test_pinned_submission_rejects_a_replaced_snapshot_after_verification(self):
+        """A snapshot folder swapped after verification fails a pinned resubmission with 409 and adds nothing."""
         original = self.completed_import()
         folder = Path(original["local_path"])
         verify = imports.verified_file
@@ -517,11 +608,14 @@ class HubImportHttpTest(unittest.TestCase):
         self.assertEqual(self.store.list("demo"), [original])
 
     def test_web_permissions_range_scope_retirement_and_revocation(self):
+        """The whole HTTP contract for a viewer, an editor and an administrator in another workspace."""
+        # Signed out is 401; a viewer lists (``can_edit`` false) but cannot import.
         self.assertEqual(self.call()[0], 401)
         self.assertEqual(json.loads(self.call(token=self.token)[2]), {"imports": [], "can_edit": False})
         self.assertEqual(
             self.call(method="POST", token=self.token, data=BUNDLE, headers=EDITOR_HEADERS)[0], 403
         )
+        # An editor still needs the operator header, the same origin and the selected workspace.
         self.role("editor")
         self.assertEqual(self.call(method="POST", token=self.token, data=BUNDLE)[0], 403)
         self.assertEqual(
@@ -546,7 +640,9 @@ class HubImportHttpTest(unittest.TestCase):
         self.assertEqual(code, 202)
         identity = json.loads(body)["import"]["id"]
         route = "/" + identity
-        with self.assertRaisesRegex(ValueError, "Hub imports"):
+        # A workspace that owns imports cannot be retired, and a queued import whose owner lost editor
+        # access fails in the worker without any download.
+        with self.assertRaisesRegex(ValueError, "Hugging Face imports"):
             self.auth.manage("admin", {"action": "delete_workspace", "id": "demo"})
         self.role("viewer")
         with patch.object(provider, "open_url") as network:
@@ -559,6 +655,7 @@ class HubImportHttpTest(unittest.TestCase):
         route = "/" + identity
         with patch.object(provider, "open_url", Source().open):
             Worker(self.store, self.auth).run_one()
+        # A viewer cannot delete, but can page and search the file list with ETag revalidation.
         self.role("viewer")
         self.assertEqual(
             self.call(route + "/delete", "POST", token=self.token, data={}, headers=EDITOR_HEADERS)[0], 403
@@ -575,12 +672,14 @@ class HubImportHttpTest(unittest.TestCase):
         _, list_headers, _ = self.call(token=self.token)
         self.assertEqual(self.call(token=self.token, headers={"If-None-Match": list_headers["ETag"]})[0], 304)
         self.assertEqual(self.call(route + "?limit=300", token=self.token)[0], 400)
+        # File downloads honor byte ranges and HEAD, and refused files are not served.
         file = route + "/file?path=adapter.json"
         code, headers, data = self.call(file, token=self.token, headers={"Range": "bytes=1-3"})
         self.assertEqual((code, data), (206, PAYLOAD[1:4]))
         self.assertEqual(headers["Content-Type"], "application/octet-stream")
         self.assertEqual(self.call(file, "HEAD", token=self.token)[2], b"")
         self.assertEqual(self.call(route + "/file?path=loader.py", token=self.token)[0], 404)
+        # From another workspace even an administrator sees 404, and deletes only after switching to ``demo``.
         self.auth.select_workspace(self.fx.admin, "legacy")
         for suffix in (file, route, page):
             self.assertEqual(self.call(suffix, token=self.fx.admin, headers=conditional)[0], 404)

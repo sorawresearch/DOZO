@@ -1,3 +1,4 @@
+import { requestAccountChange } from "../navigationDecision";
 import { changePassword } from "../auth";
 import { ActionDialog } from "./ActionDialog";
 import { PasswordField, PasswordHint, verifyPasswordPair } from "./PasswordField";
@@ -19,6 +20,7 @@ export function ChangePasswordDialog({
         return "Save the new password and sign out all your current sessions?";
       }}
       submit={async (form) => {
+        if (!await requestAccountChange()) return false;
         await changePassword(String(form.get("current")), String(form.get("next")));
         signedOut?.();
       }}

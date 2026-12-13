@@ -1,3 +1,12 @@
+// Operator flow: Integrations. Register an adapter version from a manifest template, run standalone
+// inference, archive and restore it, import a pinned repository from Hugging Face, register an adapter
+// from that import and read its provenance, delete the import and the archived version, then open
+// Hardware telemetry, the Integration guide and the workspace adapter form (scene-adapters.mjs).
+//
+// Setup: settings_fixture.py runs this suite (all suites, or --integrations-only) with its hosts JSON
+// as argv[2] and answers Hugging Face requests offline with the shipped Cartesian gain manifest as the
+// example/gain repository, so the real import queue, verifier and registry run. The suite signs in as
+// the fixture administrator. No browser routes are stubbed.
 import assert from "node:assert/strict";
 import { workspaceAdapterForm } from "./scene-adapters.mjs";
 import { chromium } from "playwright-core";
@@ -14,8 +23,11 @@ try {
     errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(research + "/workbench/#integrations");
+  /** The button labeled exactly `name`. */
   const button = (name) => page.getByRole("button", { name, exact: true });
+  /** The open dialog titled exactly `name`. */
   const dialog = (name) => page.getByRole("dialog", { name, exact: true });
+  // Each manifest template fills the manifest with its adapter; the radial template is optional.
   await button("Register adapter").click();
   const template = page.getByRole("combobox", { name: "Manifest template" });
   if (await template.count()) {
@@ -35,6 +47,7 @@ try {
       "dense_numpy_v1",
     );
   }
+  // The registered Cartesian gain answers standalone inference with the expected gains.
   await button("Register version").click();
   await page.getByRole("button", { name: /Cartesian gain.*1\.0\.0/ }).click();
   await page
@@ -49,14 +62,17 @@ try {
   );
   assert.ok(Math.abs(result.outputs.action[0] - 0.02) < 1e-7);
   assert.ok(Math.abs(result.outputs.action[1] + 0.01) < 1e-7);
+  // An archived version is listed only with Include archived and can be restored.
   await button("Archive version").click();
   await button("Confirm change").click();
   await page.getByLabel("Include archived").check();
   await page.getByRole("button", { name: /Cartesian gain.*Archived/ }).click();
   await button("Restore version").click();
   await button("Confirm change").click();
-  await button("Hub imports").click();
-  await button("Import from Hub").click();
+  await button("Hugging Face imports").click();
+  await button("Import from Hugging Face").click();
+  // Hugging Face resolves an exact repository revision; the form says where to find the ID.
+  await page.getByText("Copy the exact ID from the repository's Hugging Face page", {exact:false}).waitFor();
   await page.getByLabel("Repository ID").fill("example/gain");
   await page.getByLabel("File paths (optional)").fill("adapter.json");
   await button("Start import").click();
@@ -66,6 +82,7 @@ try {
   await page
     .getByLabel("DOZO adapter manifest in this import")
     .fill("adapter.json");
+  // An adapter registered from the import keeps the repository in its provenance.
   await button("Register from import").click();
   await button("Models").click();
   await page.getByRole("button", { name: /Imported gain.*1\.0\.0/ }).click();
@@ -74,8 +91,9 @@ try {
     await dialog("Imported gain").locator("details pre").innerText(),
     /example\/gain/,
   );
+  // After a reload the import is Ready, its pinned file downloads, and deleting it empties the list.
   await page.reload();
-  await button("Hub imports").click();
+  await button("Hugging Face imports").click();
   await page.getByRole("button", { name: /example\/gain.*Ready/i }).click();
   const file = dialog("Import details").getByRole("link", {
     name: "adapter.json",
@@ -88,6 +106,7 @@ try {
   await button("Delete import").click();
   await button("Confirm deletion").click();
   await page.getByText("No imports yet", { exact: true }).waitFor();
+  // The imported adapter is archived, then deleted, and leaves the list.
   await button("Registered adapters").click();
   await page.getByRole("button", { name: /Imported gain.*Active/ }).click();
   await button("Archive version").click();

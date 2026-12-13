@@ -6,7 +6,7 @@ import "./errors.css";
 
 // Keep the recovery controls available even if the optional scene chunk is missing too.
 const ErrorScene = lazy(() => import("./ErrorScene").then(m => ({ default: m.ErrorScene }), () => ({
-  default: ({ kind }: { kind: SceneKind }) => <Still kind={kind} />,
+  default: ({ kind }: { kind: SceneKind; progress?: [number, number] }) => <Still kind={kind} />,
 })));
 
 function Still({ kind }: { kind: SceneKind }) {
@@ -15,7 +15,7 @@ function Still({ kind }: { kind: SceneKind }) {
 
 export type ErrorAction = { label: string; href?: string; onClick?: () => void; primary?: boolean };
 
-export function ErrorPage({ kind, status, title, children, actions = [], extra, details = [], standalone = false }: {
+export function ErrorPage({ kind, status, title, children, actions = [], extra, details = [], standalone = false, progress }: {
   kind: SceneKind;
   /** Shown in the chip, such as "Error 404" or "Offline". */
   status: string;
@@ -26,6 +26,8 @@ export function ErrorPage({ kind, status, title, children, actions = [], extra, 
   details?: [string, string][];
   /** Outside the workbench shell: before sign-in or when the gateway cannot be reached. */
   standalone?: boolean;
+  /** `[step, steps]` for the updating scene, so its cubes match the progress bar. */
+  progress?: [number, number];
 }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -49,7 +51,7 @@ export function ErrorPage({ kind, status, title, children, actions = [], extra, 
           <button type="button" className="text-btn" onClick={() => void copy()}>{copied ? "Copied" : "Copy details"}</button>
         </div>}
       </div>
-      <Suspense fallback={<Still kind={kind} />}><ErrorScene kind={kind} /></Suspense>
+      <Suspense fallback={<Still kind={kind} />}><ErrorScene kind={kind} progress={progress} /></Suspense>
     </section>
   );
 }

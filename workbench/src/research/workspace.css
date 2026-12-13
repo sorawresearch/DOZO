@@ -1,4 +1,7 @@
-/* Shared research workspace pieces (data and training). Colours come from theme tokens only. */
+/* Shared research workspace pieces (the `r-` classes), loaded with WorkspaceTools.tsx: its inline error, search
+   field, fact list, detail dialog and library panel, the dataset Signals tab (trajectory explorer and pager) and
+   the legend of SignalPlot. Colors come from theme tokens only; sizes stay on the shared 11–20 px type scale. */
+/* Page frame for a research workspace: centered, at most 1540 px wide, with room under the last card. */
 .r-workspace {
   max-width: 1540px;
   margin: 0 auto;
@@ -6,7 +9,8 @@
   color: var(--text);
   min-width: 0;
 }
-.r-title,
+/* Rows that place a heading or label beside its controls: one flex line with a 10 px gap. Heads, footers and
+   list-row headers then push their two ends apart. */
 .r-detailhead,
 .r-sectionhead,
 .r-actions,
@@ -21,7 +25,6 @@
   align-items: center;
   gap: 10px;
 }
-.r-title,
 .r-foot,
 .r-dialog footer,
 .r-sectionhead,
@@ -30,20 +33,7 @@
 .r-recipegrid > div > div {
   justify-content: space-between;
 }
-.r-title {
-  margin-bottom: 20px;
-  min-height: var(--bar-height);
-  padding: 8px 0;
-  border-bottom: 1px solid var(--rule);
-  flex-wrap: wrap;
-}
-.r-title h1 {
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 28px;
-  margin: 0;
-}
-.r-title p,
+/* Secondary text under a heading: --muted at 13 px with relaxed line height for wrapped sentences. */
 .r-caption,
 .r-detailhead p,
 .r-welcome p,
@@ -53,12 +43,8 @@
   margin: 6px 0 0;
   line-height: 1.5;
 }
-.r-title p {
-  margin-top: 0;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--faint);
-}
+/* Headings and links inside a workspace or research dialog: 16 px section titles, 14 px subheads, and links in
+   --accent that underline only on hover. */
 .r-workspace h2,
 .r-dialog h2 {
   font-size: 16px;
@@ -79,6 +65,8 @@
 .r-workspace a:hover {
   text-decoration: underline;
 }
+/* The main action of a workspace or dialog: --primary fill with --on-primary text at the large control height
+   (--control-lg), darkening to --primary-hover. */
 .r-workspace .r-primary,
 .r-dialog .r-primary {
   display: inline-flex;
@@ -102,16 +90,15 @@
   background: var(--primary-hover);
   text-decoration: none;
 }
-:is(.r-workspace, .r-dialog) :is(button, .r-primary):disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
+/* Library column beside the detail column. The library keeps at least 235 px; the detail takes the rest. */
 .r-layout {
   display: grid;
   grid-template-columns: minmax(235px, 0.68fr) minmax(0, 2fr);
   gap: 16px;
   align-items: start;
 }
+/* Cards and dialogs share the container surface: --surface on a --rule border with --radius-container. Section
+   and detail heads sit on a hairline above their body. */
 .r-card,
 .r-dialog {
   min-width: 0;
@@ -125,6 +112,7 @@
   padding: 18px 20px;
   border-bottom: 1px solid var(--rule);
 }
+/* A section title with its icon; icons in heads and chips stay --muted so the text leads. */
 .r-sectionhead h2 {
   display: flex;
   align-items: center;
@@ -137,6 +125,8 @@
 .r-symbol {
   color: var(--muted);
 }
+/* Pills for tags, run states and counts: 11 px monospace on --surface-raised. A state pill always shows its
+   state as text; the tint repeats it (--accent for running or completed, --danger failed, --warn queued). */
 .r-tag,
 .r-state,
 .r-count {
@@ -165,6 +155,7 @@
 .r-state.queued {
   color: var(--warn);
 }
+/* SearchBox: an icon and a borderless input inside one --bg field whose border turns --accent while focused. */
 .r-searchwrap {
   display: grid;
   gap: 8px;
@@ -198,6 +189,8 @@
 .r-dialog input {
   font: inherit;
 }
+/* Library list: a scrolling column of full-width rows. The selected row (aria-pressed) gets --accent-soft and an
+   inset --accent bar on its leading edge. */
 .r-list {
   max-height: 60vh;
   overflow: auto;
@@ -234,6 +227,7 @@
   background: var(--accent-soft);
   box-shadow: inset 3px 0 var(--accent);
 }
+/* A centered first-use message in the detail column, with a muted icon above a narrow text block. */
 .r-welcome {
   display: grid;
   align-content: center;
@@ -249,6 +243,7 @@
 .r-welcome p {
   max-width: 390px;
 }
+/* A 40 px icon tile beside a record's name, and the name block of a detail head, which may wrap anywhere. */
 .r-symbol {
   display: grid;
   place-items: center;
@@ -271,6 +266,8 @@
   gap: 8px;
   font-size: 12px;
 }
+/* A right-aligned, wrapping row of outlined buttons and links at the standard control height (--control-md),
+   as in the trajectory pager and the Version details actions. */
 .r-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -291,6 +288,7 @@
   font-weight: 500;
   text-decoration: none;
 }
+/* Facts: a band of labeled values that fits as many 98 px columns as the card allows; values in 20 px monospace. */
 .r-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(98px, 1fr));
@@ -311,6 +309,7 @@
   margin: 2px 0 0;
   color: var(--text);
 }
+/* An underlined view switcher inside a card, scrolling sideways when its labels do not fit. */
 .r-switch {
   display: flex;
   gap: 12px;
@@ -334,6 +333,8 @@
   color: var(--text);
   border-color: var(--text);
 }
+/* Card and dialog body padding, and the compact signal tables: they scroll sideways rather than wrap, with
+   tabular figures so columns of values line up and --rule hairlines between rows. */
 .r-body {
   padding: 20px;
 }
@@ -363,6 +364,7 @@
   display: block;
   color: var(--muted);
 }
+/* IDs, digests and JSON in 11 px monospace. A JSON block (the channel schema) scrolls inside a short --bg box. */
 .r-workspace code,
 .r-dialog code,
 .r-json {
@@ -380,6 +382,8 @@
   overflow: auto;
   max-height: 270px;
 }
+/* Card and dialog footers on a hairline, and the one-line inline messages: Notice's error in --danger with its
+   icon, and an empty note in --muted. */
 .r-foot,
 .r-dialog footer {
   flex-wrap: wrap;
@@ -401,6 +405,7 @@
 .r-error {
   color: var(--danger);
 }
+/* A wrapping row of queue summary chips; the counts inside are monospace in --text. */
 .r-queueinfo {
   margin: 0 0 16px;
   flex-wrap: wrap;
@@ -420,6 +425,7 @@
   color: var(--text);
   font-family: var(--mono);
 }
+/* Label and value rows (Version details) and before/after rows: a fixed 94 px label column, values that wrap anywhere. */
 .r-lineage {
   display: grid;
   gap: 6px;
@@ -445,6 +451,8 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+/* SignalPlot's chart and legend. A hidden series' legend button is dimmed and struck through, so its state does
+   not rest on color alone. */
 .r-loss {
   margin: 12px 0;
 }
@@ -465,6 +473,7 @@
   opacity: 0.65;
   text-decoration: line-through;
 }
+/* Space between subsections of a body, and a grid of recipe cards separated by 1 px --rule gaps. */
 .r-body > h3:not(:first-child) {
   margin-top: 22px;
 }
@@ -487,6 +496,9 @@
 .r-recipegrid p {
   font-size: 12px;
 }
+/* The native research dialog: up to 560 px wide (DetailDialog can be resized), raised above the page with
+   --surface-raised, --shadow-pop and an --overlay backdrop. An open detail dialog is a flex column so only its
+   body scrolls and the scroll does not chain to the page. */
 .r-dialog {
   width: min(560px, calc(100% - 20px));
   padding: 0;
@@ -497,9 +509,20 @@
   overflow: auto;
   box-shadow: var(--shadow-pop);
 }
+.r-detail-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.r-detail-dialog > .r-body {
+  flex: 1 1 auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 .r-dialog::backdrop {
   background: var(--overlay);
 }
+/* Dialog forms and labeled fields: the label above a 40 px --bg input whose focus shows an --accent border and
+   an --accent-dim ring. */
 .r-dialog form > fieldset,
 .r-dialog form > .r-field,
 .r-dialog form > .r-formpair,
@@ -536,6 +559,8 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-dim);
 }
+/* A scrolling checklist of source runs: checkbox, name and details per row, with checkboxes in --accent. A form
+   pair puts two fields side by side. */
 .r-sourcelist {
   margin-top: 6px;
   max-height: 34dvh;
@@ -576,6 +601,7 @@
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
+/* Narrow windows: a slimmer library column, more room under the page, wrapping detail heads and two-column facts. */
 @media (max-width: 800px) {
   .r-layout {
     grid-template-columns: minmax(200px, 0.65fr) minmax(0, 1.35fr);
@@ -591,19 +617,10 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+/* Phones: one column with a short library list, 14 px padding throughout, and smaller queue chips without icons. */
 @media (max-width: 640px) {
   .r-layout {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .r-title {
-    align-items: flex-start;
-    gap: 9px;
-  }
-  .r-title p {
-    font-size: 12px;
-  }
-  .r-title .r-primary {
-    white-space: nowrap;
   }
   .r-list {
     max-height: 180px;
@@ -636,6 +653,7 @@
     display: none;
   }
 }
+/* A wrapping row of download links, each an icon beside its label. */
 .r-rawlinks {
   display: flex;
   gap: 12px;
@@ -647,6 +665,9 @@
   align-items: center;
   gap: 4px;
 }
+/* Trajectory explorer (Signals tab): the run picker gets the wider column beside the signal picker, the pager
+   line carries the range and the page form, and a row's expand button turns its chevron while open. One column
+   on phones. */
 .r-previewcontrols {
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
@@ -694,6 +715,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* LibraryPanel's summary replaces the native marker with a count and a chevron that turns while collapsed.
+   Disclosures (Transition values, Channel schema) open below a hairline. */
 .r-library summary,.r-disclosure summary { cursor: pointer; }
 .r-library summary { display: flex; list-style: none; color: var(--text); font-size: 14px; font-weight: 600; }
 .r-library summary::-webkit-details-marker { display: none; }
@@ -703,6 +726,8 @@
 .r-disclosure { margin-top: 16px; padding: 12px 0; border-top: 1px solid var(--rule); }
 .r-disclosure summary { color: var(--text); font-size: 13px; font-weight: 570; }
 .r-disclosure summary span { color: var(--muted); font-weight: 400; margin-inline-start: 8px; }
+/* Detail dialog content: parameter blocks, actions aligned to the start, recipes stacked in one column without
+   outer padding, 16 px headings and --accent links. */
 .r-parameters { margin: 12px 20px 2px; }
 .r-parameters .r-formpair { margin-top: 12px; }
 .r-dialog-actions { margin-top: 18px; justify-content: flex-start; }
@@ -712,8 +737,9 @@
 .r-detail-dialog .r-recipegrid > div:last-child { padding-bottom: 0; }
 .r-detail-dialog h3 { margin: 0; font-size: 16px; }
 .r-detail-dialog a { color: var(--accent); }
+/* A primary action inside an action row keeps its fill instead of the row's outlined button style. */
 .r-actions .r-primary { color: var(--on-primary); background: var(--primary); border: 0; font-size: 14px; font-weight: 600; min-height: var(--control-lg); border-radius: var(--radius-element); }
+/* On a phone an open library list stays short enough to leave the detail in view. */
 @media (max-width: 640px) {
- .r-title { flex-wrap: wrap; }
  .r-library details[open] .r-list { max-height: min(38dvh, 320px); }
 }

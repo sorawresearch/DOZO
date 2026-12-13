@@ -15,7 +15,7 @@ P="$PWD/.openvla-venv/bin/python"
 
 The preparation command verifies the pinned model and dataset file digests. Configure storage locations in the [training profile](../../../../../configs/robot_learning/policies/vla/openvla/finetune.json); an existing artifact with the expected digest can be reused. [OpenVLA weights](https://huggingface.co/openvla/openvla-7b) · [Official LIBERO demonstrations](https://huggingface.co/datasets/yifengzhu-hf/LIBERO-datasets)
 
-Use the Training workspace to submit a managed job. For an independent command-line run, select a new output directory:
+Use the Training page to submit a managed training run. For an independent command-line run, select a new output directory:
 
 ```bash
 HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false "$P" -m dozo.robot_learning.policies.vla.openvla.openvla_finetune \

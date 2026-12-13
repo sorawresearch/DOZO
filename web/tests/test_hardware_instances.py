@@ -157,6 +157,28 @@ class HardwareInstanceTest(unittest.TestCase):
         self.assertNotIn("left",self.instances())
         self.assertFalse(self.request("/api/workcell/admission")[1]["devices"]["arm_B"])
 
+    def test_unit_on_a_shared_stream_restores_its_monitoring_when_released(self):
+        self.manage(action="save_model", revision=None, id="d405", name="D405", category="Camera", manufacturer="Intel")
+        flags = lambda: self.request("/api/workcell/admission")[1]["devices"]
+        revision = lambda inventory, unit: next(d["revision"] for d in inventory["devices"] if d["id"] == unit)
+        for included in (True, False):
+            self.save_monitoring(camera=included)
+            inventory = self.register("wrist", "camera", "d405")
+            # The unit shares the camera's switch. Registering it changes nothing about monitoring.
+            self.assertEqual(flags()["camera"], included)
+            self.save_monitoring(camera=not included)
+            self.manage(action="remove_device", id="wrist", revision=revision(inventory, "wrist"), confirmation="wrist")
+            self.assertEqual(flags()["camera"], included)
+        # Rebinding releases the first stream and holds the new one off until an administrator includes it.
+        self.save_monitoring(camera=True, arm_A=True)
+        inventory = self.register("probe", "camera", "d405")
+        self.save_monitoring(camera=False)
+        inventory = self.manage(action="save_device", id="probe", name="probe", interface="USB", role="instrument",
+                                identifier="test-probe", model_id="d405", observation="arm_A", revision=revision(inventory, "probe"))
+        self.assertEqual((flags()["camera"], flags()["arm_A"]), (True, False))
+        self.manage(action="remove_device", id="probe", revision=revision(inventory, "probe"), confirmation="probe")
+        self.assertEqual((flags()["camera"], flags()["arm_A"]), (True, True))
+
     def test_legacy_registered_unit_before_first_admission_write(self):
         with self.research.accounts.transaction() as db:
             db.execute("INSERT INTO hardware_models VALUES('legacy','Legacy arm','Lab','Robot arm','m0')")

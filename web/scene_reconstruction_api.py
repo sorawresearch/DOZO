@@ -1,4 +1,24 @@
-"""Workspace-scoped observation bundles, reconstruction receipts and editable meshes."""
+"""Workspace-scoped observation bundles, reconstruction receipts and editable meshes.
+
+``web/scene_api.serve_scenes`` dispatches every ``/api/scenes/reconstructions`` request here after
+``workspace_scope.authorize`` has admitted GET, HEAD and POST for a viewer or editor of the active
+workspace (writes already need editor access there). Routes:
+
+- ``GET .../example``: the bundled tabletop example bundle.
+- ``POST /api/scenes/reconstructions``: reconstruct a photo bundle, a camera upload
+  (``{"camera_capture": ...}``) or the example, save the result as a scene in the active workspace,
+  and answer 201 with the scene, the receipt and artifact URLs.
+- ``GET .../<scene>``: that scene's receipt; ``.../<scene>/bundle.json``, ``mesh.usda``,
+  ``mesh.obj`` and ``source/<sha256>`` serve the stored inputs and outputs.
+- ``GET .../<scene>/objects/<object>.obj``: one object's measured surface in local asset coordinates.
+
+Inputs and outputs live under ``var/dozo/scenes/reconstructions/<workspace digest>/<receipt
+digest>/``, with ``scenes/<scene>.json`` mapping a scene to its receipt folder, so a scene only
+shows a reconstruction made in the same workspace. Per-object meshes are content-addressed in
+``var/dozo/scenes/reconstruction-meshes/``. Errors propagate to ``serve_scenes``, which maps a
+hidden scene or missing file to 404, invalid input to 400, a stale catalog to 428 and a missing
+runtime to 503.
+"""
 
 import base64
 from hashlib import sha256
@@ -25,10 +45,15 @@ workers = BoundedSemaphore(1)
 
 
 def example():
+    """Return the bundled tabletop example from ``examples/reconstruction/tabletop-capture.json``."""
     return json.loads((EXAMPLES_DIR / 'reconstruction/tabletop-capture.json').read_text())
 
 
 def mesh_bytes(path, data):
+    """Install ``data`` at ``path`` once through an fsynced temporary file and a hard link.
+
+    An existing file is kept, so a retried reconstruction reuses its content-addressed artifacts.
+    """
     with NamedTemporaryFile(dir=path.parent, prefix='.mesh-', delete=False) as out:
         temp = out.name
         try:
@@ -44,6 +69,19 @@ def mesh_bytes(path, data):
 
 
 def camera_bundle(upload, scenes, cfg):
+    """Estimate camera poses for uploaded board photos or videos and return a photo bundle.
+
+    ``upload`` holds the board ``settings``, ordered ``files`` of ``{"name", "data_base64"}``
+    (PNG/JPEG photos or MP4/MOV/AVI/MKV/WebM video), an optional ``video_stride`` in frames
+    (default 20) and an optional ``holdout_every`` interval (default 4). ``python -m
+    dozo.scenes.reconstruct_cli prepare`` runs in the observation camera interpreter with the
+    profile's ``camera_prepare_deadline_s``. Returns the bundle, with digests of the original media
+    in ``camera_estimation.raw_sources``, and the original bytes by file name.
+
+    Raises ValueError for an invalid upload or a failed estimation (the tool's last ValueError
+    message is passed on), RuntimeError when the environment is missing, and
+    ``subprocess.TimeoutExpired`` past the deadline.
+    """
     if not isinstance(upload, dict) or not {'settings', 'files'} <= upload.keys() <= {'settings','files','video_stride','holdout_every'}:
         raise ValueError("Expected camera settings and an ordered list of photos or videos.")
     files, settings = upload['files'], upload['settings']
@@ -54,7 +92,7 @@ def camera_bundle(upload, scenes, cfg):
         raise ValueError("Invalid video stride or holdout interval.")
     interpreter = scenes.inspector_python
     if not interpreter.is_file():
-        raise RuntimeError("The observation camera preparation environment is not installed on this host.")
+        raise RuntimeError("The observation camera preparation environment is not installed on this Simulation Computer.")
     with TemporaryDirectory() as tmp:
         directory = Path(tmp)
         inputs = []
@@ -84,6 +122,13 @@ def camera_bundle(upload, scenes, cfg):
 
 
 def serve(handler, path, scenes, writing):
+    """Serve one reconstruction request for the active workspace (see the module routes).
+
+    ``scenes`` is the request's ``SceneStore``; ``writing`` is true for POST. Without a resolved
+    workspace scope the request is refused with 403. A reconstruction also needs workspace editor
+    access, a same-origin request with ``X-Workcell-Action: scene`` and the current scene catalog
+    revision in ``X-Dozo-Config``. Reads require the scene to be visible in the active workspace.
+    """
     scope = getattr(handler, 'resource_scope', None)
     if not scope:
         return handler.json_reply(403, {'error':'Select a workspace for reconstructing observations.'})
@@ -94,19 +139,23 @@ def serve(handler, path, scenes, writing):
         if handler.command != 'POST' or not scope.editor or not handler.operator_request('scene'):
             return handler.json_reply(403, {'error':'Reconstruction requires same-origin workspace editor access.'})
         scenes.check_revision(handler.headers.get('X-Dozo-Config'))
+        # One reconstruction at a time on this gateway; another request is refused, not queued.
         if not workers.acquire(blocking=False):
             return handler.json_reply(429, {'error':'A reconstruction is in progress. Try again when it finishes.'})
         try:
             cfg = profile()
             bundle = read_body(handler, cfg['max_request_bytes'])
             original = {}
+            # A camera upload becomes a photo bundle first; its original media is kept with the receipt.
             if set(bundle) == {'camera_capture'}:
                 bundle, original = camera_bundle(bundle['camera_capture'], scenes, cfg)
+            # The bundled example can be renamed but not otherwise changed.
             if bundle.get('example') is True and set(bundle) <= {'example', 'name'}:
                 override = bundle.get('name')
                 bundle = example()
                 if override is not None:
                     bundle['name'] = text_value(override, 74, 'reconstruction name')
+            # Only configured primitives and robots qualify; registered USD sources cannot anchor or proxy.
             assets = {a['id']:a for a in scenes.config['assets'] if not a.get('source')}
             if not isinstance(bundle.get('anchors', []), list) or any(
                     not isinstance(o, dict) or o.get('asset_id') not in assets for o in bundle.get('anchors', [])):
@@ -123,6 +172,8 @@ def serve(handler, path, scenes, writing):
                 mesh_bytes(folder/('source-'+sha256(raw).hexdigest()),raw)
             publish(folder/'bundle.json', bundle, immutable=True)
             mesh_bytes(folder/'mesh.usda', mesh)
+            # The scene pins each object's mesh digest. mesh.obj places every piece in scene
+            # coordinates with the draft's scale and position.
             pins, objects = {}, []
             for obj in draft['objects']:
                 oid = obj['id']
@@ -137,6 +188,7 @@ def serve(handler, path, scenes, writing):
             mesh_bytes(folder/'mesh.obj', obj_bytes(objects))
             publish(folder/'receipt.json', receipt, immutable=True)
             scene, file = save_scene(handler, scenes, draft, reconstructed=pins)
+            # The per-workspace index from scene to receipt folder is written last.
             publish(base/'scenes'/(scene['id']+'.json'), {'key':key}, immutable=True)
             prefix = BASE+'/'+scene['id']
             return handler.json_reply(201, {'scene':dict(public_scene(scene, scenes.limits),file=file), 'reconstruction':receipt,
@@ -152,6 +204,7 @@ def serve(handler, path, scenes, writing):
         with TemporaryFile() as stream:
             stream.write(content)
             stream.seek(0)
+            # The path only names the response; the bytes come from the temporary stream.
             return send_file(handler,scenes.base/'shape.obj','text/plain',verified_stream=stream)
     match = re.fullmatch(re.escape(BASE)+rf'/({SCENE})(?:/(bundle\.json|mesh\.usda|mesh\.obj|source/[a-f0-9]{{64}}))?', path)
     if not writing and match:

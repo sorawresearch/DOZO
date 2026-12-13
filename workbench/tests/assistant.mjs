@@ -2,10 +2,11 @@
 // and typed results, an approval that is denied, the window reading the current page, settings that
 // persist, and a viewer who cannot change workspace settings.
 import assert from "node:assert/strict";
+import { decideDraft } from "./draft-decisions.mjs";
 import {randomUUID} from "node:crypto";
 import {readFileSync} from "node:fs";
 import { chromium } from "playwright-core";
-import { choose } from "./controls.mjs";
+import { choose, choices } from "./controls.mjs";
 import { signInFixture } from "./gateway-login.mjs";
 
 const origin = process.argv[2];
@@ -49,8 +50,57 @@ try {
   await main.getByRole("heading", { name: "What should we look into?" }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("view"), null);
   const modelButton = main.locator(".ra-composer .ra-model");
-  const menu = main.getByRole("dialog", { name: "Choose a model" });
-  const group = title => menu.getByRole("group", { name: title, exact: true });
+  const contextButton = main.locator(".ra-composer .ra-context-trigger");
+  const contextPanel = main.getByRole("region", { name: "Context usage", exact: true });
+  async function checkComposer(root) {
+    const row = root.locator(".ra-message-field > textarea + .ra-composer-actions");
+    await row.locator(".ra-context-trigger svg").first().waitFor();
+    assert.ok(await row.evaluate(el => {
+      const field = el.parentElement.getBoundingClientRect(), draft = el.previousElementSibling.getBoundingClientRect();
+      const controls = [...el.querySelectorAll(".ra-context-trigger, .ra-model, .ra-send")];
+      if (controls.length !== 3 || ![".ra-context-trigger", ".ra-model", ".ra-send"].every((name, i) => controls[i].matches(name))) return false;
+      const boxes = controls.map(button => button.getBoundingClientRect());
+      const [context, model, send] = boxes;
+      const center = box => box.top + box.height / 2;
+      return getComputedStyle(el).display === "flex" && draft.bottom <= el.getBoundingClientRect().top + 1 &&
+        field.left <= context.left && context.right <= model.left && model.right <= send.left && send.right <= field.right &&
+        boxes.every(box => box.width > 0 && box.bottom <= field.bottom && Math.abs(center(box) - center(send)) <= 1);
+    }), "Context, model and send share one row below the draft inside the message field");
+  }
+  async function checkSonnet(effort) {
+    const labels = modelButton.locator(".ra-current-provider:visible, .ra-current-model:visible, .ra-current-effort:visible");
+    assert.deepEqual(await labels.allInnerTexts(), ["Anthropic", "Claude Sonnet 4.6", effort]);
+  }
+  async function checkPopover(panel) {
+    const result = await panel.evaluate(async node => {
+      // Give the popover time to reposition after a resize or a late catalog response.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const field = node.closest(".ra-message-field");
+      if (!node.matches(".ra-model-menu, .ra-context-panel")) return false;
+      const selector = node.matches(".ra-model-menu") ? ".ra-model" : ".ra-context-trigger";
+      const trigger = field?.querySelector(selector + '[aria-expanded="true"]');
+      if (!trigger || trigger.getAttribute("aria-controls") !== node.id) return false;
+      const box = node.getBoundingClientRect(), button = trigger.getBoundingClientRect();
+      const above = box.bottom <= button.top + 1;
+      const below = box.top >= button.bottom - 1 && field.getBoundingClientRect().top < innerHeight - button.bottom;
+      const ok = node.matches('section[popover="manual"]:popover-open') && getComputedStyle(node).position === "fixed" &&
+        !node.closest(":modal") && !node.querySelector('[role="dialog"],[role="combobox"]') &&
+        box.left >= 0 && box.right <= innerWidth + 1 && box.top >= 0 && box.bottom <= innerHeight + 1 &&
+        box.left < button.right && box.right > button.left && (above || below);
+      return ok || JSON.stringify({ box, button, innerWidth, innerHeight, above, below, field: field.getBoundingClientRect(),
+        style: [node.style.top, node.style.maxHeight], doc: document.scrollingElement.scrollTop, vv: visualViewport && [visualViewport.offsetTop, visualViewport.height] });
+    });
+    assert.ok(result === true, "A nonmodal popover stays anchored to its own button and fits the viewport: " + result);
+  }
+  const menu = main.getByRole("region", { name: "Choose a model" });
+  // A chosen model shows at once. Wait for its save before reading settings or choosing again.
+  const idle = (pg = page, scope = "") => pg.waitForFunction(scope =>
+    ![...document.querySelectorAll(scope + " .ra-model")].some(button => button.hasAttribute("aria-busy")), scope);
+  // Groups of the model list (a folded <details> is a group too).
+  const listGroups = menu.getByRole("listbox", { name: "Models" }).getByRole("group");
+  const provider = title => menu.getByRole("listbox", { name: "Models" }).getByRole("group", { name: title, exact: true });
+  const off = menu.getByRole("list", { name: "Not available" });
+  const localProvider = provider("Local · OpenAI-compatible");
   const settingsNow = async () => (await ctx.request.get(origin + "/api/ra/settings")).json();
   const sourcesSeen = [];
   page.on("request", r => { if (new URL(r.url()).pathname === "/api/ra/sources") sourcesSeen.push(r.url()); });
@@ -60,28 +110,23 @@ try {
   assert.match(await notice.innerText(), /Turned off for this workspace/);
   assert.equal(sourcesSeen.length, 0, "sources wait for a model menu");
   await modelButton.click();
-  await group("Local").locator(".ra-model-off").getByText("Turned off for this workspace").waitFor();
-  assert.deepEqual(sourcesSeen.map(url => new URL(url).searchParams.get("kind")).sort(), ["local", "plans"]);
-  assert.deepEqual(await menu.getByRole("group").evaluateAll(n => n.map(e => e.getAttribute("aria-label"))), ["Subscription plans", "API providers", "Local"]);
+  await menu.getByText("No models available.").waitFor();
+  assert.equal(sourcesSeen.length, 0, "disabled sources need no probe");
+  assert.equal(await listGroups.count(), 0);
   assert.equal(await menu.getByRole("option").count(), 0, "nothing can be chosen on a new install");
-  await menu.locator(".ra-model-off", { hasText: "Anthropic" }).getByRole("link", { name: "Set up" }).waitFor();
-  const shape = await menu.boundingBox();
-  assert.ok(shape.y >= 0 && shape.y + shape.height <= 960 && shape.x >= 0);
+  // Each provider that cannot be chosen says why, and an editor can open its setup from here.
+  assert.match(await off.innerText(), /Anthropic\s*Turned off for this workspace/);
+  assert.ok(await off.getByRole("link", { name: "Set up" }).count() > 0, "an editor can set a provider up from the menu");
+  await checkPopover(menu);
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 320, height: 568 });
   await modelButton.click();
   const shortSearch = menu.getByLabel("Search models");
-  const shortBounds = await menu.boundingBox();
-  assert.ok(shortBounds.y >= 0 && shortBounds.y + shortBounds.height <= 568);
+  await checkPopover(menu);
   assert.ok(await shortSearch.evaluate(el => el === document.activeElement));
   await shortSearch.click({ trial: true });
-  const shortList = menu.getByRole("listbox");
-  assert.ok(await shortList.locator(".ra-model-off").evaluateAll(providers => providers.every(provider => {
-    const reason = provider.querySelector("span").getBoundingClientRect();
-    const action = provider.querySelector("a")?.getBoundingClientRect();
-    return !action || reason.top >= action.bottom || reason.right <= action.left;
-  })), "the disabled reason and setup link do not overlap");
-  assert.ok(await shortList.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop > 0; }));
+  const shortList = menu.getByRole("status");
+  assert.ok(await shortList.evaluate(el => el.scrollWidth <= el.clientWidth), "the empty menu fits on a phone");
   assert.ok((await shortSearch.boundingBox()).y >= 0);
   await page.keyboard.press("Escape");
   assert.ok(await modelButton.evaluate(el => el === document.activeElement));
@@ -124,6 +169,12 @@ try {
   assert.ok(await win.getByRole("button", { name: "Send", exact: true }).isDisabled());
   await windowDraft.press("Enter");
   assert.equal(await windowDraft.inputValue(), "Keep this until a model is ready");
+  // Send says why, and pressing it anyway shows the reason until the text changes.
+  assert.equal(await win.getByRole("button", { name: "Send", exact: true }).getAttribute("title"), "Choose a model first.");
+  assert.equal(await win.locator(".ra-send-why").innerText(), "Choose a model first.");
+  await windowDraft.press("End");
+  await windowDraft.press("Space");
+  assert.equal(await win.locator(".ra-send-why").count(), 0);
   assert.ok(!windowSeen.includes("/api/ra/sessions") && !windowSeen.includes("/api/ra/sources"));
   await page.unroute("**/api/ra/settings");
   await page.setViewportSize({ width: 320, height: 568 });
@@ -149,6 +200,87 @@ try {
   await page.reload();
   await main.getByRole("heading", { name: "Research assistant" }).waitFor();
   await main.getByText("Assistant ready").waitFor();
+  // A new window can have a disabled personal default even when this workspace has one usable model.
+  const single = await ctx.newPage();
+  const singleSettings = await settingsNow();
+  singleSettings.workspace.values.providers.local.enabled = false;
+  singleSettings.workspace.values.enabled_models.anthropic = ["claude-haiku-4-5"];
+  singleSettings.personal.values.models.window = { provider: "openai", model: "previous" };
+  // The routed document stands in for the server: a save updates it.
+  await single.route("**/api/ra/settings", route => {
+    if (route.request().method() === "POST") {
+      singleSettings.personal.values = route.request().postDataJSON().changes.account.values;
+      singleSettings.personal.revision++;
+    }
+    return route.fulfill({json:singleSettings});
+  });
+  await single.goto(origin + "/workbench/#home");
+  await single.getByRole("button", { name: /^Research assistant/ }).click();
+  await single.getByText("Choose a model for this window.", {exact:true}).waitFor();
+  const unconfiguredDraft = single.getByLabel("Message", {exact:true});
+  const initialDraftBox = await unconfiguredDraft.boundingBox();
+  await single.getByRole("button", {name:"Choose a model",exact:true}).click();
+  assert.deepEqual(await unconfiguredDraft.boundingBox(), initialDraftBox);
+  const singleMenu = single.getByRole("region", {name:"Choose a model",exact:true});
+  assert.equal(await singleMenu.getByRole("option").count(), 1);
+  assert.equal(await singleMenu.locator(".ra-model-row svg").count(), 0, "Suggested model is not marked as saved");
+  assert.equal(await singleMenu.getByRole("searchbox").count(), 0);
+  assert.equal(await single.getByText("Choose a model for this window.", {exact:true}).count(), 0);
+  assert.ok((await singleMenu.boundingBox()).height < 300, "One choice fits without a large empty panel");
+  // A click uses the model: there is no separate confirmation.
+  await singleMenu.getByRole("option").click();
+  await single.getByRole("button", {name:"Model: Claude Haiku 4.5", exact:true}).waitFor(); await idle(single);
+  assert.deepEqual(singleSettings.personal.values.models.window, {provider:"anthropic", model:"claude-haiku-4-5"});
+  await single.setViewportSize({width:390, height:780});
+  await idle(single); await single.getByRole("button", {name:"Model: Claude Haiku 4.5", exact:true}).click();
+  await singleMenu.getByText("This model uses the provider’s default.").waitFor();
+  assert.ok(await singleMenu.locator(".ra-budgets").evaluate(el => el.scrollHeight <= el.clientHeight + 1),
+    "All standard context sizes fit in the floating window on a phone");
+  await single.setViewportSize({width:320, height:568});
+  await checkPopover(singleMenu);
+  await single.getByLabel("Message", { exact: true }).click({ trial: true });
+  // Back from setup opened in the menu, the only usable model replaces a choice that cannot be used.
+  singleSettings.personal.values.models.chat = {provider:"openai", model:"previous"};
+  await single.setViewportSize({width:1280, height:800});
+  await single.goto(origin + "/workbench/#assistant");
+  await single.getByRole("button", {name:"Choose a model", exact:true}).click();
+  await singleMenu.getByRole("link", {name:"Model settings"}).click();
+  await single.locator("main .ra-rail").getByRole("link", {name:"Back to conversations", exact:true}).click();
+  await single.getByRole("button", {name:"Model: Claude Haiku 4.5", exact:true}).waitFor(); await idle(single);
+  assert.deepEqual(singleSettings.personal.values.models.chat, {provider:"anthropic", model:"claude-haiku-4-5"});
+  // When the saved model is the only one, keep its name once and expose sizes directly.
+  await single.setViewportSize({width:320, height:568});
+  await single.reload();
+  await single.locator("main .ra-model").click();
+  await singleMenu.getByRole("radiogroup", {name:"Context window"}).waitFor();
+  await checkPopover(singleMenu);
+  assert.equal(await singleMenu.getByRole("searchbox").count(), 0);
+  assert.equal(await singleMenu.getByRole("listbox").count(), 0);
+  await singleMenu.getByText("One model available").waitFor();
+  await single.close();
+
+  // Touch generates a click after the finger lifts. Do not move a suggestion under that click.
+  const touch = await browser.newContext({storageState:await ctx.storageState(), isMobile:true, hasTouch:true});
+  const phone = await touch.newPage();
+  await phone.route("**/api/ra/settings", route => route.fulfill({json:singleSettings}));
+  for (const [width,height] of [[320,568],[390,844]]) {
+    await phone.setViewportSize({width,height});
+    await phone.goto(origin + "/workbench/#assistant");
+    const draft = phone.getByLabel("Message",{exact:true});
+    for (const text of ["Review the benchmark.", "One\nTwo\nThree\nFour\nFive"]) {
+      await draft.fill(text);
+      await checkComposer(phone);
+      assert.equal(await phone.locator("main .ra-current-provider:visible, main .ra-current-model:visible, main .ra-current-effort:visible").count(), 3);
+      await phone.locator("main .ra-model").tap();
+      const panel = phone.getByRole("region",{name:"Choose a model"});
+      await checkPopover(panel);
+      await draft.tap({position:{x:110,y:12}});
+      await panel.waitFor({state:"detached"});
+      assert.equal(await draft.inputValue(), text, "Returning to the message must never apply a suggestion");
+      assert.ok(await draft.evaluate(el => el === document.activeElement));
+    }
+  }
+  await touch.close();
   const initial = await (await ctx.request.get(origin + "/api/ra/launcher")).json();
   assert.equal(initial.values.launcher.mark, "arm");
   await main.locator('.ra-head .ra-mark.st-ready[data-figure="arm"]').waitFor();
@@ -162,26 +294,31 @@ try {
   // The model menu, starting with the sources read failing.
   let failing = true, release;
   const held = new Promise(resolve => { release = resolve; });
-  await page.route("**/api/ra/sources?kind=*", async route => {
+  await page.route("**/api/ra/sources?kind=local", async route => {
     if (failing) return route.fulfill({ status: 503, json: { error: "down" } });
     await held;
     await route.continue();
   });
   await page.reload();
-  await main.getByRole("button", { name: "Model: Claude Sonnet 4.6", exact: true }).click();
-  await group("Subscription plans").getByText("Status unavailable").waitFor();
-  await group("Local").getByText("Status unavailable").waitFor();
-  await group("API providers").getByRole("option", { name: /Claude Haiku 4\.5/ }).waitFor();       // hosted is complete without sources
-  assert.equal(await group("API providers").getByRole("option", { name: /Claude Sonnet 4\.6/ }).getAttribute("aria-selected"), "true");
-  await group("API providers").locator(".ra-model-off", { hasText: "OpenAI" }).getByText("Turned off for this workspace").waitFor();
+  await idle(page); await main.getByRole("button", { name: "Model: Claude Sonnet 4.6", exact: true }).click();
+  await menu.getByText("Status unavailable for local servers.").waitFor();
+  await checkComposer(main);
+  await checkSonnet("High");
+  // The choices made in the other tab are this account's recent ones in this workspace.
+  assert.deepEqual(await listGroups.evaluateAll(nodes => nodes.map(el => el.getAttribute("aria-label"))), ["Recent", "Anthropic"]);
+  await menu.getByRole("option", { name: /Claude Haiku 4\.5/ }).waitFor();       // hosted is complete without sources
+  assert.equal(await menu.getByRole("option", { name: /Claude Sonnet 4\.6/ }).getAttribute("aria-selected"), "true");
+  assert.equal(await provider("OpenAI").count(), 0);
+  await menu.locator(".ra-model-off > summary").click();
+  assert.match(await off.innerText(), /OpenAI/, "a provider that cannot be chosen stays listed with its reason");
+  await menu.locator(".ra-model-off > summary").click();
   failing = false;
-  await group("Local").getByRole("button", { name: "Check again" }).click();
-  await group("Subscription plans").getByText("Checking the Simulation Computer…").waitFor();
-  await group("Local").getByText("Checking the Simulation Computer…").waitFor();
+  await menu.getByRole("button", { name: "Check again" }).click();
+  await menu.getByText("Checking local servers…").waitFor();
   const checkingReads = sourcesSeen.length;
+  await page.keyboard.press("Escape");
   await modelButton.click();
-  await modelButton.click();
-  await group("Local").getByText("Checking the Simulation Computer…").waitFor();
+  await menu.getByText("Checking local servers…").waitFor();
   assert.equal(sourcesSeen.length, checkingReads, "reopening shares the pending source check");
   // The row reached with the keyboard stays the active one when the sources answer and rows are added.
   const activeRow = () => page.evaluate(() => document.getElementById(document.querySelector('main [aria-label="Search models"]').getAttribute("aria-activedescendant") ?? "")?.textContent);
@@ -189,11 +326,20 @@ try {
   const reached = await activeRow();
   assert.ok(reached && !/Sonnet 4\.6/.test(reached), "the arrow left the current choice");
   release();
-  await group("Local").getByRole("option", { name: /lab-local/ }).nth(2).waitFor();
-  assert.equal(await activeRow(), reached, "new rows keep the keyboard position");
-  assert.deepEqual(await group("Local").locator(".ra-model-under").allInnerTexts(), ["127.0.0.1:8000", "127.0.0.1:11434", "127.0.0.1:1234"]);
-  await group("Subscription plans").locator(".ra-model-off", { hasText: "Claude Code" }).getByText("Turned off for this workspace").waitFor();
-  await page.unroute("**/api/ra/sources?kind=*");
+  await localProvider.waitFor();
+  assert.equal(await activeRow(), reached, "new providers keep the keyboard position");
+  // One list: a heading per provider once there is more than one.
+  assert.deepEqual(await listGroups.evaluateAll(nodes => nodes.map(el => el.getAttribute("aria-label"))),
+    ["Recent", "Anthropic", "Local · OpenAI-compatible"]);
+  assert.deepEqual(await menu.locator(".ra-model-head").evaluateAll(nodes => nodes.map(el => el.textContent)), ["Recent", "Anthropic", "Local"]);
+  await menu.getByRole("link", { name: "Assistant settings" }).waitFor();   // an editor reaches setup from the menu
+  const revisionBefore = (await settingsNow()).personal.revision;
+  assert.deepEqual(await localProvider.locator(".ra-model-under").allInnerTexts(), ["127.0.0.1:8000", "127.0.0.1:11434", "127.0.0.1:1234"]);
+  assert.equal(await localProvider.getByRole("option", { name: /Claude/ }).count(), 0);
+  await modelButton.click();
+  assert.equal((await settingsNow()).personal.revision, revisionBefore, "browsing the list never writes preferences");
+  await modelButton.click();
+  await page.unroute("**/api/ra/sources?kind=local");
   const reads = sourcesSeen.length;
   // Keyboard only: every enabled row is reachable and nothing else; Escape closes and focus returns.
   const search = menu.getByLabel("Search models");
@@ -209,8 +355,14 @@ try {
   await page.keyboard.press("Enter");
   await menu.waitFor();
   assert.equal(sourcesSeen.length, reads, "a menu reopened within a minute reads sources once");
-  await page.keyboard.type("haiku");
-  assert.deepEqual([await menu.getByRole("option").count(), await menu.locator(".ra-model-off").count()], [1, 0]);
+  await search.fill("anthropic");
+  assert.equal(await listGroups.count(), 1);
+  assert.equal(await menu.locator(".ra-model-head").count(), 0, "a single group needs no heading");
+  assert.ok(await menu.getByRole("option").count() >= 2);
+  await search.fill("haiku");
+  assert.equal(await menu.getByRole("option").count(), 1);
+  assert.equal(await menu.getByRole("radiogroup", { name: "Effort" }).getByRole("radio", { checked: true }).innerText(), "Default · High",
+    "the effort belongs to the saved model, not to the filtered row");
   // The choice is committed before the next turn can use it, including keyboard submission.
   let finishSave;
   const savingChoice = new Promise(resolve => { finishSave = resolve; });
@@ -227,8 +379,15 @@ try {
   await page.keyboard.press("Enter");
   assert.deepEqual(Object.keys((await posted).postDataJSON().changes), ["account"]);
   assert.ok(await modelButton.evaluate(el => el === document.activeElement));
+  // A static gauge: a solid track with the share printed beside it, nothing that reads as loading.
+  assert.equal(await contextButton.locator(".ra-context-share").innerText(), "0%");
+  assert.equal(await contextButton.locator("circle").first().getAttribute("stroke-dasharray"), null);
   try {
     assert.ok(await modelButton.isDisabled());
+    await contextButton.click();
+    assert.ok(await contextPanel.getByRole("button", { name: "Model and context settings" }).isDisabled(),
+      "The usage panel cannot start a second change while the first one is saving");
+    await page.keyboard.press("Escape");
     const draft = main.getByLabel("Message");
     await draft.fill("Keep this draft on the selected model");
     assert.ok(await main.getByRole("button", { name: "Send", exact: true }).isDisabled());
@@ -236,7 +395,7 @@ try {
     assert.equal(await draft.inputValue(), "Keep this draft on the selected model");
     await draft.fill("");
   } finally { finishSave(); }
-  await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor();
+  await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor(); await idle(page);
   assert.equal(redundantReads, 0, "the confirmed model save is sufficient");
   await page.unroute("**/api/ra/settings");
   assert.deepEqual((await settingsNow()).personal.values.models.chat, { provider: "anthropic", model: "claude-haiku-4-5" });
@@ -256,23 +415,125 @@ try {
   } finally { releaseScope(); }
   await notice.getByText(/Turned off for this workspace/).waitFor();
   await choose(scope, workspace);
-  await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor();
+  await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor(); await idle(page);
   // Settings shows the same choice.
   await main.locator(".ra-rail").getByRole("link", { name: "Assistant settings", exact: true }).click();
   assert.equal(await main.getByLabel("Full-page conversations model", { exact: true }).getAttribute("value"), "claude-haiku-4-5");
   await main.locator(".ra-rail").getByRole("link", { name: "Back to conversations", exact: true }).click();
-  // Effort: Haiku 4.5 documents none; Sonnet 4.6 lists four with High as the default.
+  // An open menu holds the draft. Dismissal returns it intact to the editor.
+  const composerDraft = main.getByLabel("Message");
+  await composerDraft.fill("Still editing");
+  const draftBox = await composerDraft.boundingBox();
   await modelButton.click();
-  assert.equal(await menu.getByRole("radiogroup", { name: "Effort" }).count(), 0);
-  await menu.getByRole("option", { name: /Claude Sonnet 4\.6/ }).click();
-  await main.getByRole("button", { name: "Model: Claude Sonnet 4.6", exact: true }).click();
+  await checkPopover(menu);
+  assert.deepEqual(await composerDraft.boundingBox(), draftBox, "Opening model choices keeps the draft in place");
+  assert.ok(await main.getByRole("button", {name:"Send", exact:true}).isDisabled());
+  await composerDraft.click();
+  assert.equal(await menu.count(), 0);
+  assert.equal(await composerDraft.inputValue(), "Still editing");
+  assert.ok(await composerDraft.evaluate(el => el === document.activeElement));
+  assert.equal(await modelButton.getAttribute("aria-expanded"), "false");
+  await modelButton.click();
+  await modelButton.click();
+  assert.equal(await menu.count(), 0);
+  await composerDraft.fill("");
+  // A click on a model saves it at once and closes the menu.
+  const oldRevision = (await settingsNow()).personal.revision;
+  await modelButton.click();
+  await menu.getByRole("option", {name:/Claude Sonnet 4\.6/}).click();
+  await menu.waitFor({ state: "hidden" });
+  await main.getByRole("button", { name: "Model: Claude Sonnet 4.6", exact: true }).waitFor(); await idle(page);
+  await page.waitForFunction(() => !document.querySelector("main .ra-model")?.hasAttribute("aria-busy"));
+  assert.equal((await settingsNow()).personal.revision, oldRevision + 1);
+  // Recent choices come first, newest first, and step aside for a search.
+  await modelButton.click();
+  const recent = provider("Recent");
+  assert.deepEqual(await recent.getByRole("option").evaluateAll(nodes => nodes.map(el => el.querySelector("span").firstChild.textContent)),
+    ["Claude Sonnet 4.6", "Claude Haiku 4.5"]);
+  assert.equal(await menu.getByRole("option", {name:/Claude Sonnet 4\.6/}).count(), 1, "a recent model is listed once");
+  await search.fill("son");
+  assert.equal(await recent.count(), 0);
+  await search.fill("");
+  // Effort and context belong to the saved model. Each applies at once and keeps the menu open.
   const effort = menu.getByRole("radiogroup", { name: "Effort" });
   assert.deepEqual(await effort.getByRole("radio").allInnerTexts(), ["Default · High", "Low", "Medium", "High", "Max"]);
-  await menu.getByText("Context window 1,000,000 tokens").waitFor();
-  await effort.getByRole("radio", { name: "Max", exact: true }).click();
-  await main.getByRole("button", { name: "Model: Claude Sonnet 4.6 · Max", exact: true }).click();
+  const budget = menu.getByRole("radiogroup", { name: "Context window", exact: true });
+  const selectedBudget = budget.getByRole("radio", {checked:true});
+  assert.equal(await selectedBudget.inputValue(), "");
+  await budget.getByRole("radio", {name:"Auto · 1M", checked:true}).waitFor();
+  const budgets = await budget.getByRole("radio").evaluateAll(nodes =>
+    nodes.map(input => ({value:input.value, label:input.parentElement.innerText.trim()})));
+  await checkPopover(menu);
+  assert.ok(budgets.some(b => b.label === "128K"));
+  assert.ok(budgets.some(b => b.label === "1M" && Number(b.value) === 1_000_000));
+  assert.ok(budgets.every(b => !b.value || Number(b.value) <= 1_000_000));
+  await page.setViewportSize({ width: 320, height: 568 });
+  await menu.getByLabel("Search models").click();
+  await checkPopover(menu);
+  const currentModel = menu.getByRole("option", {selected:true});
+  assert.ok(await currentModel.evaluate(el => {
+    const box = el.getBoundingClientRect(), list = el.closest(".ra-model-list").getBoundingClientRect();
+    return box.top >= list.top - 1 && box.bottom <= list.bottom + 1;
+  }), "The current model stays visible on a phone");
+  const maxEffort = effort.getByRole("radio", { name: "Max", exact: true });
+  const beforeBudget = await menu.locator(".ra-model-foot").boundingBox();
+  // Each change is one save. Wait for it to settle before the next one.
+  const saveBy = async act => {
+    await Promise.all([page.waitForResponse(r => new URL(r.url()).pathname === "/api/ra/settings" && r.request().method() === "POST" && r.ok()), act()]);
+    await page.waitForFunction(() => !document.querySelector("main .ra-model")?.hasAttribute("aria-busy"));
+  };
+  await saveBy(() => budget.getByRole("radio", {name:"128K", exact:true}).check());
+  assert.equal((await menu.locator(".ra-model-foot").boundingBox()).height, beforeBudget.height,
+    "A shorter token count keeps the footer in place");
+  await saveBy(() => maxEffort.click());
+  assert.ok(await menu.isVisible(), "effort and context keep the menu open");
+  await search.fill("haiku");
+  assert.equal(await maxEffort.getAttribute("aria-checked"), "true", "a filter leaves the saved effort alone");
+  await search.fill("");
+  await page.keyboard.press("Escape");
+  await idle(page); await main.getByRole("button", { name: "Model: Claude Sonnet 4.6 · Max", exact: true }).click();
+  assert.equal(await maxEffort.getAttribute("aria-checked"), "true");
+  assert.equal(await selectedBudget.inputValue(), "128000");
+  assert.deepEqual((await settingsNow()).personal.values.models.chat,
+    { provider: "anthropic", model: "claude-sonnet-4-6", effort: "max", context_window: 128000 });
+  const sameRevision = (await settingsNow()).personal.revision;
+  await menu.getByRole("option", { name: /Claude Sonnet 4\.6/ }).click();
+  await menu.waitFor({ state: "hidden" });
+  assert.equal((await settingsNow()).personal.revision, sameRevision, "reselecting the model keeps its effort and avoids a write");
+  // The composer steps the effort with Ctrl or Cmd + Shift + E.
+  await saveBy(() => composerDraft.press(process.platform === "darwin" ? "Meta+Shift+E" : "Control+Shift+E"));
+  assert.equal((await settingsNow()).personal.values.models.chat.effort, undefined, "the step after Max is the default");
+  await saveBy(() => composerDraft.press(process.platform === "darwin" ? "Meta+Shift+E" : "Control+Shift+E"));
+  assert.equal((await settingsNow()).personal.values.models.chat.effort, "low");
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await contextButton.click();
+  await checkPopover(contextPanel);
+  assert.equal(await contextPanel.getAttribute("data-limit"), "128000", "A personal context budget sets the meter's limit");
+  assert.equal(await contextPanel.getAttribute("data-used"), "0", "A new conversation starts empty");
+  await contextPanel.getByRole("button", { name: "Model and context settings" }).click();
+  await contextPanel.waitFor({ state: "hidden" });
+  await checkPopover(menu);
+  assert.equal(await selectedBudget.inputValue(), "128000");
+  // Quick changes while a save runs are kept: the latest one is saved next.
+  let releaseSave, holding = true;
+  const heldSave = new Promise(resolve => { releaseSave = resolve; });
+  const holdSave = async route => {
+    if (holding && route.request().method() === "POST") { holding = false; await heldSave; }
+    await route.fallback();
+  };
+  await page.route("**/api/ra/settings", holdSave);
+  await maxEffort.click();
   await effort.getByRole("radio", { name: "Default · High", exact: true }).click();
-  await main.getByRole("button", { name: "Model: Claude Sonnet 4.6", exact: true }).waitFor();
+  await budget.getByRole("radio", {name:/^Auto/}).click();
+  assert.equal(await effort.getByRole("radio", { name: "Default · High", exact: true }).getAttribute("aria-checked"), "true",
+    "the latest effort shows while an earlier one saves");
+  releaseSave();
+  await idle(page);
+  await page.unroute("**/api/ra/settings", holdSave);
+  assert.deepEqual((await settingsNow()).personal.values.models.chat, { provider: "anthropic", model: "claude-sonnet-4-6" },
+    "the last of several quick changes is saved");
+  await page.keyboard.press("Escape");
+  await main.getByRole("button", { name: "Model: Claude Sonnet 4.6", exact: true }).waitFor(); await idle(page);
   assert.deepEqual((await settingsNow()).personal.values.models.chat, { provider: "anthropic", model: "claude-sonnet-4-6" });
   // Personal settings changed elsewhere after this page read them: one reload, one retry, both changes kept.
   const stale = await settingsNow();
@@ -282,7 +543,7 @@ try {
   page.on("response", watch);
   await modelButton.click();
   await menu.getByRole("option", { name: /Claude Haiku 4\.5/ }).click();
-  await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor();
+  await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor(); await idle(page);
   page.off("response", watch);
   assert.deepEqual(statuses, [409, 200], "one reload and one retry");
   const merged = (await settingsNow()).personal.values;
@@ -300,16 +561,16 @@ try {
   page.off("response", watch);
   assert.deepEqual(statuses, [409]);
   assert.deepEqual((await settingsNow()).personal.values.models.chat, otherChoice);
-  await main.getByRole("button", { name: "Model: Claude Sonnet 4.6 · Max", exact: true }).click();
+  await idle(page); await main.getByRole("button", { name: "Model: Claude Sonnet 4.6 · Max", exact: true }).click();
   await menu.getByRole("option", { name: /Claude Haiku 4\.5/ }).click();
-  await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor();
+  await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor(); await idle(page);
   // Any other refusal: the server's sentence as a toast, the previous choice kept.
   await page.route("**/api/ra/settings", route => route.request().method() === "POST"
     ? route.fulfill({ status: 400, json: { error: "Choose a model enabled in the workspace's assistant settings." } }) : route.continue());
   await modelButton.click();
   await menu.getByRole("option", { name: /Claude Sonnet 4\.6/ }).click();
   await page.locator(".toast").getByText("Choose a model enabled in the workspace's assistant settings.").waitFor();
-  await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor();
+  await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor(); await idle(page);
   await page.unroute("**/api/ra/settings");
   // A hanging retry after a revision conflict must time out and reread settings before unblocking sends.
   const deadline = await page.evaluate(() => {
@@ -330,7 +591,7 @@ try {
     await menu.getByRole("option", { name: /Claude Sonnet 4\.6/ }).click();
     await page.waitForFunction(() => !document.querySelector("main .ra-model")?.hasAttribute("aria-busy"), null, {timeout:3000});
     assert.deepEqual(attempts, ["POST", "GET", "POST", "GET"]);
-    await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor();
+    await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor(); await idle(page);
   } finally {
     await page.unroute("**/api/ra/settings");
     await page.evaluate(ms => { window.dozoSite.ui.action_timeout_ms = ms; }, deadline);
@@ -349,27 +610,41 @@ try {
   assert.ok(await main.getByRole("button", { name: "Send", exact: true }).isDisabled());
   await page.unroute("**/api/ra/settings");
   await main.getByRole("button", {name:"Retry", exact:true}).click();
-  await main.getByRole("button", { name: "Model: Claude Sonnet 4.6", exact: true }).waitFor();
+  await main.getByRole("button", { name: "Model: Claude Sonnet 4.6", exact: true }).waitFor(); await idle(page);
   await main.getByLabel("Message").fill("");
   // The same model ID on three endpoints; the second is not the workspace default.
   await modelButton.click();
-  await group("Local").getByRole("option", { name: /lab-local/ }).nth(1).click();
-  await main.getByRole("button", { name: "Model: lab-local", exact: true }).click();
+  await localProvider.getByRole("option", { name: /lab-local/ }).nth(1).click();
+  await idle(page); await main.getByRole("button", { name: "Model: lab-local", exact: true }).click();
   assert.deepEqual((await settingsNow()).personal.values.models.chat, { provider: "local", model: "lab-local", endpoint: "http://127.0.0.1:11434/v1" });
-  assert.deepEqual(await group("Local").getByRole("option").evaluateAll(n => n.map(e => e.getAttribute("aria-selected"))), ["false", "true", "false"]);
-  await Promise.all([
+  assert.deepEqual(await menu.getByRole("option", { name: /lab-local/ }).evaluateAll(n => n.filter(e => e.getAttribute("aria-selected") === "true")
+    .map(e => e.querySelector(".ra-model-under").textContent)), ["127.0.0.1:11434"]);
+  const switchDefault = async base_url => {
+    const { workspace } = await settingsNow();
+    workspace.values.providers.local.base_url = base_url;
+    await raWrite("settings", { changes: { workspace: { values: workspace.values, revision: workspace.revision } } });
+    await page.reload();
+    await idle(page); await main.getByRole("button", { name: "Model: lab-local", exact: true }).click();
+  };
+  await switchDefault("http://127.0.0.1:11434/v1");
+  const pinned = menu.getByRole("option", { name: /11434/ });
+  assert.equal(await pinned.getAttribute("aria-selected"), "true", "the explicit endpoint remains selected after a workspace change");
+  await pinned.click();
+  await menu.waitFor({ state: "hidden" });
+  await switchDefault(team.providers.local.base_url);
+  await Promise.all([   // the label does not change, so wait for the save
     page.waitForResponse(r => new URL(r.url()).pathname === "/api/ra/settings" && r.request().method() === "POST" && r.ok()),
-    group("Local").getByRole("option", { name: /lab-local/ }).first().click()]);   // the label does not change, so wait for the save
+    menu.getByRole("option", { name: /lab-local.*8000/ }).click()]);
   assert.deepEqual((await settingsNow()).personal.values.models.chat, { provider: "local", model: "lab-local" });
   // A model ID typed in Settings that no server lists.
   const typed = await settingsNow();
   await raWrite("settings", { changes: { account: { values: { ...typed.personal.values, models: { ...typed.personal.values.models, chat: { provider: "local", model: "typed-by-hand" } } }, revision: typed.personal.revision } } });
   await page.evaluate(() => window.dispatchEvent(new Event("dozo-ra-settings")));
-  await main.getByRole("button", { name: "Model: typed-by-hand", exact: true }).click();
-  const custom = group("Local").getByRole("option", { name: /typed-by-hand/ });
+  await idle(page); await main.getByRole("button", { name: "Model: typed-by-hand", exact: true }).click();
+  const custom = menu.getByRole("option", { name: /typed-by-hand/ });
   assert.equal(await custom.getAttribute("aria-selected"), "true");
   await custom.getByText("custom", { exact: true }).waitFor();
-  assert.equal(await group("Local").getByRole("option").count(), 4);
+  assert.equal(await menu.getByRole("option", { name: /lab-local|typed-by-hand/ }).count(), 4);
   const localDraft = main.getByLabel("Message");
   let releaseCheck;
   const heldCheck = new Promise(resolve => { releaseCheck = resolve; });
@@ -379,21 +654,29 @@ try {
   }, {times:1});
   await menu.getByRole("button", {name:"Check again"}).click();
   try {
-    await menu.getByText("Checking the Simulation Computer…").waitFor();
+    await menu.getByText("Checking local servers…").waitFor();
+    assert.ok(await custom.isDisabled());
+    assert.equal(await modelButton.getAttribute("aria-label"), "Model: typed-by-hand", "a status check keeps the saved name");
+    await page.keyboard.press("Escape");
     await localDraft.fill("Wait for a fresh answer");
     await localDraft.press("Enter");
     assert.equal(await localDraft.inputValue(), "Wait for a fresh answer");
-    assert.ok(await custom.isDisabled());
+    await modelButton.click();
   } finally { releaseCheck(); }
-  await menu.getByText("Status refresh failed.").waitFor();
+  await menu.getByText("Status refresh failed for local servers.").waitFor();
   await custom.waitFor();
   assert.ok(await custom.isDisabled());
-  assert.ok(await group("API providers").getByRole("option", {name:/Claude Haiku/}).isEnabled());
-  await localDraft.fill("");
+  assert.ok(await menu.getByRole("option", {name:/Claude Haiku/}).isEnabled());
+  const unchecked = (await settingsNow()).personal.revision;
+  await custom.click({ force: true });
+  assert.ok(await menu.isVisible(), "a row that cannot be used is not chosen");
+  assert.equal((await settingsNow()).personal.revision, unchecked);
   await page.route("**/api/ra/sources?kind=local", route => route.fulfill({status:403, json:{error:"Access denied."}}), {times:1});
   await menu.getByRole("button", {name:"Check again"}).click();
-  await group("Local").getByText("Status unavailable").waitFor();
+  await menu.getByText("Status unavailable for local servers.").waitFor();
   assert.equal(await custom.count(), 0, "a denied source read clears retained server details");
+  assert.equal(await localProvider.count(), 0);
+  await page.keyboard.press("Escape");
   await localDraft.fill("Keep this while offline");
   await localDraft.press("Enter");
   assert.equal(await localDraft.inputValue(), "Keep this while offline");
@@ -405,20 +688,55 @@ try {
     await route.fulfill({json:{...sources, local:sources.local.map(server =>
       ({...server, running:false, models:[], error:"Model list unavailable"}))}});
   }, {times:1});
-  await group("Local").getByRole("button", {name:"Check again"}).click();
-  await main.getByText(/Local model list unavailable/).waitFor();
+  await modelButton.click();
+  await notice.filter({hasText:/Local model list unavailable/}).waitFor();
+  await page.keyboard.press("Escape");
   await localDraft.fill("Try the saved model");
   assert.ok(await main.getByRole("button", {name:"Send", exact:true}).isEnabled());
   await localDraft.fill("");
+  await modelButton.click();
   await menu.getByRole("button", {name:"Check again"}).click();
   await custom.waitFor();
-  await group("API providers").getByRole("option", { name: /Claude Haiku 4\.5/ }).click();
-  await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor();
+  await menu.getByRole("option", { name: /Claude Haiku 4\.5/ }).click();
+  await main.getByRole("button", { name: "Model: Claude Haiku 4.5", exact: true }).waitFor(); await idle(page);
 
   const message = main.getByLabel("Message");
+  assert.equal(await main.getByRole("button", { name: "Send", exact: true }).getAttribute("title"), "Type a message.");
+  // A draft stays with its conversation through a reload, in this tab only.
+  await message.fill("Draft kept through a reload");
+  await page.reload();
+  assert.equal(await message.inputValue(), "Draft kept through a reload");
+  // A refused message comes back ahead of what was typed while it was sent.
+  let refuse;
+  const refusal = new Promise(resolve => { refuse = resolve; });
+  const refuseCreate = async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    await refusal;
+    await route.fulfill({ status: 503, json: { error: "The assistant is busy. Try again." } });
+  };
+  await page.route("**/api/ra/sessions", refuseCreate);
+  await message.press("Enter");
+  assert.equal(await message.inputValue(), "");
+  await message.fill("and one more thing");
+  refuse();
+  await page.locator(".toast").getByText("The assistant is busy. Try again.").waitFor();
+  assert.equal(await message.inputValue(), "Draft kept through a reload\n\nand one more thing");
+  await page.unroute("**/api/ra/sessions", refuseCreate);
+  await message.fill("");
+  await page.reload();
+  assert.equal(await message.inputValue(), "", "an emptied draft stays empty");
+  let create;
+  const creating = new Promise(resolve => { create = resolve; });
+  const holdCreate = async route => { if (route.request().method() === "POST") await creating; await route.continue(); };
+  await page.route("**/api/ra/sessions", holdCreate);
   await message.fill("Compare pi0.5 on LIBERO and tell me what to run next");
   await message.press("Enter");
+  await message.fill("A follow-up typed meanwhile");
+  create();
   await main.getByRole("heading", { name: "π0.5 on LIBERO" }).waitFor();
+  await page.unroute("**/api/ra/sessions", holdCreate);
+  assert.equal(await message.inputValue(), "A follow-up typed meanwhile", "text typed while a conversation is created stays in its field");
+  await message.fill("");
   await main.locator(".ra-usage").waitFor(); // shown once the turn has finished
   const turnModel = async () => (await (await ctx.request.get(origin + "/api/ra/sessions/" + new URL(page.url()).searchParams.get("c") + "?after=0&wait=0")).json())
     .events.filter(e => e.type === "turn" && e.model).at(-1).model;
@@ -437,6 +755,28 @@ try {
   await linePlot.locator("svg text").filter({ hasText: "episodes" }).waitFor();
   assert.ok(await linePlot.getAttribute("_echarts_instance_"));
   await chartCard.locator(".ra-legend").getByText("95% interval width, points").waitFor();
+  const history = main.locator(".ra-scroll");
+  await history.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  const historyBox = await history.boundingBox();
+  await modelButton.click();
+  await checkPopover(menu);
+  assert.deepEqual(await history.boundingBox(), historyBox, "The picker leaves the transcript size and position intact");
+  const pickerBox = await menu.boundingBox();
+  assert.ok(pickerBox.y + pickerBox.height <= (await main.locator(".ra-message-field").boundingBox()).y,
+    "When space permits, model choices open above the whole field");
+  assert.ok(await history.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop <= 2),
+    "Opening the picker preserves the end of the transcript");
+  await page.keyboard.press("Escape");
+  await history.evaluate(el => { el.scrollTop = 0; });
+  await modelButton.click();
+  await checkPopover(menu);
+  assert.equal(await history.evaluate(el => el.scrollTop), 0, "Reading earlier turns does not jump to the bottom");
+  await page.keyboard.press("Escape");
+  const seriesKey = chartCard.locator(".ra-legend button[aria-pressed]").first();
+  await seriesKey.click();
+  assert.equal(await seriesKey.getAttribute("aria-pressed"), "false");
+  await seriesKey.click();
+  assert.equal(await seriesKey.getAttribute("aria-pressed"), "true");
   const downloadCsv = page.waitForEvent("download");
   await chartCard.getByRole("button", { name: "CSV" }).click();
   const csvFile = await downloadCsv;
@@ -491,16 +831,35 @@ try {
 
   await modelButton.click();
   await menu.getByRole("option", { name: /Claude Sonnet 4\.6/ }).click();
-  await main.getByRole("button", { name: "Model: Claude Sonnet 4.6", exact: true }).waitFor();
+  await main.getByRole("button", { name: "Model: Claude Sonnet 4.6", exact: true }).waitFor(); await idle(page);
   await message.fill("Please refresh the arena");
   await message.press("Enter");
+  await page.evaluate(() => document.activeElement.blur());
   const approval = transcript.locator(".ra-approval.waiting");
   await approval.waitFor();
+  // A new card ignores a stray click for a moment, then takes free focus on its safe answer.
+  const decisions = [];
+  const seeDecision = request => { if (new URL(request.url()).pathname.endsWith("/approvals")) decisions.push(request.method()); };
+  page.on("request", seeDecision);
+  await approval.locator(".approve").evaluate(button => button.click());
+  await page.waitForFunction(() => document.activeElement?.matches("main .ra-approval.waiting button") &&
+    document.activeElement.textContent === "Deny");
+  page.off("request", seeDecision);
+  assert.deepEqual(decisions, [], "a click in the card's first moment is ignored");
+  await message.fill("Hold this");
+  assert.equal(await main.locator(".ra-send-why").count(), 0);
+  await message.press("Enter");
+  assert.equal(await main.locator(".ra-send-why").innerText(), "Answer the approval above first.");
+  // A change during a turn says when it applies.
+  await modelButton.click();
+  await menu.getByText("Applies from your next message.").waitFor();
+  await page.keyboard.press("Escape");
   assert.deepEqual(await turnModel(), { provider: "anthropic", model: "claude-sonnet-4-6" }, "the choice applies to the next message");
   await main.locator(".ra-head .ra-mark.st-approval").waitFor();
   assert.match(await approval.innerText(), /Refresh arena results\?/);
   assert.equal(await firstSuite(), "Long", "new events preserve the operator's sort on a previous reply");
   await approval.getByRole("button", { name: "Deny" }).click();
+  assert.ok(await message.evaluate(el => el === document.activeElement), "focus returns to the message after an answer");
   await transcript.getByText("The refresh was not started.").waitFor();
   await transcript.locator(".ra-approval.denied").waitFor();
   const refused = transcript.locator(".ra-activity.bad");
@@ -509,30 +868,43 @@ try {
   assert.match(await refused.locator(":scope > summary").innerText(), /Refresh arena results · 1 step/);
   await page.waitForFunction(() => document.querySelectorAll("main .ra-usage").length === 2);   // one line per finished turn
   assert.equal(await transcript.locator(".ra-tool.muted").count(), 1, "the denied tool never ran");
+  assert.equal(await main.locator(".ra-send-why").count(), 0, "the reason leaves when the turn ends");
+  assert.equal(await message.inputValue(), "Hold this");
+  await message.fill("");
 
   // A saved Local choice is usable during a stalled subscription check and after its timeout.
   await modelButton.click();
-  await group("Local").getByRole("option", {name:/lab-local/}).first().click();
-  await main.getByRole("button", {name:"Model: lab-local", exact:true}).waitFor();
+  await menu.getByRole("option", {name:/lab-local/}).first().click();
+  await main.getByRole("button", {name:"Model: lab-local", exact:true}).waitFor(); await idle(page);
+  const withPlan = await settingsNow();
+  withPlan.workspace.values.providers["claude-code"].enabled = true;
+  withPlan.plans["claude-code"].allowed = true;
+  await page.route("**/api/ra/settings", route => route.fulfill({json:withPlan}), {times:1});
+  const beforeDiscovery = sourcesSeen.length;
   await page.route("**/api/ra/sources?kind=plans", () => {}, {times:1});
   await page.reload();
   await main.getByText("The refresh was not started.").waitFor();
   assert.equal(await main.locator(".ra-approval.denied").count(), 1, "a conversation reopens from the server");
 
-  await main.getByRole("button", {name:"Model: lab-local", exact:true}).click();
-  await group("Subscription plans").getByText("Checking the Simulation Computer…").waitFor();
+  await idle(page); await main.getByRole("button", {name:"Model: lab-local", exact:true}).click();
+  await menu.getByText("Checking plans…").waitFor();
+  assert.deepEqual(sourcesSeen.slice(beforeDiscovery).map(url => new URL(url).searchParams.get("kind")).sort(), ["local", "plans"]);
+  await page.keyboard.press("Escape");
   await message.fill("Local route available");
   const canUseLocal = async () => {
     assert.ok(await main.getByRole("button", {name:"Send", exact:true}).isEnabled());
     assert.equal(await transcript.locator(".ra-fork").count(), 2);
   };
   await canUseLocal();
-  await group("Subscription plans").getByText("Status unavailable").waitFor();
+  await modelButton.click();
+  await menu.getByText("Status unavailable for plans.").waitFor();
+  await page.keyboard.press("Escape");
   await canUseLocal();
-  await group("Subscription plans").getByRole("button", {name:"Check again"}).click();
-  await group("Subscription plans").getByText("Turned off for this workspace").first().waitFor();
+  await Promise.all([page.waitForResponse("**/api/ra/sources?kind=plans"), modelButton.click()]);
+  await menu.getByText(/Checking plans…|Status unavailable for plans/).waitFor({ state: "hidden" });
+  assert.equal(await provider("Claude Code").count(), 0, "an unavailable plan is hidden");
   await menu.getByRole("option", {name:/Claude Sonnet 4\.6/}).click();
-  await main.getByRole("button", {name:"Model: Claude Sonnet 4.6", exact:true}).waitFor();
+  await main.getByRole("button", {name:"Model: Claude Sonnet 4.6", exact:true}).waitFor(); await idle(page);
 
   await message.fill("Please write my lab note");
   await message.press("Enter");
@@ -596,9 +968,18 @@ try {
   assert.ok(Math.abs((await chart.locator(".ra-chart").boundingBox()).height - 240) <= 1);
   const expand = chart.getByRole("button", { name: "Expand", exact: true });
   const address = page.url();
+  // Once the chart engine has loaded, a newly mounted chart draws at once instead of showing a loading line.
+  await page.evaluate(() => {
+    window.chartLoadingSeen = 0;
+    new MutationObserver(() => {
+      if ([...document.querySelectorAll('[role="status"]')].some(el => el.textContent === "Loading chart…")) window.chartLoadingSeen++;
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
   await expand.click();
   await panel.getByRole("heading", { name: "Interval width by episodes · 90% success" }).waitFor();
+  assert.equal(await page.evaluate(() => window.chartLoadingSeen), 0, "the expanded chart draws without a loading line");
   await panel.getByRole("button", { name: "CSV", exact: true }).waitFor();
+  await panel.locator(".ra-chart").waitFor({ state: "visible" });
   const bigChart = await panel.locator(".ra-chart").boundingBox(), side = await panel.boundingBox(), shell = await main.locator(".ra-page").boundingBox();
   assert.ok(bigChart.height > 240 && bigChart.height <= 0.7 * 960 + 1);
   assert.ok(Math.abs(side.width - Math.max(420, 0.44 * shell.width)) <= 2);
@@ -642,12 +1023,13 @@ try {
       if (at >= 0) {
         data.events = data.events.slice(0, at + 1);
         data.events[at] = { ...data.events[at], state: "running", ms: undefined, summary: undefined };
-        // Each tool request can have usage of its own. Control the whole interrupted turn's total.
-        const start = data.events.findLastIndex(e => e.type === "user");
-        const replies = data.events.slice(start + 1).filter(e => e.type === "assistant");
+        // The transcript sums every call. The meter reads only the last call under the running turn's model.
+        const turn = data.events.findLast(e => e.type === "turn" && e.state === "running");
+        turn.model = {provider:"anthropic", model:"claude-sonnet-4-6"};
+        const replies = data.events.filter(e => e.seq > turn.seq && e.type === "assistant");
         for (const reply of replies) delete reply.usage;
-        replies[0].usage = {input:750, output:26, usd:null};
-        replies.at(-1).usage = {input:3, output:1, usd:null};
+        replies[0].usage = {input:99500, output:26, usd:null};
+        replies.at(-1).usage = {input:249500, output:500, usd:null};
       }
     }
     await route.fulfill({ response, json: data });
@@ -655,7 +1037,20 @@ try {
   await page.reload();
   const cut = transcript.locator(".ra-activity").last();
   await cut.waitFor();
-  await transcript.locator(".ra-usage").filter({hasText:/753 in · 27 out/}).waitFor();
+  await transcript.locator(".ra-usage").filter({hasText:/349\.0k in · 526 out/}).waitFor();
+  await contextButton.click();
+  await checkPopover(contextPanel);
+  assert.equal(await menu.count(), 0);
+  assert.equal(await contextPanel.getAttribute("data-used"), "250000");
+  assert.equal(await contextPanel.getAttribute("data-limit"), "1000000");
+  assert.match(await contextButton.getAttribute("aria-label"), /\b25%/);
+  assert.equal(await contextButton.locator(".ra-context-share").innerText(), "25%");
+  await contextPanel.getByText("25%", {exact:true}).waitFor();
+  await contextPanel.getByText(/Last model call/).waitFor();
+  assert.deepEqual(await contextPanel.locator("dd").allInnerTexts(), ["249,500", "500", "750,000"]);
+  await page.keyboard.press("Escape");
+  await contextPanel.waitFor({state:"hidden"});
+  assert.ok(await contextButton.evaluate(el => el === document.activeElement));
   assert.match(await cut.locator(":scope > summary").innerText(), /interrupted/, "a tool left running by a dead turn does not spin");
   assert.equal(await transcript.locator(".ra-activity.run").count(), 0);
   await details.click();
@@ -675,6 +1070,66 @@ try {
       "The ECharts series and grid use the workbench tokens");
   }
 
+  // A slow create or fork must finish the submitted turn without taking over a different chat.
+  const firstMessage = "Check the run after I switch conversations. ".repeat(3).trim();
+  const sessionsPath = "/api/ra/sessions";
+  const createPost = request => request.method() === "POST" && new URL(request.url()).pathname === sessionsPath;
+  async function switchDuringSubmission(branch) {
+    let release;
+    const pause = new Promise(resolve => { release = resolve; });
+    const match = branch ? "**/api/ra/sessions/*/fork" : "**/api/ra/sessions";
+    const delay = async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      const response = await route.fetch();
+      await pause;
+      await route.fulfill({ response });
+    };
+    await page.route(match, delay);
+    try {
+      const started = page.waitForRequest(branch ? match : createPost);
+      if (branch) await transcript.getByRole("button", { name: "Branch", exact: true }).click();
+      else {
+        await message.fill(firstMessage);
+        await message.press("Enter");
+      }
+      await started;
+      await rail.locator(".ra-session", { hasText: "Compare pi0.5 on LIBERO" }).click();
+      await transcript.getByText("Lab note saved.").waitFor();
+      const selected = page.url();
+      const sent = page.waitForResponse("**/api/ra/sessions/*/turns");
+      release();
+      const response = await sent;
+      assert.equal(response.status(), 202, await response.text());
+      assert.deepEqual(response.request().postDataJSON(), { text: firstMessage, place: "chat", context: null });
+      const { id } = await response.json();
+      const entry = rail.locator(`.ra-session[href="?c=${id}#assistant"]`);
+      await entry.waitFor();
+      assert.equal(page.url(), selected, "a late submission must not replace the selected conversation");
+      await entry.click();
+      await transcript.getByText("Hello. Ask me about benchmarks, runs or models.").waitFor();
+      assert.deepEqual(await transcript.locator(".ra-bubble").allTextContents(), [firstMessage]);
+    } finally {
+      release();
+      await page.unroute(match, delay);
+    }
+  }
+  await rail.getByRole("button", { name: "New conversation" }).click();
+  await switchDuringSubmission(false);
+  await switchDuringSubmission(true);
+
+  // A session change invalidates the second write even if the account and workspace names still match.
+  await rail.getByRole("button", { name: "New conversation" }).click();
+  const halt = route => route.request().method() === "POST" ? undefined : route.continue();
+  await page.route("**/api/ra/sessions", halt);
+  const pendingCreate = page.waitForRequest(createPost);
+  await message.fill("Interrupted before sending");
+  await message.press("Enter");
+  await pendingCreate;
+  await page.evaluate(() => window.dispatchEvent(new Event("dozo:session-changed")));
+  await page.getByText("Your session changed. Check the conversation before sending again.").waitFor();
+  assert.equal(await message.inputValue(), "Interrupted before sending");
+  await page.unroute("**/api/ra/sessions", halt);
+
   await page.goto(origin + "/workbench/#arena");
   await main.getByRole("table", { name: "Benchmark matrix" }).waitFor();
   // On another page the sidebar still lists the assistant.
@@ -692,7 +1147,13 @@ try {
   assert.equal(await minimize.locator("path").getAttribute("d"), "M5 12h14");
   const draft = "Keep this unsent question";
   await win.getByLabel("Message").fill(draft);
+  const resizeWindow = win.getByRole("button", { name: "Resize window" });
+  await resizeWindow.press(await win.evaluate(el => el.classList.contains("right")) ? "ArrowLeft" : "ArrowRight");
+  await resizeWindow.press("ArrowDown");
+  const resizedWindow = await win.boundingBox();
+  assert.ok(resizedWindow.width > regular.width && resizedWindow.height < regular.height);
   await maximize.click();
+  assert.ok(await resizeWindow.isHidden());
   const large = await win.boundingBox();
   assert.ok(large.width > regular.width && large.height > regular.height);
   assert.ok(page.url().endsWith("#arena"));
@@ -703,6 +1164,8 @@ try {
   assert.equal(await win.getByLabel("Message").inputValue(), draft);
   assert.equal((await win.boundingBox()).width, large.width);
   await win.getByRole("button", { name: "Restore window" }).click();
+  assert.deepEqual(await win.boundingBox(), resizedWindow);
+  await resizeWindow.dblclick();
   assert.equal((await win.boundingBox()).width, regular.width);
   await win.getByRole("button", { name: /^Model: / }).waitFor();
   assert.ok(windowSeen.includes("/api/ra/settings") && !windowSeen.includes("/api/ra/sources"), "the window verifies the provider before opening the menu");
@@ -710,19 +1173,55 @@ try {
   const winModel = win.locator(".ra-composer .ra-model");
   assert.match(await winModel.getAttribute("aria-label"), /^Model: /);
   const chatBefore = (await settingsNow()).personal.values.models.chat;
+  await checkComposer(win);
+  const winContext = win.locator(".ra-context-trigger");
+  const winUsage = win.getByRole("region", {name:"Context usage", exact:true});
+  await winContext.press("Enter");
+  await checkPopover(winUsage);
+  assert.equal(await winUsage.getAttribute("data-used"), "0", "An unsent draft uses no context");
+  assert.ok(!windowSeen.includes("/api/ra/sources"), "Reading usage does not discover local models");
+  await page.keyboard.press("Escape");
+  await winUsage.waitFor({state:"hidden"});
+  assert.ok(await winContext.evaluate(el => el === document.activeElement));
+  assert.equal(await windowDraft.inputValue(), draft);
   await winModel.click();
-  const windowMenu = win.getByRole("dialog", { name: "Choose a model" });
+  const windowMenu = win.getByRole("region", { name: "Choose a model" });
   await windowMenu.getByRole("option", { name: /Claude Sonnet 4\.6/ }).waitFor();
+  assert.equal(await windowMenu.getByRole("listbox").getByRole("group", {name:"OpenAI", exact:true}).count(), 0);
   assert.ok(windowSeen.includes("/api/ra/settings") && windowSeen.includes("/api/ra/sources"));
-  const inside = await windowMenu.boundingBox(), frame = await win.boundingBox();
-  assert.ok(inside.y >= frame.y && inside.x >= frame.x && inside.x + inside.width <= frame.x + frame.width);
+  await checkPopover(windowMenu);
+  const windowBudget = windowMenu.getByRole("radiogroup", {name:"Context window"});
+  await windowBudget.getByRole("radio", {checked:true}).focus();
+  // A context size applies at once and the menu stays open. Step there and back.
+  const windowSave = async key => {
+    await Promise.all([page.waitForResponse(r => new URL(r.url()).pathname === "/api/ra/settings" && r.request().method() === "POST" && r.ok()),
+      page.keyboard.press(key)]);
+    await page.waitForFunction(() => !document.querySelector(".ra-window .ra-model")?.hasAttribute("aria-busy"));
+  };
+  await windowSave("ArrowRight");
+  assert.equal(await win.locator(".dozo-select-menu,dialog").count(), 0);
+  assert.ok(await windowMenu.isVisible(), "Context limits stay in the model popover");
+  await windowSave("ArrowLeft");
+  // Escape after the browser drops focus still belongs to the open controls.
+  await page.evaluate(() => {
+    document.activeElement.blur();
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true, cancelable:true }));
+  });
+  await windowMenu.waitFor({state:"hidden"});
+  assert.ok(await win.isVisible(), "Escape collapses model choices and keeps the assistant open");
+  await winModel.click();
+  await windowMenu.getByLabel("Search models").press("Shift+Tab");
+  assert.ok(await winModel.evaluate(el => el === document.activeElement));
+  const inside = await windowMenu.boundingBox();
+  assert.ok(inside.y >= 0 && inside.x >= 0 && inside.x + inside.width <= 1440 && inside.y + inside.height <= 960);
   await page.keyboard.press("Escape");
   await windowMenu.waitFor({ state: "hidden" });
   assert.ok(await win.isVisible(), "Escape closes the menu, not the window");
+  assert.equal(await win.getByLabel("Message").inputValue(), draft);
   assert.ok(await winModel.evaluate(el => el === document.activeElement));
   await page.keyboard.press("Enter");
   await windowMenu.getByRole("option", { name: /Claude Sonnet 4\.6/ }).click();
-  await win.getByRole("button", { name: "Model: Claude Sonnet 4.6", exact: true }).waitFor();
+  await win.getByRole("button", { name: "Model: Claude Sonnet 4.6", exact: true }).waitFor(); await idle(page);
   const places = (await settingsNow()).personal.values.models;
   assert.deepEqual([places.window, places.chat], [{ provider: "anthropic", model: "claude-sonnet-4-6" }, chatBefore]);
   const readSwitch = win.getByRole("switch", { name: "Read this page" });
@@ -740,6 +1239,19 @@ try {
   await readSwitch.click();
   await win.getByRole("button", { name: "What is sent" }).click();
   assert.match(await win.locator(".ra-sent").innerText(), /Benchmark matrix · \d+ rows/);
+  // A delayed page can show a loading row, an empty state and then real records.
+  const sample = await main.evaluateHandle(root => {
+    const table = document.createElement("table");
+    table.setAttribute("aria-label", "Trial runs");
+    table.innerHTML = "<thead><tr><th>Name</th><th>Time</th></tr></thead><tbody><tr><td colspan='2'>No runs yet</td></tr></tbody>";
+    root.prepend(table);
+    return table;
+  });
+  await win.locator(".ra-sent").getByText("Trial runs · 0 rows × 2 columns").waitFor();
+  await sample.evaluate(table => { table.tBodies[0].innerHTML = "<tr><td>Example</td><td>12</td></tr>"; });
+  await win.locator(".ra-sent").getByText("Trial runs · 1 row × 2 columns").waitFor();
+  await sample.evaluate(table => table.remove());
+  await sample.dispose();
   await win.getByLabel("Message").fill("What does this page show?");
   await win.getByLabel("Message").press("Enter");
   await win.getByText(/model arena overview/).waitFor();
@@ -758,6 +1270,9 @@ try {
   await win.getByRole("link", { name: "Open full chat" }).click();
   await main.getByText(/model arena overview/).waitFor();
   assert.match(page.url(), /[?&]c=ra-[0-9a-f]{24}#assistant/);
+  await page.getByRole("navigation", { name:"Workspace", exact:true }).getByRole("link", { name:"Compare checkpoints", exact:true }).click();
+  await launcher.waitFor();
+  assert.equal(await win.isVisible(), false, "Leaving full chat keeps the floating assistant minimized");
 
   await page.goto(origin + "/workbench/?view=settings#assistant");
   await main.getByRole("heading", { name: "Providers" }).waitFor();
@@ -778,12 +1293,12 @@ try {
   await hideDrawer.waitFor();
   assert.ok(await hideDrawer.evaluate(el => el === document.activeElement));
   assert.ok(await main.locator(".ra-settings").evaluate(el => el.inert));
-  page.once("dialog", dialog => dialog.dismiss());
   await main.locator(".ra-rail").getByRole("link", { name: "Back to conversations", exact: true }).click();
+  await decideDraft(page, "Discard your unsaved assistant settings?", "Escape");
   assert.equal(new URL(page.url()).searchParams.get("view"), "settings", "a refused discard keeps the draft");
   assert.ok(await hideDrawer.isVisible());
-  page.once("dialog", dialog => dialog.dismiss());
   await main.locator(".ra-rail").getByRole("button", { name: "New conversation" }).click();
+  await decideDraft(page, "Discard your unsaved assistant settings?");
   assert.equal(new URL(page.url()).searchParams.get("view"), "settings");
   await hideDrawer.click();
   assert.ok(await openDrawer.evaluate(el => el === document.activeElement));
@@ -802,7 +1317,9 @@ try {
   // Claude Sonnet 4.6 lists Low, Medium, High and Max, with High as Anthropic's default, and a 1M-token window.
   const chatEffort = main.getByLabel("Full-page conversations effort", { exact: true });
   assert.equal(await chatEffort.getAttribute("value"), "");
-  await main.getByText("Context window 1,000,000 tokens").first().waitFor();
+  const settingsBudget = main.getByLabel("Full-page conversations context window", { exact: true });
+  assert.equal(await settingsBudget.innerText(), "Auto · 1M");
+  await choose(settingsBudget, "64000");
   await chatEffort.click();
   assert.equal(await page.getByRole("option", { name: "Extra high" }).count(), 0, "Sonnet 4.6 has no Extra high level");
   await page.getByRole("option", { name: "Default · High" }).waitFor();
@@ -811,6 +1328,8 @@ try {
   await main.getByText("Settings saved.").waitFor();
   const saved = await (await page.request.get(origin + "/api/ra/settings")).json();
   assert.equal(saved.personal.values.models.chat.effort, "max");
+  assert.equal(saved.personal.values.models.chat.context_window, 64000);
+  assert.equal(saved.personal.values.models.window.context_window, undefined);
   assert.equal("thinking" in saved.personal.values, false);
   const sources = await (await page.request.get(origin + "/api/ra/sources")).json();
   assert.equal(sources.plans["claude-code"].allowed, false, "plans are closed until an administrator opens them");
@@ -827,6 +1346,10 @@ try {
   await checkServers.click();
   await servers.getByText(/· 1 model/).first().waitFor();
   // Every provider card shows its brand mark, not a letter. Local is many servers, so it keeps a neutral icon.
+  const endpoints = main.locator(".ras-provider-note").filter({ hasText: "API endpoint" });
+  assert.ok(await endpoints.count());
+  assert.ok(await endpoints.evaluateAll(notes => notes.every(note => note.scrollWidth <= note.clientWidth + 1)),
+    "Long API endpoints stay inside their provider cards");
   const marks = await main.locator(".ras-provider header .ras-logo").evaluateAll(nodes =>
     nodes.map(n => [n.classList[1], n.textContent.trim(), n.querySelector("svg")?.getAttribute("fill") ?? null]));
   assert.deepEqual(marks.map(([p, text]) => [p, text]), ["anthropic", "openai", "google", "openrouter", "flock", "local", "claude-code", "codex"].map(p => [p, ""]));
@@ -882,7 +1405,8 @@ try {
     await positioned.reload();
     await button.locator('.ra-mark[data-figure="antenna"]').waitFor();
     const fab = await button.boundingBox();
-    assert.ok(fab.x > 1250, "a saved left-side preference keeps the launcher at the bottom right");
+    assert.ok(fab.y >= 0 && fab.y < 64 && await button.evaluate(el => !!el.closest(".workspace-bar")),
+      "a saved left-side preference keeps the launcher in the workspace bar");
     await button.click();
     await positioned.getByRole("dialog",{name:"Research assistant"}).locator('.ra-window-head .ra-mark[data-figure="antenna"]').waitFor();
     assert.ok((await positioned.getByRole("dialog", {name:"Research assistant"}).boundingBox()).x < 48,
@@ -931,6 +1455,33 @@ try {
       });
     });
     assert.ok(await positioned.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    // A run of tools stays open while it works and folds away when the answer starts. Live thinking shows its time.
+    const live = await ctx.newPage();
+    const at = snapshot.events.at(-1).at, first = snapshot.cursor + 1;
+    const asked = { type: "user", seq: first, at, text: "Check both runs" };
+    const step = { type: "tool", seq: first + 1, at, id: "live-step", name: "arena_results", label: "Arena results", args: {}, describe: "", state: "running" };
+    let answer;
+    const answered = new Promise(resolve => { answer = resolve; });
+    await live.route("**/api/ra/sessions/" + conversation + "?**", async route => {
+      if (new URL(route.request().url()).searchParams.get("after") === "0") return route.fulfill({json:{...snapshot,
+        events:[...snapshot.events, asked, step], cursor:step.seq, state:"running", active_user_seq:first, revision:1,
+        partial:{text:"", thinking:"Weighing both runs"}}});
+      await answered;
+      await route.fulfill({json:{...snapshot, events:[{ ...step, seq:first + 2, state:"done", summary:"2 rows", ms:40 },
+        { type:"assistant", seq:first + 3, at, text:"Both runs finished." }], cursor:first + 3, state:"done", active_user_seq:null, revision:2, partial:null}});
+    });
+    await live.goto(savedConversationUrl);
+    const line = live.locator("main .ra-activity").last();
+    await line.locator(".ra-spin").waitFor();
+    assert.notEqual(await line.getAttribute("open"), null, "a working run shows its steps");
+    const seconds = () => live.locator("main .ra-thinking.live > span").innerText().then(text => Number(/Thinking… (\d+) s/.exec(text)[1]));
+    const before = await seconds();
+    await live.waitForFunction(n => Number(/(\d+) s/.exec(document.querySelector("main .ra-thinking.live > span").textContent)[1]) > n, before);
+    answer();
+    await live.locator("main").getByText("Both runs finished.").waitFor();
+    await live.waitForFunction(el => !el.open, await line.elementHandle());
+    assert.equal(await line.getAttribute("open"), null, "a settled run folds away");
+    await live.close();
   } finally { await positioned.close(); }
   assert.ok(!JSON.stringify(saved).includes(fixtureKey), "keys are never returned");
 
@@ -1007,8 +1558,11 @@ try {
   await viewer.goto(origin + "/workbench/#assistant");
   await viewer.locator("main").getByRole("button", { name: "Choose a model", exact: true }).click();
   assert.match(await viewer.locator("main .ra-model-notice").innerText(), /Turned off for this workspace/);
-  await viewer.locator("main .ra-model-menu .ra-model-off").first().waitFor();
+  await viewer.locator("main .ra-model-menu").getByText("No models available.").waitFor();
+  assert.equal(await viewer.locator("main .ra-model-menu").getByRole("listbox").count(), 0);
   assert.equal(await viewer.locator("main").getByRole("link", { name: "Set up" }).count(), 0, "a viewer sees the reason only");
+  assert.equal(await viewer.locator("main .ra-model-menu").getByRole("link").count(), 0);
+  assert.match(await viewer.locator("main .ra-model-menu").getByRole("list", { name: "Not available" }).innerText(), /Turned off for this workspace/);
   await reader.close();
 
   await page.evaluate(() => localStorage.removeItem("dozo.ra.rail"));
@@ -1050,6 +1604,8 @@ try {
   await main.getByRole("heading", { name: "Research assistant" }).waitFor();
   const sheet = await strip.boundingBox();
   assert.ok(sheet.x === 0 && sheet.y === 0 && sheet.height >= 843, "a full-height drawer");
+  await page.keyboard.press("Control+k");
+  assert.ok(!(await page.getByRole("dialog", { name: "Search pages" }).isVisible()), "Page search must not cover the drawer");
   await page.keyboard.press("Escape");
   await strip.waitFor({ state: "hidden" });
   assert.ok(await openList.evaluate(el => el === document.activeElement));
@@ -1065,9 +1621,9 @@ try {
   await panel.getByRole("button", { name: "Close", exact: true }).click();
   await panel.waitFor({ state: "detached" });
   assert.ok(await expand.evaluate(el => el === document.activeElement), "closing a full-screen result returns focus to Expand");
-  await main.locator(".ra-composer .ra-model").click();
-  const phoneMenu = await main.getByRole("dialog", { name: "Choose a model" }).boundingBox();
-  assert.ok(phoneMenu.x >= 0 && phoneMenu.x + phoneMenu.width <= 390 && phoneMenu.y >= 0);
+  await checkComposer(main);
+  await modelButton.click();
+  await checkPopover(menu);
   await page.keyboard.press("Escape");
   await page.goto(origin + "/workbench/#arena");
   assert.ok(await launcher.evaluate(el => !!el.closest(".phone-bar")), "The assistant stays clear of phone content");
@@ -1082,7 +1638,7 @@ try {
   await page.keyboard.press("Escape");
   await launcher.waitFor();
   assert.deepEqual(errors, []);
-  console.log("Signed-in research assistant passed a scripted task with tools, tables, charts, metrics, plans, Markdown and code, a denied approval, reopening from the server, the window reading the current page, selected ready, streaming and completed reply figures, persisted personal appearance, saved settings with write-only keys, provider marks, plans opened by an administrator, independent FLock model choices, a read-only viewer, private conversations, the chat-first page, the model menu with its reasons and slow or failing sources, a revision conflict, local endpoints, folded tool activity, result cards, the side panel, chart colours and the narrow layouts.");
+  console.log("Signed-in research assistant passed a scripted task with tools, tables, charts, metrics, plans, Markdown and code, a denied approval, reopening from the server, the window reading the current page, selected ready, streaming and completed reply figures, persisted personal appearance, saved settings with write-only keys, provider marks, plans opened by an administrator, independent FLock model choices, a read-only viewer, private conversations, the chat-first page, anchored model and context popovers, last-call token usage, the provider-filtered model menu with slow or failing sources, a revision conflict, local endpoints, folded tool activity, result cards, the side panel, chart colours and the narrow layouts.");
 } finally {
   await browser.close();
 }

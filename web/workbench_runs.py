@@ -182,7 +182,7 @@ def record(root, run_id, current, result=None, report=None):
                 recording_sha256=report.get("recording_sha256"), integrity_error=integrity_error,
                 result_sha256=(receipt["artifacts"].get("result") or {}).get("sha256") if receipt else None,
                 trajectory_sha256=(receipt["artifacts"].get("trajectory") or {}).get("sha256") if receipt else None,
-                updated_at=timestamp,
+                updated_at=timestamp, started_at=report.get("started_at"),
                 outcome=None if integrity_error else (report.get("outcome") or result.get("termination_reason")
                          or result.get("status") or result.get("episode_status")
                          or ("policy_error" if error and preset == "policy" else error)),

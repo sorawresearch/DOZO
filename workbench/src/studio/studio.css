@@ -1,28 +1,32 @@
+/*
+ * Scene editor page (SceneStudio) and its panels: the asset bar, 3D stage and inspector, the scene files
+ * dialog rows, the policy checkpoint and training cards, and the scene simulation panel (SceneRuns, with the
+ * grasp score cards from SceneGraspScore). Colors and sizes come from the theme tokens; the data palette
+ * (--series-*) marks asset kinds and axes, and status colors are kept for pass, fail and unsaved states.
+ */
+
+/* Page: one column; the editor wrapper is transparent to the grid so World transfer can replace it. */
 .scene-studio {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 16px;
   min-width: 0;
 }
-.scene-studio .page-header {
-  margin-bottom: 2px;
-}
-.studio-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  text-decoration: none;
-}
+.scene-studio-editor { display: contents; }
+.scene-studio-editor[hidden] { display: none; }
+/* Editor card: the stage on the left and a fixed-range inspector column on the right. */
 .studio-layout {
   display: grid;
-  grid-template-columns: minmax(174px, 0.82fr) minmax(320px, 3fr) minmax(
-      184px,
-      0.95fr
-    );
-  align-items: start;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) clamp(278px, 27%, 330px);
   min-width: 0;
+  overflow: hidden;
 }
+.studio-layout.card .card {
+  border: none;
+  border-radius: 0;
+}
+/* Let grid and flex children shrink below their content width so long IDs wrap instead of overflowing. */
 .studio-layout > *,
 .studio-inspector,
 .studio-transform,
@@ -30,12 +34,8 @@
 .studio-sourceform .field {
   min-width: 0;
 }
-.studio-assets,
-.studio-tree,
-.studio-transform,
-.studio-runs {
-  padding: 15px;
-}
+.studio-runs { padding: 16px; }
+/* Stacked panel sections share one vertical grid rhythm. */
 .studio-assets,
 .studio-inspector,
 .studio-transform,
@@ -46,6 +46,27 @@
   gap: 12px;
   align-content: start;
 }
+.studio-inspector {
+  padding: 18px 20px;
+  border-left: 1px solid var(--rule);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+/* Asset bar across the full card: heading, search, source filter and Browse online library on one row. */
+.studio-assets {
+  grid-column: 1/-1;
+  grid-template-columns: minmax(max-content, 1fr) minmax(130px, 260px) minmax(120px, 185px) auto;
+  align-items: center;
+  padding: 16px 20px;
+}
+.studio-layout.card .studio-assets,
+.studio-layout.card .studio-tree,
+.studio-layout.card .studio-transform {
+  border-top: 1px solid var(--rule);
+}
+.studio-tree,
+.studio-transform { padding-top: 12px; }
+/* Header rows: title on the left, actions on the right. */
 .studio-assets > header,
 .studio-tree > header,
 .studio-transform > header,
@@ -61,55 +82,59 @@
 .studio-runs .h2,
 .studio-inspector .h2 {
   margin: 0;
-}
-.studio-assets .h2,
-.studio-inspector .h2 {
   font-size: 16px;
 }
+/* Asset search field: an input inside a bordered box that highlights on focus. */
 .studio-search {
   border: 1px solid var(--stroke);
-  border-radius: 8px;
+  background: var(--bg);
+  border-radius: var(--radius-inner);
   display: flex;
   align-items: center;
-  padding: 0 8px;
+  padding: 0 10px;
   gap: 6px;
   color: var(--faint);
 }
+.studio-search:focus-within { border-color: var(--accent); }
 .studio-search input {
   background: transparent;
   border: none;
   color: var(--text);
   width: 100%;
-  height: 32px;
-  font: inherit;
+  height: calc(var(--control-md) - 2px);
+  font-size: 13px;
   min-width: 0;
 }
-.studio-assets .field {
-  gap: 3px;
-}
+.studio-assets .field { min-width: 0; }
+.studio-assets .btn.sm { height: var(--control-md); }
+/* Asset tiles: a fill grid of cards at least 205 px wide, scrolling inside a bounded height. */
 .studio-assets-list {
+  grid-column: 1/-1;
   display: grid;
-  gap: 5px;
-  max-height: 500px;
+  grid-template-columns: repeat(auto-fill, minmax(min(205px, 100%), 1fr));
+  gap: 8px;
+  max-height: 218px;
   overflow: auto;
 }
 .studio-asset {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
   align-items: center;
-  padding: 6px 0;
-  gap: 7px;
-  border-bottom: 1px solid var(--rule);
+  padding: 9px;
+  gap: 9px;
+  border-radius: var(--radius-inner);
+  background: var(--surface-raised);
+  border: 1px solid transparent;
 }
-.studio-asset:last-child {
-  border: 0;
-}
+.studio-asset:focus-within,
+.studio-asset:hover { border-color: var(--stroke); }
 .studio-asset.available {
   cursor: grab;
 }
 .studio-asset.available:active {
   cursor: grabbing;
 }
+/* Asset thumbnail; without an image the icon takes its asset kind's series color. */
 .studio-swatch {
   display: grid;
   place-items: center;
@@ -133,6 +158,7 @@
 .swatch-table {
   color: var(--series-3);
 }
+/* Text inside asset tiles and version rows. */
 .studio-asset strong,
 .studio-asset small,
 .studio-version strong,
@@ -152,78 +178,70 @@
   font-size: 11px;
 }
 .studio-asset .icon-btn {
-  width: 25px;
-  height: 27px;
+  width: var(--control-sm);
+  height: var(--control-sm);
 }
+/* Editor column: scene heading, tool row and the stage, which takes the remaining height. */
 .studio-editor {
-  border-radius: var(--radius-container);
-  overflow: hidden;
-}
-.studio-scenehead {
-  padding: 12px 15px;
-  border-bottom: 1px solid var(--rule);
-}
-.studio-scenehead > div {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
 }
-.studio-scenehead .cap {
-  font-size: 11px;
-}
-.studio-scenehead input {
-  color: var(--text);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  height: 26px;
-  font: 600 16px var(--sans);
-  width: 100%;
-  min-width: 0;
-  padding: 0 2px;
-  margin-left: -2px;
-}
-.studio-scenehead input:hover,
-.studio-scenehead input:focus {
-  border-color: var(--stroke);
-}
+.studio-scenehead { flex-wrap: wrap; }
 .studio-save-state {
-  color: var(--faint);
+  color: var(--muted);
   font-size: 11px;
   white-space: nowrap;
 }
-.studio-save-state.unsaved {
-  color: var(--warn);
-}
+.studio-save-state.unsaved { color: var(--warn); }
+/* Tool row: wrapping mode buttons with the undo/redo group and a right-aligned status label. */
 .studio-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--rule);
+  gap: 4px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--rule);
 }
 .studio-tools button {
-  font: 500 12px var(--sans);
+  font: 500 13px var(--sans);
   color: var(--muted);
-  padding: 4px 8px;
-  border-radius: 4px;
+  height: var(--control-md);
+  padding: 0 12px;
+  border-radius: var(--radius-inner);
 }
-.studio-tools button[aria-pressed="true"] {
+.studio-tools button:hover:not(:disabled),
+.studio-tree li button:hover { background: var(--surface-raised); }
+.studio-tools button[aria-pressed="true"],
+.studio-viewtools .icon-btn[aria-pressed="true"] {
   color: var(--accent);
   background: var(--accent-dim);
 }
+.studio-history {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--rule);
+}
+.studio-tools .studio-history button { width: var(--control-md); padding: 0; }
 .studio-tools .label {
   margin-left: auto;
-  font-size: 11px;
+  font-size: 12px;
 }
+/* 3D stage: a fixed dark backdrop independent of the theme, with the canvas and overlays positioned inside. */
 .studio-stage {
   position: relative;
   isolation: isolate;
-  height: clamp(300px, 42vw, 480px);
-  background: radial-gradient(
-    ellipse at 50% 45%,
-    var(--surface-raised),
-    var(--bg)
-  );
+  flex: 1;
+  min-height: clamp(350px, 45vh, 580px);
+  background: radial-gradient(ellipse at 50% 60%, #384456 0%, #252e3a 54%, #191f28 100%);
+}
+.studio-stage-pending {
+  position: absolute;
+  inset: 56px;
+  display: grid;
+  place-content: center;
 }
 .studio-canvas {
   position: absolute;
@@ -235,21 +253,28 @@
   height: 100%;
   touch-action: none;
 }
+/* Floating view controls: grid and top view at the top right, zoom in a column at the bottom right. */
 .studio-viewtools {
   position: absolute;
   display: flex;
-  gap: 3px;
-  right: 9px;
-  top: 9px;
+  gap: 2px;
+  right: 14px;
+  top: 14px;
   padding: 2px;
-  border-radius: 8px;
-  background: var(--surface);
-  border: 1px solid var(--rule);
+  border-radius: var(--radius-inner);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  border: 1px solid var(--stroke);
+}
+.studio-viewtools.zoom {
+  top: auto;
+  bottom: 14px;
+  flex-direction: column;
 }
 .studio-viewtools .icon-btn {
-  width: 28px;
-  height: 26px;
+  width: var(--control-sm);
+  height: var(--control-sm);
 }
+/* Stage overlays that never intercept pointer input: the drop hint, axis legend and viewer error. */
 .studio-dropnote,
 .studio-axis,
 .studio-viewerror {
@@ -274,7 +299,7 @@
 .studio-axis {
   left: 12px;
   bottom: 9px;
-  font: 10px var(--mono);
+  font: 11px var(--mono);
   color: var(--faint);
   background: var(--surface);
   border-radius: 4px;
@@ -288,18 +313,19 @@
   color: var(--warn);
   background: var(--surface);
 }
+/* Object tree in the inspector: a short scrolling list of full-width buttons. */
 .studio-tree ul {
   list-style: none;
   margin: 8px -5px -3px;
   padding: 0;
-  max-height: 240px;
+  max-height: 132px;
   overflow: auto;
 }
 .studio-tree li button {
   width: 100%;
   justify-content: flex-start;
   border-radius: 4px;
-  padding: 5px;
+  padding: 7px;
   color: var(--muted);
   gap: 7px;
   font-size: 12px;
@@ -317,8 +343,10 @@
 .studio-tree > p {
   padding-top: 10px;
 }
+/* Transform fields: position, rotation and scale as three-column number rows (studio-triple). */
 .studio-transform > code {
-  color: var(--faint);
+  margin-top: -8px;
+  color: var(--muted);
   font: 11px var(--mono);
   overflow-wrap: anywhere;
 }
@@ -351,14 +379,19 @@
   min-width: 0;
 }
 .studio-transform .studio-triple input {
-  height: 29px;
-  padding: 0 4px;
-  font: 11px var(--mono);
+  height: var(--control-md);
+  padding: 0 6px;
+  font: 12px var(--mono);
   background: var(--bg);
   border: 1px solid var(--stroke);
   color: var(--text);
   border-radius: 4px;
 }
+/* X, Y and Z labels take the first three series colors. */
+.studio-triple label:nth-child(1) { --axis-color: var(--series-1); }
+.studio-triple label:nth-child(2) { --axis-color: var(--series-2); }
+.studio-triple label:nth-child(3) { --axis-color: var(--series-3); }
+.studio-transform .studio-triple label > span { color: var(--axis-color); }
 .studio-transform input::-webkit-inner-spin-button {
   -webkit-appearance: none;
 }
@@ -367,6 +400,7 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+/* Run result: facts row, latest frame or replay video and the run links. */
 .studio-runs .cap {
   font-size: 11px;
 }
@@ -401,6 +435,7 @@
   justify-content: flex-start;
   flex-wrap: wrap;
 }
+/* Editor status lines and the demonstration recording prompt. */
 .studio-message {
   margin: 0;
   display: flex;
@@ -422,6 +457,7 @@
 .studio-recording b { color: var(--text); font-weight: 600; }
 .studio-recording .icon { color: var(--accent); }
 .sr-launch { scroll-margin-top: 16px; }
+/* Asset source form (AssetSourceDialog): two columns of fields, full-width fieldsets and actions. */
 .studio-sourceform {
   grid-template-columns: 1fr 1fr;
 }
@@ -435,6 +471,7 @@
   justify-content: flex-end;
   gap: 6px;
 }
+/* Scene file and version rows (SceneFilesDialog): a scrolling list capped at half the viewport. */
 .studio-library {
   gap: 3px;
   max-height: 50vh;
@@ -450,74 +487,38 @@
   flex: 1;
 }
 .studio-version time {
-  font: 10px var(--mono);
+  font: 11px var(--mono);
   color: var(--faint);
 }
-@media (max-width: 1180px) and (min-width: 721px) {
-  .studio-layout {
-    grid-template-columns: minmax(175px, 0.85fr) minmax(300px, 2.7fr);
-  }
-  .studio-inspector {
-    grid-column: 1/-1;
-    grid-template-columns: minmax(170px, 1fr) 2.2fr;
-  }
-  .studio-transform {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .studio-transform header,
-  .studio-transform > code,
-  .studio-transform details,
-  .studio-transform > p {
-    grid-column: 1/-1;
-  }
-}
-@media (max-width: 720px) {
-  .studio-layout {
-    display: flex;
-    flex-direction: column;
+/* Medium windows: the asset bar wraps to two columns with the online library button on the first row. */
+@media (max-width: 1020px) {
+  .studio-assets {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
   }
-  .studio-layout > * {
-    width: 100%;
-  }
-  .studio-editor {
-    order: -1;
-  }
-  .studio-stage {
-    height: 300px;
-  }
-  .studio-tools .label {
-    font-size: 11px;
-  }
-  .studio-assets-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px 10px;
-  }
-  .studio-asset {
-    grid-template-columns: 22px minmax(0, 1fr) auto;
-    gap: 4px;
-  }
-  .studio-asset strong,
-  .studio-asset small {
-    font-size: 11px;
-  }
-  .studio-sourceform {
-    grid-template-columns: 1fr;
-  }
-  .studio-inspector {
-    grid-template-columns: minmax(90px, 0.75fr) minmax(0, 1.25fr);
-    gap: 8px;
-  }
-  .studio-assets,
-  .studio-tree,
-  .studio-transform,
-  .studio-runs {
-    padding: 11px;
-  }
-  .scene-studio .page-tools {
-    flex-wrap: wrap;
-  }
+  .studio-assets .btn { grid-column: 2; grid-row: 1; justify-self: end; }
 }
+/* Narrow windows and phones: the inspector moves below the stage and paddings tighten. */
+@media (max-width: 820px) {
+  .studio-layout { grid-template-columns: minmax(0, 1fr); }
+  .studio-editor { order: -1; }
+  .studio-stage { min-height: 300px; }
+  .studio-inspector { border-left: none; border-top: 1px solid var(--rule); }
+  .studio-tools { padding: 8px 12px; }
+  .studio-tools .label { font-size: 11px; }
+  .studio-asset { grid-template-columns: 24px minmax(0, 1fr) auto; gap: 4px; padding: 6px; }
+  .studio-assets-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .studio-asset strong, .studio-asset small { font-size: 11px; }
+  .studio-sourceform { grid-template-columns: minmax(0, 1fr); }
+  .studio-assets, .studio-inspector, .studio-runs { padding: 14px; }
+}
+/* Smallest phones: one column for the asset bar and tiles. */
+@media (max-width: 370px) {
+  .studio-assets { grid-template-columns: minmax(0, 1fr); }
+  .studio-assets .btn { grid-column: 1; grid-row: auto; justify-self: stretch; }
+  .studio-assets-list { grid-template-columns: minmax(0, 1fr); }
+}
+/* Browse and manual tabs of the asset source dialog, and the package discovery list. */
 .studio-source-tabs {
   display: flex;
   gap: 5px;
@@ -545,9 +546,7 @@
   font: 12px var(--mono);
   overflow-wrap: anywhere;
 }
-.studio-scenehead > div {
-  flex: 1;
-}
+/* Recorded episodes disclosure: one download row per episode NPZ. */
 .studio-episodes {
   border: 1px solid var(--stroke);
   border-radius: var(--radius-inner);
@@ -584,6 +583,8 @@
   text-decoration: underline;
 }
 
+/* Training, checkpoint and policy result cards (SceneTraining, SceneCheckpoint): stacked grids with fields
+   capped at a readable width and wrapping fact rows. */
 .studio-training, .studio-checkpoint, .studio-policy-result {
   display: grid;
   gap: 10px;
@@ -614,6 +615,7 @@
 .studio-model-card { display: grid; gap: 12px; }
 .studio-model-title { font-size: 14px; gap: 8px; }
 .studio-pill { color: var(--accent); font-size: 11px; }
+/* Fact lists: an auto-fit grid of label over monospace value; hidden when no entry has a value. */
 .studio-facts {
   display: grid; grid-template-columns: repeat(auto-fit,minmax(112px,1fr)); gap: 10px; margin: 0;
 }
@@ -629,15 +631,17 @@
 .studio-instruction { font-size: 13px; }
 .studio-instruction span { display: block; color: var(--muted); font-size: 11px; margin-bottom: 3px; }
 
+/* Held-out benchmark scores inside the checkpoint details. */
 .studio-heldout { border-top: 1px solid var(--rule); padding: 10px 0; }
 .studio-heldout h4 { color: var(--text); font-size: 12px; margin: 0 0 3px; }
 .studio-heldout dl { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); margin: 8px 0 0; }
 .studio-heldout dd { color: var(--text); }
 
-/* Scene simulation panel. Source: design/prototype/SceneSim.dc.html. */
+/* Scene simulation panel. Source: design/prototype/SceneSim.dc.html.
+   The result and run list on the left, launch settings and score cards in a 300 to 460 px column. */
 .sr-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 420px);
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 460px);
   gap: 14px;
   align-items: start;
 }
@@ -653,13 +657,19 @@
   border: 1px solid var(--rule);
   background: var(--surface-raised);
 }
-.sr-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .sr-card h3 { margin: 0; font-size: 16px; }
 .sr-card p { margin: 0; }
 .sr-launch .field > span:first-child { font-size: 13px; color: var(--muted); font-weight: 500; }
-.sr-seg { display: flex; width: 100%; }
-.sr-seg > button { flex: 1 1 0; padding: 0 8px; }
+/* One row of choices beside the viewer; a phone gives them two rows below. */
+.sr-seg { display: flex; width: 100%; flex-wrap: nowrap; }
+.sr-seg > button { flex: 1 1 auto; min-width: 0; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; }
 .sr-run { justify-content: center; }
+.sr-template { border-top: 1px solid var(--rule); padding-top: 12px; }
+.sr-template summary { cursor: pointer; font-weight: 500; }
+.sr-template > :not(summary) { margin-top: 12px; }
+.sr-template > .btn { width: 100%; }
+.sr-bounds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 10px; }
 .sr-seal {
   display: flex;
   gap: 10px;
@@ -673,15 +683,17 @@
 .sr-seal input { margin-top: 3px; accent-color: var(--warn); }
 .sr-seal > span { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
 .sr-seal .label { line-height: 17px; }
+/* Verdict chips and score cards: pass, fail and unscored use the status colors with a label. */
 .sr-chip {
-  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 999px;
-  font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--muted); background: #ede9e014;
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: var(--radius-small);
+  font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--muted); background: var(--rule);
 }
 .sr-chip.v-pass { color: var(--success); background: var(--success-dim); }
 .sr-chip.v-fail { color: var(--danger); background: var(--danger-dim); }
 .sr-chip.v-none { color: var(--warn); background: var(--warn-dim); }
 .sr-score.v-pass { border-color: color-mix(in srgb, var(--success) 35%, transparent); }
 .sr-score.v-fail { border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+/* Grasp score tiles, the lift and contact strip chart, and the open-jaw comparison pair. */
 .sr-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .sr-tiles > div, .sr-pair > div {
   display: flex; flex-direction: column; gap: 2px; padding: 9px 10px; border-radius: 12px;
@@ -690,8 +702,9 @@
 .sr-tiles .mono { font-size: 16px; }
 .sr-strip-wrap { display: flex; flex-direction: column; gap: 4px; }
 .sr-strip { display: block; width: 100%; height: auto; }
-.sr-strip-threshold { stroke: var(--warn); stroke-dasharray: 4 3; }
-.sr-strip-text { fill: var(--warn); font: 10px var(--mono); }
+/* A reference line, not a warning: neutral ink. */
+.sr-strip-threshold { stroke: var(--faint); stroke-dasharray: 4 3; }
+.sr-strip-text { fill: var(--muted); font: 11px var(--mono); }
 .sr-strip-lift { fill: none; stroke: var(--accent); stroke-width: 1.8; }
 .sr-strip-on { fill: var(--success); }
 .sr-strip-off { fill: var(--danger); }
@@ -701,6 +714,7 @@
 .sr-kv { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; padding-top: 6px; border-top: 1px solid var(--rule-soft); }
 .sr-kv > span:first-child { color: var(--faint); }
 .sr-empty { padding: 24px 0; text-align: center; }
+/* Recorded runs table: a four-column grid of row buttons under a header row; the list scrolls. */
 .sr-runs { display: flex; flex-direction: column; border-top: 1px solid var(--rule); padding-top: 10px; }
 .sr-runs > .sr-row { padding: 0 4px 8px; }
 .sr-runs ul { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; }
@@ -710,15 +724,17 @@
   color: inherit; font: inherit; text-align: left; border-radius: 0;
 }
 .sr-tr.head { font-size: 12px; color: var(--faint); border-bottom-color: var(--rule); padding-top: 0; white-space: nowrap; }
-button.sr-tr:hover { background: #ede9e008; }
+button.sr-tr:hover { background: var(--surface-raised); }
 .sr-tr[aria-pressed="true"] { background: var(--accent-soft); }
 .sr-cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .sr-cell b { font-size: 13px; }
 .sr-cell .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sr-tr .num, .sr-cell.num { text-align: right; align-items: flex-end; }
+/* Below 1100 px the launch column moves under the result. */
 @media (max-width: 1100px) {
   .sr-grid { grid-template-columns: minmax(0, 1fr); }
 }
+/* Phones: the run table drops the World column, tiles stack and run-type choices wrap to two rows. */
 @media (max-width: 560px) {
   .sr-tr { grid-template-columns: minmax(0, 1fr) 76px 80px; }
   .sr-tr > :nth-child(2) { display: none; }

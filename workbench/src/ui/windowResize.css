@@ -1,0 +1,70 @@
+.window-resize {
+  display: none;
+}
+
+/* Keep the original layout on phones and touch screens, including after a desktop resize. */
+@media (min-width: 761px) and (any-pointer: fine) {
+  dialog[open][data-window-size] {
+    width: clamp(400px, var(--window-width), 920px);
+    max-width: calc(100vw - 32px);
+  }
+  :is(dialog.dialog[open], .r-detail-dialog, .expanded)[data-window-size="both"] {
+    height: clamp(min(280px, var(--window-start-height)), var(--window-height), max(1080px, var(--window-start-height)));
+    max-height: calc(100dvh - var(--window-gutter, 48px));
+  }
+  dialog.dialog.wide[open][data-window-size],
+  .expanded[data-window-size] {
+    width: clamp(640px, var(--window-width), 1560px);
+    max-width: calc(100vw - 32px);
+  }
+  .ra-window:not(.maximized)[data-window-size] {
+    width: clamp(400px, var(--window-width), 840px);
+    height: clamp(600px, var(--window-height), 1080px);
+    max-width: calc(100vw - 48px);
+    max-height: calc(100dvh - 48px);
+  }
+
+  .window-resize {
+    position: absolute;
+    z-index: 5;
+    right: 0;
+    bottom: 0;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    color: var(--faint);
+    cursor: nwse-resize;
+    border-radius: var(--radius-inner);
+    user-select: none;
+  }
+  .window-resize::after {
+    content: "";
+    width: 12px;
+    height: 12px;
+    background: linear-gradient(135deg, transparent 42%, currentColor 43% 52%, transparent 53% 66%, currentColor 67% 76%, transparent 77%);
+  }
+  .window-resize:is(:hover, :focus-visible, :active) {
+    background: var(--accent-dim);
+    color: var(--accent-hover);
+    outline-offset: -3px;
+  }
+  .window-resize[data-anchor="drawer"] {
+    top: 50%;
+    transform: translateY(-50%);
+    width: 12px;
+    height: 52px;
+    cursor: ew-resize;
+  }
+  .window-resize[data-anchor="drawer"]::after {
+    width: 3px;
+    height: 30px;
+    border-radius: 999px;
+    background: currentColor;
+  }
+  .window-resize[data-anchor="drawer"] { left: 0; right: auto; height: 100%; }
+  .window-resize[data-anchor="right"] { top: 0; left: 0; right: auto; bottom: auto; transform: rotate(180deg); }
+  .window-resize[data-anchor="left"] { top: 0; bottom: auto; transform: rotate(-90deg); cursor: nesw-resize; }
+  .maximized > .window-resize { display: none; }
+}

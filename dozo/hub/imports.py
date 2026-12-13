@@ -1,4 +1,25 @@
-"""Persist workspace-owned Hub requests, immutable snapshots and verification manifests."""
+"""Persist workspace-owned Hugging Face import requests, immutable snapshots and verification manifests.
+
+The catalog is ``var/dozo/hub/imports.sqlite3`` under the installation root. Its ``imports``
+table holds one row per request and its ``snapshot_files`` table the verified manifest of
+each snapshot. Snapshot bytes live read-only in ``var/dozo/hub/snapshots/<workspace>/<cache>``,
+where the cache key identifies the kind, repository, commit and file list, so rows of one
+workspace that select the same files share one directory.
+
+Callers:
+
+- ``web/hub_api.py`` serves ``/api/hub/imports`` (list, detail, submit, cancel, delete and
+  verified file downloads) and authorizes viewer or editor access first.
+- ``dozo.hub.worker.Worker`` downloads queued rows and publishes snapshots.
+- ``web/adapter_api.py`` reads an adapter manifest through ``read_import_json``.
+- ``web/research_api.register_foundation_dataset`` binds a dataset folder through
+  ``Imports.dataset_folder``.
+- ``web/account_directory.py`` refuses to retire a workspace that ``has_imports``, and
+  ``dozo.model_arena.matrix`` lists ready model imports as workspace models.
+
+Every method takes the workspace and only reads or changes rows of that workspace; the caller
+decides whether the signed-in account may act in it.
+"""
 
 from collections import OrderedDict
 from contextlib import contextmanager
@@ -20,7 +41,11 @@ from dozo.scenes.assets import relative
 from . import provider
 
 
+# Serializes schema creation and migration between Imports instances of one process.
 SCHEMA_LOCK = threading.Lock()
+# ``imports.state`` is queued, downloading, ready, failed or cancelled. ``cache`` names the
+# snapshot directory from the moment the row becomes ready; ``manifest`` is only read by the
+# migration in ``Imports.__init__``. Times are seconds since the epoch.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS imports(
  id TEXT PRIMARY KEY, workspace TEXT NOT NULL, owner TEXT NOT NULL, kind TEXT NOT NULL,
@@ -34,6 +59,7 @@ CREATE TABLE IF NOT EXISTS snapshot_files(
  workspace TEXT NOT NULL, cache TEXT NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
  PRIMARY KEY(workspace,cache,path)) WITHOUT ROWID;
 """
+# Row fields returned to the workbench; ``Imports.view`` adds ``commit`` and ``local_path``.
 PUBLIC = (
     "id",
     "owner",
@@ -53,11 +79,19 @@ VIEW_COLUMNS = ", ".join((*PUBLIC, "workspace", "commit_sha", "cache"))
 
 
 def validator(workspace, representation):
+    """A weak ETag for one workspace's view of a JSON-serializable response.
+
+    The workspace is part of the hash, so the same body in two workspaces has different tags.
+    """
     data = json.dumps([workspace, representation], separators=(",", ":")).encode()
     return 'W/"' + hashlib.sha256(data).hexdigest() + '"'
 
 
+# The error stored on a row whose snapshot failed verification. The worker matches it exactly
+# to mark repaired rows ready again.
 CORRUPT = "Snapshot bytes differ from the verified import. Re-import its pinned revision to repair it."
+# LRU of (stat fingerprint, SHA-256) pairs already hashed in this process, capped at 2048
+# entries, so repeated reads of an unchanged file skip rehashing.
 _checked_files = OrderedDict()
 _checked_lock = threading.Lock()
 
@@ -68,6 +102,11 @@ def _stamp(info):
 
 
 def snapshot_identity(folder):
+    """The ``(st_dev, st_ino)`` of a path without following a symlink, or None if it is missing.
+
+    Callers compare it before and after slow work to detect a snapshot directory or file that
+    was replaced by a rename in the meantime.
+    """
     try:
         info = folder.lstat()
         return info.st_dev, info.st_ino
@@ -75,8 +114,28 @@ def snapshot_identity(folder):
         return None
 
 
+# Verification failures that leave a snapshot unusable until a repair import rewrites it: wrong bytes or a path
+# that is missing, no longer a regular file or no longer readable by the gateway.
+UNUSABLE_SNAPSHOT = (ValueError, FileNotFoundError, NotADirectoryError, IsADirectoryError, PermissionError)
+
+
 def verified_file(folder, item):
-    """Verify the same descriptor that range reads will use. Keep only stat fingerprints in memory."""
+    """Verify the same descriptor that range reads will use. Keep only stat fingerprints in memory.
+
+    Args:
+        folder: The snapshot directory.
+        item: A manifest entry with ``path``, ``size`` (bytes) and ``sha256``.
+
+    Returns:
+        An open binary file positioned at offset 0. The caller closes it.
+
+    Raises:
+        ValueError: ``CORRUPT`` when the path leaves the folder or passes through a symlink,
+            the file is not a regular file, its size or digest differs, or it changed while it
+            was hashed.
+        FileNotFoundError, NotADirectoryError: The file or a parent directory is missing.
+        IsADirectoryError, PermissionError: The path is now a directory, or the gateway cannot read it.
+    """
     path = folder / relative(item["path"])
     if path.resolve() != path:
         raise ValueError(CORRUPT)
@@ -108,10 +167,16 @@ def verified_file(folder, item):
 
 
 class ImportConflict(ValueError):
+    """The request conflicts with the current state of an import; the gateway answers 409."""
+
     pass
 
 
 def has_imports(root, workspace):
+    """Whether the workspace has any import row, opening the catalog read-only.
+
+    Returns False when the catalog or its table does not exist yet; it never creates the catalog.
+    """
     db_path = Path(root) / "var/dozo/hub/imports.sqlite3"
     if not db_path.exists():
         return False
@@ -126,6 +191,13 @@ def has_imports(root, workspace):
 
 @dataclass(frozen=True)
 class Submission:
+    """A validated request from ``Imports.prepare_submission``, ready for ``commit_submission``.
+
+    ``selection`` is the JSON list of selected paths. For a request pinned to a commit that
+    matches a ready row, ``cached`` is that row, ``observed`` the identity of its snapshot
+    directory before hashing and ``verified`` whether every file matched its manifest.
+    """
+
     workspace: str
     kind: str
     repository: str
@@ -137,6 +209,16 @@ class Submission:
 
 
 class Imports:
+    """The Hugging Face import catalog and snapshot store of one installation.
+
+    Args:
+        root: The installation root; the catalog lives in ``var/dozo/hub`` below it.
+        limits: The hub profile. Defaults to ``configs/project/hub.json`` under the root when
+            present, else the shipped one under ``CONFIG_DIR``.
+
+    Creating an instance creates the catalog and migrates it to schema version 1 if needed.
+    """
+
     def __init__(self, root, limits=None):
         self.root = Path(root).resolve()
         self.base = self.root / "var/dozo/hub"
@@ -161,6 +243,12 @@ class Imports:
 
     @contextmanager
     def db(self, write=False):
+        """Open the catalog, commit on success and close it.
+
+        With ``write`` the transaction starts with ``BEGIN IMMEDIATE``, so it holds the SQLite
+        write lock from the first statement and serializes with other writers. On an exception
+        the connection closes without committing.
+        """
         db = sqlite3.connect(self.base / "imports.sqlite3", timeout=10)
         db.row_factory = sqlite3.Row
         try:
@@ -172,6 +260,10 @@ class Imports:
             db.close()
 
     def view(self, row):
+        """The public form of a row: ``PUBLIC`` fields plus ``commit`` and ``local_path``.
+
+        ``local_path`` is the snapshot directory, or None until the row has a cache key.
+        """
         result = {key: row[key] for key in PUBLIC}
         result["commit"] = row["commit_sha"]
         result["local_path"] = (
@@ -181,6 +273,11 @@ class Imports:
 
     @staticmethod
     def row(db, workspace, identity):
+        """Read one row of the workspace.
+
+        Raises:
+            KeyError: No such import in this workspace. Rows of other workspaces look missing.
+        """
         item = db.execute(
             f"SELECT {VIEW_COLUMNS} FROM imports WHERE workspace=? AND id=?", (workspace, identity)
         ).fetchone()
@@ -189,6 +286,7 @@ class Imports:
         return item
 
     def list(self, workspace):
+        """Every import of the workspace as public views, newest first."""
         with self.db() as db:
             return [
                 self.view(row)
@@ -200,16 +298,37 @@ class Imports:
 
     @staticmethod
     def index_files(db, workspace, cache, entries):
+        """Insert the manifest entries (``path``, ``size``, ``sha256``) of one snapshot."""
         db.executemany(
             "INSERT INTO snapshot_files VALUES(?,?,?,?,?)",
             ((workspace, cache, item["path"], item["size"], item["sha256"]) for item in entries),
         )
 
     def detail_page(self, workspace, identity, *, limit=None, offset=0, search="", previous=None):
+        """One import with a page of its manifest, sorted by path.
+
+        Args:
+            workspace: The active workspace.
+            identity: The import ID.
+            limit: Page size, or None for every file.
+            offset: Number of matching files to skip.
+            search: Case-insensitive substring a path must contain; empty matches all.
+            previous: The ``If-None-Match`` value the browser sent.
+
+        Returns:
+            tuple: ``(tag, detail)``. ``detail`` is None when ``previous`` equals the tag, so the
+            gateway can answer 304 without reading the manifest. Otherwise it holds ``import``,
+            ``files`` and ``matched_files``, the total number of files that match the search.
+
+        Raises:
+            KeyError: No such import in this workspace.
+        """
         with self.db() as db:
+            # One read transaction keeps the row and its manifest consistent.
             db.execute("BEGIN")
             row = self.row(db, workspace, identity)
             item = self.view(row)
+            # A snapshot's manifest never changes, so the row and the page options identify the page.
             tag = validator(workspace, [item, limit, offset, search])
             if tag == previous:
                 return tag, None
@@ -227,9 +346,18 @@ class Imports:
             return tag, {"import": item, "files": [dict(file) for file in files], "matched_files": count}
 
     def detail(self, workspace, identity):
+        """One import with its complete manifest; see ``detail_page``."""
         return self.detail_page(workspace, identity)[1]
 
     def mark_damaged(self, workspace, key, observed):
+        """Mark every ready row of a snapshot failed with ``CORRUPT``.
+
+        Args:
+            workspace: The workspace of the snapshot.
+            key: The cache key.
+            observed: ``snapshot_identity`` of the directory when the failed read began. Nothing
+                changes when the directory has been replaced since.
+        """
         with self.db(True) as db:
             # Publication swaps the snapshot directory under this same write lock. A late
             # read failure from an old inode must not invalidate an already verified repair.
@@ -239,6 +367,7 @@ class Imports:
                        "WHERE workspace=? AND cache=? AND state='ready'", (CORRUPT, time.time(), workspace, key))
 
     def _verify_snapshot(self, workspace, key, count):
+        """Whether the snapshot has ``count`` manifest entries and every file hashes correctly."""
         with self.db() as db:
             entries = list(db.execute("SELECT path,size,sha256 FROM snapshot_files WHERE workspace=? AND cache=?",
                                       (workspace, key)))
@@ -248,11 +377,16 @@ class Imports:
                 raise ValueError(CORRUPT)
             for entry in entries:
                 verified_file(folder, entry).close()
-        except (ValueError, FileNotFoundError, NotADirectoryError):
+        except UNUSABLE_SNAPSHOT:
             return False
         return True
 
     def intact(self, workspace, key, count):
+        """Verify a whole snapshot before it is reused.
+
+        Marks the snapshot damaged when a file fails. Returns True only when every file matched
+        and the directory was not replaced during the check.
+        """
         folder = self.base / "snapshots" / workspace / key
         observed = snapshot_identity(folder)
         if not self._verify_snapshot(workspace, key, count):
@@ -261,7 +395,19 @@ class Imports:
         return observed is not None and snapshot_identity(folder) == observed
 
     def prepare_submission(self, workspace, body):
-        """Check potentially large immutable snapshots without holding any authority or storage lock."""
+        """Check potentially large immutable snapshots without holding any authority or storage lock.
+
+        Validates the request body with ``provider.selection``. When the revision is a full
+        commit and a ready row already holds the same files, its snapshot is hashed here, which
+        can take minutes for large files; ``web/hub_api.py`` calls this before it opens the
+        account transaction.
+
+        Returns:
+            Submission: The input for ``commit_submission``.
+
+        Raises:
+            ValueError: The body is invalid.
+        """
         kind, repo, revision, files = provider.selection(body, self.limits)
         selected = json.dumps(files)
         if provider.COMMIT.fullmatch(revision):
@@ -276,9 +422,30 @@ class Imports:
         return Submission(workspace, kind, repo, revision, selected)
 
     def submit(self, workspace, owner, body):
+        """Prepare and commit a submission in one call, for callers that hold no other lock."""
         return self.commit_submission(owner, self.prepare_submission(workspace, body))
 
     def commit_submission(self, owner, request):
+        """Record a prepared request, or return the row that already serves it.
+
+        A queued or downloading row for the same kind, repository, revision and file selection
+        is returned as is, as is the ready row whose snapshot ``prepare_submission`` verified.
+        A cached snapshot that failed verification is marked damaged and a new row is queued
+        to repair it. A branch or tag always queues a new row once the earlier one finished,
+        so it is resolved again.
+
+        Args:
+            owner: The user submitting; the worker downloads under this owner's editor access.
+            request: The ``Submission`` from ``prepare_submission``.
+
+        Returns:
+            dict: The public view of the new or existing row.
+
+        Raises:
+            ImportConflict: The verified row changed since it was checked, the workspace holds
+                ``max_workspace_records`` rows, or ``max_total_queued`` transfers are pending
+                across all workspaces.
+        """
         workspace, kind, repo = request.workspace, request.kind, request.repository
         revision, selected, cached = request.revision, request.selection, request.cached
         verified_id = None
@@ -311,7 +478,8 @@ class Imports:
                 "SELECT count(*) FROM imports WHERE state IN ('queued','downloading')"
             ).fetchone()[0]
             if pending >= self.limits["max_total_queued"]:
-                raise ImportConflict("The Hub import queue is full. Try again after a download completes.")
+                raise ImportConflict("The Hugging Face import queue is full. Try again after a download completes.")
+            # The ID format is matched by the route in web/hub_api.py.
             identity = "hub-" + secrets.token_hex(16)
             now = time.time()
             db.execute(
@@ -322,15 +490,47 @@ class Imports:
             return self.view(self.row(db, workspace, identity))
 
     def cancel(self, workspace, identity):
+        """Cancel a queued or downloading transfer. Cancelling again is accepted.
+
+        The worker notices the state at its next check and discards the staged files.
+
+        Returns:
+            dict: The public view of the cancelled row.
+
+        Raises:
+            KeyError: No such import in this workspace.
+            ImportConflict: The import is ready or failed.
+        """
         with self.db(True) as db:
             item = self.row(db, workspace, identity)
             if item["state"] not in ("queued", "downloading", "cancelled"):
-                raise ImportConflict("Only an active Hub transfer can be cancelled.")
+                raise ImportConflict("Only an active Hugging Face transfer can be cancelled.")
             db.execute("UPDATE imports SET state='cancelled',updated=? WHERE id=?", (time.time(), identity))
             return self.view(self.row(db, workspace, identity))
 
     def dataset_folder(self, workspace, identity, inside=""):
-        """Select a dataset folder and check the exact inventory used to seal its training binding."""
+        """Select a dataset folder and check the exact inventory used to seal its training binding.
+
+        Args:
+            workspace: The workspace of the import.
+            identity: The ID of a ready dataset import.
+            inside: A relative folder inside the snapshot, such as ``lerobot/libero``; empty
+                means the snapshot root. At most 512 characters, with no leading slash and no
+                backslash.
+
+        Returns:
+            tuple: ``(folder, verify_files, publication)``. ``folder`` is the directory to
+            register. ``verify_files(files)`` takes ``(path, size, sha256)`` triples relative to
+            the folder and raises ``ValueError`` (``CORRUPT``, after marking the snapshot
+            damaged) unless they equal the manifest entries under the folder.
+            ``publication`` is a context manager that holds the catalog write lock while the
+            binding is written and raises ``ImportConflict`` unless the import is still the
+            same ready snapshot.
+
+        Raises:
+            KeyError: No such import in this workspace.
+            ValueError: The import is not a ready dataset, or the folder is invalid or absent.
+        """
         detail = self.detail(workspace, identity)
         row = detail["import"]
         if row["kind"] != "dataset" or row["state"] != "ready" or not row["local_path"]:
@@ -367,7 +567,12 @@ class Imports:
         return folder, verify_files, publication()
 
     def registration(self, workspace, key):
-        """A foundation dataset registered from this snapshot, if any. Deleting the snapshot would break it."""
+        """A foundation dataset registered from this snapshot, if any. Deleting the snapshot would break it.
+
+        Scans the binding files under ``var/dozo/foundation/bindings/<workspace>`` and returns
+        the dataset ID (the binding file name) of the first one whose path lies in the snapshot,
+        or None. Unreadable binding files are skipped.
+        """
         snapshot = str(self.base / "snapshots" / workspace / key)
         for path in sorted((self.root / "var/dozo/foundation/bindings" / workspace).glob("*/*/*.json")):
             try:
@@ -379,6 +584,13 @@ class Imports:
         return None
 
     def delete(self, workspace, identity):
+        """Delete a finished import and, when no other row uses it, its snapshot.
+
+        Raises:
+            KeyError: No such import in this workspace.
+            ImportConflict: The transfer is still queued or downloading, or it is the last row
+                of a snapshot that a foundation dataset is registered from.
+        """
         with self.db(True) as db:
             row = self.row(db, workspace, identity)
             if row["state"] in ("queued", "downloading"):
@@ -393,6 +605,11 @@ class Imports:
             self.drop_unused(workspace, row["cache"])
 
     def drop_unused(self, workspace, key):
+        """Remove a snapshot and its manifest when no row of the workspace references it.
+
+        The directory is renamed to ``removed-<random>`` inside the write transaction and
+        deleted after it, so a long deletion does not hold the catalog lock.
+        """
         # Serialize the namespace change with final publication. Readers already hold open descriptors.
         trash = self.base / ("removed-" + secrets.token_hex(12))
         with self.db(True) as db:
@@ -407,7 +624,19 @@ class Imports:
             shutil.rmtree(trash, ignore_errors=True)
 
     def require_current_file(self, workspace, row, entry, stream):
-        """Reject a deleted or replaced snapshot before starting an authenticated download."""
+        """Reject a deleted or replaced snapshot before starting an authenticated download.
+
+        Args:
+            workspace: The workspace of the import.
+            row: The view returned by ``open_file``.
+            entry: The manifest entry returned by ``open_file``.
+            stream: The verified stream returned by ``open_file``.
+
+        Raises:
+            KeyError: The import was deleted.
+            ImportConflict: The row changed, or the path names a different file than the one
+                opened.
+        """
         with self.db() as db:
             current = self.view(self.row(db, workspace, row["id"]))
         opened = os.fstat(stream.fileno())
@@ -416,6 +645,23 @@ class Imports:
             raise ImportConflict("The import changed during verification. Retry the download.")
 
     def open_file(self, workspace, identity, name):
+        """Open one manifest file of a ready import after verifying its bytes.
+
+        Args:
+            workspace: The workspace of the import.
+            identity: The import ID.
+            name: The exact manifest path.
+
+        Returns:
+            tuple: ``(stream, entry, row)``: the verified open file, its manifest entry and the
+            public view of the import.
+
+        Raises:
+            ValueError: The path is not a relative package path, or ``CORRUPT`` when the file
+                fails verification; the snapshot is then marked damaged.
+            KeyError: No such import in this workspace, or no such file in its manifest.
+            ImportConflict: The import is not ready.
+        """
         name = relative(name)
         with self.db() as db:
             row = self.row(db, workspace, identity)
@@ -431,16 +677,33 @@ class Imports:
         observed = snapshot_identity(folder)
         try:
             stream = verified_file(folder, entry)
-        except (ValueError, FileNotFoundError, NotADirectoryError):
+        except UNUSABLE_SNAPSHOT:
             self.mark_damaged(workspace, row["cache"], observed)
             raise ValueError(CORRUPT) from None
         return stream, dict(entry), self.view(row)
 
 
 def read_import_json(root, workspace, import_id, relative_path, max_bytes):
-    """Read an inert JSON artifact and verify its bytes before handing data to an adapter."""
+    """Read an inert JSON artifact and verify its bytes before handing data to an adapter.
+
+    Args:
+        root: The installation root.
+        workspace: The active workspace.
+        import_id: A ready import of that workspace.
+        relative_path: A ``.json`` path in its manifest.
+        max_bytes: The largest accepted file in bytes.
+
+    Returns:
+        tuple: ``(document, provenance)``. ``provenance`` holds the import ``kind``,
+        ``repository``, ``commit``, ``import_id``, ``path`` and ``sha256``.
+
+    Raises:
+        ValueError: The path is not JSON, the file exceeds ``max_bytes`` or fails verification,
+            the JSON is invalid, repeats a key or holds a non-finite number.
+        KeyError, ImportConflict: See ``Imports.open_file``.
+    """
     if not isinstance(relative_path, str) or not relative_path.lower().endswith(".json"):
-        raise ValueError("Choose a JSON file in the verified Hub snapshot.")
+        raise ValueError("Choose a JSON file in the verified Hugging Face snapshot.")
     stream, entry, row = Imports(root).open_file(workspace, import_id, relative_path)
     with stream:
         if entry["size"] > max_bytes:
@@ -464,5 +727,7 @@ def read_import_json(root, workspace, import_id, relative_path, max_bytes):
             raise ValueError("Imported JSON numbers must be finite.")
         return number
 
+    # Reject duplicate keys and NaN or Infinity rather than letting the last value or a
+    # non-finite number reach the adapter.
     document = json.loads(raw, object_pairs_hook=unique, parse_constant=finite, parse_float=finite)
     return document, {**provenance, "import_id": import_id, "path": relative_path, "sha256": entry["sha256"]}

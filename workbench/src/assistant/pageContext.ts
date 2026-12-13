@@ -38,8 +38,11 @@ export function capture(page: RouteId, options: { tables: boolean; selection: bo
   if (tabs.length) items.push("Selected: " + [...new Set(tabs)].slice(0, 10).join(" · "));
   const tables = options.tables ? [...main.querySelectorAll("table")].filter(t => outside(t) && visible(t)).slice(0, 3).map(t => {
     const head = [...(t.querySelector("thead tr:last-child") ?? t.querySelector("tr"))?.querySelectorAll("th, td") ?? []].map(c => clean(c.textContent, 60));
-    const rows = [...t.querySelectorAll("tbody tr")].filter(visible).slice(0, 40).map(r =>
-      [...r.querySelectorAll("th, td")].slice(0, 14).map(c => clean(c.getAttribute("aria-label") || c.textContent, 160)));
+    // A single cell spanning the table is an empty, loading or error message.
+    const rows = [...t.tBodies].flatMap(body => [...body.rows])
+      .filter(row => row.cells.length && !(row.cells.length === 1 && row.cells[0].colSpan > 1) && visible(row))
+      .slice(0, 40).map(row =>
+        [...row.cells].slice(0, 14).map(c => clean(c.getAttribute("aria-label") || c.textContent, 160)));
     const caption = clean(t.getAttribute("aria-label") || t.querySelector("caption")?.textContent ||
       document.getElementById(t.getAttribute("aria-labelledby") ?? "")?.textContent || "Table", 120);
     return { caption, columns: head.slice(0, 14), rows };
@@ -51,11 +54,13 @@ export function capture(page: RouteId, options: { tables: boolean; selection: bo
   };
 }
 
+export const rowCount = (n: number) => n === 1 ? "1 row" : n + " rows";
+
 /** A short line per item for "What is sent". */
 export function describe(context: PageContext) {
   return [
     ...context.items,
-    ...(context.tables ?? []).map(t => `${t.caption} · ${t.rows.length} rows × ${t.columns.length} columns`),
+    ...(context.tables ?? []).map(t => `${t.caption} · ${rowCount(t.rows.length)} × ${t.columns.length} ${t.columns.length === 1 ? "column" : "columns"}`),
     ...(context.selection ? ["Selection · " + context.selection.slice(0, 80) + (context.selection.length > 80 ? "…" : "")] : []),
   ];
 }

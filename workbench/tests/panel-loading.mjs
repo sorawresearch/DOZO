@@ -1,8 +1,22 @@
 // Hold one panel's read and check that the page around it is already on screen, then release it.
 // Usage: node panel-loading.mjs <origin | hosts JSON> <arena | settings | rsi | sim>
+//
+// Operator flow: opening any signed-in page while its data is slow or failing. Each case pins what is
+// on screen while one read is held (header, tabs, table headers, each panel's own loading state),
+// that the page is never replaced by a single loading card, and what follows when the read answers
+// or fails and is retried.
+//
+// Setup: no fixture of its own. Each case opens a new tab, holds every GET of one path with a
+// Playwright route until the shell checks finish, and stubs site.js to a 30 s request timeout.
+// Runners: settings_fixture.py (settings, in the full run or --panels-only), arena_fixture.py (arena,
+// --test or --panels-only), rsi_fixture.py (rsi) and simulation_fixture.py (sim, after it saves dataset
+// versions). The settings and arena runs sign in as the fixture administrator; the RSI and simulation
+// fixtures serve without accounts.
+// PANEL_ONLY, PANEL_SHOTS and PANEL_KEEP_GOING narrow the run, save screenshots and collect failures.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { signInFixture } from "./gateway-login.mjs";
+import { openAccountItem } from "./account-menu.mjs";
 
 const target = process.argv[2];
 const origin = target.startsWith("{") ? JSON.parse(target).research : target;
@@ -13,6 +27,16 @@ const checked = [], failures = [];
 /**
  * Open `url` in a new tab while every GET of `path` waits. `shell` runs while the read is held,
  * `loaded` after its release. With `fail`, the first answer is `status` (503 by default) and `loaded` starts from the failed panel.
+ * @param {import("playwright-core").BrowserContext} context Signed-in context, or a plain one for fixtures without accounts.
+ * @param {string} name Case name used in failures, PANEL_ONLY matching and screenshot names.
+ * @param {string} url Address relative to /workbench/, such as "?view=queue#compute".
+ * @param {string | ((address: URL) => boolean)} path Path to hold; a query holds only that part, a function matches any URL.
+ * @param {(main: import("playwright-core").Locator, page: import("playwright-core").Page) => Promise<void>} shell
+ *   Checks made while the read is held. The held path must have been requested by the end, and no .pending-page may show.
+ * @param {(main: import("playwright-core").Locator, page: import("playwright-core").Page, reads: URL[]) => Promise<void>} loaded
+ *   Checks made after release, with every GET the tab sent.
+ * @param {{fail?: boolean, status?: number, before?: (page: import("playwright-core").Page) => Promise<unknown>}} [options]
+ *   `before` adds routes before the page opens. Page errors fail the case.
  */
 async function hold(context, name, url, path, shell, loaded, {fail = false, status = 503, before} = {}) {
   // PANEL_ONLY=<parts of names, comma-separated> runs the matching cases alone.
@@ -65,16 +89,19 @@ async function hold(context, name, url, path, shell, loaded, {fail = false, stat
     await page.close();
   }
 }
+/** The loading indicator with this accessible name inside `scope`. */
 const loading = (scope, label) => scope.getByRole("progressbar", {name:label});
+/** Wait until no loading indicator is left in `main`. */
 const settledAll = async main => { await main.getByRole("progressbar").first().waitFor({state:"detached"}); };
 
+/** Cases for the settings fixture: Compute, Hardware, Depth camera, Scene editor, Studies, Home, Integrations, the guide, Settings, Simulation, Spatial, Account & access and Notifications. */
 async function settingsPages(context) {
   // Compute: one state read feeds the tabs and every card of the Machines and Queue views.
   await hold(context, "compute machines", "#compute", "/api/compute/state", async main => {
     await main.getByRole("heading", {name:"Compute", exact:true}).waitFor();
     for (const tab of ["Machines", "Queue", "Usage", "Placement rules"]) await main.getByRole("tab", {name:new RegExp("^" + tab)}).waitFor();
     await main.getByText("GPUs busy", {exact:true}).waitFor();
-    await loading(main.getByRole("region", {name:"Every GPU, now"}), "Reading machines…").waitFor();
+    await loading(main.getByRole("region", {name:"Registered machines"}), "Reading machines…").waitFor();
   }, async main => {
     await main.getByRole("link", {name:/Simulation Computer/}).waitFor();
     assert.equal(await main.getByRole("progressbar").count(), 0);
@@ -119,8 +146,9 @@ async function settingsPages(context) {
   await hold(context, "compute usage", "?view=usage#compute", "/api/compute/usage", async main => {
     await main.getByRole("link", {name:"Export CSV"}).waitFor();
     await main.getByRole("tab", {name:/^Machines \d/}).waitFor();
-    await loading(main.getByRole("region", {name:"GPU-hours per day by workspace"}), "Reading GPU-hours…").waitFor();
+    await loading(main.getByRole("region", {name:"GPU-hours allocated per day by workspace"}), "Reading GPU-hours…").waitFor();
     await main.getByText("By workspace and machine", {exact:true}).waitFor();
+    for (const name of ["Workspace", "GPU-hours"]) await main.getByRole("columnheader", {name, exact:true}).waitFor();
   }, async main => {
     await main.getByText(/^Usage is kept for \d+ days/).waitFor();
   });
@@ -132,9 +160,9 @@ async function settingsPages(context) {
   });
   // A failed first read stays in the panels and each offers a retry.
   await hold(context, "compute failure", "#compute", "/api/compute/state", async main => {
-    await loading(main.getByRole("region", {name:"Every GPU, now"}), "Reading machines…").waitFor();
+    await loading(main.getByRole("region", {name:"Registered machines"}), "Reading machines…").waitFor();
   }, async main => {
-    const panel = main.getByRole("region", {name:"Every GPU, now"});
+    const panel = main.getByRole("region", {name:"Registered machines"});
     await panel.getByText("Fixture outage").waitFor();
     await main.getByRole("heading", {name:"Compute", exact:true}).waitFor();
     await main.getByRole("tab", {name:/^Queue/}).waitFor();
@@ -142,10 +170,19 @@ async function settingsPages(context) {
     await main.getByRole("link", {name:/Simulation Computer/}).waitFor();
   }, {fail:true});
 
-  // Hardware: the library read feeds three tabs. Live in system reads the admission and does not wait for it.
-  await hold(context, "hardware library", "#hardware", "/api/hardware/library", async main => {
+  // Hardware opens on Status. Its machine list says it reads the machine reports while they are on the way.
+  await hold(context, "hardware status", "#hardware", "/api/compute/state?part=machines", async main => {
     await main.getByRole("heading", {name:"Hardware", exact:true}).waitFor();
-    for (const tab of ["Library", "My devices", "Sources"]) await main.getByRole("tab", {name:new RegExp("^" + tab)}).waitFor();
+    await main.getByRole("tab", {name:"Status", selected:true}).waitFor();
+    await main.getByRole("heading", {name:"Machines", exact:true}).waitFor();
+    await loading(main, "Reading machine reports…").waitFor();
+  }, async main => {
+    await main.locator(".lab-row").filter({hasText:"Simulation Computer"}).first().waitFor();
+  });
+  // The library read feeds three tabs.
+  await hold(context, "hardware library", "?view=library#hardware", "/api/hardware/library", async main => {
+    await main.getByRole("heading", {name:"Hardware", exact:true}).waitFor();
+    for (const tab of ["Status", "Library", "Devices", "Sources"]) await main.getByRole("tab", {name:new RegExp("^" + tab)}).waitFor();
     await main.getByText("Devices online", {exact:true}).waitFor();
     await main.getByRole("heading", {name:"Model format"}).waitFor();
     await main.getByRole("searchbox", {name:"Search hardware"}).waitFor();
@@ -157,10 +194,9 @@ async function settingsPages(context) {
   await hold(context, "hardware devices", "?view=devices#hardware", "/api/hardware/library", async main => {
     const devices = main.getByRole("table");
     await main.getByRole("heading", {name:"Registered devices"}).waitFor();
-    await devices.getByRole("columnheader", {name:"Live state"}).waitFor();
+    await devices.getByRole("columnheader", {name:"Observed by"}).waitFor();
     await loading(devices, "Reading registered devices…").waitFor();
-    await main.getByRole("heading", {name:"Live in system"}).waitFor();
-    await main.getByRole("link", {name:"Open Spatial"}).waitFor();
+    await main.getByRole("link", {name:"Open status"}).waitFor();
   }, async main => {
     await main.getByRole("progressbar").first().waitFor({state:"detached"});
   });
@@ -172,8 +208,8 @@ async function settingsPages(context) {
     await main.getByRole("progressbar").first().waitFor({state:"detached"});
   });
 
-  // My devices and Sources read their own part of the library and never the whole of it, which reads every package.
-  for (const [tab, label, row] of [["devices", "Reading registered devices…", "Live state"], ["sources", "Reading linked sources…", "Lab uploads"]]) {
+  // Devices and Sources read their own part of the library and never the whole of it, which reads every package.
+  for (const [tab, label, row] of [["devices", "Reading registered devices…", "Observed by"], ["sources", "Reading linked sources…", "Lab uploads"]]) {
     await hold(context, "hardware " + tab + " part", "?view=" + tab + "#hardware", "/api/hardware/library?part=" + tab, async main => {
       await loading(main, label).waitFor();
       await main.getByText(row, {exact:true}).first().waitFor();
@@ -183,13 +219,15 @@ async function settingsPages(context) {
       assert.equal(reads.some(url => url.pathname === "/api/hardware/library" && !url.searchParams.get("part")), false,
         "the " + tab + " tab read the whole library");
     });
+    // Adding a model starts from the library and its sources, not from Devices.
+    if (tab === "devices") continue;
     const dialog = main => main.getByRole("dialog", {name:"Add to the library"});
     await hold(context, "hardware " + tab + " add retry", "?view=" + tab + "#hardware",
       address => address.pathname === "/api/hardware/library" && !address.search, async main => {
         await main.getByRole("button", {name:"Add to library", exact:true}).click();
         await loading(dialog(main), "Reading the library…").waitFor();
       }, async main => {
-        await dialog(main).getByRole("button", {name:"Retry"}).click();
+        await dialog(main).getByRole("button", {name:"Retry", exact:true}).click();
         await dialog(main).getByRole("tab", {name:"Upload files"}).waitFor();
         await dialog(main).getByRole("button", {name:"Cancel"}).click();
         await dialog(main).waitFor({state:"detached"});
@@ -213,38 +251,44 @@ async function settingsPages(context) {
     await main.getByRole("heading", {name:"Scene editor", exact:true}).waitFor();
     for (const panel of ["Asset library", "Scene canvas", "Objects"])
       await loading(main.getByRole("region", {name:panel}), "Loading the scene library…").waitFor();
-  }, async main => {
     await main.getByRole("searchbox", {name:"Search assets"}).waitFor();
-    assert.equal(await loading(main, "Loading the scene library…").count(), 0);
+    await main.getByLabel("Scene name", {exact:true}).waitFor();
+    assert.ok(await main.getByRole("button", {name:"Grid", exact:true}).isDisabled());
+  }, async main => {
+    await loading(main, "Loading the scene library…").first().waitFor({state:"detached"});
   });
+  await hold(context, "scene recordings", "?scope=scene#runs", "/api/scenes/runs", async main => {
+    await loading(main, "Loading scene recordings…").waitFor();
+    for (const name of ["Saved scene", "State / outcome", "Record"]) await main.getByRole("columnheader", {name, exact:true}).waitFor();
+  }, async main => { await loading(main, "Loading scene recordings…").waitFor({state:"detached"}); });
 
-  // Studies: the catalog names the study; the runs table and the registry keep their headers while it is held.
-  // World transfer opens before the scene library answers, and its steps are named before the experiment does.
+  // World transfer opens as its own page before the scene library answers, and its steps are named before the experiment does.
   await hold(context, "world transfer", "?studio=scene#simulation", "/api/scenes/catalog", async (main, page) => {
     await main.getByRole("button", {name:"World transfer"}).click();
-    const dialog = page.getByRole("dialog", {name:"World transfer"});
+    const dialog = page.getByRole("region", {name:"World transfer"});
     await dialog.getByRole("combobox", {name:"Transfer experiment"}).waitFor();
     await loading(dialog, "Loading transfer settings…").waitFor();
   }, async (main, page) => {
-    await loading(page.getByRole("dialog", {name:"World transfer"}), "Loading transfer settings…").waitFor({state:"detached"});
+    await loading(page.getByRole("region", {name:"World transfer"}), "Loading transfer settings…").waitFor({state:"detached"});
   });
   await hold(context, "world transfer catalog retry", "?studio=scene&transfer=open#simulation", "/api/scenes/catalog", async (main, page) => {
-    await loading(page.getByRole("dialog", {name:"World transfer"}), "Loading transfer settings…").waitFor();
+    await loading(page.getByRole("region", {name:"World transfer"}), "Loading transfer settings…").waitFor();
   }, async (main, page) => {
-    const dialog = page.getByRole("dialog", {name:"World transfer"});
+    const dialog = page.getByRole("region", {name:"World transfer"});
     await dialog.getByText("Fixture outage").waitFor();
     await dialog.getByRole("button", {name:"Retry"}).click();
     await dialog.getByText("Fixture outage").waitFor({state:"detached"});
     await loading(dialog, "Loading transfer settings…").waitFor({state:"detached"});
   }, {fail:true, status:400});
   await hold(context, "world transfer steps", "?studio=scene&transfer=open&worldExperiment=wt-0000#simulation", "/api/scenes/worlds/wt-0000", async (main, page) => {
-    const dialog = page.getByRole("dialog", {name:"World transfer"});
+    const dialog = page.getByRole("region", {name:"World transfer"});
     const steps = dialog.getByRole("navigation", {name:"Transfer steps"});
     for (const step of ["Capture", "Worlds", "Training", "Evaluation & handover"]) await steps.getByRole("button", {name:step, exact:true}).waitFor();
     await loading(dialog, "Opening transfer experiment…").waitFor();
   }, async (main, page) => {
-    await loading(page.getByRole("dialog", {name:"World transfer"}), "Opening transfer experiment…").waitFor({state:"detached"});
+    await loading(page.getByRole("region", {name:"World transfer"}), "Opening transfer experiment…").waitFor({state:"detached"});
   });
+  // Studies: the catalog names the study; the runs table and the registry keep their headers while it is held.
   await hold(context, "studies", "#studies", "/api/studies/catalog", async main => {
     await main.getByRole("heading", {name:"Studies", exact:true}).waitFor();
     await loading(main, "Opening the study catalog…").waitFor();
@@ -300,22 +344,25 @@ async function settingsPages(context) {
   }, async main => { await main.getByRole("navigation", {name:"Topics"}).getByRole("heading").first().waitFor(); });
   // Settings: the node policy is on screen before the shared defaults answer, and the workspace defaults say they load.
   await hold(context, "settings node policy", "#home", "/api/research/settings", async (main, page) => {
-    await page.getByRole("button", {name:"Settings", exact:true}).click();
+    await openAccountItem(page, "Settings");
     const dialog = page.getByRole("dialog", {name:"Settings", exact:true});
-    await dialog.getByRole("button", {name:"Devices & access"}).click();
+    await dialog.getByRole("button", {name:"Gateway & nodes"}).click();
     await dialog.getByRole("region", {name:"Node reclamation"}).getByRole("heading", {name:"Research node idle policy"}).waitFor();
   }, async () => {});
   await hold(context, "settings workspace defaults", "#home", "/api/research/workspace-defaults", async (main, page) => {
-    await page.getByRole("button", {name:"Settings", exact:true}).click();
+    await openAccountItem(page, "Settings");
     const dialog = page.getByRole("dialog", {name:"Settings", exact:true});
     await dialog.getByRole("button", {name:"Research defaults"}).click();
     await loading(dialog.getByRole("region", {name:"Workspace training defaults"}), "Loading workspace defaults…").waitFor();
+    assert.ok(await dialog.getByLabel("Workspace Epochs").isDisabled());
   }, async (main, page) => {
     await loading(page.getByRole("dialog", {name:"Settings", exact:true}), "Loading workspace defaults…").waitFor({state:"detached"});
   });
   // Simulation: before the run list answers, the output and telemetry panels say they load instead of asking for a run.
   await hold(context, "simulation runs", "#simulation", "/api/runs/library", async main => {
     await main.getByText("Loading runs…", {exact:true}).first().waitFor();
+    await main.getByLabel("Selected run", {exact:true}).waitFor();
+    await main.getByText("Run telemetry", {exact:true}).waitFor();
     assert.equal(await main.getByText("Select a run to view its output").count(), 0);
   }, async () => {});
   // Spatial: before the first monitor reading the arms and the camera are connecting, not silent or unavailable.
@@ -339,6 +386,8 @@ async function settingsPages(context) {
     await main.getByRole("heading", {name:"Account & access", exact:true}).waitFor();
     for (const tab of ["Accounts", "Teams", "Workspaces", "Resources", "Audit log"])
       await main.getByRole("navigation", {name:"Access sections"}).getByRole("button", {name:tab, exact:true}).waitFor();
+    await main.getByRole("textbox", {name:"Search accounts"}).fill("test");
+    assert.ok(await main.getByRole("button", {name:"Create account"}).isDisabled());
     const table = main.getByRole("table", {name:"Accounts"});
     await table.getByRole("columnheader", {name:"Status"}).waitFor();
     await loading(table, "Loading directory…").waitFor();
@@ -346,11 +395,13 @@ async function settingsPages(context) {
     await main.getByRole("button", {name:"Resources", exact:true}).click();
     await main.getByRole("table", {name:"Resources"}).getByRole("columnheader", {name:"Owner"}).waitFor();
     await loading(main, "Loading resources…").waitFor({state:"detached"});
+    // The audit log has its own read too; only its account filter waits for the directory.
     await main.getByRole("button", {name:"Audit log", exact:true}).click();
-    await loading(main.getByRole("table", {name:"Audit log"}), "Loading directory…").waitFor();
+    await main.getByRole("table", {name:"Audit log"}).getByRole("columnheader", {name:"Account"}).waitFor();
+    await loading(main, "Loading audit log…").waitFor({state:"detached"});
   }, async main => {
     await main.getByRole("progressbar").first().waitFor({state:"detached"});
-    await main.getByRole("table", {name:"Audit log"}).getByRole("columnheader", {name:"Actor"}).waitFor();
+    await main.getByRole("table", {name:"Audit log"}).getByRole("columnheader", {name:"Account"}).waitFor();
   });
   await hold(context, "access resources", "#access", "/api/access/resources", async main => {
     await main.getByRole("button", {name:"Resources", exact:true}).click();
@@ -380,6 +431,7 @@ async function settingsPages(context) {
   });
 }
 
+/** Cases for the arena fixture: Assistant settings, Model arena, Compare checkpoints, Benchmarks, Datasets and Training. */
 async function arenaPages(context) {
   // Model arena: one read feeds every view. The header and its four tabs need none of it.
   const arenaShell = (title, label) => async main => {
@@ -391,15 +443,35 @@ async function arenaPages(context) {
     await loading(main, label).waitFor();
   };
   const settled = async main => { await main.getByRole("progressbar").first().waitFor({state:"detached"}); };
+  // Assistant settings: the provider list heading is on screen and the instructions stay disabled until settings load.
+  await hold(context, "assistant settings", "?view=settings#assistant", "/api/ra/settings", async main => {
+    await loading(main, "Loading settings…").waitFor();
+    await main.getByRole("heading", {name:"API providers"}).waitFor();
+    assert.ok(await main.getByRole("textbox", {name:"Workspace instructions"}).isDisabled());
+  }, settled);
   await hold(context, "arena overview", "#arena", "/api/arena", async main => {
     await arenaShell("Benchmark matrix", "Loading benchmark matrix…")(main);
     await main.getByRole("region", {name:"Summary"}).getByText("Columns shown").waitFor();
+    await main.getByRole("table", {name:"Benchmark matrix"}).getByRole("columnheader", {name:/Model/}).first().waitFor();
+    await main.getByRole("searchbox", {name:"Search models or publishers"}).fill("OpenVLA");
   }, async main => {
-    await main.getByRole("table", {name:"Benchmark matrix"}).waitFor();
-    assert.equal(await main.getByRole("progressbar").count(), 0);
+    await settled(main);
+    assert.equal(await main.getByRole("searchbox", {name:"Search models or publishers"}).inputValue(), "OpenVLA");
   });
-  await hold(context, "arena leaderboards", "?view=board#arena", "/api/arena", arenaShell("Leaderboards", "Loading benchmark records…"), settled);
-  await hold(context, "arena compare", "?view=compare#arena", "/api/arena", arenaShell("Compare", "Loading benchmark records…"), settled);
+  await hold(context, "arena leaderboards", "?view=board#arena", "/api/arena", async (main, page) => {
+    await arenaShell("Leaderboards", "Loading benchmark records…")(main);
+    await main.getByRole("searchbox", {name:"Search models", exact:true}).fill("OpenLA");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+  }, async (main, page) => {
+    await settled(main);
+    const search = main.getByRole("searchbox", {name:"Search models", exact:true});
+    assert.ok(await search.evaluate(el => el === document.activeElement), "The first leaderboard response keeps search focused");
+    await page.keyboard.type("V");
+    assert.equal(await search.inputValue(), "OpenVLA", "The caret stays at the insertion point as results load");
+    assert.equal(new URL(page.url()).searchParams.get("q"), "OpenVLA");
+  });
+  await hold(context, "arena compare", "?view=compare#arena", "/api/arena", arenaShell("Compare models", "Loading benchmark records…"), settled);
   await hold(context, "arena sources", "?view=sources#arena", "/api/arena", arenaShell("Sources", "Loading benchmark records…"), settled);
   // The Sources view reads its own part of the arena and never the whole of it, which reads every imported board.
   await hold(context, "arena sources part", "?view=sources#arena", "/api/arena?part=sources", arenaShell("Sources", "Loading benchmark records…"),
@@ -411,8 +483,9 @@ async function arenaPages(context) {
 
   // Compare: the registry names the checkpoints. The four panels and their titles need none of it.
   await hold(context, "compare", "#compare", "/api/training/vla", async main => {
-    await main.getByRole("heading", {name:"Compare", exact:true}).waitFor();
+    await main.getByRole("heading", {name:"Compare checkpoints", exact:true}).waitFor();
     await main.getByRole("button", {name:"Copy link"}).waitFor();
+    await main.getByRole("checkbox", {name:"Only differences"}).waitFor();
     for (const panel of ["Summary", "Results by task", "Configuration diff", "Same task, same start"]) {
       const region = main.getByRole("region", {name:panel, exact:true});
       await region.getByRole("heading", {name:panel, exact:true}).waitFor();
@@ -423,6 +496,7 @@ async function arenaPages(context) {
   // Benchmarks: a failed first registry read keeps the cards and the matrix, and the matrix offers a retry.
   await hold(context, "benchmarks failure", "#benchmarks", "/api/training/vla", async main => {
     await main.getByRole("heading", {name:"Benchmarks", exact:true}).waitFor();
+    await main.getByRole("columnheader", {name:"Checkpoint · policy"}).waitFor();
   }, async main => {
     const matrix = main.getByRole("heading", {name:"Task matrix"});
     await main.getByRole("button", {name:"Retry"}).click();
@@ -457,12 +531,12 @@ async function arenaPages(context) {
     await loading(main, "Loading datasets…").waitFor();
   }, settled);
   await hold(context, "training overview beside held defaults", "#training", defaults, async main => {
-    await main.getByRole("heading", {name:"Overview", exact:true}).waitFor();
+    await main.getByRole("heading", {name:"Training", exact:true}).waitFor();
     await loading(main, "Loading training records…").waitFor({state:"detached"});
   }, async () => {});
   // Training overview: both run indexes decide the primary run. The tabs, the counters and the title of its curves wait for neither.
   await hold(context, "training overview", "#training", "/api/training/jobs", async main => {
-    await main.getByRole("heading", {name:"Overview", exact:true}).waitFor();
+    await main.getByRole("heading", {name:"Training", exact:true}).waitFor();
     await main.getByText("Training runs", {exact:true}).waitFor();
     const curves = main.getByRole("region", {name:"Training curves"});
     await curves.getByRole("heading", {name:"Training curves", exact:true}).waitFor();
@@ -473,13 +547,18 @@ async function arenaPages(context) {
     await loading(main.getByRole("region", {name:"Primary run"}), "Loading training runs…").waitFor();
     await main.getByRole("region", {name:"Training curves"}).getByRole("heading", {name:"Training curves"}).waitFor();
   }, async main => { await loading(main, "Loading training runs…").waitFor({state:"detached"}); });
+  // An old Metrics link opens the Training page, whose curves section holds the metrics explorer.
   await hold(context, "training metrics", "?view=metrics#training", "/api/training/vla", async main => {
-    await main.getByRole("heading", {name:"Metrics", exact:true}).waitFor();
-    await loading(main.getByRole("navigation", {name:"Metric groups"}), "Loading training runs…").waitFor();
-  }, async main => { await loading(main, "Loading training runs…").waitFor({state:"detached"}); });
+    await main.getByRole("heading", {name:"Training", exact:true}).waitFor();
+    await loading(main.getByRole("region", {name:"Training curves"}), "Loading training records…").waitFor();
+  }, async main => {
+    await loading(main, "Loading training runs…").waitFor({state:"detached"});
+    await main.getByRole("navigation", {name:"Metric groups"}).waitFor();
+    await main.getByRole("searchbox", {name:"Filter metrics"}).fill("loss");
+  });
   // The launch form: its header, steps and summary are on screen while recipes and datasets load.
   await hold(context, "training launch", "?view=runs&launch=new#training", "/api/training/jobs", async main => {
-    await main.getByRole("heading", {name:"New training job", exact:true}).waitFor();
+    await main.getByRole("heading", {name:"New training run", exact:true}).waitFor();
     for (const step of ["Dataset version", "Recipe"])
       await loading(main.getByRole("region", {name:step, exact:true}), "Loading recipes and datasets…").waitFor();
     await main.getByRole("complementary", {name:"Summary"}).getByRole("heading", {name:"Summary"}).waitFor();
@@ -488,17 +567,24 @@ async function arenaPages(context) {
   await hold(context, "foundation models", "?view=foundation#training", "/api/training/vla", async main => {
     await main.getByRole("group", {name:"Training stage"}).waitFor();
     await loading(main, "Loading model catalog…").waitFor();
+    await main.getByRole("heading", {name:"Run readiness"}).waitFor();
+    for (const id of ["#foundation-model", "#foundation-dataset"]) assert.ok(await main.locator(id).isDisabled());
   }, async main => { await loading(main, "Loading model catalog…").waitFor({state:"detached"}); });
   await hold(context, "manage runs beside held defaults", "?view=runs#training", defaults, async main => {
     await main.getByRole("heading", {name:"Manage runs", exact:true}).waitFor();
     await main.getByText("Run library", {exact:true}).waitFor();
   }, async () => {});
+  // Old Annotation and Augmentation links open Datasets. This fixture has no dataset version, so no version tab opens;
+  // the simulation fixture's dataset pages check the tab of the newest version.
   for (const [name, hash, title] of [["annotation", "#annotation", "Annotation"], ["augmentation", "#augmentation", "Augmentation"]])
     await hold(context, name + " beside held defaults", hash, defaults, async main => {
-      await main.getByRole("heading", {name:title, exact:true}).waitFor();
+      await main.getByRole("heading", {name:"Datasets", exact:true}).waitFor();
+      await loading(main, "Loading datasets…").waitFor({state:"detached"});
+      assert.equal(await main.getByRole("tab", {name:title, exact:true}).count(), 0);
     }, async () => {});
 }
 
+/** Cases for the simulation fixture: one dataset version and its Annotation and Augmentation tabs. */
 async function datasetPages(context) {
   // The simulation fixture has just saved dataset versions through the workbench.
   const {versions} = await (await context.request.get(origin + "/api/data/versions")).json();
@@ -508,34 +594,40 @@ async function datasetPages(context) {
     await main.getByRole("heading", {name:versions[0].name, exact:true}).waitFor();
     await main.getByRole("button", {name:"Back to Datasets"}).waitFor();
     await main.getByRole("region", {name:"Version summary"}).getByText(versions[0].sample_count.toLocaleString(), {exact:true}).waitFor();
-    for (const tab of ["Episodes", "Pairs", "Signals", "Sources", "Version changes"]) await main.getByRole("tab", {name:tab}).waitFor();
+    for (const tab of ["Episodes", "Pairs", "Signals", "Sources", "Version changes", "Annotation", "Augmentation"]) await main.getByRole("tab", {name:tab}).waitFor();
     await loading(main.getByRole("region", {name:"Episodes", exact:true}), "Loading dataset version…").waitFor();
   }, async main => {
     await loading(main, "Loading dataset version…").waitFor({state:"detached"});
     await main.getByRole("article", {name:"Dataset details"}).getByRole("button", {name:"Version details"}).click();
     await main.getByRole("dialog", {name:"Version details"}).waitFor();
   });
-  // Annotation and Augmentation: a linked version is read beside the list of versions, and without a link
-  // the body is on screen while the list decides which version opens.
+  // Annotation and Augmentation are tabs of a version: a linked version is read beside the list of
+  // versions, and an old link without a version waits on Datasets while the list decides which opens.
   const list = "/api/data/versions";
   await hold(context, "annotation of a linked version", link + "#annotation", list, async main => {
-    await main.getByRole("heading", {name:"Annotation", exact:true}).waitFor();
+    await main.getByRole("region", {name:"Annotation", exact:true}).waitFor();
     await main.getByRole("complementary", {name:"Episode queue"}).waitFor();
     await loading(main, "Loading episodes…").waitFor({state:"detached"});
   }, async () => {});
   await hold(context, "annotation", "#annotation", list, async main => {
-    await main.getByRole("heading", {name:"Annotation", exact:true}).waitFor();
-    await loading(main.getByRole("complementary", {name:"Episode queue"}), "Loading episodes…").waitFor();
-  }, async main => { await loading(main, "Loading episodes…").waitFor({state:"detached"}); });
+    await main.getByRole("heading", {name:"Datasets", exact:true}).waitFor();
+  }, async main => {
+    await main.getByRole("tab", {name:"Annotation", exact:true, selected:true}).waitFor();
+    await loading(main, "Loading episodes…").waitFor({state:"detached"});
+  });
   const noise = main => main.getByRole("switch", {name:"Gaussian noise"});
   const save = main => main.getByRole("button", {name:"Save recipe"});
-  for (const [name, path] of [["version list", list], ["defaults", "/api/research/workspace-defaults"]]) {
-    await hold(context, "augmentation waiting for " + name, link + "#augmentation", path, async main => {
-      await main.getByRole("region", {name:"Preview"}).waitFor();
-      await noise(main).click();
-      assert.equal(await save(main).isDisabled(), true);
-    }, async main => { await save(main).and(main.locator(":enabled")).waitFor(); });
-  }
+  // The tab has its version from the version view, so only the defaults hold back a save.
+  await hold(context, "augmentation beside the version list", link + "#augmentation", list, async main => {
+    await main.getByRole("region", {name:"Preview"}).waitFor();
+    await noise(main).click();
+    await save(main).and(main.locator(":enabled")).waitFor();
+  }, async () => {});
+  await hold(context, "augmentation waiting for defaults", link + "#augmentation", "/api/research/workspace-defaults", async main => {
+    await main.getByRole("region", {name:"Preview"}).waitFor();
+    await noise(main).click();
+    assert.equal(await save(main).isDisabled(), true);
+  }, async main => { await save(main).and(main.locator(":enabled")).waitFor(); });
   await hold(context, "augmentation recipe", link + "#augmentation", list + "/" + id + "/augmentation", async main => {
     await main.getByRole("region", {name:"Preview"}).waitFor();
     assert.equal(await noise(main).isDisabled(), true);
@@ -545,12 +637,15 @@ async function datasetPages(context) {
     await save(main).and(main.locator(":enabled")).waitFor();
   });
   await hold(context, "augmentation", "#augmentation", list, async main => {
-    await main.getByRole("heading", {name:"Augmentation", exact:true}).waitFor();
+    await main.getByRole("heading", {name:"Datasets", exact:true}).waitFor();
+  }, async main => {
+    await main.getByRole("tab", {name:"Augmentation", exact:true, selected:true}).waitFor();
     await main.getByRole("complementary", {name:"Transforms"}).getByText("Trajectory", {exact:true}).waitFor();
-    await main.getByText("Loading frames").waitFor();
-  }, async main => { await main.getByText("Loading frames").waitFor({state:"detached"}); });
+    await main.getByText("Loading frames").waitFor({state:"detached"});
+  });
 }
 
+/** Cases for the RSI fixture: one RSI line, missing and with its generations held. */
 async function rsiPages(context) {
   // One RSI line: a single read feeds every panel. The line here does not exist, so the read ends as unavailable.
   await hold(context, "rsi line", "?line=line-0000#rsi", "/api/rsi/lines/line-0000", async main => {
@@ -584,7 +679,7 @@ async function rsiPages(context) {
 
 try {
   const context = await browser.newContext({viewport:{width:1440, height:950}, reducedMotion:"reduce"});
-  // The RSI fixture serves without accounts.
+  // The RSI and simulation fixtures serve without accounts.
   if (fixture !== "rsi" && fixture !== "sim") await signInFixture(context, origin);
   await ({arena:arenaPages, settings:settingsPages, rsi:rsiPages, sim:datasetPages})[fixture](context);
   console.log(JSON.stringify({panel_loading:checked}));

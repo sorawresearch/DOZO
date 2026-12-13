@@ -6,7 +6,7 @@
 
 | 模块 | 职责与权威记录 |
 | --- | --- |
-| React 工作台，`workbench/src/` | Scene Studio 编辑草稿、选择场景和模型 ID。公共菜单、播放器和通知在 `ui/`。保存的版本、模型兼容性、运行状态和评测分数均以研究服务返回值为准。窗口布局和通知开关属于本浏览器。 |
+| React 工作台，`workbench/src/` | Scene editor 编辑草稿、选择场景和模型 ID。公共菜单、播放器和通知在 `ui/`。保存的版本、模型兼容性、运行状态和评测分数均以研究服务返回值为准。窗口布局和通知开关属于本浏览器。 |
 | 配置，`configs/` | `project/site.json` 管理主机角色、相机、轮询和通知。`simulation/scene-runtime.json` 管理场景物理、仿真相机和模型测试预算。研究配置与各方向的实验配方有各自的结构和版本摘要。Python 模块通过 `dozo/core/paths.py` 定位项目配置。[配置手册](configuration.zh-CN.md) |
 | 场景库，`dozo/scenes/` | 场景文件指向不可变的布局版本和固定的资产版本。每次启动将场景、引擎、选中的机械臂、参数和检查点摘要保存在 `var/dozo/scenes/runs/<run-id>/`。图像和物理状态来自 `simulation/isaac/` 或 `simulation/mujoco/`。 |
 | 数据与训练，`dozo/data/` 与 `dozo/training/` | `var/dozo/datasets/catalog.sqlite3` 管理数据集索引。`var/dozo/training/queue.sqlite3` 管理 CPU 训练队列，提交时保存增强配方或明确的空值。`var/dozo/vla/runs/<id>/` 保存 VLA 作业、模型和评测。数据版本、输入清单和检查点摘要串联这三类记录。 |
@@ -25,21 +25,22 @@
 报告问题时请注明请求 ID、时间、工作区和相关的运行标识。响应状态码无法确认客户端已接收全部内容。请查看 outcome 字段，确认是否发生断连或超时。
 
 
-从要发布的源码目录执行以下一条命令。系统会构建工作台、中英文手册和研究助手，安装后端和运行依赖，备份并恢复核验现有数据，再切换服务并校验线上 HTTPS 页面。
+从要发布的源码目录执行以下一条命令。需要在终端输入 sudo 密码时，追加 `--sudo-interactive`。系统会构建并封装工作台和手册，打包科研助手进程，安装运行依赖，创建并恢复核验备份，比对受保护状态，再切换服务并校验线上 HTTPS 页面。环境要求、回执字段和重试方法见[全新安装与验收](agent-deployment.zh-CN.md)。
 
 ```bash
 python3 scripts/deploy_project.py simulation --deploy
 ```
 
+部署前检查目标主机可使用 `--preflight`。手动暂存和恢复流程见下文。在开发检出目录中运行 `make test` 和 `make check`，执行离线测试和仓库检查。
 
-全新研究主机默认启用四项可选组件。以远程作业调度为主的站点可以在预检和发布时选择 `core`。全新轻量站点运行 HTTPS 网关和 CPU 训练服务，开发机仍需构建工作台，目标机仍需安装核心研究依赖。
+全新研究主机默认启用四项可选组件。需要显式选择的 `rsi` 组件不属于默认组件，也不包含在 `full` 中。以远程作业调度为主的站点可以在预检和发布时选择 `core`。全新轻量站点运行 HTTPS 网关和 CPU 训练服务，开发机仍需构建工作台，目标机仍需安装核心研究依赖。
 
 ```bash
 python3 scripts/deploy_project.py simulation --preflight --research-components core
 python3 scripts/deploy_project.py simulation --deploy --research-components core
 ```
 
-`full` 启用全部组件，也可用逗号组合 `studio`（MuJoCo 和 Studio 监听服务）、`usd`（OpenUSD 和 OpenCV）、`assistant`（Node 助手）、`astra`（锁定版本的世界工具）及 `rsi`（递归自我改进，需显式启用）。`full` 不包含 RSI，缺少组件记录时也不会启用它，只有显式写出 `rsi` 才会安装。`--research-components full,rsi` 无效，请使用 `studio,usd,assistant,astra,rsi`。每次显式选择都替换上一组选项。省略该参数时沿用已发布的选择，尚无组件记录的旧安装按四个标准组件处理。例如 `--research-components studio,usd` 启用这两项。升级保留既有环境、数据和账户。候选版本安装并检查所选组件，通过后切换服务；验收失败时恢复原服务集合。在 **Settings → Devices & access** 可查看已发布的启用状态。
+`full` 启用全部组件，也可用逗号组合 `studio`（MuJoCo 和 Studio 监听服务）、`usd`（OpenUSD 和 OpenCV）、`assistant`（Node 助手）、`astra`（锁定版本的世界工具）及 `rsi`（递归自我改进，需显式启用）。`full` 不包含 RSI，缺少组件记录时也不会启用它，只有显式写出 `rsi` 才会安装。`--research-components full,rsi` 无效，请使用 `studio,usd,assistant,astra,rsi`。每次显式选择都替换上一组选项。省略该参数时沿用已发布的选择，尚无组件记录的旧安装按四个标准组件处理。例如 `--research-components studio,usd` 启用这两项。升级保留既有环境、数据和账户。候选版本安装并检查所选组件，通过后切换服务；验收失败时恢复原服务集合。在 **Settings → Components** 可查看已发布的启用状态。
 
 研究主机默认要求 GPU 空闲。若另一项目正在独立运行 Python GPU 任务，可以显式指定其物理目录。检查预检返回的 `gpu_processes.exempt`（已确认的外部进程）、`gpu_processes.blocking`（阻止发布的进程）和 `pending_work`，然后在同一命令中把 `--preflight` 替换为 `--deploy`。每个获准继续运行的进程，其工作目录和 Python 入口脚本均须位于指定项目内。归属不明的进程、运行中的 DOZO 作业、DOZO 服务占用的 GPU 或未释放的 DOZO 租约仍会阻止发布。外部任务继续运行。
 

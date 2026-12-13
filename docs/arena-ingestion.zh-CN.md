@@ -1,8 +1,8 @@
 # 导入榜单、论文与外部评测
 
-默认矩阵也展示本工作区导入成功的模型和已登记且启用的算法。没有公开榜单身份的模型按 Hub 提交版本或适配器版本独立列行。工作区编辑者可以将来源成绩明确映射到该版本，未获成绩的单元格显示为横线。点击该行可查看来源和映射成绩，勾选 **Has a result** 可仅查看已有成绩的条目。
+默认矩阵也展示本工作区导入成功的模型和已登记且启用的算法。没有公开榜单身份的模型按 Hugging Face 提交版本或适配器版本独立列行。工作区编辑者可以将来源成绩明确映射到该版本，未获成绩的单元格显示为横线。点击该行可查看来源和映射成绩，勾选 **Has a result** 可仅查看已有成绩的条目。
 
-进入 **Benchmark Arena → Sources → Import**，先确认当前 workspace。编辑者可以读取来源、归档论文、发布对比列和审核外部结果。工作区成员可以查阅记录、下载证据。矩阵的 **Columns** 设置控制个人显示哪些榜单。
+进入 **Model arena → Sources → Import**，先确认当前 workspace。编辑者可以读取来源、归档论文、发布对比列和审核外部结果。工作区成员可以查阅记录、下载证据。矩阵的 **Columns** 设置控制个人显示哪些榜单。
 
 ## 比较公开成绩
 
@@ -10,7 +10,7 @@
 
 在 **Suite by suite** 中从 **Points** 切换到 **Heatmap**，可对比 0 到 100 范围内已核验的参考协议成绩。百分比与分值分图展示，短横线表示缺失或不可比。点击数值可查看来源。进入 **Leaderboards** 后，在 **Scores by memory budget** 中可按对数刻度查看内存需求与成绩的关系。展开 **View chart data** 可查看精确数值和证据。
 
-**Hardware fit** 将模型的内存需求与两档参考预算进行比较。[Arena 配置](../configs/model_arena/registry.json) 中的 `computers.simulation.capacity_gib` 默认为 24 GiB 独立显存，`computers.onboard.capacity_gib` 默认为 64 GiB 共享内存。两者均应为正数。例如，将显存预算改为 48 GiB 后，重启网关即可更新适配标记和筛选结果。已发布成绩、训练要求和历史运行记录保持不变。站点实际设备和当前用量可在 **Compute** 查看。
+**Hardware fit** 将模型的内存需求与两档参考预算进行比较。[Arena 配置](../configs/model_arena/registry.json) 中的 `computers.simulation.capacity_gib` 默认为 24 GiB 独立显存，`computers.onboard.capacity_gib` 默认为 64 GiB 共享内存。两者均应为正数。例如，将显存预算改为 48 GiB 后，重启网关即可更新适配标记和筛选结果。已发布成绩、训练要求和历史运行记录保持不变。站点的机器及其当前用量可在 **Compute** 查看。
 
 Compare 默认选择所选模型中已核验且符合参考协议的成绩最多的基准。数量相同时，依次按已有成绩的覆盖数和列顺序选择。手动指定的基准或链接中的基准优先。查看来源后点击 **Compare** 标签，可回到原先选定的模型和基准。**Copy link** 也会保留这两项选择。
 
@@ -25,7 +25,7 @@ Compare 默认选择所选模型中已核验且符合参考协议的成绩最多
 ## 导入榜单或论文
 
 1. 对公开 HTTPS 榜单、Hugging Face Space、结构化导出、DOI 落地页或 arXiv 论文，选择 **Link**。已有本地 CSV、JSON 或 PDF 时选择 **Upload CSV, JSON or PDF**，再填写出版方引用地址。例如文件可以是下载的论文 PDF，引用地址可以是论文 DOI。
-2. 点 **Read source** 后，研究主机在后台下载并解析。关闭网页也能继续。下次展开 **Recent source reads** 可重新打开最近任务、查看失败原因。每个工作区默认保留最近 12 个任务。
+2. 点 **Read source** 后，Simulation Computer 在后台下载并解析。关闭网页也能继续。下次展开 **Recent source reads** 可重新打开最近任务、查看失败原因。每个工作区默认保留最近 12 个任务。
 3. 阅读论文时，核对表标题、页码、预览图和列名。切换表格使用同一份下载内容。PDF 会展示原页上的表格区域。遇到扫描件、无可提取表格的论文或只有摘要的 DOI 页面，可以填写标题，点 **Save citation and document** 保存引用和实际取得的文档。要提取全文表格，可以另行上传全文 PDF。当前解析器不做 OCR，也不会登录出版商账户。右侧 **Paper library** 的文件类型可以区分 HTML 页面与 PDF。
 4. 填写评测协议、指标、单位、排序方向。0.925 用 **fraction**，92.5 用 **%**。指定模型列和分数列，逐行检查模型映射。微调版本或实验条件不同的条目可以保留原标题。缺失值不记分。排名使用中心估计，榜单详情保留已识别的 ± 表达式，引用标准差或置信区间时可核对原始表格。
 5. 点 **Add leaderboard** 将快照和榜单写入工作区。在矩阵中打开 **Columns**，启用新榜单。**Workspace rank** 根据导入值和排序方向计算，发布方官方排名有单独标识。在榜单详情点击 **Download source snapshot** 可取得原始字节。刷新失败时保留上次成功的值并记录日期和错误。已上传的表格可重新导入为新榜单。论文表格位置、表头或身份发生变化时，需要重新核对导入。
@@ -34,9 +34,9 @@ Compare 默认选择所选模型中已核验且符合参考协议的成绩最多
 
 ## 连接自己的评测 Agent
 
-外部评测器在研究者自己的环境运行。DOZO 接受符合协议的证据，按内置规则计算指标。编辑者在发布前检查证据内容与来源。
+外部评测器在研究者自己的环境运行。DOZO 接受符合协议的证据，按内置规则计算指标，从不执行上传的评测代码。编辑者在发布前检查证据内容与来源。
 
-1. 展开 **External agent submissions → Submission credentials**，输入可辨认的名称，选择 **Issue credential**。将只显示一次的令牌存入评测器的密钥管理工具。签发者须持续拥有该工作区的编辑权。令牌默认七天后过期，点 **Revoke** 可立即撤销。请使用研究主机的 HTTPS 入口并信任实验室 CA。
+1. 展开 **External agent submissions → Submission credentials**，输入可辨认的名称，选择 **Issue credential**。将只显示一次的令牌存入评测器的密钥管理工具。签发者须持续拥有该工作区的编辑权。令牌默认七天后过期，点 **Revoke** 可立即撤销。请使用工作台的实际 HTTPS 地址并信任实验室 CA。
 2. 使用请求头 `Authorization: Bearer <token>` 调用 `GET /api/v1/arena/protocols`。响应包含 v1 JSON Schema、注册模型 ID、已发表 benchmark/suite ID，以及可接入的实测协议。协议给出任务、种子、初始状态、环境版本与协议摘要。网页登录使用会话，外部程序使用单独签发的令牌。
 3. 通过 `POST /api/v1/arena/artifacts` 上传原始证据。支持 JSON、PDF、HTML、CSV 和纯文本。保留返回的 `sha256`。工作区内重复的相同证据会去重。
 4. 使用 `Content-Type: application/json` 和固定的 `Idempotency-Key` 向 `POST /api/v1/arena/submissions` 提交结构化记录。网络中断时，用相同的键和内容重试。返回的收据初始为 `pending_review`。原令牌可通过 `GET /api/v1/arena/submissions/{id}` 查状态。

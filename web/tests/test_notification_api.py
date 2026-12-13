@@ -77,6 +77,44 @@ class NotificationApiTest(unittest.TestCase):
         self.research.accounts.manage("admin", {"action": "grant_workspace", "id": "lab", "subject_type": "user", "subject": "editor", "role": None})
         self.assertEqual(self.get("editor")[1]["items"], [])
 
+    def test_unread_dismiss_and_restore_are_per_account(self):
+        lab = self.store.add("study-run:a", "finished", "success", "Run completed", "d", "lab", "?run=a#studies", {"type": "study-run", "id": "a"})
+        other = self.store.add("study-run:b", "failed", "danger", "Run failed", "d", "other", "?run=b#studies", {"type": "study-run", "id": "b"})
+        self.post("viewer", "/read", {"ids": [lab]})
+        status, data = self.post("viewer", "/read", {"ids": [lab, other], "read": False})
+        self.assertEqual((status, data["marked"], data["unread"]["all"]), (200, 1, 1))
+        self.assertEqual(self.post("viewer", "/read", {"ids": [lab], "read": "no"})[0], 400)
+        self.assertEqual(self.post("viewer", "/read", {"filter": "all", "read": False})[0], 400)
+        # A dismissed event leaves the list and both counts; another account still sees it.
+        self.assertEqual(self.post("viewer", "/dismiss", {"ids": [lab]})[0], 400)
+        status, data = self.post("viewer", "/dismiss", {"ids": [lab, other], "dismissed": True})
+        self.assertEqual((status, data["marked"], data["counts"]["all"], data["unread"]["all"]), (200, 1, 0, 0))
+        self.assertEqual(self.get("viewer")[1]["items"], [])
+        hidden = self.get("viewer", "?dismissed=1")[1]
+        self.assertEqual(([i["id"] for i in hidden["items"]], hidden["items"][0]["dismissed"], hidden["counts"]["all"]), ([lab], True, 1))
+        self.assertEqual(self.get("viewer", "?dismissed=yes")[0], 400)
+        self.assertEqual(len(self.get("editor")[1]["items"]), 1)
+        self.assertEqual(self.post("viewer", "/dismiss", {"ids": [lab], "dismissed": False})[1]["unread"]["all"], 1)
+        self.assertEqual([i["dismissed"] for i in self.get("viewer")[1]["items"]], [False])
+
+    def test_items_say_when_their_record_is_gone(self):
+        from dozo.robot_learning.evaluation.study_runs import run_folder
+        run, gone = "study-run-" + "a" * 32, "study-run-" + "b" * 32
+        folder = run_folder(self.root, run)
+        folder.mkdir(parents=True)
+        (folder / "job.json").write_text("{}")
+        vla = "vla-" + "c" * 32
+        self.vla_run(vla, "completed", "lab", time.time())
+        for key, resource in (("a", {"type": "study-run", "id": run}), ("b", {"type": "study-run", "id": gone}),
+                              ("c", {"type": "vla", "id": vla}), ("d", {"type": "vla", "id": "vla-" + "d" * 32}),
+                              ("e", {"type": "training", "id": "train-missing"}), ("f", {"type": "study-sweep", "id": "../x"}),
+                              ("g", {"type": "arena-submission", "id": "f" * 32})):
+            self.store.add(key, "finished", "success", key, "", "lab", "#", resource)
+        available = {i["title"]: i["available"] for i in self.get("viewer")[1]["items"]}
+        self.assertEqual(available, {"a": True, "b": False, "c": True, "d": False, "e": False, "f": False, "g": True})
+        self.store.add("h", "machine", "danger", "h", "", None, "#", {"type": "machine", "id": "retired"})
+        self.assertEqual(self.get("admin", "?filter=compute")[1]["items"][0]["available"], False)
+
     def test_preferences_round_trip_and_conflict(self):
         status, current = self.get("viewer", "/preferences")
         self.assertEqual((status, current["revision"]), (200, 0))
@@ -162,7 +200,7 @@ class NotificationApiTest(unittest.TestCase):
             notification_api.watch(self.research, state, now)
         items = self.get("admin")[1]["items"]
         self.assertEqual([(i["title"], i["kind"], i["tone"]) for i in items], [("Bench workstation stopped answering", "machine", "danger")])
-        self.assertEqual(items[0]["href"], f"?machine={joined['machine']}#compute")
+        self.assertEqual((items[0]["href"], items[0]["available"]), (f"?machine={joined['machine']}#compute", True))
         self.assertEqual(self.get("editor")[1]["items"], [])  # Machines are announced to the administrators who manage them.
         reg.heartbeat(joined["key"], {"sample": sample})
         notification_api.watch(self.research, state, now)

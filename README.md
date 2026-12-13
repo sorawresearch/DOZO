@@ -32,7 +32,7 @@
   <img src="docs/images/hero.jpg" alt="DOZO wordmark beside a Franka arm holding a keyed connector over its fixture">
 </p>
 
-DOZO carries one experiment from a physical capture into simulation, through a dataset and a training job, and back to a simulated evaluation and a hardware deployment. A scene, the observations a policy sees, the controls that were applied, the checkpoint, and the replay stay tied to their original identifiers. The research host serves the browser workbench, simulation, datasets, and training. A commissioned Jetson workcell supplies the capture and can run the deployed checkpoint. A site can start before that station is connected.
+DOZO carries one experiment from a physical capture into simulation, through a dataset and a training run, and back to a simulated evaluation and a hardware deployment. A scene, the observations a policy sees, the controls that were applied, the checkpoint, and the replay stay tied to their original identifiers. The research host serves the browser workbench, simulation, datasets, and training. A commissioned Jetson workcell supplies the capture and can run the deployed checkpoint. A site can start before that station is connected.
 
 ## Install DOZO
 
@@ -89,14 +89,14 @@ The browser workbench is the operator surface of the platform. The research host
 
 | Area | What you can do |
 | --- | --- |
-| **Simulation** | Build a scene in Scene Studio, save a revision, and run it in Isaac Sim or MuJoCo. The shipped tabletop task is yellow-cube grasp. Isaac also has a D455 workcell-reconstruction preset. A finished Isaac stage can be replayed in Isaac Lab. |
-| **World transfer** | Take one observation through variant worlds, demonstrations, an OpenVLA fine-tune, a held-out evaluation, and an optional handover to a commissioned station. Open **Simulation → Scene editor → World transfer**. |
+| **Simulation** | Build a scene in the Scene editor, save a revision, and run it in Isaac Sim or MuJoCo. The shipped tabletop task is yellow-cube grasp. Isaac also has a D455 workcell-reconstruction preset. A finished Isaac stage can be replayed in Isaac Lab. |
+| **World transfer** | Take one observation through variant worlds, demonstrations, an OpenVLA fine-tune, a held-out evaluation, and an optional handover to a commissioned station. Open **Loops → World transfer**. |
 | **Data** | Record demonstrations, annotate them, and publish an immutable dataset version. |
-| **Training** | Queue a registered method on a selected GPU. The job keeps its curve, checkpoint, and the dataset revision it used. |
+| **Training** | Queue a registered method on a selected GPU. The training run keeps its curve, checkpoint, and the dataset revision it used. |
 | **Evaluation** | Open a run, its native outcome, and its replay. Score a checkpoint or a benchmark. |
-| **Model Arena** | Read published models, protocols, and this lab's own results side by side. |
+| **Model arena** | Read published models, protocols, and this lab's own results side by side. |
 | **Research assistant** | Ask inside a workspace. It can look up runs, datasets, and arena rows, and it can propose a text file for approval. It has no host shell and no robot control. |
-| **Hardware** | Register device models and specimens, then calibrate a Jetson workcell. Physical feedback stays separate from a simulated success. |
+| **Hardware** | Register device models and specimens, then calibrate the workcell. Physical feedback stays separate from a simulated success. |
 
 World transfer is this loop's name in DOZO. It covers reconstruction from camera views, skill recall, and an optional handover to a commissioned station. The workcell is the physical station: it can supply the capture, and a commissioned station can receive the handover. The steps are in the [world transfer guide](docs/world-transfer.en.md).
 
@@ -140,9 +140,9 @@ These frames are from the public site at [dozo.soraw.si](https://dozo.soraw.si).
 
 ## From a scene to a result
 
-Agentic robotics, vision-language-action, and world models share [scene definitions](dozo/scenes), [dataset versions](dozo/data), [training jobs](dozo/training), and [evaluation](dozo/robot_learning/evaluation). A suggested action, an applied control, and a measured outcome stay separate. Start from the packages linked in the table above: [Agentic Policy Base](dozo/robot_learning/policies/agentic_robotics/agentic_policy_base), [VLA](dozo/robot_learning/policies/vla), and [world models](dozo/robot_learning/world_models).
+Agentic robotics, vision-language-action, and world models share [scene definitions](dozo/scenes), [dataset versions](dozo/data), [training runs](dozo/training), and [evaluation](dozo/robot_learning/evaluation). A suggested action, an applied control, and a measured outcome stay separate. Start from the packages linked in the table above: [Agentic Policy Base](dozo/robot_learning/policies/agentic_robotics/agentic_policy_base), [VLA](dozo/robot_learning/policies/vla), and [world models](dozo/robot_learning/world_models).
 
-1. In **Simulation**, create a scene, add assets and a robot, and save a revision. [Scene Studio](docs/scene-studio.en.md)
+1. In **Simulation**, create a scene, add assets and a robot, and save a revision. [Scene editor](docs/scene-studio.en.md)
 2. Record demonstrations and publish a dataset version. In **Training**, choose the method, GPU, and budget. [Data and training](docs/data-training.en.md)
 3. Select a checkpoint in the same scene, or run a benchmark, then inspect controls, outcome, and replay. [Benchmarks](docs/robot-benchmarks.en.md)
 4. For a recorded capture, variant worlds, and a handover, stay in **World transfer**. [World transfer](docs/world-transfer.en.md)

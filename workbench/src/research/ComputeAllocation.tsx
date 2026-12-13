@@ -5,7 +5,7 @@ import type { VlaIndex } from "./vlaApi";
 export type ComputeRequest = { gpu_indices?: number[]; wall_time_s?: number };
 
 export function useComputeAllocation(execution: VlaIndex["execution"], allowDistributed: boolean, timed = true,
-  bounds?: { min: number; max: number | null; memoryGiB?: number; totalMemoryGiB?: number }) {
+  bounds?: { min: number; max: number | null; memoryGiB?: number; totalMemoryGiB?: number }, work = "training") {
   const id = useId();
   const [distributed, setDistributed] = useState(false);
   const [chosen, setChosen] = useState<number[] | null>(null);
@@ -61,7 +61,7 @@ export function useComputeAllocation(execution: VlaIndex["execution"], allowDist
       {timed && <><label htmlFor={id + "-time"}>Wall time limit (seconds)</label>
       <input id={id + "-time"} type="number" className="input mono" min={1} max={execution.max_wall_time_s} step={1}
         value={limit ?? execution.default_wall_time_s} onChange={e => setLimit(e.target.value)} /></>}
-      {!valid && <span className="field-error">{!available.length ? (!cards.length ? "The Simulation Computer reports no CUDA GPU, so this training cannot run on this installation."
+      {!valid && <span className="field-error">{!available.length ? (!cards.length ? `The Simulation Computer reports no CUDA GPU, so this ${work} cannot run on this installation.`
         : minimumMemory ? "No free GPU meets this recipe's memory requirement." : "Every GPU on the Simulation Computer is busy. Try again when one is free.") :
         insufficientMemory ? `This recipe needs ${totalMemoryGiB.toLocaleString(undefined, {maximumFractionDigits: 1})} GiB of GPU memory and the selected `
           + `${selected.length === 1 ? "GPU has" : "GPUs have"} ${selectedGiB.toFixed(1)} GiB. `
@@ -69,5 +69,5 @@ export function useComputeAllocation(execution: VlaIndex["execution"], allowDist
         timed ? "Review available devices and the wall time limit." : "Choose one available GPU."}</span>}
     </fieldset>
   );
-  return { controls, valid, request, edited: distributed || chosen !== null || limit !== null, label:selected.length ? "GPU " + selected.join(", ") : "GPU runner" };
+  return { controls, valid, noGpu: !!execution && !cards.length, request, edited: distributed || chosen !== null || limit !== null, label:selected.length ? "GPU " + selected.join(", ") : "GPU runner" };
 }

@@ -110,7 +110,8 @@ export type VlaIndex = {
   }[];
   metrics: MetricDefinition[];
   runs: VlaRun[];
-  readiness: { ready: boolean; message: string };
+  /** Issue codes and their sentences, in the same order, when the runtime is not ready. */
+  readiness: { ready: boolean; message: string; issues?: string[]; messages?: string[] };
 };
 export type Step = { step: number } & Record<string, number | null>;
 export type ActionEvaluation = {

@@ -1,27 +1,41 @@
-/* Hardware library. Source: design/prototype/HWLibrary.dc.html, HWAsset, HWDevices and HWSources. */
+/* Hardware library. Source: design/prototype/HWLibrary.dc.html, HWAsset, HWDevices and HWSources.
+   Styles the Hardware page (HardwarePage.tsx) and its Library, model detail, Devices, Sources, entry
+   dialog, catalog picker and Status views. Sizes are written in px and served in rem by the build. */
+/* Page frame: a named container so the stat grid follows the page width, not the viewport (four, two,
+   then one column). Tab links carry an icon beside the label. */
+.hw-page { container: hardware / inline-size; }
+.hw-page > .stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@container hardware (width < 640px) {
+  .hw-page > .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container hardware (width < 288px) {
+  .hw-page > .stat-grid { grid-template-columns: 1fr; }
+}
 .hw-page .line-tabs a { display: inline-flex; gap: 8px; align-items: center; }
 .hw-warn { color: var(--warn); }
 
+/* Library: a 220 px sticky facet column beside the results; cards fill an auto grid of 230 px minimum. */
 .hw-library { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
 .hw-filters { display: grid; gap: 18px; position: sticky; top: 12px; }
-.hw-filters section { display: grid; gap: 2px; }
+.hw-filters section { display: grid; min-width: 0; gap: 2px; }
 .hw-filters h3 { margin: 0 0 4px; }
-.hw-facet { display: flex; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: var(--radius-inner); color: var(--muted); text-align: left; }
+.hw-facet { display: flex; min-width: 0; overflow-wrap: anywhere; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: var(--radius-inner); color: var(--muted); text-align: left; }
 .hw-facet:hover { background: var(--accent-soft); color: var(--text); }
 .hw-facet[aria-pressed="true"] { background: var(--accent-dim); color: var(--text); }
 .hw-results { display: grid; gap: 14px; min-width: 0; }
 .hw-toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.hw-toolbar .search { flex: 1 1 260px; }
-.hw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
-.hw-card { display: grid; color: inherit; text-decoration: none; overflow: hidden; transition: border-color .15s; }
+.hw-toolbar .search { flex: 1 1 260px; min-width: 0; }
+.hw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 14px; }
+.hw-card { display: grid; color: inherit; text-decoration: none; overflow: hidden; transition: border-color var(--dur-fast) var(--ease); }
 .hw-card:hover { border-color: var(--stroke); }
 .hw-thumb { display: grid; place-items: center; aspect-ratio: 16 / 10; color: var(--faint);
   background: radial-gradient(circle at 50% 60%, var(--surface-raised), var(--surface)); border-bottom: 1px solid var(--rule); }
 .hw-card-body { display: grid; gap: 6px; padding: 12px 14px 14px; min-width: 0; }
-.hw-card-body strong { overflow-wrap: anywhere; }
+.hw-card-body, .hw-page .page-title h1, .hw-description, .hw-device-mini li > span { overflow-wrap: anywhere; }
 .hw-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .hw-card-foot { display: flex; justify-content: space-between; gap: 8px; }
 
+/* Model detail: the viewer and description on the left, a 340 px column of facts, checks and devices. */
 .hw-model { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
 .hw-model-main, .hw-model-side { display: grid; gap: 16px; min-width: 0; }
 .hw-model-side h2 { margin: 0 0 10px; }
@@ -36,6 +50,7 @@
 .hw-checks.compact { gap: 6px; }
 .hw-check { display: flex; gap: 10px; align-items: flex-start; }
 .hw-check > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+/* Check results pair a status icon with its label, so the status color is never the only signal. */
 .hw-check.st-pass > .icon { color: var(--success); }
 .hw-check.st-review > .icon { color: var(--warn); }
 .hw-check.st-fail > .icon { color: var(--danger); }
@@ -43,40 +58,46 @@
 .hw-device-mini li { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .hw-device-mini li > span { display: grid; }
 
+/* Model viewer (ModelViewer.tsx): a fixed-height 3D stage with overlaid tools, status and axis note,
+   then a grid of joint sliders (name, slider, value) under it. */
 .hwv { display: grid; }
 .hwv-stage { position: relative; height: min(62vh, 560px); min-height: 320px; background: radial-gradient(circle at 50% 70%, var(--surface-raised), var(--surface)); }
 .hwv-canvas { position: absolute; inset: 0; }
 .hwv-canvas canvas { display: block; width: 100%; height: 100%; }
 .hwv-status { position: absolute; inset: auto 16px 52px; margin: 0; color: var(--muted); text-align: center; }
-.hwv-tools { position: absolute; inset: 12px 12px auto; display: flex; gap: 8px; align-items: center; }
+.hwv-tools { position: absolute; flex-wrap: wrap; inset: 12px 12px auto; display: flex; gap: 8px; align-items: center; }
 .hwv-axis { position: absolute; left: 14px; bottom: 12px; color: var(--faint); font-size: 12px; }
-.hwv-joints { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 20px; padding: 14px 16px; border-top: 1px solid var(--rule); }
-.hwv-joint { display: grid; grid-template-columns: minmax(0, 1fr) 120px 56px; gap: 10px; align-items: center; font-size: 13px; }
+.hwv-joints { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 6px 20px; padding: 14px 16px; border-top: 1px solid var(--rule); }
+.hwv-joint { display: grid; grid-template-columns: minmax(0, 1fr) min(120px, 42%) 56px; gap: 10px; align-items: center; font-size: 13px; }
 .hwv-joint > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .hwv-joint > span:last-child { text-align: right; }
-.hwv-joint input { width: 100%; accent-color: var(--accent); }
+.hwv-joint input { min-width: 0; width: 100%; accent-color: var(--accent); }
 
+/* Devices view: stacked cards; live settings fields sit flush inside their card. */
 .hw-devices { display: grid; gap: 16px; }
 .hw-head-flat { padding: 0 0 12px; flex-wrap: wrap; gap: 6px 12px; }
 .hw-live .settings-fields { border: 0; padding: 0; margin: 0; }
 
+/* Sources view: a 360 px list of linked sources beside the browser of the selected one (breadcrumbs and file tree). */
 .hw-sources { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 20px; align-items: start; }
-.hw-source-list { display: grid; gap: 12px; }
+.hw-source-list { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .hw-source { display: flex; gap: 10px; align-items: center; }
 .hw-source > div, .hw-source-pick { display: grid; gap: 3px; flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .hw-source.is-selected { border-color: var(--accent); }
 .hw-link { display: grid; gap: 12px; }
 .hw-link h2 { margin: 0; }
 .hw-suggested { display: flex; flex-wrap: wrap; gap: 8px; }
-.hw-suggested .chip { gap: 6px; }
+.hw-suggested .chip { gap: 6px; max-width: 100%; white-space: normal; height: auto; min-height: var(--control-sm); }
 .hw-link-form { display: grid; gap: 10px; }
 .hw-browser { min-height: 320px; overflow: hidden; }
+.hw-crumbs, .hw-crumbs .text-btn { max-width: 100%; overflow-wrap: anywhere; }
 .hw-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
 .hw-tree { list-style: none; margin: 0; padding: 4px 8px 12px; display: grid; }
 .hw-tree li { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--rule-soft); padding: 2px 8px; }
 .hw-tree-row { display: flex; gap: 10px; align-items: center; flex: 1; min-width: 0; padding: 8px 0; text-align: left; }
 .hw-tree-row > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; }
 
+/* Entry dialog (EntryDialog.tsx): a dashed drop zone for package files, then a two-column form whose wide fields span both. */
 .hw-dialog { display: grid; gap: 14px; }
 .hw-drop { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 14px 16px; border: 1px dashed var(--stroke); border-radius: var(--radius-element); }
 .hw-drop > div { display: grid; gap: 3px; flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
@@ -84,6 +105,7 @@
 .hw-form .hw-wide { grid-column: 1 / -1; }
 .hw-form textarea { resize: vertical; min-height: 72px; font: inherit; }
 
+/* Narrow windows stack the side columns first, then the library facets and the form fields. */
 @media (max-width: 1100px) {
   .hw-model, .hw-sources { grid-template-columns: minmax(0, 1fr); }
 }
@@ -93,7 +115,8 @@
   .hw-form { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Pictures and the public catalog */
+/* Pictures and the public catalog (CatalogPicker.tsx). Thumbnails keep their aspect inside the card; the
+   catalog grid scrolls inside the dialog. Required and optional field markers follow the shared type scale. */
 .hw-thumb img { width: 100%; height: 100%; object-fit: contain; padding: 8px; box-sizing: border-box; }
 .hw-model-picture { aspect-ratio: 4 / 3; overflow: hidden; }
 .hw-required { margin-left: 8px; color: var(--muted); font-size: var(--fs-11); font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
@@ -113,3 +136,23 @@
 .hw-catalog-card:hover:not(:disabled) { border-color: var(--faint); background: var(--surface-raised); }
 .hw-catalog-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hw-catalog-empty { display: grid; gap: 12px; justify-items: start; padding: 8px 0; }
+
+/* Status: one row per machine or device. Rows wrap into stacked cards on a phone. */
+.hw-status { display: grid; gap: 16px; }
+.lab-rows { list-style: none; margin: 0; padding: 0; }
+.lab-row { display: grid; grid-template-columns: minmax(180px, 1.4fr) auto minmax(200px, 1fr) auto; align-items: center; gap: 6px 16px; padding: 12px 0; border-top: 1px solid var(--rule); }
+.lab-row:first-child { border-top: 0; }
+.lab-name { display: grid; min-width: 0; }
+.lab-name .label { overflow-wrap: anywhere; }
+.lab-times { display: grid; font-variant-numeric: tabular-nums; }
+.lab-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
+.lab-switch { display: inline-flex; align-items: center; gap: 8px; }
+.lab-gpus { grid-column: 1 / -1; list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.lab-gpus li { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; }
+.hw-row-actions { white-space: nowrap; text-align: right; }
+.hw-row-actions .btn + .btn { margin-left: 6px; }
+@media (max-width: 719px) {
+  .lab-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .lab-times, .lab-actions { grid-column: 1 / -1; }
+  .lab-actions { justify-content: flex-start; }
+}

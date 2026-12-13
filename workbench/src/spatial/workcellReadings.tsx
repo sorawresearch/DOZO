@@ -115,6 +115,9 @@ const noResearchSamples: RtxRow[] = [];
 const ResearchSamples = createContext(noResearchSamples);
 const ResearchLive = createContext(false);
 const ResearchInterest = createContext<(() => () => void) | null>(null);
+// A failed telemetry read, so a chart says the recorder is unavailable instead of waiting.
+const ResearchError = createContext("");
+const HostError = createContext("");
 
 function ResearchHistoryProvider({children}: {children: ReactNode}) {
   const [readers, setReaders] = useState(0);
@@ -122,16 +125,16 @@ function ResearchHistoryProvider({children}: {children: ReactNode}) {
     setReaders(count => count + 1);
     return () => setReaders(count => count - 1);
   }, []);
-  const {data, fresh} = useHostTelemetry<RtxRow>("research", false, undefined, readers > 0);
+  const {data, fresh, error} = useHostTelemetry<RtxRow>("research", false, undefined, readers > 0);
   return <ResearchInterest.Provider value={subscribe}><ResearchSamples.Provider value={data?.samples ?? noResearchSamples}>
-    <ResearchLive.Provider value={fresh}>{children}</ResearchLive.Provider>
+    <ResearchError.Provider value={error}><ResearchLive.Provider value={fresh}>{children}</ResearchLive.Provider></ResearchError.Provider>
   </ResearchSamples.Provider></ResearchInterest.Provider>;
 }
 
 export function useResearchArchive() {
   const subscribe = useContext(ResearchInterest);
   useEffect(() => subscribe?.(), [subscribe]);
-  return {rows:useContext(ResearchSamples), live:useContext(ResearchLive)};
+  return {rows:useContext(ResearchSamples), live:useContext(ResearchLive), error:useContext(ResearchError)};
 }
 
 export function HistoryProvider({children}: {children: ReactNode}) {
@@ -140,11 +143,11 @@ export function HistoryProvider({children}: {children: ReactNode}) {
     setReaders(count => count + 1);
     return () => setReaders(count => count - 1);
   }, []);
-  const {data, fresh} = useHostTelemetry<Metric>("workcell", false, undefined, readers > 0);
+  const {data, fresh, error} = useHostTelemetry<Metric>("workcell", false, undefined, readers > 0);
   return <HistoryInterest.Provider value={subscribe}><History.Provider value={data}>
-    <Samples.Provider value={data?.samples ?? noSamples}>
+    <Samples.Provider value={data?.samples ?? noSamples}><HostError.Provider value={error}>
       <HostLive.Provider value={fresh}><ResearchHistoryProvider>{children}</ResearchHistoryProvider></HostLive.Provider>
-    </Samples.Provider>
+    </HostError.Provider></Samples.Provider>
   </History.Provider></HistoryInterest.Provider>;
 }
 function useArchive() {
@@ -154,3 +157,4 @@ function useArchive() {
 export function useSamples() { useArchive(); return useContext(Samples); }
 export function useDeviceHistory() { useArchive(); return useContext(History); }
 export const useHostLive = () => useContext(HostLive);
+export const useHostError = () => useContext(HostError);

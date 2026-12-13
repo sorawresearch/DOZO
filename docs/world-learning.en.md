@@ -10,7 +10,7 @@ The expert reads native object state to produce demonstration labels. The learne
 
 ## Running a study
 
-Prepare a new private directory with a native MuJoCo Scene Studio grasp plan saved as `reference-plan.json`. Copy the shipped `configs/robot_learning/policies/agentic_robotics/world_learning/world-learning.json` to that directory. Use the installed native runtime and the configured, logged-in Codex CLI. Development sends failed simulator frames to the configured model provider. The simulator and fitting process use the research GPU lease. The trained artifacts contain numeric parameters and can be read with NumPy without pickle.
+Prepare a new private directory with a native MuJoCo Scene editor grasp plan saved as `reference-plan.json`. Copy the shipped `configs/robot_learning/policies/agentic_robotics/world_learning/world-learning.json` to that directory. Use the installed native runtime and the configured, logged-in Codex CLI. Development sends failed simulator frames to the configured model provider. The simulator and fitting process use the research GPU lease. The trained artifacts contain numeric parameters and can be read with NumPy without pickle.
 
 `commitment.json` pins the reference, settings and separate split seeds before training. `freeze.json` pins the models after development. Each held-out partition can be started once; interrupted reservations remain visible. Use a separate study ID for another run. `results.json` lists trial scores, checkpoint identities, engine version and checksums for the native replays and traces. Report distinct layouts, resets per layout, and each control's results separately.
 

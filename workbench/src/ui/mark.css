@@ -4,6 +4,11 @@
    height of OZO (0.7em in Figtree), and the mark drops by the 7.25 units under the ink so the D
    stands on the baseline. Flex baseline alignment uses the SVG's bottom edge, so a margin cannot
    do this. */
+/* The original ink and cube colors are part of the logo, independent of the UI accent. */
+.dozo-mark, .brand.wordmark {
+  --text: #ede9e0;
+  --accent: #a5b1ff;
+}
 .brand.wordmark {
   --word: 26px;
   --mark: calc(var(--word) * 0.914);

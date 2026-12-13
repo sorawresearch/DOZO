@@ -1,4 +1,10 @@
-/* Shared components. Source: design/prototype/Components.dc.html and Feedback.dc.html. */
+/* Shared controls, feedback and page layout: the classes behind the components in ui/index.tsx (PageHeader,
+   PageTabs, Segmented, StatusBadge, Banner, EmptyState, Dialog, FieldError), the toasts in ui/Toasts.tsx and the
+   compact data tables. ui/index.tsx imports this file, so every page that uses the shared UI has it; the static error
+   pages import it directly. Every color, radius, height and duration comes from theme.css; reuse a class here
+   before adding a page rule. Lengths are px at the base scale and served in rem (see theme.css). */
+/* Icon (ui/Icon.tsx) is an inline SVG. It never shrinks in a flex row, and the "running" glyph turns (icon-spin)
+   unless the user asks for reduced motion, where it stands still and the label carries the state. */
 .icon {
   flex: none;
   vertical-align: middle;
@@ -21,6 +27,18 @@
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
+/* Monospace is for IDs, numbers and code. Column headers and lines that read as words use the text face,
+   with aligned figures where they carry counts. */
+/* .mono and .num set the mono face with tabular figures; th.num keeps a numeric column's header in the text face while
+   its cells stay mono. .tabular aligns figures without changing the face: use it for counts inside a sentence. */
+th.num {
+  font-family: var(--sans);
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+/* .label is the 12px caption in --faint (units, hints, secondary lines). .cap is an 11px uppercase heading for a small
+   group inside a card, tracked out so short capitals stay legible. .kbd draws a key for a keyboard shortcut. */
 .label {
   font-size: 12px;
   line-height: 16px;
@@ -42,7 +60,9 @@
   color: var(--muted);
 }
 
-/* Buttons */
+/* Buttons: two heights, 32 (default) and 28 (.sm, for dense rows and cards); one radius. */
+/* Every variant keeps the 1px border, so switching variant never shifts the layout. Hover only applies to an enabled
+   button, and the fill and border ease over --dur-fast. */
 .btn {
   height: var(--control-md);
   padding: 0 12px;
@@ -58,16 +78,15 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  transition: background 175ms, border-color 175ms;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
 .btn:hover:not(:disabled) {
   background: var(--popover);
 }
+/* A page's main action: the default height, a little wider. On a phone it grows to --control-lg (40px) for touch; see
+   the phone rules after the page header. */
 .btn.lg {
-  height: var(--control-lg);
   padding: 0 14px;
-  border-radius: var(--radius-element);
-  font-size: 14px;
 }
 .btn.sm {
   height: var(--control-sm);
@@ -75,6 +94,9 @@
   border-radius: var(--radius-inner);
   font-size: 12px;
 }
+/* .primary is the near-white main action, one per view. .danger is the filled button that confirms a destructive
+   action (ConfirmAction and other confirmation steps); .danger-outline offers a destructive action before that step,
+   so solid red is kept for the confirmation. .ghost is a borderless secondary action. */
 .btn.primary {
   background: var(--primary);
   border-color: var(--primary);
@@ -90,6 +112,9 @@
   color: var(--on-primary);
   font-weight: 600;
 }
+.btn.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 80%, white);
+}
 .btn.danger-outline {
   color: var(--danger);
   border-color: color-mix(in srgb, var(--danger) 45%, transparent);
@@ -104,6 +129,17 @@
   background: var(--rule-soft);
   color: var(--text);
 }
+/* Disabled reads as unavailable rather than faded: muted text on an outline, whatever the variant.
+   The reason sits beside the control or in its title. */
+.btn:is(:disabled, [aria-disabled="true"]) {
+  opacity: 1;
+  background: transparent;
+  border-color: var(--rule);
+  color: var(--disabled);
+  cursor: not-allowed;
+}
+/* A square icon-only button at the default control height. It needs an aria-label (and usually a matching title),
+   because the glyph carries no text. .bordered outlines it where it stands alone, as the page header's back button. */
 .icon-btn {
   width: var(--control-md);
   height: var(--control-md);
@@ -112,18 +148,24 @@
   border-radius: var(--radius-inner);
   color: var(--muted);
 }
-/* A 32 px target with its icon drawn at 16 px, whatever size the call site passes. */
-.icon-btn > svg {
-  width: 16px;
-  height: 16px;
+/* Keep compact actions legible without shrinking larger icons or brand marks. */
+.icon-btn > .icon {
+  min-width: 16px;
+  min-height: 16px;
 }
 .icon-btn:hover:not(:disabled) {
   color: var(--text);
   background: var(--rule-soft);
 }
+.icon-btn:disabled {
+  opacity: 1;
+  color: var(--disabled);
+}
 .icon-btn.bordered {
   border: 1px solid var(--stroke);
 }
+/* An action that reads as a word inside text or a notice (Retry, Undo, Show): no box, no fixed height. The tone
+   variants color the word itself, which is also its label. */
 .text-btn {
   padding: 0;
   height: auto;
@@ -142,6 +184,9 @@
 }
 
 /* Segmented control and line tabs */
+/* Segmented (ui/index.tsx) switches filters or modes inside a view. A 1px-bordered --bg track with 3px padding holds
+   28px options, so the whole control is 36px tall; the chosen option (aria-pressed, or aria-selected where an owner
+   uses tab roles) takes the --popover fill. */
 .seg {
   display: inline-flex;
   padding: 3px;
@@ -170,6 +215,20 @@
   background: var(--popover);
   color: var(--text);
 }
+/* An option that cannot be chosen now: muted, and still marked when it is the current one. */
+.seg > button:disabled {
+  opacity: 1;
+  color: var(--disabled);
+  cursor: not-allowed;
+}
+.seg > button:is([aria-pressed="true"], [aria-selected="true"]):disabled {
+  color: var(--muted);
+}
+/* PageTabs (ui/index.tsx) and tab rows built from links: the views of one page, under the page header. Each tab is
+   40px tall with a 2px underline that overlaps the row's 1px rule (margin-bottom: -1px), so the current tab's accent
+   line sits on the rule instead of under it. The current tab is marked by aria-current="page" on a link,
+   aria-selected on a tab or aria-pressed on a PageTabs button, and also turns bold so the state does not rely on
+   color. */
 .line-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -192,12 +251,17 @@
   color: var(--text);
 }
 .line-tabs > [aria-current="page"],
-.line-tabs > [aria-selected="true"] {
+.line-tabs > [aria-selected="true"],
+.line-tabs > [aria-pressed="true"] {
   color: var(--text);
-  border-bottom-color: var(--text);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
 }
 
 /* Surfaces */
+/* A card is a --surface block with a --rule border and the container radius. .card-pad is its standard 16px by 20px
+   inset; .card-head is a wrapping title row with the same side inset, and .h2 gives any element the 16px section
+   title used there and in dialogs. */
 .card {
   background: var(--surface);
   border: 1px solid var(--rule);
@@ -221,6 +285,8 @@
   line-height: 22px;
   font-weight: 600;
 }
+/* A row of key figures. Cells sit on a --rule background with a 1px gap, which draws the hairlines between them
+   without a border on each cell; auto-fit fills the width with cells at least 150px wide and wraps the rest. */
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -239,15 +305,18 @@
   min-width: 0;
 }
 .stat-value {
-  font: 500 22px/28px var(--mono);
+  font: 500 20px/28px var(--mono);
   font-variant-numeric: tabular-nums;
 }
+/* A change against a reference: better in --success, worse in --danger. Pair the color with a sign or a title that
+   says better or worse, so the direction does not rely on color alone. */
 .delta-up {
   color: var(--success);
 }
 .delta-down {
   color: var(--danger);
 }
+/* A 24px pill for a tag or a toggleable filter; aria-pressed="true" marks it chosen with the accent tint. */
 .chip {
   height: 24px;
   padding: 0 9px;
@@ -266,6 +335,7 @@
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
   color: var(--text);
 }
+/* An 8px legend swatch. Its owner sets the background, usually a --series token. */
 .dot {
   width: 8px;
   height: 8px;
@@ -275,6 +345,8 @@
 }
 
 /* Status badge */
+/* StatusBadge (ui/index.tsx): a 22px pill with the state's icon and label in the tone's color on its -dim tint. The
+   base rule is the neutral look. */
 .badge {
   display: inline-flex;
   align-items: center;
@@ -305,8 +377,15 @@
   color: var(--warn);
   background: var(--warn-dim);
 }
+.badge.tone-info {
+  color: var(--info);
+  background: var(--info-dim);
+}
 
 /* Form fields */
+/* .field stacks a 13px label over its control. .input is 40px with a --bg fill, so a field reads as a well in the
+   surface; on focus the border turns accent with a 3px accent halo, which stands in for the global focus ring. An
+   invalid field (aria-invalid, set by invalidProps) takes a --danger border; its message is a FieldError below it. */
 .field {
   display: flex;
   flex-direction: column;
@@ -343,6 +422,7 @@ textarea.input {
   line-height: 20px;
   resize: vertical;
 }
+/* A search box: a 32px row holding an icon and a borderless input, so the whole row shows the focus halo. */
 .search {
   height: var(--control-md);
   display: flex;
@@ -362,12 +442,20 @@ textarea.input {
   background: transparent;
   color: var(--text);
 }
+.search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-dim);
+}
 .field-error {
   font-size: 12px;
   color: var(--danger);
 }
 
 /* Inline notice */
+/* Banner (ui/index.tsx): a notice that follows the content it is about. Each tone tints the border (40%) and the
+   background (8%; the accent tone uses --accent-soft) and colors the icon; the text stays --text for contrast. The
+   icon's 3px top margin centers it on the first 20px line of the message, and the body wraps long words so an ID
+   cannot widen the page. */
 .banner {
   border: 1px solid var(--rule);
   background: var(--surface-raised);
@@ -386,6 +474,7 @@ textarea.input {
 .banner > .banner-body {
   flex: 1 1 0;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .banner.tone-info {
   border-color: color-mix(in srgb, var(--info) 40%, transparent);
@@ -424,6 +513,8 @@ textarea.input {
 }
 
 /* Empty, loading and error states */
+/* EmptyState (ui/index.tsx): a centered icon tile, a 16px title, at most 360px of explanation and the action that
+   fills the space. The accent tone invites a first step; the danger tone is a failed read. */
 .empty {
   padding: 36px 24px;
   display: flex;
@@ -464,12 +555,17 @@ textarea.input {
   max-width: 360px;
   color: var(--muted);
 }
+.empty > :is(.btn, .empty-actions):last-child {
+  margin-top: 6px;
+}
 .empty-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
 }
+/* A placeholder bar for a value still loading (Skeleton in ui/index.tsx). It pulses unless the user asks for reduced
+   motion. It is aria-hidden, so its owner states the wait in text for screen readers. */
 .skeleton {
   display: block;
   background: var(--rule);
@@ -483,10 +579,14 @@ textarea.input {
   }
 }
 
-/* Dialog: native <dialog>, the only surface with a shadow. */
+/* Dialog: the native <dialog> element (Dialog in ui/index.tsx). Like the other floating surfaces (menus, popovers,
+   toasts) it carries --shadow-pop; cards and panels stay flat. A dialog is 560px wide, or 880px with .wide, and
+   always leaves 16px to each side of a narrow window and 24px above and below. It scrolls its body, not the page:
+   the head and foot stay put and overscroll does not reach the page behind. The dialog element takes focus only as a
+   last resort (see Dialog), so it draws no ring of its own. */
 .dialog {
   width: min(560px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
   padding: 0;
   border: 1px solid var(--stroke);
   border-radius: var(--radius-container);
@@ -498,11 +598,56 @@ textarea.input {
 .dialog.wide {
   width: min(880px, calc(100vw - 32px));
 }
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+}
+.dialog:focus-visible {
+  outline: none;
+}
+/* Every modal surface fades in; the command palette shares it. */
+/* A keyframe animation does not follow the motion tokens, so the reduced-motion rule at the end of this file turns it
+   off explicitly. */
+:is(.dialog, .page-finder)[open],
+:is(.dialog, .page-finder)[open]::backdrop {
+  animation: dozo-fade 150ms ease-out;
+}
+@keyframes dozo-fade {
+  from {
+    opacity: 0;
+  }
+}
+/* Validation beside a field: see FieldError in index.tsx. */
+/* The icon's 1px top margin centers it on the 16px first line. Any input, select or textarea marked aria-invalid gets
+   the danger border, whether or not it uses .input. */
+p.field-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  line-height: 16px;
+}
+p.field-error > .icon {
+  flex: none;
+  margin-top: 1px;
+}
+:is(input, select, textarea)[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+/* The head and foot keep their size while the body takes the remaining height and scrolls. */
+.dialog-head,
+.dialog-foot {
+  flex: none;
+}
 .dialog::backdrop {
   background: var(--overlay);
 }
+/* The head: an optional icon tile, the 16px title with its subtitle (mono, since it is usually an ID or a path) and
+   the Close button. Long titles wrap anywhere rather than widen the dialog. */
 .dialog-head {
   display: flex;
+  overflow-wrap: anywhere;
   align-items: flex-start;
   gap: 12px;
   padding: 16px 20px;
@@ -521,6 +666,7 @@ textarea.input {
   color: var(--muted);
   font-family: var(--mono);
 }
+/* The dialog's icon tile, tinted by its tone: accent by default, danger or warn for a destructive or risky decision. */
 .dialog-glyph {
   width: 36px;
   height: 36px;
@@ -540,13 +686,19 @@ textarea.input {
   background: var(--warn-dim);
   color: var(--warn);
 }
+/* The body takes the remaining height (min-height: 0 lets it shrink below its content) and scrolls on its own. */
 .dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
   padding: 16px 20px;
   color: var(--muted);
 }
 .dialog-body > :first-child {
   margin-top: 0;
 }
+/* The actions, right-aligned with the confirming action last; they wrap on a narrow window. */
 .dialog-foot {
   display: flex;
   flex-wrap: wrap;
@@ -556,6 +708,8 @@ textarea.input {
   padding: 14px 20px;
   border-top: 1px solid var(--rule);
 }
+/* A compact dialog drops the dividers and pulls the body up under the head, for short content such as a device's
+   history or a single confirmation. */
 .dialog.compact .dialog-head,
 .dialog.compact .dialog-foot {
   border: 0;
@@ -565,19 +719,30 @@ textarea.input {
 }
 
 /* Device and experiment notices share one countdown and position across workspaces. */
+/* The stack sits at the top right inside the safe area, above page popovers (z-index 110) and at most 380px wide.
+   It ignores the pointer so the page under its empty space stays usable; each toast takes the pointer back, and a
+   tall toast scrolls inside the stack's height. A modal dialog hosts the same stack while it is open (ui/Toasts.tsx),
+   since the dialog makes the rest of the document inert. */
 .toast-stack {
   position: fixed;
   top: max(12px, env(safe-area-inset-top));
   right: max(16px, env(safe-area-inset-right));
-  z-index: 60;
+  z-index: 110;
   display: flex;
   flex-direction: column;
   gap: 8px;
   width: min(380px, calc(100vw - 32px));
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   pointer-events: none;
 }
+/* One notice: icon, title with an optional muted body, an optional action, the countdown and Dismiss. Its tone colors
+   the icon (neutral keeps the text color); a danger toast also gets a 3px colored edge, and ui/Toasts.tsx sorts it
+   above the others. Pointing at or focusing a toast pauses its countdown. */
 .toast {
   pointer-events: auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--popover);
   border: 1px solid var(--stroke);
   border-radius: var(--radius-element);
@@ -601,6 +766,7 @@ textarea.input {
 }
 .toast.tone-danger {
   border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  border-inline-start: 3px solid var(--danger);
 }
 .toast.tone-danger > .icon {
   color: var(--danger);
@@ -608,9 +774,13 @@ textarea.input {
 .toast.tone-warn > .icon {
   color: var(--warn);
 }
+.toast.tone-info > .icon {
+  color: var(--info);
+}
 .toast-body {
   flex: 1 1 0;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .toast-body strong {
   display: block;
@@ -627,6 +797,8 @@ textarea.input {
 }
 
 /* Page frame used by every workspace page. */
+/* A column of the page's sections with 20px between them and 32px side gutters; the 56px bottom padding leaves room
+   to scroll the last card clear of the window edge. */
 .page {
   min-width: 0;
   padding: 0 32px 56px;
@@ -637,27 +809,42 @@ textarea.input {
 .page-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  /* The title keeps one position on every page, whatever the tools beside it. */
+  align-items: flex-start;
   gap: 12px 16px;
-  min-height: var(--bar-height);
-  padding: 8px 0;
-  border-bottom: 1px solid var(--rule);
+  padding: 24px 0 4px;
 }
 .page-header h1 {
   margin: 0;
-  font-size: 20px;
-  line-height: 28px;
-  font-weight: 600;
+  font-size: var(--fs-page);
+  line-height: var(--title-line);
+  letter-spacing: -0.035em;
+  font-weight: 700;
+  overflow-wrap: anywhere;
 }
 .page-title {
   display: flex;
   flex-direction: column;
+  /* Room for the heading's focus ring when a page moves focus to its title. */
+  gap: 6px;
   min-width: 0;
+  flex: 1 1 280px;
 }
-.page-title .label {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* One description line under the title. Older headers mark it .label after the h1. */
+/* At most 760px wide, so a long description wraps at a readable measure instead of running under the tools. */
+.page-description,
+.page-title > h1 ~ .label {
+  margin: 0;
+  max-width: 760px;
+  color: var(--muted);
+  font-size: var(--fs-14);
+  line-height: 1.45;
+  white-space: normal;
+}
+/* The back button and the tools center on the title's first line rather than on the whole header, so a description
+   or a wrapped title never moves them. The tools sit at the right and wrap under the title when the row is full. */
+.page-header > .icon-btn {
+  margin-top: calc((var(--title-line) - var(--control-md)) / 2);
 }
 .page-tools {
   margin-left: auto;
@@ -665,17 +852,28 @@ textarea.input {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-height: var(--title-line);
 }
 .spacer {
   flex: 1 1 0;
 }
 @media (max-width: 719px) {
+  /* On a phone a page's main action keeps a full touch target. */
+  /* The header tightens (24px title on a 30px line) and the page keeps 16px gutters; the 96px bottom padding clears the
+     fixed phone tabs. */
+  .btn.lg { height: var(--control-lg); }
+  .page-header { padding: 14px 0 0; --title-line: 30px; }
+  .page-header h1 { font-size: var(--fs-24); }
   .page {
     padding: 0 16px 96px;
   }
 }
 
 /* Tables */
+/* Compact data tables (.data-table), scrolled sideways inside .table-scroll on a narrow window instead of squeezing
+   columns. Headers are 12px muted on a raised band; rows are --row-h tall, divided by --rule-soft, highlighted on
+   hover or when a control inside has focus, and tinted with --accent-soft when selected (aria-selected). Cells use
+   tabular figures and .num columns align right so digits line up. */
 .table-scroll {
   overflow-x: auto;
 }
@@ -686,14 +884,19 @@ textarea.input {
 }
 .data-table th {
   text-align: left;
-  font-weight: 400;
+  font-weight: 500;
   font-size: 12px;
-  color: var(--faint);
+  color: var(--muted);
+  background: var(--surface-raised);
   padding: 10px 14px;
   border-bottom: 1px solid var(--rule);
   white-space: nowrap;
 }
+.data-table tbody tr:is(:hover, :focus-within) {
+  background: var(--surface-raised);
+}
 .data-table td {
+  font-variant-numeric: tabular-nums;
   padding: 0 14px;
   height: var(--row-h);
   border-top: 1px solid var(--rule-soft);
@@ -709,6 +912,7 @@ textarea.input {
 .data-table tr[aria-selected="true"] td {
   background: var(--accent-soft);
 }
+/* A 6px determinate bar: the owner sets the inner span's width to the measured fraction. */
 .progress {
   height: 6px;
   border-radius: 999px;
@@ -722,5 +926,16 @@ textarea.input {
   background: var(--accent);
 }
 
+/* The seconds left before a toast dismisses itself (aria-hidden: the toast is announced once, not every second), and
+   a 26px Dismiss button that keeps the toast compact. A coarse pointer gets 40px targets for Dismiss, the dialog's
+   Close and toast actions. */
 .toast-countdown { color: var(--muted); font: 12px/20px var(--mono); font-variant-numeric: tabular-nums; }
-.toast .icon-btn { width: 22px; height: 22px; flex: none; }
+.toast .icon-btn { width: 26px; height: 26px; flex: none; }
+@media (pointer: coarse) {
+  .toast .icon-btn, .dialog-head .icon-btn { width: 40px; height: 40px; }
+  .toast .text-btn { min-height: 40px; }
+}
+/* Keyframe animations ignore the motion tokens, so reduced motion turns each one off here. */
+@media (prefers-reduced-motion: reduce) {
+  .toast, .skeleton, :is(.dialog, .page-finder)[open], :is(.dialog, .page-finder)[open]::backdrop { animation: none; }
+}

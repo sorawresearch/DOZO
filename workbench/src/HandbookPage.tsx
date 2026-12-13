@@ -2,7 +2,6 @@ import { LoadingState } from "./ui/LoadingState";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { readJson, unavailableRead } from "./access/api";
 import { refreshAuth } from "./auth";
-import { staticClient } from "fumadocs-core/search/client/orama-static";
 import { handbookExcerpt } from "./handbookExcerpt";
 import { handbookHref, type GuideLanguage } from "./handbookLinks";
 import { routeAvailable, routeById, routeHref, type RouteId } from "./routes";
@@ -62,7 +61,10 @@ export default function HandbookPage() {
     if (!term || index?.denied) { setResults(undefined); return; }
     let active = true;
     const timer = setTimeout(()=>{
-      Promise.resolve(staticClient({from:base+"search.json"+(searchAttempt ? "?retry="+searchAttempt : "")}).search(term)).then(hits=>{
+      import("fumadocs-core/search/client/orama-static").then(({staticClient}) => {
+        if (!active) return [];
+        return staticClient({from:base+"search.json"+(searchAttempt ? "?retry="+searchAttempt : "")}).search(term);
+      }).then(hits=>{
         if (active) setResults({key:searchKey,hits:hits.slice(0,16)});
       }).catch(()=>{if (active) setResults({key:searchKey,error:true});});
     },160);

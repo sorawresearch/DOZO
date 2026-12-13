@@ -1,3 +1,6 @@
+// Small presentational pieces shared by research views: an inline error, a search field, a loading line, a fact
+// list, a native modal dialog and a collapsible library panel. They read no server data and hold no state beyond
+// focus and disclosure. Importing this module loads workspace.css, which styles their `r-` classes.
 import {
   useEffect,
   useId,
@@ -6,28 +9,14 @@ import {
   type ReactNode,
 } from "react";
 import { LoadingState } from "../ui/LoadingState";
+import { WindowResize } from "../ui/WindowResize";
 import { Icon } from "../ui";
 import "./workspace.css";
 
-export function WorkspaceTitle({
-  title,
-  description,
-  tools,
-}: {
-  title: string;
-  description: string;
-  tools?: ReactNode;
-}) {
-  return (
-    <header className="r-title">
-      <div>
-        <h1>{title}</h1>
-        <p>{description}</p>
-      </div>
-      {tools}
-    </header>
-  );
-}
+/**
+ * An inline error line inside a panel, announced as an alert. Renders nothing for an empty or missing message,
+ * so a caller can pass the read's `error` as is. Action errors belong in Toasts instead.
+ */
 export function Notice({ error }: { error?: string | null }) {
   return error ? (
     <p role="alert" className="r-error">
@@ -36,6 +25,13 @@ export function Notice({ error }: { error?: string | null }) {
     </p>
   ) : null;
 }
+/**
+ * A controlled search field with a leading icon.
+ *
+ * @param label Used as both the accessible name and the placeholder.
+ * @param value The current query.
+ * @param onChange Receives the raw text on every keystroke; trimming and matching are up to the caller.
+ */
 export function SearchBox({
   label,
   value,
@@ -58,11 +54,13 @@ export function SearchBox({
     </label>
   );
 }
+/** The shared loading state with `text` as its label, for a panel whose read is pending. */
 export function Loading({ text }: { text: string }) {
   return (
     <LoadingState label={text} />
   );
 }
+/** A row of labeled values (a description list). `items` are [label, value] pairs; labels must be unique (they are the keys). */
 export function Facts({ items }: { items: [string, ReactNode][] }) {
   return (
     <dl className="r-facts">
@@ -76,8 +74,15 @@ export function Facts({ items }: { items: [string, ReactNode][] }) {
   );
 }
 
+/**
+ * Opens a native `<dialog>` as a modal for as long as the calling component is mounted. Attach the returned ref
+ * to the dialog. On mount it remembers the focused element and calls showModal(); on unmount it closes the
+ * dialog and returns focus to that element if it is still in the document.
+ */
 export function useModalDialog() {
   const ref = useRef<HTMLDialogElement>(null);
+  // A layout effect opens the dialog before paint, so it never flashes inline, and captures the opener before
+  // showModal() moves focus into the dialog.
   useLayoutEffect(() => {
     const dialog = ref.current;
     const opener =
@@ -92,6 +97,15 @@ export function useModalDialog() {
   }, []);
   return ref;
 }
+/**
+ * A resizable modal for reading a record's details (Version details on a dataset version). The caller mounts it
+ * to open it and unmounts it to close it.
+ *
+ * @param title The heading, which also labels the dialog and its Close button.
+ * @param close Called by Close and by Escape. Escape's default close is prevented so the caller's state stays
+ *   the single source of whether the dialog is open.
+ * @param children The body, which scrolls inside the dialog.
+ */
 export function DetailDialog({
   title,
   close,
@@ -120,10 +134,21 @@ export function DetailDialog({
         </button>
       </div>
       <div className="r-body">{children}</div>
+      <WindowResize />
     </dialog>
   );
 }
 
+/**
+ * A list of records in a card that collapses on a phone. It starts open on wider windows and closed at 640 px or
+ * narrower, follows the window across that breakpoint, and on a phone closes again once a row (`.r-item`) is
+ * chosen, returning focus to its summary so the chosen record is in view.
+ *
+ * @param label The panel heading.
+ * @param count The number of records in the summary; undefined shows "—" while the list is unknown.
+ * @param icon The icon before the heading.
+ * @param children The list, whose rows carry the `r-item` class.
+ */
 export function LibraryPanel({
   label,
   count,

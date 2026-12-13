@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { choose, selectedValue } from "./controls.mjs";
+import { choose, reportGpu, selectedValue } from "./controls.mjs";
 
 export async function workspaceAdapterForm(page, origin) {
   const button = name => page.getByRole("button", {name, exact:true});
@@ -16,8 +16,10 @@ export async function workspaceAdapterForm(page, origin) {
   }
   let registryReads = 0;
   page.on("request", req => { if(req.url().endsWith("/adapters?view=scene")) registryReads++; });
+  // The fixture host has no CUDA GPU. The adapter form is checked as if one were free.
+  await reportGpu(page);
   await page.goto(origin+"/workbench/#simulation");
-  await page.getByRole("link",{name:"Scene editor",exact:true}).click();
+  await page.getByRole("navigation",{name:"Workspace"}).getByRole("link",{name:"Scene editor",exact:true}).click();
   await page.getByLabel("Scene name",{exact:true}).fill("Adapter bench");
   await button("Place RoArm-M3").click();
   await button("Save scene").click();
@@ -39,7 +41,7 @@ export async function workspaceAdapterForm(page, origin) {
   await button("Save template").click();
   assert.equal((await saving).status(),201);
   await page.goto(origin+"/workbench/#simulation");
-  await page.getByLabel("Saved task template").selectOption("My adapter pair");
+  await choose(page.getByLabel("Saved task template"), "My adapter pair");
   await page.getByRole("link",{name:"Open saved composition"}).click();
   await page.waitForFunction(() => document.querySelector('button[aria-label="Controller"]')?.value.length===64);
   assert.equal(await selectedValue(page.getByLabel("Controller",{exact:true})),pins["servo-affine"]);

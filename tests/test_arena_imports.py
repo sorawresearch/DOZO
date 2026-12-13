@@ -205,6 +205,27 @@ class ImportedLeaderboardTest(unittest.TestCase):
         refreshed = lib.refresh(self.root, "alpha", {"id": board["id"], "revision": 1}, "editor", MODELS, fetch=lambda url: raw)
         self.assertEqual(refreshed["rows"], board["rows"])
 
+    def test_table_preview_refuses_a_page_outside_the_document(self):
+        try:
+            import pymupdf
+        except ImportError:
+            self.skipTest("PyMuPDF is not installed")
+        from dozo.model_arena import paper_reader
+        source = pymupdf.open()
+        for _ in range(2):
+            source.new_page().draw_rect(pymupdf.Rect(72, 80, 272, 160), width=0.6)
+        raw = source.tobytes()
+        box = [72, 80, 272, 160]
+        with pymupdf.open(stream=raw, filetype="pdf") as doc:
+            self.assertTrue(paper_reader.preview(doc, {"page": 2, "bbox": box}).startswith(b"\x89PNG"))
+            # Page 0 and negative pages would otherwise index from the end and render the wrong page.
+            for page in (0, -1, 3, True, 1.0, "1", None):
+                with self.subTest(page=page), self.assertRaisesRegex(ValueError, "page outside the document"):
+                    paper_reader.preview(doc, {"page": page, "bbox": box})
+        # The reader process reports the refusal as an operator message, not as a crashed reader.
+        with self.assertRaisesRegex(ValueError, "page outside the document"):
+            lib._pdf_worker(raw, "preview", {"page": 3, "bbox": box})
+
     def test_html_paper_tables_keep_captions_spanning_headers_and_missing_values(self):
         page = """<html><body><h2>Results</h2>
         <figure class="ltx_table"><figcaption>TABLE I: LIBERO success rates</figcaption>

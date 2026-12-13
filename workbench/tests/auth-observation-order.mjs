@@ -1,4 +1,18 @@
 // Exercise overlapping session and activity responses through the real browser hooks.
+//
+// Operator flow: staying signed in while roles, workspaces and accounts change underneath. The first
+// half drives src/auth.ts (useAuth, refreshAuth, directoryChanged, signOut and the activity ping) and
+// checks that out-of-order session and activity responses settle on the newest role and workspace,
+// that a run submission does not cross an account or workspace switch, and that revocation and
+// sign-out win over late responses. The second half opens the Accounts page in two tabs and checks
+// that one tab's edit dialog survives the other tab's saves without writing stale flags.
+//
+// Setup: a Vite dev server over the workbench sources serves a synthetic auth-order page that mounts
+// useAuth (or AccessPage with ?accounts). /api/auth/** and /api/admin/directory are stubbed in the
+// browser context from an in-memory identity and account list; no gateway or real account runs.
+//
+// Run directly with `node workbench/tests/auth-observation-order.mjs` (part of make test-browser).
+// Needs a local Chrome for playwright-core.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -50,22 +64,39 @@ try {
     <script>window.dozoSite={ui:{request_timeout_ms:10000,action_timeout_ms:10000,library_poll_ms:60000}}</script>
     <script type="module" src="${fixtureModule}"></script>`}));
   const status = page.locator("output");
+  /**
+   * Wait until the fixture's <output> shows the expected auth state.
+   * @param {string} expected "status/admin/workspace", for example "signed-in/true/lab-a".
+   */
   async function waitState(expected) {
     await page.waitForFunction(text => document.querySelector("output")?.textContent === text, expected);
   }
+  /** Restore the editor identity in lab-a and reload the fixture page so each scenario starts clean. */
   async function reset() {
     current = initial;
     await page.goto(origin + "auth-order");
     await waitState("signed-in/true/lab-a");
   }
+  /**
+   * Intercept the next request to one /api/auth endpoint and leave it unanswered.
+   * @param {string} endpoint Path under /api/auth/, such as "session" or "activity".
+   * @returns {Promise<{route: Promise<import("playwright-core").Route>}>} The held route; the scenario
+   *   fulfills it later to deliver a response out of order.
+   */
   async function hold(endpoint) {
     const {promise,resolve} = Promise.withResolvers();
     await page.route("**/api/auth/" + endpoint, route => { resolve(route); }, {times:1});
     return {route:promise};
   }
+  /** Start a session check in the page without awaiting it; the promise is kept on window.pendingCheck. */
   async function startCheck() {
     await page.evaluate(() => { window.pendingCheck = window.refreshAuth(); });
   }
+  /**
+   * Answer a held activity request and wait until the response is consumed and React has painted.
+   * @param {Promise<import("playwright-core").Route>} route The held route from hold("activity").
+   * @param {object} options Playwright route.fulfill options for the late response.
+   */
   async function completeActivity(route, options) {
     const finished = page.waitForEvent("requestfinished", req => req.url().endsWith("/api/auth/activity"));
     await (await route).fulfill(options);
@@ -92,6 +123,7 @@ try {
     assert.match(result.message, /account or workspace changed/i);
     await reset();
   }
+  // An activity response that left before a role reduction must not restore the older admin flag.
   const oldActivity = await hold("activity");
   await page.locator("#activity").click();
   await oldActivity.route;
@@ -102,6 +134,7 @@ try {
   assert.equal(await status.textContent(),"signed-in/false/lab-a");
 
   await reset();
+  // A session check that started before a newer activity response must not switch back to lab-a.
   const oldCheck = await hold("session");
   await startCheck();
   await oldCheck.route;
@@ -113,6 +146,7 @@ try {
   assert.equal(await status.textContent(),"signed-in/true/lab-b");
 
   await reset();
+  // A check started before this tab's own directory write must not restore the access that write reduced.
   const beforeWrite = await hold("session");
   await startCheck();
   await beforeWrite.route;
@@ -143,6 +177,7 @@ try {
   await waitState("signed-out/false/");
 
   await reset();
+  // A 401 on an activity ping signs the operator out even after a newer successful session check.
   const revoked = await hold("activity");
   await page.locator("#activity").click();
   await revoked.route;
@@ -153,6 +188,7 @@ try {
   await waitState("signed-out/false/");
 
   await reset();
+  // A session check that resolves after Sign out must not sign the operator back in.
   const beforeLogout = await hold("session");
   await startCheck();
   await beforeLogout.route;
@@ -178,7 +214,11 @@ try {
   const row = (tab, user) => tab.locator("tbody tr").filter({hasText:user});
   const manage = (tab, user) => row(tab, user).getByRole("button", {name:"Manage"}).click();
   const save = tab => tab.getByRole("button", {name:"Save changes"}).click();
-  for (const tab of [page, peer]) await tab.goto(origin + "auth-order?accounts");
+  // Deactivated accounts stay listed only on request; both tabs follow the scientist through deactivation.
+  for (const tab of [page, peer]) {
+    await tab.goto(origin + "auth-order?accounts");
+    await tab.getByLabel(/^Show deactivated/).check();
+  }
   await manage(page, "scientist");
   const draft = page.getByRole("dialog");
   const password = "temporary fixture draft";
@@ -186,23 +226,28 @@ try {
   await draft.getByLabel("Confirm reset password", {exact:true}).fill(password);
   await draft.getByLabel("Administrator privileges").uncheck();
   await manage(peer, "colleague");
-  await peer.getByLabel("Account enabled").uncheck();
+  await peer.getByLabel("Account active").uncheck();
   await save(peer);
-  await row(page, "colleague").getByText("Disabled").waitFor();
+  // A peer's save of a different account leaves this tab's open draft as it was: no conflict notice.
+  await row(page, "colleague").getByText("Deactivated").waitFor();
   assert.equal(await draft.getByRole("status").count(), 0);
   assert.equal(await draft.getByLabel("Administrator privileges").isChecked(), false);
 
+  // When the peer deactivates the same account, the draft shows the conflict, adopts the newer active
+  // flag and keeps its own admin edit; the password reset asks for confirmation and the save writes
+  // only the fields this tab changed.
   await manage(peer, "scientist");
-  await peer.getByLabel("Account enabled").uncheck();
+  await peer.getByLabel("Account active").uncheck();
   await save(peer);
   await draft.getByText(/This account changed/).waitFor();
-  assert.equal(await draft.getByLabel("Account enabled").isChecked(), false);
+  assert.equal(await draft.getByLabel("Account active").isChecked(), false);
   assert.equal(await draft.getByLabel("Administrator privileges").isChecked(), false);
   await save(page);
   await draft.getByRole("button", {name:"Confirm change"}).click();
   await draft.waitFor({state:"hidden"});
   assert.deepEqual(writes.at(-1), {action:"update_account", user:"scientist", admin:false, password});
 
+  // An untouched draft adopts the peer's newer admin grant, and saving it writes nothing.
   await row(peer, "scientist").getByText("Member").waitFor();
   await manage(page, "scientist");
   await manage(peer, "scientist");

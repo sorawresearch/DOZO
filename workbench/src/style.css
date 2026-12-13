@@ -1,5 +1,10 @@
 /* Spatial workspace: the world, its floating windows and their chrome.
    Source: design/prototype/Workcell.dc.html and Panels.dc.html. */
+/* main.tsx imports this file after theme.css. The frame around the world (header, flight deck, status bar) lives in
+   ui/shell.css; the contents of each window live in instruments.css. */
+/* The 3D world (spatial/Scene.tsx). The canvas fills its stage, and touch-action: none hands every touch gesture to
+   the scene's own orbit and walk controls instead of scrolling the page. The canvas takes focus for keyboard walking,
+   so it shows a quiet 1px ring rather than the accent ring that would frame the whole world. */
 .stage {
   position: relative;
   flex: 1;
@@ -29,6 +34,9 @@
 }
 
 /* Window chrome, shared by docked, detached, expanded and separate windows. */
+/* Each window is a size container (instrument-window), so instruments.css can adapt its contents to the window's own
+   width rather than the viewport's. Windows over the world are 95% opaque, letting it show faintly behind them; an
+   expanded window is opaque (below). */
 .panel,
 .expanded,
 .solo {
@@ -45,6 +53,8 @@
   border: 1px solid var(--stroke);
   border-radius: var(--radius-container);
 }
+/* The title bar: grip, optional host switch, name, then Dock, open-in-window, Expand and Close. It is 48px tall and is
+   the drag handle in the floating grid (grab cursor); a chart's name shows as a mono metric path. */
 .panel-title {
   flex: none;
   display: flex;
@@ -79,6 +89,8 @@
 .panel > .panel-title:active {
   cursor: grabbing;
 }
+/* Square icon buttons at the small control size for title bars and toolbars; .btn.icon-only is a bordered button
+   with only an icon, square at either height. */
 .icon-btn.sm {
   width: var(--control-sm);
   height: var(--control-sm);
@@ -97,6 +109,7 @@ a.icon-btn {
 .btn.sm.icon-only {
   width: var(--control-sm);
 }
+/* A window taken out of Instruments carries the note "detached from Instruments" under its name, in the accent. */
 .panel-title strong:has(.panel-note) {
   display: flex;
   flex-direction: column;
@@ -107,19 +120,19 @@ a.icon-btn {
   font-weight: 400;
   color: var(--accent);
 }
-.dock-btn {
-  height: 26px;
-}
+/* What a window shows in place while it is expanded over the workspace. */
 .panel-away {
   margin: auto;
   padding: 16px;
 }
+/* The grip turns accent on a detached window, while a window moves, and for a moment after it lands. */
 .detached > .panel-title .panel-grip,
 .landed > .panel-title .panel-grip,
 .react-draggable-dragging > .panel-title .panel-grip {
   color: var(--accent);
 }
 /* Iris outline while a window is moving and for a moment after it lands. */
+/* main.tsx sets .landed on the window that was just dropped and clears it 1.4 s later. */
 .flight-instruments .panel.react-draggable-dragging,
 .flight-instruments .panel.react-resizable-resizing,
 .flight-instruments .panel.landed {
@@ -127,7 +140,7 @@ a.icon-btn {
   box-shadow: 0 0 0 3px var(--accent-dim);
 }
 .panel.landed {
-  transition: box-shadow 0.4s, border-color 0.4s;
+  transition: box-shadow var(--dur-slow) var(--ease), border-color var(--dur-slow) var(--ease);
 }
 @media (prefers-reduced-motion: reduce) {
   .panel.landed {
@@ -136,6 +149,8 @@ a.icon-btn {
 }
 
 /* Floating layer above the world. Only the windows intercept scene input. */
+/* The layer is inset 12px from the deck. When a window reaches below the layer it scrolls (.scroll-windows), with a
+   stable thin gutter so the grid width does not change as the scrollbar appears. */
 .flight-instruments {
   position: absolute;
   inset: 12px 12px 12px;
@@ -152,13 +167,21 @@ a.icon-btn {
   pointer-events: none;
   transition: none;
 }
+/* Windows sit over the world; the front window (.raised) and the one being dragged come above the others. */
 .flight-deck .react-grid-item {
   z-index: 2;
+}
+/* Grid mount changes from top/left to transforms. Never fly all seven panels out of the same corner. */
+/* So the library's position transition is dropped: a window jumps to its place and only its outline animates. */
+.flight-instruments .react-grid-item.cssTransforms {
+  transition-property: box-shadow, border-color;
 }
 .flight-deck .raised,
 .flight-deck .react-draggable-dragging {
   z-index: 4;
 }
+/* react-grid-layout's resize corner and drop placeholder in theme colors. The placeholder needs !important to beat
+   the library's own background. */
 .react-grid-item > .react-resizable-handle::after {
   border-color: var(--faint);
 }
@@ -166,6 +189,7 @@ a.icon-btn {
   background: var(--accent) !important;
   border-radius: var(--radius-container);
 }
+/* The "Spatial view is closed" notice, centered where the world was. */
 .restore-world {
   position: absolute;
   inset: 0;
@@ -174,11 +198,15 @@ a.icon-btn {
 }
 
 /* Workspace panels menu */
+/* A transparent full-window layer under an open menu: a click outside closes the menu without reaching the page. The
+   hardware popover uses the same scrim one layer higher (ui/shell.css). */
 .menu-scrim {
   position: fixed;
   z-index: 30;
   inset: 0;
 }
+/* The Workspace panels menu, anchored at the right just under the spatial header. It scrolls within the window
+   height and keeps the scroll from reaching the page. */
 .panel-menu {
   position: fixed;
   z-index: 40;
@@ -207,6 +235,7 @@ a.icon-btn {
   line-height: 20px;
   font-weight: 600;
 }
+/* Reset layout: a quiet text action in the menu header. */
 .reset-layout {
   height: 28px;
   padding: 0 6px;
@@ -224,6 +253,8 @@ a.icon-btn {
   margin: 0;
   padding: 10px 10px 4px;
 }
+/* One row per window: a check box, the window's glyph and its name. The row is a toggle button (aria-pressed), and the
+   check box is drawn rather than native so the whole row is the control. */
 .panel-choice {
   width: 100%;
   height: var(--control-md);
@@ -269,7 +300,9 @@ a.icon-btn {
   white-space: nowrap;
 }
 
-/* Expanded window: centred over a dimmed workspace. */
+/* Expanded window: centered over a dimmed workspace. */
+/* A modal layer above the menus (z-index 45): the window grows to 1000 x 720px at most, with 16px clear of the
+   window edges, and a click on the dimmed area returns it. */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -280,6 +313,7 @@ a.icon-btn {
   background: var(--overlay);
 }
 .expanded {
+  position: relative;
   width: min(1000px, 100%);
   height: min(720px, 100%);
   background: var(--surface-raised);
@@ -290,6 +324,7 @@ a.icon-btn {
 }
 
 /* A single panel in its own browser window: no navigation, no layout actions. */
+/* Opened with ?panel=<id>. The window fills the browser window; a 3D view keeps at least 220px of stage. */
 .solo {
   height: 100dvh;
   background: var(--surface);
@@ -300,6 +335,7 @@ a.icon-btn {
 .solo > .stage {
   min-height: 220px;
 }
+/* Shown under the header when the browser refuses the fullscreen request, asking for its own fullscreen command. */
 .fullscreen-note {
   position: absolute;
   z-index: 9;
@@ -315,6 +351,9 @@ a.icon-btn {
 
 /* The sidebar also narrows the workspace on tablets. Use the grid's observed
    width to select the strip and its styles together. */
+/* main.tsx switches to the strip when the deck is under 720px at the interface scale. The windows then line up along
+   the bottom edge as a sideways scrolling row that snaps to each window: each is 80% of the viewport up to 340px
+   wide and 28% of its height up to 220px tall, with a shorter title bar and no dragging. */
 .flight-instruments.compact-instruments {
   inset: auto 0 0;
   overflow: hidden;
@@ -344,6 +383,7 @@ a.icon-btn {
 .mobile-panels .panel-grip {
   display: none;
 }
+/* On a phone the panels menu spans the width with 16px gutters and opens upward from just above the bottom tabs. */
 @media (max-width: 719px) {
   .panel-menu {
     left: 16px;

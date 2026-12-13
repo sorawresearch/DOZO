@@ -1,7 +1,13 @@
-/* Benchmarks, Compare and Checkpoints. Sources: design/prototype/Benchmarks.dc.html,
-   Compare.dc.html and Models.dc.html. Colours come from theme tokens only. */
+/* Benchmarks, Compare checkpoints and Checkpoints (with a checkpoint's page). Sources:
+   design/prototype/Benchmarks.dc.html, Compare.dc.html and Models.dc.html. Colors come from theme tokens only:
+   data series from --series-*, the success shading from --scale-*, states from --success and --danger. */
+/* Page frame: 16 px between sections, the Suite segmented control at its natural width, tool rows that wrap and
+   the shared 20 px panel inset. .muted and .ev-link are the quiet text and link of task details. */
 .ev-page {
   gap: 16px;
+}
+.ev-page > .seg {
+  align-self: flex-start;
 }
 .ev-tools {
   display: flex;
@@ -34,21 +40,37 @@
   color: var(--text);
 }
 
-/* Summary cards */
+/* Summary cards: four equal columns between hairline rules (--rule), two columns below 1160 px. The value is
+   24 px (--fs-24) with tabular numerals so values line up as they update. .accent marks a suite that is
+   evaluating now. */
 .ev-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-block: 1px solid var(--rule);
+  padding-block: 16px;
+  row-gap: 20px;
 }
 .ev-stat {
-  padding: 16px 20px;
+  padding-inline: 18px;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
 }
+.ev-stat:first-child {
+  padding-left: 0;
+}
+.ev-stat + .ev-stat {
+  border-left: 1px solid var(--rule);
+}
+@media (max-width: 1159px) {
+  .ev-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ev-stat:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .ev-stat:nth-child(even) { padding-right: 0; }
+}
 .ev-stat-value {
-  font: 500 29px/36px var(--mono);
+  font: 600 var(--fs-24)/32px var(--sans);
   font-variant-numeric: tabular-nums;
 }
 .ev-stat-value.faint {
@@ -61,7 +83,7 @@
   padding: 6px 0;
 }
 .ev-stat-sub {
-  font: 400 12px/16px var(--mono);
+  font: 400 12px/16px var(--sans);
   color: var(--muted);
   display: flex;
   align-items: center;
@@ -72,7 +94,8 @@
   color: var(--accent);
 }
 
-/* Task matrix */
+/* Task matrix: a fixed-layout table whose checkpoint column stays pinned while the task columns scroll. Every cell
+   is a button that selects its task. */
 .ev-scale {
   display: flex;
   align-items: center;
@@ -83,68 +106,102 @@
   height: 12px;
   border-radius: 4px;
 }
+.ev-matrix-panel > .card-head {
+  padding: 4px 0 14px;
+}
+.ev-matrix-panel .ev-note {
+  padding: 12px 0 0;
+  overflow-wrap: anywhere;
+}
 .ev-matrix {
   width: 100%;
-  border-collapse: separate;
-  border-spacing: 4px;
-  margin: 0 -4px;
   table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
 }
 .ev-matrix th {
-  font-weight: 400;
+  font-weight: 500;
   text-align: left;
-  vertical-align: bottom;
-  padding: 0 2px 4px;
+  font-size: 12px;
+  color: var(--muted);
 }
+.ev-matrix thead th {
+  height: 40px;
+  padding: 8px 6px;
+  background: var(--surface-raised);
+  overflow-wrap: anywhere;
+}
+/* The row header sticks to the left edge of the scroll area; its opaque background and a 1 px shadow rule keep
+   scrolled cells from showing through. It follows the row's hover tint. */
+.ev-matrix .ev-rowhead {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--bg);
+  box-shadow: 1px 0 var(--rule);
+}
+.ev-matrix tbody tr:is(:hover, :focus-within) .ev-rowhead { background: var(--surface); }
 .ev-matrix thead th:first-child {
-  width: 236px;
+  width: min(236px, 40vw);
+  background: var(--surface-raised);
+  padding-left: 14px;
 }
 .ev-matrix thead th.num {
-  width: 80px;
+  width: 100px;
   text-align: right;
-  font-size: 12px;
-  color: var(--faint);
+  font-family: inherit;
+  padding-right: 14px;
 }
-.ev-matrix .ev-rowhead {
-  font-size: 12px;
-  color: var(--faint);
+.ev-matrix tbody tr {
+  border-bottom: 1px solid var(--rule);
 }
-.ev-matrix tbody th.ev-rowhead {
-  vertical-align: middle;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding-right: 8px;
+.ev-matrix tbody tr:is(:hover, :focus-within) {
+  background: var(--surface);
+}
+.ev-matrix tbody td {
+  padding: 6px 4px;
+}
+.ev-matrix tbody th {
+  padding: 8px 14px;
+}
+/* The series dot beside a two-line name (checkpoint, saved time, benchmark state), each line truncated. */
+.ev-rowhead > .dot {
+  float: left;
+  margin-top: 6px;
 }
 .ev-rowname {
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  padding-left: 10px;
+  gap: 1px;
 }
 .ev-rowname > * {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ev-rowname .mono {
-  font-size: 13px;
+.ev-checkpoint-name {
+  font-size: 14px;
+  font-weight: 600;
   color: var(--text);
 }
-.ev-rowname .label {
-  font-size: 11px;
-  line-height: 14px;
+/* Phone: names wrap instead of truncating, so a narrow row header still shows the whole checkpoint name. */
+@media (max-width: 719px) {
+  .ev-matrix .ev-rowhead { padding-inline: 6px; }
+  .ev-rowname > * { white-space: normal; overflow-wrap: anywhere; }
+  .ev-checkpoint-name { font-size: 13px; }
 }
+.ev-rowname .label {
+  font-weight: 400;
+}
+/* Task column headers are buttons (T-number over the task name); the selected task's number takes the accent. */
 .ev-colhead {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-end;
+  align-items: center;
   gap: 2px;
-  font-size: 11px;
-  line-height: 14px;
-  color: var(--muted);
-  text-align: left;
+  line-height: 16px;
+  text-align: center;
   padding: 0;
   width: 100%;
 }
@@ -152,6 +209,11 @@ button.ev-colhead:hover,
 .ev-colhead[aria-pressed="true"] {
   color: var(--text);
 }
+.ev-colhead[aria-pressed="true"] .label {
+  color: var(--accent);
+}
+/* A cell fills its column at a 44 px touch height. Hover outlines it; the selected task's cells carry an accent
+   outline; keyboard focus gets a text-colored ring. */
 .ev-cell {
   width: 100%;
   min-height: 44px;
@@ -159,11 +221,21 @@ button.ev-colhead:hover,
   font-size: 13px;
   font-weight: 500;
   border: 1px solid transparent;
+  overflow-wrap: anywhere;
+}
+.ev-matrix .ev-cell:hover {
+  border-color: var(--text);
 }
 .ev-cell[aria-pressed="true"] {
-  outline: 1px solid var(--muted);
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+.ev-cell:focus-visible {
+  outline: 2px solid var(--text);
   outline-offset: 1px;
 }
+/* The five-step success scale (scaleLevel in evalData.ts): --scale-1 to --scale-5 run dark to bright and stay apart
+   from the selection and status colors. Text switches to --bg on the two brightest steps to keep contrast. */
 .lv-1 {
   background: var(--scale-1);
   border-color: var(--rule);
@@ -185,6 +257,8 @@ button.ev-colhead:hover,
   background: var(--scale-5);
   color: var(--bg);
 }
+/* Unshaded states: a non-fraction metric (plain), no score (dashed, disabled text) and an attempt in progress
+   (dashed accent). The dashes keep the state readable without color. */
 .ev-cell.plain {
   background: var(--surface-raised);
   border-color: var(--rule);
@@ -200,10 +274,19 @@ button.ev-colhead:hover,
   border: 1px dashed var(--accent);
   color: var(--accent);
 }
-.ev-avg {
-  font: 500 15px/20px var(--mono);
+/* The All tasks column: right-aligned monospace numbers in a cell shaded like the task cells. */
+.ev-matrix tbody .ev-avg {
+  padding-right: 14px;
+  font: 500 13px/20px var(--mono);
+  overflow-wrap: anywhere;
   text-align: right;
 }
+.ev-total {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+/* The Checkpoints filter dialog: one 36 px row per checkpoint with its checkbox and series dot. */
 .ev-checklist {
   display: flex;
   flex-direction: column;
@@ -218,7 +301,8 @@ button.ev-colhead:hover,
   cursor: pointer;
 }
 
-/* Task detail */
+/* Task detail, and the shared detail card of Compare and a checkpoint's page: a padded column with a wrapping
+   heading row. */
 .ev-detail {
   padding: 16px 20px 14px;
   display: flex;
@@ -236,13 +320,22 @@ button.ev-colhead:hover,
   color: var(--muted);
   font-size: 13px;
 }
-.ev-metric-table td,
-.ev-metric-table th {
-  padding-left: 0;
+/* Numeric columns keep their headers in the text face; the values themselves are monospace. */
+.ev-metric-table th.num,
+.ev-ck-table th.num,
+.ev-ck-table td.num {
+  font-family: inherit;
+}
+.ev-ck-table td.num[data-label="Stored size"] {
+  font-family: var(--mono);
+  white-space: nowrap;
 }
 .ev-metric-table td.num {
   font-family: var(--mono);
 }
+/* Trials by initial state: one strip per checkpoint of small cells that wrap to the available width, with the
+   success count at the end. Unsuccessful trials use the accent, successes --success and errors --danger, each
+   named in the cell's hidden text and the legend; a missing trial is a dashed outline. */
 .ev-trials {
   display: flex;
   flex-direction: column;
@@ -264,23 +357,24 @@ button.ev-colhead:hover,
 .ev-trial-cells {
   flex: 1 1 0;
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16px, 1fr));
   gap: 3px;
   margin: 0;
   padding: 0;
   list-style: none;
-  max-width: 640px;
+  min-width: 0;
 }
 .ev-trial {
   display: inline-block;
   height: 18px;
   min-width: 10px;
   border-radius: 4px;
-  border: 1px solid var(--stroke);
-  background: var(--scale-1);
+  border: 1px solid var(--accent);
+  background: var(--accent-dim);
 }
 .ev-trial.success {
-  background: var(--scale-5);
-  border-color: var(--scale-5);
+  background: var(--success-dim);
+  border-color: var(--success);
 }
 .ev-trial.error {
   background: var(--danger-dim);
@@ -288,7 +382,7 @@ button.ev-colhead:hover,
 }
 .ev-trial.missing {
   background: transparent;
-  border-style: dashed;
+  border: 1px dashed var(--faint);
 }
 .ev-trial-sum {
   flex: 0 0 48px;
@@ -312,7 +406,8 @@ button.ev-colhead:hover,
   border-radius: 4px;
 }
 
-/* Compare */
+/* Compare: selected-checkpoint chips in the header (32 px, the standard button height), and the summary as a size
+   container so its grid can collapse by the card's own width rather than the window's. */
 .ev-chip {
   height: 32px;
   padding: 0 4px 0 10px;
@@ -331,6 +426,7 @@ button.ev-colhead:hover,
 .ev-compare-summary {
   container-type: inline-size;
 }
+/* The rule notes above and below the summary, and the per-value source links (accent) and protocol notes (muted). */
 .ev-selection-rule {
   margin: 14px 20px 0;
   color: var(--muted);
@@ -349,9 +445,12 @@ button.ev-colhead:hover,
 .ev-protocol {
   color: var(--muted);
 }
+/* The short checkpoint ID repeated in each value cell; only shown when the grid collapses (below). */
 .ev-short-id {
   display: none;
 }
+/* The summary grid: a label column and one column per checkpoint (--n, set inline). Values are muted monospace;
+   the best value of a fair comparison is bold in the text color. */
 .ev-grid {
   overflow-wrap: anywhere;
   display: grid;
@@ -377,6 +476,7 @@ button.ev-colhead:hover,
   font-size: 11px;
   padding-left: 8px;
 }
+/* Column headers: the checkpoint name with its series dot over its state and sample count. */
 .ev-head-cell {
   display: flex;
   flex-direction: column;
@@ -389,6 +489,8 @@ button.ev-colhead:hover,
   gap: 8px;
   font: 400 13px/18px var(--mono);
 }
+/* A summary narrower than 680 px puts each row label on its own line above the values, which then need the short
+   checkpoint ID to say whose value they are. */
 @container (max-width: 680px) {
   .ev-selection-rule {
     margin-inline: 12px;
@@ -413,6 +515,7 @@ button.ev-colhead:hover,
     color: var(--muted);
   }
 }
+/* Task bars: one reading label per task under the chart, in equal columns aligned with the bar groups. */
 .ev-bar-labels {
   display: grid;
   grid-auto-flow: column;
@@ -438,12 +541,15 @@ button.ev-colhead:hover,
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
+/* Configuration diff and replays side by side, stacking below 400 px per panel. */
 .ev-split {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr));
   gap: 12px;
   align-items: start;
 }
+/* Configuration diff rows use the same --n columns as the summary; a changed setting is tinted with --accent-soft
+   and its values switch from muted to the text color. */
 .ev-diff-row {
   display: grid;
   grid-template-columns: minmax(120px, 1.1fr) repeat(var(--n), minmax(0, 1fr));
@@ -464,6 +570,8 @@ button.ev-colhead:hover,
 .ev-diff-row.changed > .mono {
   color: var(--text);
 }
+/* Replays: 4:3 frames in a wrapping grid. An empty frame shows a striped placeholder with its reason; a player
+   covers the whole frame, with the outcome pill (success or danger text on a translucent --bg) in the corner. */
 .ev-replays {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -518,6 +626,7 @@ button.ev-colhead:hover,
 .ev-pill.error {
   color: var(--danger);
 }
+/* The shared step scrubber under the replays. */
 .ev-scrub {
   display: flex;
   align-items: center;
@@ -528,10 +637,17 @@ button.ev-colhead:hover,
   min-width: 0;
 }
 
-/* Checkpoints */
+/* Checkpoints: the search field grows to fill the toolbar and takes the accent focus ring. */
 .ev-search {
-  flex: 0 1 280px;
+  flex: 1 1 200px;
+  min-width: 0;
 }
+.ev-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-dim);
+}
+/* Lineage: nodes left to right, joined by labeled edges drawn with two hairline pseudo-elements (--stroke). The tree
+   keeps its natural width and scrolls; a node in the compare selection takes the accent. */
 .ev-lineage {
   width: max-content;
   display: flex;
@@ -586,12 +702,14 @@ button.ev-colhead:hover,
   white-space: nowrap;
 }
 .ev-node .score {
-  font: 400 17px/24px var(--mono);
+  font: 400 16px/24px var(--mono);
 }
+/* The table's name cell: the checkpoint link, its tags or kind, the reason it cannot be compared, and the
+   dynamics actions (View in Training, Test predictions) as accent text buttons. */
 .ck-comparison {
   margin: 0;
-  padding: 10px 18px;
-  border-bottom: 1px solid var(--rule);
+  padding: 0 0 14px;
+  color: var(--muted);
 }
 .ck-actions {
   display: flex;
@@ -603,6 +721,9 @@ button.ev-colhead:hover,
   display: inline-flex;
   align-items: center;
 }
+/* The registry table is a named size container: at 940 px and wider it is a table, narrower it becomes cards
+   (see the container query below). */
+.ck-registry { container: registry / inline-size; }
 .ev-ck-table {
   min-width: 940px;
 }
@@ -614,9 +735,29 @@ button.ev-colhead:hover,
   padding-top: 6px;
   padding-bottom: 6px;
 }
-.ev-ck-table tr[aria-selected="true"] td {
-  background: var(--accent-soft);
+.ev-ck-table .ck-name {
+  overflow-wrap: anywhere;
 }
+.ck-name > .text-btn {
+  font-size: 14px;
+  text-align: left;
+}
+.ck-name .text-btn:hover {
+  color: var(--accent);
+}
+.ck-name .ck-actions .text-btn {
+  color: var(--accent);
+  font-weight: 500;
+  font-size: 12px;
+}
+.ck-name .ck-actions .text-btn:hover {
+  text-decoration: underline;
+}
+.ck-performance .label {
+  margin-top: 2px;
+}
+/* .ev-two, .ev-meter and .ev-actions: a truncated two-line cell, a progress meter with its value and a row of
+   outlined icon buttons. No page markup references these classes. */
 .ev-two {
   display: flex;
   flex-direction: column;
@@ -656,6 +797,7 @@ button.ev-colhead:hover,
   opacity: 0.4;
   pointer-events: none;
 }
+/* Pagination under the checkpoint table: the range, then Previous and Next. */
 .ev-foot {
   display: flex;
   flex-wrap: wrap;
@@ -665,6 +807,8 @@ button.ev-colhead:hover,
   border-top: 1px solid var(--rule);
 }
 
+/* Phone: header tools take the full width and the Suite control drops below them; the search field takes its own
+   toolbar row. */
 @media (max-width: 719px) {
   .ev-page .page-tools {
     flex: 1 1 100%;
@@ -685,8 +829,11 @@ button.ev-colhead:hover,
   }
 }
 
+/* Checkpoints and a checkpoint's page: the filter toolbar, the Manage dialog's fields, file rows, the measurement
+   grid, the lineage disclosure and the permanent-deletion box outlined in --danger. .ck-benchmark is not
+   referenced by any page markup. */
 .ck-toolbar, .ck-fields, .ck-file { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.ck-toolbar { padding: 14px 18px; border-bottom: 1px solid var(--rule); }
+.ck-toolbar { padding-bottom: 16px; }
 .ck-toolbar .dozo-select { max-width: 220px; }
 .ck-fields { gap: 18px; }
 .ck-fields .field { flex: 1 1 220px; }
@@ -700,12 +847,20 @@ button.ev-colhead:hover,
 .ck-purge code { overflow-wrap: anywhere; }
 .ck-purge .ck-fields { margin-top: 10px; }
 
+/* Phone: filters wrap to fill each row and the lineage stacks vertically at full width. */
 @media (max-width: 719px) {
+  .ck-toolbar .dozo-select { flex: 1 1 134px; max-width: 100%; }
   .ck-tree .ev-lineage { width: 100%; }
   .ck-tree .ev-tree { flex-direction: column; align-items: stretch; }
   .ck-tree .ev-node { width: 100%; }
   .ck-tree .ev-node > span { white-space: normal; overflow-wrap: anywhere; }
   .ck-tree .ev-edge { flex: none; margin: 4px 0; }
+}
+/* Narrow registry: each row becomes a card (checkbox, name, Manage on the first line, then labeled fields). The
+   header row is visually hidden but kept for screen readers, and each field shows its data-label as a prefix. The
+   [aria-selected] attribute, present on every row, raises specificity above the shared table rules. */
+@container registry (max-width: 939px) {
+  .ev-ck-table .num { text-align: left; }
   .ev-ck-table,
   .ev-ck-table tbody {
     display: block;
@@ -756,3 +911,11 @@ button.ev-colhead:hover,
     font: 400 12px/16px var(--sans);
   }
 }
+
+/* A checkbox that cannot be selected looks it, and its row says why. */
+.ck-select input:disabled { opacity: 0.35; cursor: not-allowed; }
+.ck-why { color: var(--faint); }
+.ev-ck-table td[data-label="Stored size"] .label { font-family: var(--sans); }
+/* A checkpoint's page: long origin names wrap, and the Latest chip sits apart from the suite name. */
+.ck-page .ev-stat-title { overflow-wrap: anywhere; }
+.ck-page .data-table .chip { margin-left: 8px; }

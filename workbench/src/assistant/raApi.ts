@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sourcesStale } from "./models";
 
 export type Permission = "allow" | "ask" | "off";
-// effort is stored only when the member picked one; endpoint only for a local model on a non-default server.
-export type ModelChoice = { provider: string; model: string; effort?: string; endpoint?: string };
+// Omitted effort and context_window use automatic settings. Only local models can pin an endpoint.
+export type ModelChoice = { provider: string; model: string; effort?: string; context_window?: number; endpoint?: string };
 // Official options of one model. window is null and efforts empty where no provider documents them.
 export type ModelOptions = { name?: string; window: number | null; efforts: string[]; effort_default: string | null;
   status?: string | null; note?: string | null };
@@ -49,11 +49,14 @@ export type Settings = {
   agent: { ready: boolean; message: string | null; node_version: string | null; minimum_node_version: string };
   spent_today_usd: number;
 };
-// The official options of a model as the server resolves them (registry.options): a live list's values where it
-// reports them, else the registry's. live defaults to the hosted provider's fetched details; pass a local server's
-// or a plan's entry instead. described is false when neither knows the model, so its levels are unknown here.
-export function modelOptions(s: Pick<Settings, "registry" | "providers">, choice: ModelChoice,
-  live: Partial<ModelOptions> | undefined = s.providers[choice.provider]?.details[choice.model]): ModelOptions & { described: boolean } {
+// The composer's saved workspace and the Settings draft share the same model capabilities.
+export function modelOptions(s: Settings, choice: ModelChoice, sources: SourcesRead, team = s.workspace.values) {
+  const provider = s.providers[choice.provider];
+  const endpoint = choice.endpoint ?? team.providers.local?.base_url;
+  const live = provider?.kind === "local"
+    ? sources.local.data?.find(server => server.endpoint === endpoint)?.models.find(m => m.id === choice.model)
+    : provider?.kind === "plan" ? sources.plans.data?.[choice.provider]?.models.find(m => m.id === choice.model)
+    : provider?.details[choice.model];
   const known = s.registry.providers[choice.provider]?.known.find(m => m.id === choice.model || m.aliases?.includes(choice.model));
   const efforts = live?.efforts ?? known?.efforts ?? [];
   const fallback = live && "effort_default" in live ? live.effort_default : known?.effort_default;
@@ -85,7 +88,7 @@ export type RAEvent =
       stop?: string; error?: string | null; usage?: { input: number; output: number; usd: number | null } }
   | { seq: number; at: number; type: "tool"; id: string; name: string; label: string; args: Record<string, unknown>; describe: string;
       state: "running" | "done" | "failed" | "denied" | "blocked"; summary?: string; ms?: number }
-  | { seq: number; at: number; type: "approval"; id: string; tool: string; name: string; label: string; describe: string;
+  | { seq: number; at: number; type: "approval"; id: string; tool: string; name: string; label: string; describe: string; kind?: "read" | "act";
       state: "waiting" | "approved" | "denied" }
   | ({ seq: number; at: number; type: "part"; tool?: string } & Part);
 export function usageTotals(events: RAEvent[]) {
@@ -125,7 +128,7 @@ export const ra = {
   refreshModels: (provider: string) => call<Settings>("models/refresh", { provider }),
   planAccess: (engine: string, accounts: string[], revision: string) => call<Settings>("plan-access", { engine, accounts, revision }),
   sessions: () => call<{ sessions: SessionSummary[]; running: string[] }>("sessions"),
-  create: (title: string, origin: "page" | "window") => call<SessionSummary>("sessions", { title, origin }),
+  create: (title: string, origin: "page" | "window", signal: AbortSignal) => call<SessionSummary>("sessions", { title, origin }, signal),
   poll: async (id: string, after: number, wait: number, signal: AbortSignal, revision: number | null) => {
     const since = revision == null ? "" : `&since=${revision}`;
     const data = await readJson<Poll>(`/api/ra/sessions/${encodeURIComponent(id)}?after=${after}&wait=${wait}${since}`, {
@@ -137,13 +140,13 @@ export const ra = {
       throw new Error("The conversation update was incomplete.");
     return data;
   },
-  send: (id: string, text: string, place: "chat" | "window", context: PageContext | null) =>
-    call<{ id: string }>(`sessions/${id}/turns`, { text, place, context }),
+  send: (id: string, text: string, place: "chat" | "window", context: PageContext | null, signal: AbortSignal) =>
+    call<{ id: string }>(`sessions/${id}/turns`, { text, place, context }, signal),
   stop: (id: string) => call(`sessions/${id}/stop`, {}),
   decide: (id: string, approval: string, decision: "approve" | "deny") => call(`sessions/${id}/approvals`, { id: approval, decision }),
   rename: (id: string, change: { title?: string; pinned?: boolean }) => call<SessionSummary>(`sessions/${id}/rename`, change),
   remove: (id: string) => call(`sessions/${id}/delete`, {}),
-  fork: (id: string, seq: number) => call<{ session: SessionSummary; text: string }>(`sessions/${id}/fork`, { seq }),
+  fork: (id: string, seq: number, signal: AbortSignal) => call<{ session: SessionSummary; text: string }>(`sessions/${id}/fork`, { seq }, signal),
 };
 
 /** Events with tool and approval updates folded into their first appearance, in order. */
@@ -217,7 +220,7 @@ export function useConversation(id: string | null) {
     const user = recorded.findIndex(e => e.type === "user" && e.seq === activeUserSeq);
     return user < 0 ? recorded.length : user + 1;
   }, [recorded, state, activeUserSeq]);
-  return { events: recorded, liveFrom, state, partial, session, error, refresh };
+  return { events: recorded, liveFrom, state, partial, session, error, refresh, pending: !!id && !session && !error };
 }
 
 export function useSettings(enabled = true) {

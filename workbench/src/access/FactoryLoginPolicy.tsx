@@ -76,24 +76,21 @@ export function FactoryLoginPolicy({
           {policy.error || "The policy changed in another session. Reload to edit the current value."}
         </Banner>
       )}
-      {policy.state ? (
-        <div className="settings-row">
-          <label htmlFor="factory-login" className="settings-key">
-            Allowed sign-in
-          </label>
-          <Select
-            id="factory-login"
-            value={policy.draft}
-            onValueChange={policy.edit}
-            disabled={policy.conflict || !!policy.error || policy.loading}
-          >
-            <option value="operator_device">Operator device</option>
-            <option value="operator_or_authenticator">Operator device or enrolled authenticator</option>
-          </Select>
-        </div>
-      ) : (
-        !policy.error && <p role="status">Loading sign-in policy…</p>
-      )}
+      <div className="settings-row">
+        <label htmlFor="factory-login" className="settings-key">
+          Allowed sign-in
+        </label>
+        <Select
+          id="factory-login"
+          value={policy.draft}
+          onValueChange={policy.edit}
+          disabled={!policy.state || policy.conflict || !!policy.error || policy.loading}
+        >
+          {!policy.state && <option value="">{policy.error ? "Unavailable" : "Loading sign-in policy…"}</option>}
+          <option value="operator_device">Operator device</option>
+          <option value="operator_or_authenticator">Operator device or enrolled authenticator</option>
+        </Select>
+      </div>
       {policy.draft === "operator_or_authenticator" && (
         <p className="label">
           On other devices the factory credential requires the admin account’s enrolled authenticator or

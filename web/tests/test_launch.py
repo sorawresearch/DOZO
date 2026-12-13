@@ -49,6 +49,19 @@ class LaunchTest(unittest.TestCase):
         finally:
             client.close()
 
+    def test_status_names_the_scene_renderer(self):
+        # The scene editor holds Run without a GPU unless MuJoCo renders on the CPU.
+        client = http.client.HTTPConnection("127.0.0.1", self.server.server_port)
+        self.addCleanup(client.close)
+        for renderer, cpu in (("osmesa", True), ("egl", False)):
+            with patch.dict("os.environ", {"MUJOCO_GL": renderer}), \
+                    patch.object(Handler, "gpu_status", return_value={"ready": False, "message": "CUDA GPU unavailable"}):
+                client.request("GET", "/api/launch")
+                response = client.getresponse()
+                status = json.loads(response.read())
+            self.assertEqual(response.status, 200)
+            self.assertEqual((status["mujoco_cpu_render"], status["gpu"]["ready"]), (cpu, False))
+
     def test_saved_example_uses_its_original_method_and_seed(self):
         from dozo.core.workspace_settings import WorkspaceSettings
         from simulation_catalog import compose_example

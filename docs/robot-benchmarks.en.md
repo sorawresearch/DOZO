@@ -30,7 +30,7 @@ Offline input consists of one instruction and one RGB image. Original LIBERO dem
 
 ## How the camera and simulator interact
 
-The research host model process loads the verified base checkpoint and adapter. A second local process runs official LIBERO in MuJoCo using its existing environment. It restores a fixed initial state and waits ten control steps. On each policy step, the simulator sends the current RGB image; OpenVLA predicts a native 7D action; LIBERO applies that command and reports the next image, goal predicate and reward. A run-specific H.264 replay includes the initial view and each subsequent frame. The offline suite makes independent predictions on recorded frames and reports action agreement.
+A model process on the Simulation Computer loads the verified base checkpoint and adapter. A second local process runs official LIBERO in MuJoCo using its existing environment. It restores a fixed initial state and waits ten control steps. On each policy step, the simulator sends the current RGB image; OpenVLA predicts a native 7D action; LIBERO applies that command and reports the next image, goal predicate and reward. A run-specific H.264 replay includes the initial view and each subsequent frame. The offline suite makes independent predictions on recorded frames and reports action agreement.
 
 
 ## Configuration fields
@@ -68,7 +68,7 @@ The local leaderboard checks each completed run against its sealed protocol, sou
 
 ## π0.5 held-out continuous actions
 
-Select **Model arena → Lab · ours**, click **Run benchmark**, then select the π0.5 checkpoint and **π0.5 · LIBERO held-out continuous actions**. The same dialog is available under **Training → Manage runs**. A workspace editor can submit on one GPU. OpenPI lists more than 8 GB for inference. DOZO enforces that publisher floor. This suite was tested on one 24 GiB RTX 3090, with JAX reserving 80% of the card by default. On the research host use the environment, source and tokenizer pinned by the parent checkpoint.
+Select **Model arena → Lab · ours**, click **Run benchmark**, then select the π0.5 checkpoint and **π0.5 · LIBERO held-out continuous actions**. The same dialog is available under **Training → Manage runs**. A workspace editor can submit on one GPU. OpenPI lists more than 8 GB for inference. DOZO enforces that publisher floor. This suite was tested on one 24 GiB RTX 3090, with JAX reserving 80% of the card by default. On the Simulation Computer the evaluation uses the environment, source and tokenizer pinned by the parent checkpoint.
 
 The current protocol admits π0.5 checkpoints fine-tuned on DOZO's registered episode-0 subset. It scores frames 0, 141 and 283 of a different 284-frame official demonstration, episode 1. The model sees two RGB images, an 8-component state and the instruction. Inference produces a ten-command window with shape `[10,7]`. The evaluator compares the first command to that frame's target. Translation and rotation RMSE are measured in native LIBERO controller coordinates, and smaller values indicate smaller errors. Gripper sign agreement is a fraction. One held-out episode measures local imitation error. Closed-loop task success and pretraining exposure require separate evidence.
 

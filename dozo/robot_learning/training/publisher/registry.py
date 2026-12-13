@@ -258,7 +258,11 @@ def preflight(root, workspace, model, stage, identity=None, *, devices, home=Non
         total = variant["min_total_memory_gib"].get(value, total)
     available = sorted((d["memory_mib"] for d in devices if d["ready"] and d["memory_mib"] >= minimum * 1024), reverse=True)
     enough = len(available) >= low and sum(available[:high]) >= total * 1024
-    checks.append(dict(name="Compute", ready=enough, message="Compatible GPU allocation available" if enough else recipe["hardware"]))
+    # The recipe's hardware note already describes the memory budget. Name only what this host lacks.
+    need = f"{low} GPU{'s' if low > 1 else ''}" + (f" with at least {minimum:.4g} GiB each" if minimum else "")
+    need += f" and {total:.4g} GiB together" if total and total > minimum else ""
+    checks.append(dict(name="Compute", ready=enough,
+                       message="Compatible GPU allocation available" if enough else f"Needs {need}. No free allocation matches."))
     failed = next((c for c in checks if not c["ready"]), None)
     return dict(ready=failed is None, message=failed["message"] if failed else "Ready for training",
                 checks=checks, datasets=datasets, registered_parameters=base_settings, min_gpus=low, max_gpus=high, min_memory_gib=minimum, min_total_memory_gib=total)

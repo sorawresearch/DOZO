@@ -289,6 +289,7 @@ def _vla_rows(root, project, visible):
         if job["kind"] == "benchmark" and job["state"] == "completed":
             benchmarks.setdefault(job["parent_id"], []).append(job)
     suites = vla_runs.catalog()[0]["suites"]
+    suite_labels = {suite["id"]: suite.get("label", suite["id"]) for suite in suites}
     rows = []
     for job in saved:
         identity = job["id"]
@@ -311,11 +312,16 @@ def _vla_rows(root, project, visible):
                 raise IntegrityError("A benchmark refers to a different checkpoint digest.")
             archive = vla_runs.run_path(root, child["id"])
             evaluations.append({"id": child["id"], "suite": child["suite"], "label": child["label"],
-                                "saved_at": child["updated_at"], **_evidence(project, archive, child, "benchmark.json", job)})
+                                "suite_label": suite_labels.get(child["suite"], child["suite"]),
+                                "created_at": child["created_at"], "saved_at": child["updated_at"],
+                                **_evidence(project, archive, child, "benchmark.json", job)})
         foundation = job["kind"] == "foundation"
         rows.append({"id": identity, "kind": "foundation" if foundation else "adapter", "recipe": job["recipe"], "label": job["label"],
                      "state": job["state"], "created_at": job["created_at"], "saved_at": job["updated_at"],
-                     "parent_id": None, "base_model": evidence["base_model"], "dataset": evidence["dataset"],
+                     # A VLA run starts from published weights, never from scratch: the recorded model,
+                     # else the foundation model or policy the run was launched for.
+                     "parent_id": None, "base_model": evidence["base_model"] or (job.get("model_id") if foundation else job.get("policy_id", "openvla")),
+                     "dataset": evidence["dataset"] or job.get("dataset_id"),
                      **({"model_id": job["model_id"], "stage": job["stage"]} if foundation else {"policy_id": job.get("policy_id", "openvla")}),
                      "benchmark_suites": vla_runs.benchmark_suites(job, suites) if job["has_checkpoint"] else [],
                      "scene_input": job.get("scene_input"), "digest": job["artifact_digest"], "files": files,
@@ -323,7 +329,9 @@ def _vla_rows(root, project, visible):
                      "purge_blocked": dependencies.get(identity, blocked),
                      "card": card, "metrics": evidence["metrics"],
                      **({"unverified_benchmarks": unverified} if unverified else {}),
-                     "benchmarks": sorted(evaluations, key=lambda e: e["saved_at"], reverse=True)})
+                     # Newest attempt first. Every listed evaluation names its parent weights, so this is
+                     # the vla_runs.newest_first order that Compare and Training use for "latest".
+                     "benchmarks": sorted(evaluations, key=lambda e: (e["created_at"], e["id"]), reverse=True)})
     return rows
 
 

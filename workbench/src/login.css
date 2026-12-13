@@ -1,144 +1,140 @@
-/* Sign-in page. Source: design/prototype/Login.dc.html.
-   The scene is drawn for ink, so this page keeps the ink values in every theme. */
+/* The public sign-in screen (Login.tsx, rendered by AuthEntry.tsx before a session exists), the blank wait while the
+   session is checked, and the recovery codes step. The public entry shares the workbench controls and palette.
+   Wide windows: the introduction and arm scene on the left (1.35 shares), the form on the right (at least 400px).
+   At 800px and below the two stack and the scene shrinks to a band between the title and the form. */
 .login {
-  --bg: #100f0e;
-  --surface: #181716;
-  --surface-raised: #201f1d;
-  --popover: #292826;
-  --rule: #ede9e017;
-  --rule-soft: #ede9e010;
-  --stroke: #ede9e02e;
-  --text: #ede9e0;
-  --muted: #b3aea4;
-  --faint: #8e8980;
-  --primary: #ede9e0;
-  --primary-hover: #ffffff;
-  --on-primary: #151412;
-  --accent: #a5b1ff;
-  --accent-dim: #a5b1ff24;
-  --danger: #ec8079;
-  --danger-dim: #ec807929;
-  --sidebar: #100f0e;
-  color-scheme: dark;
-  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(400px, 1fr);
   min-height: 100vh;
   min-height: 100dvh;
-  overflow: hidden;
-  display: flex;
-  background: var(--bg);
-  color: var(--text);
 }
+/* The left column's own dark ground, a step lighter than --bg, which the scene's gradient fades into. */
+.login-intro {
+  display: flex;
+  flex-direction: column;
+  background: #15191f;
+}
+.login-brand {
+  display: flex;
+  align-items: center;
+  height: 73px;
+  padding: 0 7%;
+}
+.login-brand .brand.wordmark {
+  --word: 34px;
+  padding: 0;
+}
+/* The by-line under the wordmark: a warm gray that goes with the logo's ivory ink (mark.css) rather than a theme token. */
+.login-brand .brand.wordmark small {
+  color: #b4afaa;
+  font-size: 13px;
+}
+.login-copy {
+  padding: clamp(30px, 6vh, 90px) 7% 0;
+}
+/* The headline scales with the window width between 37px and 60px. */
+.login-copy h1 {
+  margin: 0;
+  max-width: 590px;
+  font-size: var(--fs-hero);
+  line-height: 1.04;
+  letter-spacing: -0.05em;
+  font-weight: 700;
+}
+.login-copy p {
+  margin: 16px 0 0;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+/* The arm scene fills the rest of the left column. Its top fades in through the mask so the scene meets the copy
+   without an edge. It is a size container so the grid below can be measured in cqw and cqh. */
 .login-scene {
+  position: relative;
+  flex: 1;
+  min-height: 350px;
+  background: radial-gradient(ellipse at 49% 56%, #354250, #272f3a 43%, #15191f 83%);
+  mask-image: linear-gradient(transparent, black 20%);
+  container-type: size;
+}
+/* Project the 10 cm grid at the camera's yaw and pitch. It stays visible without WebGL.
+   --metre is one meter on screen under loginArm.ts's orthographic camera, which shows at most 1.13 m of height
+   (88.5cqh per meter) and at least 1.55 m of width (64.52cqw per meter). The two line angles and the --x and --z
+   spacings are the table's axes and its 10 cm steps projected at the camera's yaw (0.61 rad) and pitch (0.375 rad);
+   the second pair repeats every fifth line, so every 50 cm reads slightly stronger. Change them with the camera. */
+.login-scene::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  --metre: min(64.52cqw, 88.5cqh);
+  --x: calc(0.0433 * var(--metre));
+  --z: calc(0.0566 * var(--metre));
+  --line: #9fb2cc12;
+  background:
+    repeating-linear-gradient(14.36deg, transparent, var(--line) 0.65px, transparent 1.3px, transparent var(--x)),
+    repeating-linear-gradient(-27.66deg, transparent, var(--line) 0.65px, transparent 1.3px, transparent var(--z)),
+    repeating-linear-gradient(14.36deg, transparent, var(--line) 0.65px, transparent 1.3px, transparent calc(var(--x) * 5)),
+    repeating-linear-gradient(-27.66deg, transparent, var(--line) 0.65px, transparent 1.3px, transparent calc(var(--z) * 5));
+}
+.login-scene canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  display: block;
 }
-.login-intro {
-  position: relative;
-  flex: 1 1 0;
-  min-width: 0;
-  display: none;
-  flex-direction: column;
-  gap: 36px;
-  padding: 40px 48px;
-  pointer-events: none;
-}
-@media (min-width: 900px) {
-  .login-intro {
-    display: flex;
-  }
-}
-.login-intro .brand.wordmark {
-  --word: 34px;
-  padding: 0;
-}
-.login-intro .brand.wordmark small {
-  font-size: 14px;
-}
-.login-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 640px;
-}
-.login-copy h1 {
-  margin: 0;
-  font-size: var(--fs-display);
-  line-height: 1.15;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-.login-copy p {
-  margin: 0;
-  font-size: 16px;
-  line-height: 24px;
-  color: var(--muted);
-}
-.login-readout {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 16px;
-  padding-top: 4px;
-  font-size: 12px;
-  color: var(--faint);
-}
-.login-phase {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-}
-.login-phase i {
-  width: 8px;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--accent);
-}
+/* The form column: the form centered, at most 350px wide. */
 .login-side {
-  position: relative;
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 32px clamp(16px, 4vw, 56px);
+  display: grid;
+  place-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 34px;
 }
-.login-card {
-  width: 100%;
-  max-width: 400px;
+.login-form {
   display: flex;
   flex-direction: column;
   gap: 20px;
-  padding: 32px;
-  background: #181716f2;
-  border: 1px solid var(--stroke);
-  border-radius: var(--radius-container);
-  box-shadow: 0 2px 2px rgb(0 0 0 / 0.2), 0 24px 64px rgb(0 0 0 / 0.6);
+  width: 100%;
+  max-width: 350px;
+  overflow-wrap: anywhere;
 }
-@media (max-width: 480px) {
-  .login-card {
-    padding: 24px 20px;
-  }
+/* "Research workbench" above the form title: the 11px uppercase label style in the accent. */
+.login-caption {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
 }
 .login-head {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  gap: 11px;
+  font-size: 14px;
+  line-height: 1.55;
   color: var(--muted);
 }
 .login-head h2 {
   margin: 0;
-  font-size: 24px;
-  line-height: 32px;
-  font-weight: 600;
+  font-size: var(--fs-page);
+  line-height: 1.15;
+  font-weight: 680;
+  letter-spacing: -0.04em;
   color: var(--text);
 }
-.login-card .input {
-  height: 44px;
+/* A field and the message under it. */
+.login-field { display: grid; gap: 6px; }
+.login-form .field > span:first-child {
+  font-size: 14px;
+  font-weight: 600;
 }
+/* Sign-in fields and the Sign in button are 44-45px tall, a full touch target on any device, rather than the
+   workbench's 32px controls. */
+.login-form .input {
+  height: 45px;
+  font-size: 16px;
+  border-radius: var(--radius-inner);
+  background: var(--surface);
+}
+/* The show-password toggle sits inside the field's right end as a 44px square; the input reserves room for it. */
 .login-password {
   position: relative;
   display: block;
@@ -149,35 +145,113 @@
 .login-password .icon-btn {
   position: absolute;
   top: 0;
-  right: 0;
+  right: 1px;
   width: 44px;
   height: 44px;
-  color: var(--faint);
-  border-radius: var(--radius-element);
 }
 .login-remember {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 24px;
+  gap: 8px;
   font-size: 13px;
-  color: var(--muted);
   cursor: pointer;
 }
 .login-remember input {
+  flex: none;
   width: 16px;
   height: 16px;
   margin: 0;
+  accent-color: var(--accent);
 }
-.login-card .btn.primary {
+.login-form .btn.primary {
   height: 44px;
-  justify-content: center;
+  border-radius: var(--radius-element);
+}
+.login-form .text-btn {
+  min-height: 32px;
+}
+/* The arrow in Sign in nudges right on hover, on the fast motion token, only when motion is welcome. */
+@media (prefers-reduced-motion: no-preference) {
+  .login-form .btn.primary svg {
+    transition: translate var(--dur-fast) var(--ease);
+  }
+  .login-form .btn.primary:enabled:hover svg {
+    translate: 3px;
+  }
+}
+/* Phones and narrow windows: one column with a smaller brand bar and headline, the description and caption hidden,
+   and the scene as a band of 136 to 225px. Inputs use 16px text so iOS does not zoom into a focused field. */
+@media (max-width: 800px) {
+  .login {
+    display: block;
+  }
+  .login-brand {
+    height: 59px;
+    padding: 0 23px;
+  }
+  .login-brand .brand.wordmark {
+    --word: 25px;
+  }
+  .login-copy {
+    padding: 2px 23px 8px;
+  }
+  .login-copy h1 {
+    font-size: 24px;
+    max-width: 420px;
+  }
+  .login-copy p, .login-caption {
+    display: none;
+  }
+  .login-scene {
+    flex: none;
+    height: clamp(136px, 27svh, 225px);
+    min-height: 0;
+  }
+  .login-side {
+    padding: 24px 24px 36px;
+  }
+  .login-form {
+    gap: 14px;
+  }
+  .login-form .input {
+    font-size: 16px;
+  }
+  .login-head {
+    gap: 5px;
+  }
+  .login-head h2 {
+    font-size: 24px;
+  }
+}
+/* Short phones (landscape or a small screen): tighten everything so the Sign in button stays above the fold. */
+@media (max-width: 800px) and (max-height: 660px) {
+  .login-brand {
+    height: 48px;
+  }
+  .login-copy h1 {
+    font-size: 20px;
+  }
+  .login-scene {
+    height: clamp(96px, 100svh - 460px, 180px);
+  }
+  .login-side {
+    padding-block: 16px;
+  }
+  .login-form {
+    gap: 12px;
+  }
 }
 /* Blank while the workbench asks the Simulation Computer whether this browser is signed in. */
 .auth-wait {
   min-height: 100vh;
   background: var(--bg);
 }
+/* Recovery codes after authenticator setup: a centered card, the codes in two columns, selected whole in one click. */
 .auth-recovery { min-height:100dvh; display:grid; place-content:center; padding:24px; }
 .auth-recovery section { max-width:520px; padding:24px; border:1px solid var(--rule); border-radius:var(--radius-element); background:var(--surface); }
 .auth-recovery ul { display:grid; grid-template-columns:repeat(2,1fr); list-style:none; gap:10px; padding:16px 0; user-select:all; }
+/* The form keeps its top edge when a message appears under a field: it is anchored near the middle of the window
+   instead of being centered, so a new line under a field grows it downward only. */
+@media (min-width: 801px) {
+  .login-side { align-items: start; padding-top: max(34px, calc(50dvh - 250px)); }
+}

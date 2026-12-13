@@ -6,6 +6,7 @@ import { createHash, X509Certificate } from "node:crypto";
 import https from "node:https";
 import { performance } from "node:perf_hooks";
 import { chromium } from "playwright-core";
+import { openAccountItem } from "./account-menu.mjs";
 const output = process.env.DOZO_REPORT;
 const state = process.env.DOZO_STORAGE_STATE;
 if (!process.env.DOZO_ORIGIN?.startsWith("https://") || !process.env.DOZO_PUBLIC_CA || !output)
@@ -64,14 +65,12 @@ const entries = [
   ["runs", "Run history", "#runs", 'table[aria-label="Simulation records"] tbody tr, .empty-state'],
   ["studies", "Studies", "#studies", ".study-pipeline, .study-page .empty"],
   ["data", "Datasets", "#data", ".ds-dcard, .empty-state"],
-  ["annotation", "Annotation", "#annotation", '[aria-label="Episodes"], .ds-stage, .empty-state, .ds-page h2'],
-  ["augmentation", "Augmentation", "#augmentation", ".ds-page h2, .empty-state"],
   ["training", "Training", "#training", ".view-overview h2, .empty-state"],
   ["metrics", "Training", "?view=metrics#training", ".view-metrics h2, .empty-state"],
   ["foundation", "Training", "?view=foundation#training", ".training h2, .empty-state"],
   ["jobs", "Training", "?view=runs#training", ".training h2, .empty-state"],
   ["benchmarks", "Benchmarks", "#benchmarks", ".ev-page h2, .empty-state"],
-  ["compare", "Compare", "#compare", ".ev-page h2, .empty-state"],
+  ["compare", "Compare checkpoints", "#compare", ".ev-page h2, .empty-state"],
   ["arena", "Model arena", "#arena", ".mx-table tbody tr, .empty, .empty-state"],
   ["checkpoints", "Checkpoints", "#checkpoints", 'table[aria-label="Checkpoint registry"] tbody tr, .empty-state'],
   ["access", "Account & access", "#access", ".access-page tbody tr, .empty-state"],
@@ -582,17 +581,14 @@ async function checkAsset(pkg) {
     await page.goto(origin + "/workbench/?studio=scene&assets=online#simulation");
     const dialog = page.getByRole("dialog", { name: "Online asset library" });
     async function choose() {
+      const requests = t.start();
+      const start = performance.now();
       await dialog.getByRole("searchbox", { name: "Find packages" }).fill(pkg);
       await dialog.getByRole("button", { name: "Search packages" }).click();
       const row = dialog.getByRole("button", { name: pkg, exact: true });
       await row.waitFor({ timeout: 30000 });
       const current = (await row.getAttribute("aria-pressed")) === "true";
-      const action = dialog.getByRole("button", { name: "Preview in 3D" });
-      if (current) await action.waitFor({ timeout: 30000 });
-      const requests = t.start();
-      const start = performance.now();
-      if (current) await action.click();
-      else await row.click(); // Choosing a different package activates its interactive 3D view.
+      if (!current) await row.click();
       const canvas = dialog.locator(".online-photo[data-preview-state=ready] canvas");
       const settled = await Promise.race([
         canvas.waitFor({ timeout: 180000 }).then(
@@ -626,7 +622,7 @@ async function checkAsset(pkg) {
     if (!first.canvas_visible) return { package: pkg, first, reopened: null, response_cache_headers: headers };
     phase = "reopen";
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Browse asset sources" }).click();
+    await page.getByRole("button", { name: "Browse online library" }).click();
     return { package: pkg, first, reopened: await choose(), response_cache_headers: headers };
   } finally {
     await ctx.close();
@@ -677,19 +673,15 @@ async function run(entry) {
     } else if (key === "online-asset-library") {
       await page.keyboard.press("Escape");
       returnMethod = "reopen online library";
-      back = () => page.getByRole("button", { name: "Browse asset sources" }).click();
+      back = () => page.getByRole("button", { name: "Browse online library" }).click();
     } else if (inspector[key]) {
       await page.keyboard.press("Escape");
       returnMethod = "reopen inspector";
       back = openInspector;
     } else if (key === "settings") {
       await page.keyboard.press("Escape");
-      returnMethod = "settings button";
-      back = () =>
-        page
-          .locator('button[title="Settings"]')
-          .first()
-          .evaluate((el) => el.click());
+      returnMethod = "settings in the account menu";
+      back = () => openAccountItem(page, "Settings");
     } else {
       const via = key === "checkpoints" ? "Datasets" : "Checkpoints";
       const nav = page.locator("a.nav-link[title='" + via + "']").first();

@@ -1,19 +1,19 @@
 # Research workbench configuration
 
 
-Open **Settings** in the sidebar or mobile menu. The modal keeps the active scene or training workspace open. In **Research defaults**, edit training, dataset, loader or refresh defaults and choose **Save changes**. The research host returns the saved revision. A concurrent save returns a conflict and preserves your draft for review. **Reload shared defaults** replaces that draft with the current values. Existing records keep their pinned settings. A workspace with an older revision offers **Reload workspace defaults** before you start another job.
+Open **Settings** in the sidebar or mobile menu. The modal keeps the active scene or training workspace open. Under **Site administration**, an administrator opens **Site defaults**, edits training, dataset, loader or refresh defaults and chooses **Save changes**. Workspace editors set their own workspace's training defaults in **Research defaults**. The Simulation Computer returns the saved revision. A concurrent save returns a conflict and preserves your draft for review. **Reload shared defaults** replaces that draft with the current values. Existing records keep their pinned settings. A workspace with an older revision offers **Reload workspace defaults** before you start another job.
 
 Workspace defaults and shared defaults can be edited in the same window. **Save changes** applies workspace overrides first against the site revision you opened. If a later section fails, check the saved sections in the message and retry only the outstanding edits. A change in the account directory refreshes access without clearing unrelated drafts. A session or permission change can still close a protected editor.
 
-The workbench uses a single dark palette and compact tables. Old theme and row density choices are ignored. **Preferences** controls the clock and notifications for this browser. These edits also require **Save changes**. Closing with the header, backdrop, Escape or Back offers **Keep editing** and **Discard changes**. **Devices & access** displays live status, configured endpoints and calibration.
+The workbench uses a single dark palette and compact tables. Old theme and row density choices are ignored. **Preferences → Time zone** (UTC by default, or Local) sets how this browser writes every time in the workbench and also requires **Save changes**. Notifications are set on the Notifications page. Closing with the header, backdrop, Escape or Back offers **Keep editing** and **Discard changes**. **Devices & access** displays configured endpoints and calibration, and links to **Hardware → Status** for the live hardware status of machines and devices and device participation.
 
 The research service validates editable parameters against the installed limits and writes `configs/research/workbench.overrides.json` by atomic replacement. This file contains just the operator's differences from `workbench.json` and survives code deployments. The corresponding HTTP operation is `PUT /api/research/config` with action `settings` and the current `X-Dozo-Config` revision. An authorized browser can use either workstation entry point.
 
 ## Change a setting
 
-For example, set `training.default_epochs` to `24` to prefill 24 epochs in new jobs. Keep the value at or below `training.max_epochs`. On the research host edit a copy in the same directory, then rename it over the operator file. Reload the page to review the new values. The HTTP service checks the complete file on its next request. A worker observing a changed revision releases its lease and its supervisor restarts with the new settings. A malformed configuration returns HTTP 503. Restore the previous valid file or correct the field reported in the service log.
+For example, set `training.default_epochs` to `24` to prefill 24 epochs in new training runs. Keep the value at or below `training.max_epochs`. On the research host edit a copy in the same directory, then rename it over the operator file. Reload the page to review the new values. The HTTP service checks the complete file on its next request. A worker observing a changed revision releases its lease and its supervisor restarts with the new settings. A malformed configuration returns HTTP 503. Restore the previous valid file or correct the field reported in the service log.
 
-Training stores the effective recipe, epochs, rate, dataset digest and parent job. A resumed job uses these recorded values even when the defaults have changed. A dataset retains the actual split of each source. Reusing identical source content and split assignments under the same name returns the original published version and provenance.
+Training stores the effective recipe, epochs, rate, dataset digest and parent run. A resumed training run uses these recorded values even when the defaults have changed. A dataset retains the actual split of each source. Reusing identical source content and split assignments under the same name returns the original published version and provenance.
 
 ## Fields
 
@@ -26,8 +26,8 @@ Examples below are values in the shipped file. The server rejects duplicate keys
 | `dataset.preview_page_size`, `max_preview_page_size` | `8`, `64` | Default sample rows in the inspector and maximum rows per preview response. |
 | `dataset.capture_threads` | `4` | Concurrent capture threads shared by requests in one web process. |
 | `dataset.validation_fraction` | `0.2` | Hold out the first fraction of unique episode hashes in sorted order, rounded down. With at least two unique episodes, reserve at least one for validation. One unique episode remains in training. |
-| `training.default_recipe` | `state-transition-linear` | A new job in the workbench uses this recipe only when available for the selected dataset. Otherwise choose a recipe. A direct API call that omits the recipe falls back to the first compatible numerical recipe. Fine-tuning inherits the parent recipe. |
-| `training.default_epochs`, `max_epochs` | `12`, `500` | Number of updates in a new job and the largest accepted count. |
+| `training.default_recipe` | `state-transition-linear` | A new training run in the workbench uses this recipe only when available for the selected dataset. Otherwise choose a recipe. A direct API call that omits the recipe falls back to the first compatible numerical recipe. Fine-tuning inherits the parent recipe. |
+| `training.default_epochs`, `max_epochs` | `12`, `500` | Number of updates in a new training run and the largest accepted count. |
 | `training.default_learning_rate`, `finetune_learning_rate`, `max_learning_rate` | `0.03`, `0.01`, `1` | Initial values for training and fine-tuning and the highest accepted positive rate. |
 | `training.workers` | `2` | Service process count and concurrent job limit. A standalone worker may request fewer processes. |
 | `training.heartbeat_seconds`, `lease_seconds`, `idle_seconds` | `4`, `30`, `0.25` | Worker heartbeat interval, claim lifetime and maximum wait between queue checks. A local submission can wake the supervisor early. Heartbeat and idle intervals must be shorter than the lease. |
@@ -42,7 +42,7 @@ Examples below are values in the shipped file. The server rejects duplicate keys
 | `ui.versions_poll_ms`, `sources_poll_ms` | `30000`, `60000` | Refresh intervals for version lists and eligible archive sources, in milliseconds. |
 | `ui.jobs_poll_ms`, `detail_poll_ms` | `2500`, `60000` | Refresh intervals for live jobs and immutable dataset details, in milliseconds. |
 
-The research host publishes the effective `ui` intervals, including a saved operator override, in `/workbench/site.js` as `research_ui`. The data and training pages poll at those intervals from their first read, so they do not wait for `/api/research/workspace-defaults`. A change applies to a browser tab when it loads the workbench again.
+The Simulation Computer publishes the effective `ui` intervals, including a saved operator override, in `/workbench/site.js` as `research_ui`. The data and training pages poll at those intervals from their first read, so they do not wait for `/api/research/workspace-defaults`. A change applies to a browser tab when it loads the workbench again.
 
 ## API clients and provenance
 

@@ -101,7 +101,11 @@ class ExternalSensorTests(unittest.TestCase):
         self.assertEqual(self.publish(self.payload,token=token,headers={"Origin":"https://unrelated.example"})[0],403)
         self.assertEqual(self.publish(self.payload,token=token,headers={"X-Dozo-Workspace":"other"})[0],409)
         self.assertEqual(self.publish(self.payload,token=token)[0],200)
-        samples = [{**self.payload,"sampled_at":time.time()-.15+i*.005} for i in range(10)]
+        # Concurrent samples must be newer than the payload accepted above and never in the future (both are 409/400),
+        # so they start just after it once enough time has passed, however fast the steps above ran.
+        start = self.payload["sampled_at"]
+        time.sleep(max(0, start + .06 - time.time()))
+        samples = [{**self.payload,"sampled_at":start+.01+i*.005} for i in range(10)]
         with ThreadPoolExecutor(max_workers=3) as pool:
             statuses = list(pool.map(lambda item: self.publish(item,token=token)[0], samples))
         self.assertEqual(statuses[-1],200)

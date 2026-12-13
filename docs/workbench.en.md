@@ -1,18 +1,58 @@
 # DOZO workbench
 
-Sign in at the HTTPS entry for your research host. **Simulation** launches experiments, **Runs** keeps their records, **Data** manages datasets and annotations, **Training** tracks models, and **Spatial** displays enrolled devices. Configure host identity, hardware and access for your own installation. [Install the platform](deployment.md) · [Configure the site](configuration.en.md)
+Sign in at the HTTPS entry for your Simulation Computer. **Simulation** launches experiments, **Run history** keeps their records, **Data** manages datasets and annotations, **Training** tracks models, and **Spatial** displays enrolled devices. Configure host identity, hardware and access for your own installation. [Install the platform](deployment.md) · [Configure the site](configuration.en.md)
+
+## Terms
+
+The workbench, its messages and this manual use one name for each thing.
+
+| Name | Meaning |
+| --- | --- |
+| **Simulation Computer** | The GPU computer that serves the workbench, accounts, simulation and training. |
+| **Onboard Computer** | The computer in the workcell that runs the cameras and arms. |
+| **Scene editor** | The page where you build, save and run a scene. |
+| **World transfer** | The page that carries a captured workcell into simulation and back to a physical trial. |
+| **Import from Hugging Face** | The action under **Integrations → Hugging Face imports** that downloads a pinned model or dataset. |
+| **Simulation run** | One run of a built-in task, listed under **Run history**. A run from the Scene editor is a **scene recording**. |
+| **Training run** | One run under **Training → Manage runs** that produces a checkpoint. |
+| **Evaluation** | A benchmark run of a checkpoint, started with **Run task benchmark**. |
+| **Job** | Any simulation run, scene recording, training run or evaluation. **Platform → Jobs** lists them all, and machines take jobs. |
+| **Device** | A camera, arm or sensor, registered under **Hardware → Devices**. |
+| **Machine** | A computer that runs jobs, listed under **Compute**. |
+| **Hardware status** | The state of every machine and device, on **Hardware → Status** and in the sidebar summary. |
+| **Assistant** | The research assistant, on the **Research assistant** page and in its floating window. |
+
+## Find a page
+
+Use the sidebar or the phone’s **Menu** to switch pages in **Simulation**, **Data** and **Evaluation**. Under **Simulation**, choose **Simulation** for built-in tasks, [Scene editor](/workbench/?studio=scene#simulation) to build a scene or **Run history** to review results.
+
+Use **Search** in the top bar or press **⌘K** on macOS or **Ctrl+K** on Windows and Linux. Type part of a page or section name, such as `training metrics`, `scene editor`, `scene recordings`, `archive`, `OpenVLA`, `SimReady` or `devices`. Pages come first. After them, search lists records you can open by name or ID: checkpoints, training runs, simulation runs, datasets, studies, scenes and devices, plus accounts and workspaces for administrators. Search reads each list once when it opens, so a record created afterwards appears the next time you open it. A record opens on its own page, or on its list when the page has no direct link, as for a device. Use the arrow keys and Enter to open a result, or Escape to close search. Results reflect the current installation and workspace access. Press **?** outside a text field for the keyboard shortcuts. Press Tab once on a new page and choose **Skip to content** to move past the navigation.
+
+The **Training** overview holds the run cards, benchmarks and training curves on one page. Switching to **Manage runs** and back keeps the selected training run and comparison. **Annotation** and **Augmentation** keep the selected dataset version. To pick another version, use the version selector or return to **Datasets**.
+
+If you belong to multiple workspaces, switch between them in the top bar on desktop or under **Menu** on a phone. The bell's name includes the unread count and opens notifications. The account initials open a menu with **Account & access**, **Settings**, **User guide**, **Getting started** and, apart from them, **Sign out**. On a phone these entries are at the end of **Menu**. The sidebar footer shows the hardware status of machines and devices. The assistant opens in a separate window within the workbench.
+
+Move over a plot to inspect values. Monitoring panels show the metric first and identify the machine below it. CPU, GPU and memory traces keep their colors across overview and detail panels. On compact plots, click or tap to pin a reading and press Escape to clear it. In a recorded episode, click or drag across a signal lane to seek to a frame. Toggle series in a line chart using its interactive legend.
+
+The workbench scales text, icons, controls and plots together to fit the window. For a closer view, use your browser’s zoom controls. On phones, **Menu** opens all pages and the chat bubble in **Research assistant** opens **Conversations**.
+
+From **Home**, choose a research shortcut to enter a module directly. When nothing runs or waits, **Running work** says so in one line and **Open Jobs** lists every job of the workspace.
+
+**Platform → Jobs** lists the simulation runs, scene recordings, training runs and evaluations of the current workspace, newest first, with their type, status, owner and start time. Filter by type and status, and open a row for its record. Active statuses refresh at the site's training poll interval. **Run history**, **Manage runs** and **Benchmarks** keep the full history of each kind. The owner is the account that started the job; jobs from before owners were recorded show **—**. If your access to the workspace ends, the list empties and says so.
+
+When you open **Evaluation → Compare checkpoints** without selecting checkpoints, DOZO prefers a pair with results from the same verified evaluation protocol. An explicit selection or saved link takes precedence.
 
 ## First simulation
 
-Workspace editors can select **Home → Start from → Build a simulation scene → Set up a demonstration**. When **Running work** is empty, **Set up a demonstration** opens the same flow. In the [scene editor](scene-studio.en.md), place a robot and select **Save scene**. Use **Set up a demonstration** to jump to the recording controls. Check the engine, task and robot, then click **Run simulation**. Opening the controls leaves the scene idle.
+Workspace editors can select **Home → Build a scene**, or **Getting started → Simulation → Scene editor**. In the [scene editor](scene-studio.en.md), place a robot and select **Save scene**. Use **Set up a demonstration** to jump to the recording controls. Check the engine, task and robot, then click **Run simulation**. Opening the controls leaves the scene idle.
 
-From **Compute**, choose **Check recipe readiness** to see which training recipes the host can run and what each needs. **Training → Manage runs** links to dataset preparation, scene recordings and foundation model setup. Use **OpenVLA setup guide** for the installation commands. Each numerical recipe opens **Datasets** with its input channel selected. Choose **All channels** to clear the filter.
+From **Compute**, choose **Check recipe readiness** to see which training recipes the Simulation Computer can run and what each needs. **Training → Manage runs** links to dataset preparation, scene recordings and foundation model setup. Use **OpenVLA setup guide** for the installation commands. Each numerical recipe opens **Datasets** with its input channel selected. Choose **All channels** to clear the filter.
 
 The **Simulation** monitor shows output from built-in examples. These require a configured vision model, even when the GPU is free. Scene previews and scripted demonstrations use the installed simulator without a vision model. Find their results under **Run history → Scene recordings**. A completed demonstration can supply episodes for scene policy training. Numerical datasets use eligible simulation runs listed under **Datasets**.
 
 ## Model arena
 
-Open **Evaluation → Model arena**. Every arena page shares one header with four views: **Overview**, **Leaderboards**, **Compare** and **Sources**. A model page keeps the header and adds a breadcrumb back to the overview. **Refresh results** reads the registered sources again. **Run in the lab** opens Benchmarks. [Open the arena](/workbench/#arena)
+Open **Evaluation → Model arena**. Every arena page shares one header with four views: **Overview**, **Leaderboards**, **Compare** and **Sources**. A model page keeps the header and adds a breadcrumb back to the overview. **Refresh results** reads the registered sources again. **Run in the lab** opens the lab tab of the most recently measured suite, where you choose a checkpoint and select **Run benchmark**. **Compare** holds up to four published models. **Compare lab checkpoints** opens **Compare checkpoints** for your own results. [Open the arena](/workbench/#arena)
 
 Rankings open with models tracked by the lab, including registered foundation models, OpenVLA, workspace adapters with matching model IDs, matched models imported into this workspace, visible checkpoint families and their published variants. **Full model list** saves a separate choice for each account and workspace, including leaderboard detail. Official ranks keep the publisher’s original denominator. The research gateway indexes native evaluations every 30 seconds and checks registered publishers and URL-based workspace imports daily, including while all browser tabs are closed.
 
@@ -20,7 +60,7 @@ Open a RoboDojo leaderboard to see the publisher’s dimensions and individual t
 
 The overview is a matrix with base models in rows, grouped by publisher, and benchmarks in columns. The featured RoboDojo card names the leader of each track and the highest-ranked arena model. Column bands separate **Official leaderboards** (publisher ranks), **From papers** (arena ranks), **Lab · ours** and **Imported** boards. A row shows its variants' results inside its cells: π0.5's RoboDojo cell is the π0.5 RoboDojo entry, marked with a dot and named on hover. Turn on **Variants as rows** to give each variant its own row. **Has a result** hides rows with no score in the shown columns. **Publisher** and **Fits** narrow the rows. Hover a cell for its value, rank, protocol and source. Click it for the leaderboard or the lab run. Tick two to four models for the **Compare** tray. A dash means no reported result for that model and protocol.
 
-**Colour** shades each cell within its column by default. Choose **0–100** for the absolute scale where the unit has one. The footer lists RoboDojo entries that are not yet arena models, with suggested matches such as RDT → RDT-1B, when **Full model list** is selected. **Hide entrant rows** collapses them.
+**Color** shades each cell within its column by default. Choose **0–100** for the absolute scale where the unit has one. The footer lists RoboDojo entries that are not yet arena models, with suggested matches such as RDT → RDT-1B, when **Full model list** is selected. **Hide entrant rows** collapses them and **Show as rows** shows them again.
 
 ### Choose the benchmarks you see
 
@@ -67,26 +107,26 @@ A signed-in viewer can read public measurements and permitted lab results. An ed
 
 A changed document revision, document digest or trial count can change which experiments are comparable. Accepting the new score saves its evidence and places it in the contextual results until the reference protocol is registered for that document. A failed or incomplete table leaves the previous scores available and the pull continues with other sources. Newly accepted parameter counts link to their pinned model metadata. A successful pull that finds the field has been withdrawn clears its pending proposal.
 
-Families, logos, source identity, reported values and benchmark protocols live in `configs/model_arena/registry.json`. Table selectors and transport settings live in `configs/model_arena/extractors.json`. Defaults allow 12 seconds per request and up to 4,000,000 bytes per source document. After a successful table pull, the research host preserves the document bytes under `var/dozo/arena/snapshots/<sha256>` and stores the current measurements, pending changes and review history in `var/dozo/arena/state.json`. Closing a browser leaves these records intact.
+Families, logos, source identity, reported values and benchmark protocols live in `configs/model_arena/registry.json`. Table selectors and transport settings live in `configs/model_arena/extractors.json`. Defaults allow 12 seconds per request and up to 4,000,000 bytes per source document. After a successful table pull, the Simulation Computer preserves the document bytes under `var/dozo/arena/snapshots/<sha256>` and stores the current measurements, pending changes and review history in `var/dozo/arena/state.json`. Closing a browser leaves these records intact.
 
 ## Research assistant
 
-Under **Platform → Research assistant**, compare arena results, inspect runs or draft a workspace file. Choose the model and effort for the next message from the model button in the composer. **Expand** opens a result in a side panel at a larger size. Press **⌘J** or **Ctrl+J** to open the floating window on another page. [Using the research assistant](research-assistant.en.md) · [Open assistant](/workbench/#assistant)
+Under **Platform → Research assistant**, compare arena results, inspect runs or draft a workspace file. Choose a model in the composer, then its **Effort** and, if needed, **Context window**. Each choice is saved at once. The available effort levels depend on the model. **Expand** opens a result in a side panel at a larger size. Press **⌘J** or **Ctrl+J** to open the floating window on another page. [Using the research assistant](research-assistant.en.md) · [Open assistant](/workbench/#assistant)
 
 ## Manage experiments
 
-Open **Run history → Scene recordings** to find authored scene runs across projects. Search by scene name, run ID or state. **Open replay** returns to the exact saved scene version and recording. The **Checkpoints** page shows stored model files, their sizes, training metrics and evaluations linked to each model. Tags, favorites and filters help find a model again. Moving weights to Trash keeps its run history. Permanent deletion is available from Trash for eligible weights and requires a separate confirmation. The **Settings** button opens a dialog over the current workspace. Local display preferences and shared research defaults take effect on manual save. [Scene file and online library guide](scene-studio.en.md) · [Research defaults](research-config.en.md)
+Open **Run history → Scene recordings** to find scene recordings across scenes. Return to **Run history** to resume your filters and the selected archive analysis tab. Search by scene name, run ID or state. **Open replay** returns to the exact saved scene version and recording. The **Checkpoints** page shows stored model files, their sizes, training metrics and evaluations linked to each model. Tags, favorites and filters help find a model again. Moving weights to Trash keeps its run history. Permanent deletion is available from Trash for eligible weights and requires a separate confirmation. **Settings** in the account menu opens a dialog over the current workspace. Local display preferences and shared research defaults take effect on manual save. [Scene file and online library guide](scene-studio.en.md) · [Research defaults](research-config.en.md)
 
 
-In **Spatial**, the point count reports the depth stream. The neighboring arm status identifies a URDF or STL file that is still loading. The browser retries interrupted downloads and displays the arms when all meshes are ready. The research host serves the model meshes and relays live camera and telemetry requests to the Jetson.
+In **Spatial**, the point count reports the depth stream. The neighboring arm status identifies a URDF or STL file that is still loading. The browser retries interrupted downloads and displays the arms when all meshes are ready. The Simulation Computer serves the model meshes and relays live camera and telemetry requests to the Onboard Computer.
 
 ### Register lab hardware
 
-As a platform administrator, open **Device connections → Hardware inventory**. In **Models**, register a model once with its manufacturer, model name and category. In **Devices**, assign an individual specimen its own stable ID, model, experiment role, interface and optional serial or asset tag. A device can be registered offline. An existing model can be removed after its devices have been removed or reassigned.
+As a platform administrator, add the model to **Hardware → Library** once. Then open **Hardware → Devices**, choose **Register device** and assign an individual specimen its own stable ID, model, experiment role, interface and optional serial or asset tag. Select **Register** to save it. A device can be registered offline. Each row has **Edit** and **Remove**; removal asks once for confirmation. An existing model can be removed after its devices have been removed or reassigned, and the page then returns to the library.
 
-Choose a known monitor stream to display the device's live status. For a USB device, open **USB discovery**, choose **Refresh** and register the detected device or select its USB observation source when editing a registration. A USB scan reads Linux descriptors on the Jetson; the displayed timestamp records when a device was seen. Its binding includes the physical port, so update the link after moving the cable. An unlinked device shows **Registered**. A custom model records inventory metadata; sensor acquisition, motion and scene geometry each require a compatible driver or asset.
+Choose a known monitor stream to display the device's live status. USB devices that the workcell's latest scan reports appear in the observation source list. A USB scan reads Linux descriptors on the Onboard Computer; the displayed timestamp records when a device was seen. Its binding includes the physical port, so update the link after moving the cable. An unlinked device shows **Registered**. A custom model records inventory metadata; sensor acquisition, motion and scene geometry each require a compatible driver or asset.
 
-The research host stores records, revision checks and audit events in the account database. Concurrent changes require a refresh. Hardware registration changes inventory metadata only.
+The Simulation Computer stores records, revision checks and audit events in the account database. Concurrent changes require a refresh. Hardware registration changes inventory metadata only.
 
 ## Loading and synchronizing a page
 

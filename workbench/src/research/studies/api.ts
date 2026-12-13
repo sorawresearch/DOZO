@@ -81,7 +81,7 @@ export type Run = {
   module: string;
   python: string;
   code_revision: { source: string; revision: string; dirty: boolean } | null;
-  /** Set when the run was placed on a registered machine instead of this host. */
+  /** Set when the run was placed on a registered machine instead of the Simulation Computer. */
   remote?: {
     machine: string;
     silence_s: number;

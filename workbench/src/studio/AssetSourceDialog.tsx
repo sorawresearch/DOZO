@@ -1,5 +1,7 @@
-import { useState, type FormEvent } from "react";
-import { Banner, Dialog, Icon } from "../ui";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { askToDiscard } from "../navigationDecision";
+import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
+import { useToast, Dialog, Icon } from "../ui";
 import { sceneApi, sceneRequest, type Catalog, type Vec3 } from "./sceneApi";
 import { OnlineAssets } from "./OnlineAssets";
 import "./onlineAssets.css";
@@ -19,6 +21,10 @@ type Package = { [K in (typeof fields)[number][0]]: string } & {
 };
 export type SourceForm = Package;
 
+const formKey = (source: Package | null) => source
+  ? JSON.stringify([source.repository, source.revision, source.package, source.entrypoint]) : "manual";
+const discardQuestion = "Discard unsaved package details?";
+
 export function AssetSourceDialog({
   catalog,
   close,
@@ -29,9 +35,43 @@ export function AssetSourceDialog({
   registered: (id: string) => Promise<void>;
 }) {
   const [tab, setTab] = useState<"browse" | "manual">("browse");
+  const manual = catalog.can_manage_assets && tab === "manual";
+  const tabs = useRef<HTMLDivElement>(null);
+  const browseOffset = useRef(0);
+  const [selection, setSelection] = useState<Package | null | undefined>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const [valid, setValid] = useState(false);
   const [prefill, setPrefill] = useState<Package | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, fail] = useState("");
+  const toast = useToast();
+  const [edited, setEdited] = useState(false);
+  const dirty = catalog.can_manage_assets && edited;
+  const waiting = !dirty && selection === undefined;
+  useDraftNavigationGuard(dirty, discardQuestion, undefined, busy);
+  async function requestClose() {
+    if (!busy && (!dirty || await askToDiscard(discardQuestion))) close();
+  }
+  async function openDetails(source: Package | null) {
+    if (formKey(source) !== formKey(prefill)) {
+      if (dirty && !await askToDiscard(discardQuestion)) {
+        setTab("manual");
+        return;
+      }
+      setEdited(false);
+      setPrefill(source);
+    }
+    if (!manual) browseOffset.current = tabs.current?.parentElement?.scrollTop ?? 0;
+    setTab("manual");
+  }
+  useLayoutEffect(() => {
+    const body = tabs.current?.parentElement;
+    if (!body) return;
+    body.scrollTop = manual ? 0 : browseOffset.current;
+    if (manual) {
+      setValid(form.current?.checkValidity() ?? false);
+      body.querySelector<HTMLElement>(".source-heading")?.focus({preventScroll: true});
+    }
+  }, [manual, prefill]);
   const repo = catalog.sources[0]?.repository || "";
   const rev = "";
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -47,7 +87,6 @@ export function AssetSourceDialog({
         (key) => model[key] === prefill[key as keyof Package],
       );
     setBusy(true);
-    fail("");
     try {
       await sceneRequest(sceneApi + "/assets/register", catalog.revision, {
         ...model,
@@ -58,7 +97,7 @@ export function AssetSourceDialog({
       await registered(model.id);
       close();
     } catch (e) {
-      fail(e instanceof Error ? e.message : String(e));
+      toast({ tone: "danger", title: e instanceof Error ? e.message : String(e) });
     } finally {
       setBusy(false);
     }
@@ -66,21 +105,18 @@ export function AssetSourceDialog({
   return (
     <Dialog
       open
-      onClose={() => {
-        if (!busy) close();
-      }}
+      onClose={requestClose}
       title="Online asset library"
       icon="world"
       wide
     >
-      <div className="studio-source-tabs">
+      <div ref={tabs} className="studio-source-tabs">
         <button
           className="btn sm"
-          aria-pressed={tab === "browse"}
+          aria-pressed={!manual}
           disabled={busy}
           onClick={() => {
             setTab("browse");
-            fail("");
           }}
         >
           Browse dataset
@@ -88,39 +124,52 @@ export function AssetSourceDialog({
         {catalog.can_manage_assets && (
           <button
             className="btn sm"
-            aria-pressed={tab === "manual"}
-            disabled={busy}
-            onClick={() => {
-              setTab("manual");
-              fail("");
-            }}
+            aria-pressed={manual}
+            disabled={busy || waiting}
+            aria-busy={waiting}
+            onClick={() => { if (!manual && !waiting) void openDetails(dirty ? prefill : selection ?? null); }}
           >
             Package details
           </button>
         )}
+        {!manual && dirty && <span className="label">Draft · {prefill?.label ?? "Manual entry"}</span>}
       </div>
-      {error && <Banner tone="danger">{error}</Banner>}
-      {tab === "browse" ? (
-        <OnlineAssets
-          catalog={catalog}
-          onInstalled={registered}
-          onBusy={setBusy}
-          edit={(source) => {
-            setPrefill(source);
-            setTab("manual");
-          }}
-          close={close}
-        />
-      ) : (
+      <OnlineAssets
+        hidden={manual}
+        catalog={catalog}
+        onInstalled={registered}
+        onBusy={setBusy}
+        onSelection={setSelection}
+        edit={openDetails}
+        close={requestClose}
+      />
+      {catalog.can_manage_assets && (
         <form
-          key={prefill?.package || "manual"}
+          hidden={!manual}
+          key={formKey(prefill)}
+          ref={form}
+          onChange={e => {
+            const inputs = Array.from(e.currentTarget.querySelectorAll("input"));
+            setEdited(inputs.some(input => input.value !== input.defaultValue));
+            setValid(inputs.every(input => input.validity.valid && !!input.value.trim()));
+          }}
           className="studio-sourceform"
           onSubmit={submit}
         >
+          <div className="source-heading" tabIndex={-1}>
+            <h3>{prefill?.label ?? "Manual entry"}</h3>
+            {selection && formKey(selection) !== formKey(prefill) && (
+              <button type="button" disabled={busy} className="btn sm" onClick={() => void openDetails(selection)}>
+                Use selected package
+              </button>
+            )}
+            {prefill && <button type="button" disabled={busy} className="btn sm" onClick={() => void openDetails(null)}>Start blank</button>}
+          </div>
           {fields.map(([key, label, placeholder]) => (
             <label className={"field studio-field-" + key} key={key}>
               <span>{label}</span>
               <input
+                className="input"
                 name={key}
                 required
                 placeholder={placeholder}
@@ -134,12 +183,14 @@ export function AssetSourceDialog({
             </label>
           ))}
           <fieldset>
-            <legend>Native dimensions in meters</legend>
+            <legend>Initial dimensions in meters</legend>
+            {prefill && <p className="label">These are placeholder dimensions. Installation reads the bounds from the USD model.</p>}
             <div className="studio-triple">
               {["x", "y", "z"].map((axis, i) => (
                 <label className="field" key={axis}>
                   <span>{axis.toUpperCase()}</span>
                   <input
+                    className="input"
                     type="number"
                     defaultValue={prefill?.size_m[i]}
                     step="any"
@@ -157,11 +208,11 @@ export function AssetSourceDialog({
               type="button"
               className="btn"
               disabled={busy}
-              onClick={close}
+              onClick={requestClose}
             >
               Cancel
             </button>
-            <button className="btn primary" disabled={busy}>
+            <button className="btn primary" disabled={busy || !valid}>
               <Icon name={busy ? "running" : "plus"} />
               {busy ? "Registering…" : "Register source"}
             </button>

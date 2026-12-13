@@ -1,6 +1,6 @@
 # 在 DOZO 中训练官方机器人基础模型
 
-进入 **Training → Foundation models**。先选 **Pre-training** 或 **Fine-tuning**，再选模型和当前工作区的数据集。页面给出官方代码、初始权重、数据格式、硬件说明和准备状态。在 **Training parameters** 中可以为本次任务修改步数、批大小和保存间隔。网页会按数据版本、选卡和显存重新检查，有编辑权限的账户可以提交。任务详情提供原生训练日志、停止按钮和训练成功后的原格式检查点。
+进入 **Training → Foundation models**。先选 **Pre-training** 或 **Fine-tuning**，再选模型和当前工作区的数据集。页面给出官方代码、初始权重、数据格式、硬件说明和准备状态。在 **Training parameters** 中可以为本次作业修改步数、批大小和保存间隔。网页会按数据版本、选卡和显存重新检查，有编辑权限的账户可以提交。运行详情提供原生训练日志、停止按钮和训练成功后的原格式检查点。
 
 | 模型 | 已公开并接入的训练阶段 | 实际调用的实现与权重 |
 | --- | --- | --- |
@@ -13,11 +13,11 @@
 
 工作区编辑者无需登录主机即可登记已下载的数据集。
 
-1. 在 **Integrations → Hub imports** 选择 **Dataset** 导入数据集仓库，等待状态变为 **Ready**。
+1. 在 **Integrations → Hugging Face imports** 选择 **Dataset** 导入数据集仓库，等待状态变为 **Ready**。
 2. 打开 **Training → Foundation models**，选好阶段和模型，点击 **Register a dataset**。
 3. 选择该导入。如果数据位于仓库的子目录中，在 **Folder inside the import** 填写该路径，例如 `lerobot/libero`。
 4. 保留或修改建议的 **Dataset ID** 和 **Label**，再编辑 **Training settings (JSON)**。**What each setting means** 逐项说明每个参数。
-5. 点击 **Register dataset**。服务器会对照 Hub 导入清单，逐一核对所选目录和子目录中每个文件的相对路径、字节数和 SHA-256。文件缺失、多出或内容变化都会阻止登记。请重新导入原先固定的提交来修复快照。文件一致后，训练适配器会检查模型要求的数据格式和参数。服务器保存数据集摘要和参数，并在表单中选中新数据集。
+5. 点击 **Register dataset**。服务器会对照 Hugging Face 导入清单，逐一核对所选目录和子目录中每个文件的相对路径、字节数和 SHA-256。文件缺失、多出或内容变化都会阻止登记。请重新导入原先固定的提交来修复快照。文件一致后，训练适配器会检查模型要求的数据格式和参数。服务器保存数据集摘要和参数，并在表单中选中新数据集。
 
 数据集 ID 的含义保持不变。用相同数据和参数再次登记同一 ID 不会产生变化；数据或参数改变时需要新 ID。导入中有已登记的数据集时不能删除该导入。**Datasets** 页面由运行记录生成的数据集用于平台内的策略训练，不用于这些基础模型。
 
@@ -86,17 +86,17 @@ prep=/opt/dozo/foundation/tools/prepare
 {"tuning":"lora","steps":2,"batch_size":1,"save_interval":1,"seed":42,"memory_fraction":0.95}
 ```
 
-网页的 **Steps** 控制优化器更新次数，**Batch size** 控制全局批大小，**Save interval** 控制检查点保存频率。**Seed** 控制初始化与数据顺序，**Memory fraction** 指定 JAX 可用显存比例。**Tuning** 可选 LoRA 或全参数微调，切换后显存要求随之更新。每次任务独立记录最终参数。训练轨迹上的损失用于观察优化过程，泛化能力需要单独用留出的轨迹和任务验证。
+网页的 **Steps** 控制优化器更新次数，**Batch size** 控制全局批大小，**Save interval** 控制检查点保存频率。**Seed** 控制初始化与数据顺序，**Memory fraction** 指定 JAX 可用显存比例。**Tuning** 可选 LoRA 或全参数微调，切换后显存要求随之更新。服务器把实际生效的参数固定到这次运行，后续运行仍使用登记的默认值。训练轨迹上的损失用于观察优化过程，泛化能力需要单独用留出的轨迹和任务验证。
 
 Ai2 复现完整发布过程时，另有一个从中间检查点 MolmoAct2-Pretrain 开始的后训练阶段。DOZO 的微调入口使用最终发布的 MolmoAct2 权重。[官方中间检查点](https://huggingface.co/allenai/MolmoAct2-Pretrain)
 
-MolmoAct 2 的 `microbatch` 是每块卡单次计算的样本数。全局批大小必须是“卡数 × microbatch”的整数倍，即 `batch_size % (gpu_count * microbatch) == 0`。自定义 LeRobot v3 数据需要填写 `repo_id`（例如 `lab/arm-a`）、按顺序排列的 `camera_keys`、`state_key`、`action_key`、动作窗口 `horizon`、机器人的 `setup_type` 与动作约定 `control_mode`。这些字段决定一条记录的物理含义，变化时应登记新版本。复现官方预训练配方时设置 `mixture=pre_post_train` 并准备其全部组成数据集。 从 Hub 导入单个仓库时，选择包含 `meta/info.json` 的目录即可。原有的 `<repo_id>/meta/info.json` 集合布局仍然可用。训练器会在任务目录中把单个快照映射到仓库 ID。
+MolmoAct 2 的 `microbatch` 是每块卡单次计算的样本数。全局批大小必须是“卡数 × microbatch”的整数倍，即 `batch_size % (gpu_count * microbatch) == 0`。自定义 LeRobot v3 数据需要填写 `repo_id`（例如 `lab/arm-a`）、按顺序排列的 `camera_keys`、`state_key`、`action_key`、动作窗口 `horizon`、机器人的 `setup_type` 与动作约定 `control_mode`。这些字段决定一条记录的物理含义，变化时应登记新版本。复现官方预训练配方时设置 `mixture=pre_post_train` 并准备其全部组成数据集。 从 Hugging Face 导入单个仓库时，选择包含 `meta/info.json` 的目录即可。原有的 `<repo_id>/meta/info.json` 集合布局仍然可用。训练器会在任务目录中把单个快照映射到仓库 ID。
 
-XR1 的 `batch_size` 是**每块卡**的样本数，`max_steps` 是优化器更新次数，`save_interval` 可以取 1 到 `max_steps`。可选的 `statistics` 指向数据集内的文件，例如 `normalize.json`。均值和标准差的 shape 为 [30,60]，两个分位数的 shape 为 [1,60]。按该官方配方，仅一部分参数的两组 Adam 动量已经超过单张 24 GiB RTX 研究主机的显存。 注册前会逐一检查 `json/` 下的所有标注。若检查失败，数据集 ID 仍可用。请修复报错的标注，重新导入快照后再试。
+XR1 的 `batch_size` 是**每块卡**的样本数，`max_steps` 是优化器更新次数，`save_interval` 可以取 1 到 `max_steps`。可选的 `statistics` 指向数据集内的文件，例如 `normalize.json`。均值和标准差的 shape 为 [30,60]，两个分位数的 shape 为 [1,60]。按该官方配方，仅一部分参数的两组 Adam 动量已经超过单张 24 GiB RTX 3090 的显存。 注册前会逐一检查 `json/` 下的所有标注。若检查失败，数据集 ID 仍可用。请修复报错的标注，重新导入快照后再试。
 
 ## 选择训练运行环境并验收恢复能力
 
-目前 DOZO 的 VLA 队列调用登记的原生 Python 解释器，按 GPU 租约分配可见设备。Isaac 已有容器启动器。对于可复现的训练，建议把驱动、调度和实验数据库放在 Linux 主机上，将每种方法的 PyTorch、CUDA 用户态库和依赖做成固定版本镜像。成熟的现场环境和交互调试可以继续使用原生虚拟环境。要让网页训练任务进入容器，执行器需要接上同一套作业 ID、显卡租约、取消、日志和检查点协议。
+目前 DOZO 的 VLA 队列调用登记的原生 Python 解释器，按 GPU 租约分配可见设备。Isaac 已有容器启动器。对于可复现的训练，建议把驱动、调度和实验数据库放在 Linux 主机上，将每种方法的 PyTorch、CUDA 用户态库和依赖做成固定版本镜像。成熟的现场环境和交互调试可以继续使用原生虚拟环境。要让网页作业进入容器，执行器需要接上同一套作业 ID、显卡租约、取消、日志和检查点协议。
 
 - 随实验记录镜像摘要、代码提交、框架和 CUDA 版本、数据集版本及随机种子。核对宿主机驱动兼容性，并用真实优化器更新验证环境。[CUDA 驱动兼容性](https://docs.nvidia.com/deploy/cuda-compatibility/latest/why-cuda-compatibility.html)
 - 按调度器分配的 UUID 开放显卡。只分配一张卡时，作业内部通常使用 `cuda:0`；其他进程仍可能占用同一张卡的显存。24 GiB 单卡应根据模型和实际输入选择精度、批量、梯度累积或适配器微调，记录代表性批次的峰值分配和预留显存。

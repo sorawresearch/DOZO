@@ -1,6 +1,12 @@
+// The Simulation page and Run history as an operator uses them: the run monitor and its stored selection, legacy
+// browser-storage keys, GPU and catalog admission for a launch, saved example templates, Run history filters, search,
+// archive analysis and CSV export, a run's replay page and shareable link, protection of a running writer, Trash with
+// Undo and Restore for flat and nested native layouts, and policy diagnostics. `ids` names the fixture's archived runs
+// (an Isaac grasp, a MuJoCo run, a running preview and a command-line run).
 import { choices, choose, selectedValue } from "./controls.mjs";
 // Run via npm run test:simulation. The Python harness supplies an isolated loopback archive.
 import assert from "node:assert/strict";
+import { decideDraft } from "./draft-decisions.mjs";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
 
@@ -20,22 +26,25 @@ try {
   const simulation = origin + "/workbench/#simulation", history = origin + "/workbench/#runs";
   const setup = page.getByRole("heading", { name: "Workspace tasks" });
   // The browser can deliver a second fragment before the application subscribes.
-  // Trigger it at the first post-render layout write so the timing is deterministic.
+  // Trigger it when the workbench first titles the page: that effect runs after the first render and before the
+  // navigation subscription, so the timing is deterministic with or without a workcell layout to save.
   const opening = await browser.newPage();
   await opening.addInitScript(() => {
-    const write = Storage.prototype.setItem;
-    Storage.prototype.setItem = function(key, value) {
-      if (key.startsWith("dozo.layout.") && location.hash === "#runs") {
-        Storage.prototype.setItem = write;
+    const title = Object.getOwnPropertyDescriptor(Document.prototype, "title");
+    Object.defineProperty(Document.prototype, "title", { configurable: true, get: title.get, set(value) {
+      if (String(value).endsWith(" · DOZO") && location.hash === "#runs") {
+        Object.defineProperty(Document.prototype, "title", title);
         location.hash = "simulation";
       }
-      return write.call(this, key, value);
-    };
+      title.set.call(this, value);
+    } });
   });
   await opening.goto(history);
   await opening.waitForURL(simulation);
   await opening.getByRole("heading", {name:"Workspace tasks"}).waitFor();
   await opening.close();
+  // Seed obsolete storage namespaces (phai.*, cyphai.*): the page migrates the run selection and layout into dozo.*
+  // keys, and an explicitly removed preference is not resurrected from an old key.
   await page.goto(origin + "/api/sim/catalog");
   await page.evaluate((id) => {
     localStorage.setItem("phai.sim.run", JSON.stringify(id));
@@ -50,10 +59,17 @@ try {
   });
   await page.goto(simulation);
   await setup.waitFor();
-  await page.getByRole("link", { name: "DOZO home" }).first().waitFor();
-  assert.equal(await page.title(), "DOZO · An Open Platform for Physical AI Research");
-  // Run history is its own page; the monitor links to it.
-  assert.ok((await page.getByRole("link", { name: "Run history" }).count()) > 0);
+  await page.getByRole("link", { name: "DOZO by CyPhAI Labs" }).first().waitFor();
+  assert.equal(await page.title(), "Simulation · DOZO");
+  // A wrapped task panel must fill the row, including on tablets with a visible sidebar.
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const stacked = await page.locator(".sim-layout").evaluate(el =>
+    [el.clientWidth, el.querySelector(".sim-setup").offsetWidth, el.querySelector(".sim-main").offsetWidth]);
+  assert.deepEqual(stacked, [stacked[0], stacked[0], stacked[0]]);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const sidebar = page.getByRole("navigation", { name: "Workspace", exact: true });
+  const destination = name => sidebar.getByRole("link", { name, exact: true });
+  assert.equal(await destination("Run history").evaluate(a => a.href), history);
   await page.waitForFunction((id) => document.querySelector('[role="combobox"][aria-label="Selected run"]')?.value === id, other);
   assert.deepEqual(await page.evaluate(() => [
     localStorage.getItem("phai.sim.run"), localStorage.getItem("dozo.layout.4"),
@@ -69,6 +85,8 @@ try {
   await setup.waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem("dozo.chart.hidden.rtx")), null);
 
+  // The monitor opens with the compact run selector and the selected run's status only, not the full library or a
+  // trajectory.
   await page.getByAltText("Selected run observation").waitFor();
   assert.ok(initialReads.some(path => path.startsWith("/api/runs/library?view=selector&")));
   assert.ok(!initialReads.includes("/api/runs/library") && !initialReads.some(path => path.endsWith("/trajectory")),
@@ -89,9 +107,10 @@ try {
     await route.fulfill({response, body:await response.text() + "\nwindow.dozoSite.ui.history_page_size=1;"});
   });
   await upgraded.goto(simulation);
-  await upgraded.getByRole("link", { name: "DOZO home" }).first().waitFor();
+  await upgraded.getByRole("link", { name: "DOZO by CyPhAI Labs" }).first().waitFor();
   assert.deepEqual(await upgraded.evaluate(() => ["task", "layout.4", "instrument.tab"].map(
     (name) => localStorage.getItem("dozo." + name))), [null, "[]", '"status"']);
+  // Paging the run selector (one run per page here) keeps the selected run.
   const older = upgraded.getByRole("button", {name:"Older runs"});
   await older.waitFor();
   const selectedBeforePaging = await selectedValue(upgraded.getByLabel("Selected run", {exact:true}));
@@ -102,18 +121,20 @@ try {
   await upgraded.getByText(/^Page 1 of /).waitFor();
   await upgraded.close();
 
-  // Another job can occupy the GPU without a Simulation run owning it. Show the
-  // operator's full reason in the setup panel while the phone toolbar stays usable.
+  // Another job can occupy the GPU without a Simulation run owning it. Say so in the setup
+  // panel in the operator's words, not the probe's, while the phone toolbar stays usable.
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  let gpuReason;
+  let gpuReason, shown;
   await phone.route("**/api/launch", (route) => route.fulfill({json:{
     operator: true, run: {}, gpu: {ready:false, message:gpuReason},
   }}));
-  for (gpuReason of ["GPU busy · 1 compute processes. A simulation requires a free GPU.", "GPU status unavailable"]) {
+  for ([gpuReason, shown] of [["GPU busy · 1 compute processes. A simulation requires a free GPU.", "The GPU on the Simulation Computer is busy with another job."],
+    ["GPU status unavailable", "The Simulation Computer has no usable CUDA GPU."]]) {
     await phone.goto(simulation);
     if (!await phone.locator("details[open] > #launch-title").count()) await phone.locator("#launch-title").click();
     await phone.locator(".page-header [role=status]").getByText("GPU not ready", {exact:true}).waitFor();
-    await phone.getByText(gpuReason, {exact:true}).waitFor();
+    await phone.getByText(shown, {exact:false}).first().waitFor();
+    assert.equal(await phone.getByText(gpuReason, {exact:false}).count(), 0);
     const widths = await phone.locator("html").evaluate(html => [html.clientWidth, html.scrollWidth]);
     assert.deepEqual(widths, [390, 390], gpuReason);
   }
@@ -134,9 +155,28 @@ try {
   }));
   await unconfigured.goto(simulation);
   await unconfigured.locator("#launch-title").click();
-  await unconfigured.getByText("No vision model configured", {exact:true}).waitFor();
+  await unconfigured.getByText("This method needs a vision model", {exact:true}).waitFor();
   assert.ok(await unconfigured.getByRole("button", {name:"Start simulation"}).isDisabled());
   await unconfigured.close();
+
+  // A core installation can inspect saved scenes without offering unavailable runtime actions.
+  const core = await browser.newPage();
+  await core.route("**/workbench/site.js", async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, body:await response.text() + "\nwindow.dozoSite.research_components={studio:false};"});
+  });
+  await core.route("**/api/launch", route => route.fulfill({
+    json:{operator:true, run:{}, gpu:{ready:true, message:"GPU ready"}},
+  }));
+  await core.goto(simulation);
+  await core.locator("#launch-title").click();
+  await choose(core.getByLabel("Simulator", {exact:true}), "mujoco");
+  await core.getByText(/MuJoCo is disabled on this Simulation Computer/).waitFor();
+  assert.ok(await core.getByRole("button", {name:"Start simulation"}).isDisabled());
+  await core.getByRole("navigation", {name:"Workspace"}).getByRole("link", {name:"Scene editor", exact:true}).click();
+  await core.getByRole("button", {name:"Open scene", exact:true}).waitFor();
+  assert.equal(await core.getByRole("button", {name:"World transfer", exact:true}).count(), 0);
+  await core.close();
 
   // Run history: the simulator filter narrows both the runs table and the archive analysis.
   const archiveReads = [];
@@ -150,6 +190,36 @@ try {
   assert.ok(archiveReads.some(path => path.startsWith("/api/runs/library?view=history&")));
   assert.ok(!archiveReads.includes("/api/runs/insights") && !archiveReads.includes("/api/data/sources"),
     "Opening the history table must not scan analytics or the dataset version registry.");
+
+  await link("Open " + target).getByText("Yellow cube grasp").waitFor();
+  // The sidebar switches all three simulation pages in one document, including changes to the query.
+  const historyStart = await page.evaluate(() => performance.timeOrigin);
+  const beforeNavigation = initialReads.length;
+  const editor = origin + "/workbench/?studio=scene#simulation";
+  assert.equal(await destination("Scene editor").evaluate(a => a.href), editor);
+  await destination("Scene editor").click();
+  await page.waitForURL(editor);
+  const sceneName = page.getByLabel("Scene name", { exact: true });
+  await sceneName.fill("Unsaved scene");
+  await destination("Simulation").click();
+  await decideDraft(page, "Discard unsaved scene changes?");
+  assert.equal(await sceneName.inputValue(), "Unsaved scene");
+  assert.equal(page.url(), editor);
+  assert.equal(await destination("Scene editor").getAttribute("aria-current"), "page");
+  await destination("Simulation").click();
+  await decideDraft(page, "Discard unsaved scene changes?", "Discard changes");
+  await setup.waitFor();
+  await frame.waitFor();
+  assert.equal(page.url(), simulation);
+  await destination("Run history").click();
+  await link("Open " + target).waitFor();
+  assert.equal(await page.evaluate(() => performance.timeOrigin), historyStart);
+  assert.deepEqual(initialReads.slice(beforeNavigation).filter(path =>
+    ["/workbench/site.js", "/api/sim/catalog", "/api/runs/insights"].includes(path)), [],
+    "Switching simulation pages reuses the site and simulator catalog and leaves analytics closed");
+
+  // The analysis filter is the shared keyboard select; each simulator narrows the table and the pass-rate analysis,
+  // whose bars carry an accessible tooltip, and the coverage tab exports every run's measurements as CSV.
   await page.getByRole("button", {name:"Open analysis"}).click();
   const analysis = page.getByRole("region", { name: "Archive analysis" });
   const filter = page.getByLabel("Filter by simulator");
@@ -165,6 +235,9 @@ try {
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Filter by simulator");
   await choose(filter, "isaac");
   await analysis.getByRole("cell", { name: /Yellow cube grasp/ }).first().waitFor();
+  const passRate = analysis.getByRole("button", { name: /Yellow cube grasp.*1 of 1 passed/ }).first();
+  await passRate.hover();
+  await page.getByRole("tooltip").filter({ hasText: /Yellow cube grasp.*1 of 1 passed/ }).waitFor();
   await link("Open " + target).waitFor();
   assert.equal(await link("Open " + other).count(), 0);
   await choose(filter, "mujoco");
@@ -185,10 +258,31 @@ try {
   const csv = await readFile(await csvDownload.path(), "utf8");
   assert.match(csv, /minimum_hold_lift_mm/);
   assert.ok(csv.includes(target) && csv.includes(active));
-  await analysis.getByRole("tab", { name: "Task outcomes" }).click();
+  // Scene recordings has its own search. Returning restores the controls without exposing them in the URL.
   const search = page.getByLabel("Search runs");
-  await search.fill("unmatched");
-  await page.getByText("No runs match these filters", { exact: true }).waitFor();
+  await choose(filter, "isaac");
+  await search.fill("trial");
+  const noMatches = page.getByText("No runs match these filters", { exact: true });
+  await noMatches.waitFor();
+  await link("Scene recordings").click();
+  await page.waitForURL(origin + "/workbench/?scope=scene#runs");
+  assert.equal(await page.getByLabel("Search scene recordings").inputValue(), "");
+  assert.equal(await analysis.count(), 0);
+  const beforeReturn = archiveReads.length;
+  await link("Back to Run history").click();
+  await page.waitForURL(history);
+  await noMatches.waitFor();
+  assert.equal(await search.inputValue(), "trial");
+  assert.equal(await selectedValue(filter), "isaac");
+  assert.equal(await button("Close analysis").getAttribute("aria-expanded"), "true");
+  await analysis.getByRole("tab", { name: "Field coverage", selected: true }).waitFor();
+  assert.equal(await page.evaluate(() => performance.timeOrigin), historyStart);
+  for (const path of archiveReads.slice(beforeReturn).filter(path => path.startsWith("/api/runs/library?view=history&"))) {
+    const params = new URL(path, origin).searchParams;
+    assert.equal(params.get("q"), "trial");
+    assert.equal(params.get("simulator"), "isaac");
+  }
+  await analysis.getByRole("tab", { name: "Task outcomes" }).click();
   await search.fill(target);
 
   // Opening a run shows its replay page with outcome facts, stage history and run files.
@@ -219,6 +313,7 @@ try {
   assert.equal(timelineReads, 2);
   await page.unroute(trajectoryUrl);
   assert.equal(await monitor.count(), 0);
+  // Run files link to the run's result and its recording manifest, whose digest pins the trajectory.
   const resultUrl = await link("Result JSON").getAttribute("href");
   const result = await (await page.request.get(new URL(resultUrl, origin).href)).json();
   assert.equal(result.minimum_hold_lift_mm, 62);
@@ -227,6 +322,8 @@ try {
   assert.equal(receipt.manifest.id, target);
   assert.equal(receipt.manifest.outcome, result.status);
   assert.match(receipt.manifest.artifacts.trajectory.sha256, /^[a-f0-9]{64}$/);
+  // A shared run link opens the same replay page. A finished run does not poll at live speed, a failed status
+  // read keeps the last facts and frame on screen, and an unknown run says where to look.
   const shareable = await link("Run link").getAttribute("href");
   const shared = await browser.newPage();
   await shared.route("**/workbench/site.js", async route => {
@@ -255,13 +352,28 @@ try {
   await shared.getByText("This run is unavailable", { exact: true }).waitFor();
   await shared.getByText("Check Run history or Trash.", { exact: true }).waitFor();
   await shared.close();
+  // New run returns to the launcher with this run selected; Back restores the linked run over a later selection.
+  await link("New run").click();
+  await setup.waitFor();
+  assert.equal(await selectedValue(monitor), target);
+  await choose(monitor, other);
+  await page.goBack();
+  await page.getByRole("heading", { name: "Yellow cube grasp", level: 1 }).waitFor();
+  await frame.waitFor();
+  assert.ok((await frame.getAttribute("src")).includes(target), "Back restores the linked run over the monitor selection");
   await link("Back to Run history").click();
   await page.getByRole("heading", { name: "Run history", exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => performance.timeOrigin), historyStart);
+
+  assert.equal(await search.inputValue(), "", "Leaving the history route clears the previous search");
+  assert.equal(await button("Open analysis").getAttribute("aria-expanded"), "false");
 
   // The monitor keeps the run last opened.
   await page.goto(simulation);
   await page.waitForFunction((id) => document.querySelector('[role="combobox"][aria-label="Selected run"]')?.value === id, target);
   await frame.waitFor();
+  // Example templates: an invalid seed blocks Save with the field marked invalid; a saved template reopens with its
+  // seed. Changing the launcher selection never changes the run the monitor shows.
   await page.locator("#launch-title").click();
   const engine = page.getByLabel("Simulator", { exact: true });
   const task = page.getByLabel("Experimental task", { exact: true });
@@ -271,10 +383,13 @@ try {
   const model = page.getByLabel("Model", { exact: true });
   await choose(method, "open-jaw");
   await page.getByLabel("Example template name").fill("Workspace control");
+  await page.getByLabel("Template seed").fill("-1");
+  assert.ok(await button("Save example template").isDisabled());
+  assert.equal(await page.getByLabel("Template seed").getAttribute("aria-invalid"), "true");
   await page.getByLabel("Template seed").fill("27");
   await page.getByRole("button",{name:"Save example template"}).click();
   await page.getByText("Example template saved.",{exact:true}).waitFor();
-  await page.getByLabel("Saved task template").selectOption({label:"Workspace control"});
+  await choose(page.getByLabel("Saved task template"), "Workspace control");
   await page.getByRole("button",{name:"Open saved example"}).click();
   assert.equal(await page.getByLabel("Template seed").inputValue(),"27");
   await choose(model, "fixture-alternate-vision");
@@ -303,6 +418,7 @@ try {
     headers: { Origin: origin, "X-Workcell-Action": "trash" },
   });
   assert.equal(rejected.status(), 409);
+  // In Run history a running run offers no Trash action, and cancelling the Trash dialog keeps the run.
   await page.goto(history);
   await search.fill(active);
   await link("Open " + active).waitFor();
@@ -381,7 +497,10 @@ try {
 
   // Simulate a ready launcher to check the submitted task/method and error feedback.
   // Active-writer and history checks above exercised the real backend without a GPU.
-  let payload, launchAvailable = true;
+  // Launch routes are stubbed from here: POST always answers 409 so the request body can be inspected.
+  let payload, launchAvailable = true, catalogAvailable = true, gpuReady = true;
+  await page.route("**/api/sim/catalog", route => catalogAvailable ? route.continue() :
+    route.fulfill({status:503,json:{error:"Catalog briefly unavailable"}}));
   await page.route("**/api/launch", async (route) => {
     if (route.request().method() === "POST") {
       payload = route.request().postDataJSON();
@@ -389,7 +508,7 @@ try {
     }
     if (!launchAvailable) return route.fulfill({status:503,json:{error:"Launch service briefly unavailable"}});
     return route.fulfill({
-      json: { operator: true, run: {}, gpu: { ready: true, message: "GPU ready" } },
+      json: { operator: true, run: {}, gpu: { ready: gpuReady, message: gpuReady ? "GPU ready" : "GPU occupied" } },
     });
   });
   await page.goto(simulation);
@@ -399,8 +518,38 @@ try {
   await choose(task, "yellow_cube_grasp");
   await choose(method, "visual-target");
   await choose(model, "fixture-alternate-vision");
-  launchAvailable = false;
   const checkLaunch = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  // A saved example obeys the same GPU admission as the form, and a catalog outage disables every launch and save
+  // while the typed template name survives the refresh.
+  await choose(page.getByLabel("Saved task template"), "Workspace control");
+  const savedLaunch = button("Run saved example");
+  await savedLaunch.waitFor();
+  assert.ok(await savedLaunch.isEnabled());
+  await page.getByLabel("Example template name").fill("Keep this draft");
+  gpuReady = false;
+  await checkLaunch();
+  await page.locator(".page-header").getByText("GPU not ready", {exact:true}).waitFor();
+  assert.ok(await savedLaunch.isDisabled(), "Saved examples obey the same GPU admission as new examples");
+  gpuReady = true;
+  await checkLaunch();
+  await page.locator(".page-header").getByText("GPU ready", {exact:true}).waitFor();
+  assert.ok(await savedLaunch.isEnabled());
+  // Fresh catalogs survive a tab switch. A launch invalidation actually rereads the catalog.
+  const invalidateCatalog = () => page.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("dozo:catalog-write", {detail:"/api/launch"})));
+  catalogAvailable = false;
+  await invalidateCatalog();
+  await page.getByText("Simulation catalog unavailable", {exact:true}).waitFor();
+  assert.ok(await savedLaunch.isDisabled());
+  assert.ok(await button("Start simulation").isDisabled());
+  assert.ok(await button("Save example template").isDisabled());
+  catalogAvailable = true;
+  await invalidateCatalog();
+  await page.getByText("Simulation catalog unavailable", {exact:true}).waitFor({state:"hidden"});
+  assert.equal(await page.getByLabel("Example template name").inputValue(), "Keep this draft");
+  assert.ok(await savedLaunch.isEnabled());
+  // A failed launch-status read is not a stale "GPU ready": Start stays disabled until a fresh answer arrives.
+  launchAvailable = false;
   await checkLaunch();
   await page.getByText("Host unavailable", {exact:true}).waitFor();
   assert.ok(await button("Start simulation").isDisabled(), "A stale GPU-ready sample cannot authorize a launch");
@@ -408,6 +557,7 @@ try {
   launchAvailable = true;
   await checkLaunch();
   await page.getByText("GPU ready", {exact:true}).first().waitFor();
+  // The launch request carries exactly the selected preset, task, method and model; a refusal is shown in words.
   await button("Start simulation").click();
   await page.getByText(/Fixture queue occupied/).waitFor();
   await page.getByText("Launch failed", { exact: true }).waitFor();
@@ -421,6 +571,7 @@ try {
   await submitted;
   assert.deepEqual(payload, { preset: "isaac-grasp", task: "yellow_cube_grasp", method: "agentic_policy_base", model: "fixture-alternate-vision" });
   assert.equal(await selectedValue(monitor), ids.cli);
+  // Both pages fit a phone width without horizontal scrolling.
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.locator("html").evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
   await page.goto(history);

@@ -1,7 +1,15 @@
+// World transfer from the Scene editor, end to end. Run by settings_fixture.py against its disposable loopback
+// gateway with a signed-in administrator. The first half uses real storage: the page and its steps, a capture read
+// that outlives a workspace switch, the example layout, scene drafts kept across sidebar and search navigation, a
+// manual capture with variants, world details and maps, materializing a world as a scene revision, and the request a
+// world-bound scene run sends. The second half replaces runs, training and the family's event endpoints with route
+// fixtures to drive GPU and station steps: world training, evaluation, station capability, handover, trial plans,
+// operator trials and assessments, the grasp score of an open-jaw run, demonstration results, a measured reference
+// from an annotated capture, and fine-tuning on reviewed physical episodes.
 // Exercise capture import and immutable variants using the actual disposable gateway.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { choose } from "./controls.mjs";
+import { choose, reportGpu } from "./controls.mjs";
 import { signInFixture } from "./gateway-login.mjs";
 
 const { research: origin } = JSON.parse(process.argv[2]);
@@ -16,7 +24,10 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  // The fixture host has no CUDA GPU. Scene runs below use a transport fixture.
+  await reportGpu(page);
   const button = (name) => page.getByRole("button", { name, exact: true });
+  // Open World transfer from the Scene editor with the keyboard once its button is enabled.
   async function openTransfer() {
     // The fixture also exercises persistent connectivity notices. Keyboard entry works
     // when a notice occupies the upper-right corner of the scene header.
@@ -31,9 +42,22 @@ try {
     await opener.press("Enter");
   }
   await page.goto(origin + "/workbench/?studio=scene#simulation");
-  const dialog = page.getByRole("dialog", { name: "World transfer" });
+  // World transfer is its own page over the editor's draft.
+  const transfer = page.getByRole("region", { name: "World transfer" });
   await openTransfer();
-  await dialog.getByRole("link", { name: "Experiment walkthrough" }).waitFor();
+  await transfer.getByRole("link", { name: "Experiment walkthrough" }).waitFor();
+  // Its own page: a heading of its own, the steps before any experiment exists, and Back returns to the editor.
+  await page.getByRole("heading", { level: 1, name: "World transfer", exact: true }).waitFor();
+  assert.equal(await page.getByRole("heading", { name: "Scene editor", exact: true }).count(), 0);
+  const steps = transfer.getByRole("navigation", { name: "Transfer steps" });
+  assert.equal(await steps.getByRole("button", { name: "Capture", exact: true }).getAttribute("aria-current"), "step");
+  assert.ok(await steps.getByRole("button", { name: "Worlds", exact: true }).isDisabled());
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  await page.goBack();
+  await page.getByRole("heading", { name: "Scene editor", exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("transfer"), null);
+  await page.goForward();
+  await transfer.waitFor();
   // Hold a local file read while a second tab changes the gateway's active workspace.
   // A late reader must never submit its contents with the new identity.
   const otherSpace = "capture-inputs";
@@ -48,9 +72,9 @@ try {
   await peer.goto(origin + "/workbench/#access");
   const switcher = peer.getByRole("combobox", {name:"Active workspace"});
   const activeSpace = page.getByRole("combobox", {name:"Active workspace"});
-  await dialog.getByText("Reconstruct from camera observations",{exact:true}).click();
-  await dialog.getByText("Import calibrated views",{exact:true}).click();
-  const bundle = dialog.getByLabel("View bundle (JSON)");
+  await transfer.getByText("Reconstruct from camera observations",{exact:true}).click();
+  await transfer.getByText("Import calibrated views",{exact:true}).click();
+  const bundle = transfer.getByLabel("View bundle (JSON)");
   await bundle.setInputFiles({name:"bundle.json", mimeType:"application/json", buffer:Buffer.from('{"views":[]}')});
   await bundle.evaluate(input => {
     const file = input.files[0];
@@ -82,11 +106,13 @@ try {
   await page.goto(origin + "/workbench/?studio=scene#simulation");
   await openTransfer();
   await page.setViewportSize({ width: 390, height: 844 });
-  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "The beginner entry must fit a narrow screen.");
+  assert.ok(await transfer.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "The beginner entry must fit a narrow screen.");
+  // The example layout loads and saves as a scene; its simulated capture creates an experiment whose capture step
+  // reports a simulated surface match.
   await button("Load example layout").click();
   await page.setViewportSize({ width: 1300, height: 860 });
   await page.getByText(/Example layout loaded/).waitFor().catch(async error => {
-    const detail = await dialog.locator('[role="alert"], .banner, .error').allTextContents();
+    const detail = await transfer.locator('[role="alert"], .banner, .error').allTextContents();
     throw new Error("Example layout did not load. " + detail.join(" "), {cause:error});
   });
   await button("Save scene").click();
@@ -94,9 +120,11 @@ try {
   await openTransfer();
   await button("Use simulated capture").click();
   await button("Create transfer experiment").click();
-  await dialog.getByText(/worlds accepted by geometry checks/).waitFor();
+  await transfer.getByText(/worlds accepted by geometry checks/).waitFor();
   await button("Capture").click();
-  await dialog.getByText("simulated surface match", { exact: true }).waitFor();
+  await transfer.getByText("simulated surface match", { exact: true }).waitFor();
+  // A scene draft survives a trip to World transfer and back through the sidebar, and both sidebar links keep this
+  // scene after saving.
   await page.goto(origin + "/workbench/?studio=scene#simulation");
   await button("Place RoArm-M3").click();
   await button("Place Yellow cube").click();
@@ -104,18 +132,67 @@ try {
   await page.getByLabel("Position X", { exact: true }).press("Enter");
   const draftName = page.getByLabel("Scene name", { exact: true });
   await draftName.fill("Transfer workcell");
-  await page.getByRole("link", { name: "World transfer", exact: true }).click();
-  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  const sidebar = page.getByRole("navigation", { name: "Workspace" });
+  const sidebarEditor = sidebar.getByRole("link", { name: "Scene editor", exact: true });
+  const sidebarTransfer = sidebar.getByRole("link", { name: "World transfer", exact: true });
+  assert.equal(await sidebarEditor.getAttribute("aria-current"), "page");
+  await sidebarTransfer.click();
+  await transfer.waitFor();
+  assert.equal(await page.locator('.app-sidebar a[aria-current="page"]').getAttribute("title"), "World transfer");
+  await transfer.getByRole("button", { name: "Back to scene editor", exact: true }).click();
+  await transfer.waitFor({state:"hidden"});
+  assert.equal(await sidebarEditor.getAttribute("aria-current"), "page");
+  assert.equal(await sidebarTransfer.getAttribute("aria-current"), null);
   assert.equal(await draftName.inputValue(), "Transfer workcell");
   assert.equal(Number(await page.getByLabel("Position X", { exact: true }).inputValue()), 0.25);
   await button("Save scene").click();
   await page.waitForURL((url) => url.searchParams.has("scene"));
   const reference = new URL(page.url()).searchParams.get("scene");
+  // Saving replaces the URL without remounting the sidebar. Both entry points must keep this editor.
+  const savedURL = page.url();
+  assert.equal(await sidebarEditor.evaluate(link => link.href), savedURL);
+  assert.equal(new URL(await sidebarTransfer.getAttribute("href"), page.url()).searchParams.get("scene"), reference);
+  // An unsaved change also survives opening the online library from page search and returning with Back, and the
+  // sidebar and search entries to World transfer.
+  const savedName = await draftName.inputValue();
+  await draftName.fill("Unpublished change");
+  await sidebarEditor.click();
+  assert.equal(page.url(), savedURL);
+  assert.equal(await draftName.inputValue(), "Unpublished change");
+  await page.route("**/api/scenes/discover?*", route => route.fulfill({
+    json:{repository:"fixture/assets", revision:"1".repeat(40), packages:[], total:0, matches:0, offset:0, next_offset:null},
+  }), {times:1});
+  await button("Search pages and records").click();
+  const findPage = page.getByRole("combobox", {name:"Find a page"});
+  await findPage.fill("online library");
+  await findPage.press("Enter");
+  const assets = page.getByRole("dialog", {name:"Online asset library"});
+  await assets.getByText("No packages match this search.").waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("scene"), reference);
+  await page.goBack();
+  await assets.waitFor({state:"hidden"});
+  assert.equal(await draftName.inputValue(), "Unpublished change");
+  for (const entry of ["sidebar", "search"]) {
+    if (entry === "sidebar") await sidebarTransfer.click();
+    else {
+      await page.getByRole("button", { name: "Search pages" }).click();
+      const query = page.getByRole("combobox", { name: "Find a page" });
+      await query.fill("World transfer");
+      await query.press("Enter");
+    }
+    await transfer.getByRole("button", { name: "Back to scene editor", exact: true }).click();
+    assert.equal(new URL(page.url()).searchParams.get("scene"), reference, entry);
+    assert.equal(await draftName.inputValue(), "Unpublished change", entry);
+  }
+  await draftName.fill(savedName);
+  // A simulated capture from another layout is refused; a manual capture (metadata, RGB PNG, one variant with a 1 cm
+  // XY limit) creates a family whose reference and variant both pass the geometry checks.
   await openTransfer();
   const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4dZAH" + "AARQAbjjXsZAAAAAAElFTkSuQmCC";
   await button("Use simulated capture").click();
   await button("Create transfer experiment").click();
-  await dialog.getByText(/The simulated capture belongs to the example layout/).waitFor();
+  // Failures arrive as page toasts, outside the transfer region.
+  await page.getByText(/The simulated capture belongs to the example layout/).waitFor();
   await button("Use my own capture").click();
   const metadata = {
     origin: "simulated",
@@ -127,48 +204,54 @@ try {
       [0, 0, 1],
     ],
   };
-  await dialog.getByLabel("Capture metadata (.json)").setInputFiles({
+  await transfer.getByLabel("Capture metadata (.json)").setInputFiles({
     name: "capture.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(metadata)),
   });
-  await dialog
+  await transfer
     .getByLabel("RGB PNG", { exact: true })
     .setInputFiles({ name: "camera.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
-  await dialog.getByLabel("Variants", { exact: true }).fill("1");
-  await dialog.getByLabel("XY offset limit (m)").fill("0.01");
+  await transfer.getByLabel("Variants", { exact: true }).fill("1");
+  await transfer.getByLabel("XY offset limit (m)").fill("0.01");
   await button("Create transfer experiment").click();
-  await dialog.getByText("2 of 2 worlds accepted", { exact: false }).waitFor();
+  await transfer.getByText("2 of 2 worlds accepted", { exact: false }).waitFor();
   const family = new URL(page.url()).searchParams.get("worldExperiment");
   assert.match(family, /^world-family-[a-f0-9]{64}$/);
-  if (process.env.DOZO_WORLD_SCREENSHOT) await dialog.screenshot({ path: process.env.DOZO_WORLD_SCREENSHOT });
+  if (process.env.DOZO_WORLD_SCREENSHOT) await transfer.screenshot({ path: process.env.DOZO_WORLD_SCREENSHOT });
   await button("Capture").click();
-  const photo = dialog.getByAltText("Archived reference capture");
+  const photo = transfer.getByAltText("Archived reference capture");
   await photo.waitFor();
   await page.waitForFunction(
     () => document.querySelector('img[alt="Archived reference capture"]')?.naturalWidth === 1,
   );
-  await dialog.getByText("linked only", { exact: true }).waitFor();
+  await transfer.getByText("linked only", { exact: true }).waitFor();
   const placeMeasured = () => button("Create reference from measured position");
   assert.equal(await placeMeasured().count(), 0, "Image-only and simulated captures have no placement action.");
+  // Worlds: selecting a card shows its details, and the map's readout is a portaled tooltip in millimeters.
   await button("Worlds").click();
   assert.equal(await button("Worlds").getAttribute("aria-current"), "step");
   const card = button("World variant-001");
   await card.click();
   assert.equal(await card.getAttribute("aria-pressed"), "true");
-  await dialog.getByRole("complementary", { name: "World variant-001 details" }).getByText("Native physics at generation").waitFor();
+  await transfer.getByRole("complementary", { name: "World variant-001 details" }).getByText("Native physics at generation").waitFor();
+  await transfer.locator(".wt-detail-map .wt-map").hover();
+  // Chart readings portal into the document body.
+  const coordinates = page.getByRole("tooltip").filter({ hasText: "variant-001 · World XY" });
+  assert.match(await coordinates.innerText(), /Cube center -?[\d.]+, -?[\d.]+ mm/);
+  // Save as scene revision materializes the variant and opens it in the editor bound to the family and world.
   const published = page.waitForResponse(
     (r) => r.url().endsWith("/materialize") && r.request().method() === "POST",
   );
   await button("Save as scene revision").click();
   const response = await published;
   assert.equal(response.status(), 200, await response.text());
-  const openScene = dialog.getByRole("button", { name: "Open scene", exact: true });
+  const openScene = transfer.getByRole("button", { name: "Open scene", exact: true });
   await openScene
     .waitFor({ timeout: 10000 })
     .catch(async (e) => {
       const raw = await (await page.request.get(origin + "/api/scenes/worlds/" + family)).json();
-      throw Error(e.message + " receipts=" + JSON.stringify(raw.events) + " dialog=" + (await dialog.innerText()));
+      throw Error(e.message + " receipts=" + JSON.stringify(raw.events) + " dialog=" + (await transfer.innerText()));
     });
   await openScene.click();
   await page.waitForURL(
@@ -178,6 +261,7 @@ try {
   assert.equal(new URL(page.url()).searchParams.get("sceneWorld"), "variant-001");
   await page.getByRole("group", { name: "Run type" }).getByRole("button", { name: "Open-jaw", exact: true }).click();
   await button("Run open-jaw control").waitFor();
+  // A run from that scene sends the family, world, mode, scene and task; the 503 reply reserves no GPU.
   let selected;
   await page.route("**/api/scenes/runs", async (route) => {
     if (route.request().method() === "GET") return route.continue();
@@ -196,6 +280,7 @@ try {
     },
     { family, world: "variant-001", mode: "control", scene: variation, task: "roarm.grasp-yellow-cube-hold.v1" },
   );
+  // After a reload the selected family is kept; evaluation and training wait for evidence they do not have yet.
   await page.reload();
   await openTransfer();
   assert.equal(
@@ -203,22 +288,24 @@ try {
     family,
     "Reload must preserve the selected family.",
   );
-  await dialog
+  await transfer
     .getByText("2 of 2 worlds accepted", { exact: false })
     .waitFor({ timeout: 10000 })
     .catch(async (e) => {
-      throw Error(e.message + " " + (await dialog.textContent()));
+      throw Error(e.message + " " + (await transfer.textContent()));
     });
   await button("Evaluation & handover").click();
-  await dialog.getByText(/Real validation: pending/).waitFor();
-  await dialog.getByText(/Record a passing simulation evaluation/).waitFor();
+  await transfer.getByText(/Real validation: pending/).waitFor();
+  await transfer.getByText(/Record a passing simulation evaluation/).waitFor();
   assert.ok(await button("Record simulation evaluation").isDisabled());
   await button("Training").click();
-  await dialog.getByRole("region", { name: "Multi-world training" }).waitFor();
+  await transfer.getByRole("region", { name: "Multi-world training" }).waitFor();
   assert.ok(await button("Train OpenVLA on selected worlds").isDisabled());
-  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await transfer.getByRole("button", { name: "Back to scene editor", exact: true }).click();
 
   // Drive GPU-dependent actions through a transport fixture after checking real storage above.
+  // Transport fixtures from here: completed runs for both worlds, a successful and a failed policy evaluation, an
+  // open-jaw control run with its pinned plan and trace, and event endpoints that check the family revision.
   const path = "/api/scenes/worlds/" + family;
   const detail = await (await context.request.get(origin + path)).json();
   const base = {
@@ -348,6 +435,7 @@ try {
       return r.fulfill({ json: detail });
     });
   }
+  // World training sends one source per selected demonstration with its split, and the run survives a reload.
   await page.reload();
   await openTransfer();
   await button("Training").click();
@@ -370,14 +458,14 @@ try {
           runs: await (await fetch("/api/scenes/runs")).json(),
         };
       }, path);
-      throw Error(e.message + JSON.stringify(data) + (await dialog.innerText()));
+      throw Error(e.message + JSON.stringify(data) + (await transfer.innerText()));
     });
-  await choose(dialog.getByRole("combobox", { name: "World demonstration" }), runs[0].id);
+  await choose(transfer.getByRole("combobox", { name: "World demonstration" }), runs[0].id);
   await button("Add recording").click();
-  await choose(dialog.getByRole("combobox", { name: "World split" }), "validation");
+  await choose(transfer.getByRole("combobox", { name: "World split" }), "validation");
   await button("Add recording").click();
   await button("Train OpenVLA on selected worlds").click();
-  await dialog.getByRole("link", { name: /Open training run/ }).waitFor();
+  await transfer.getByRole("link", { name: /Open training run/ }).waitFor();
   trainingJobs.push({
     id: trainedId, created_at: 12345, state: "completed", label: "Fixture world LoRA",
     has_checkpoint: true, scene_input: { sources: trainingRequests[0].world_sources }
@@ -388,70 +476,73 @@ try {
   );
   await button("Evaluation & handover").click();
   await page.reload();
-  await dialog.getByRole("button", { name: "Training", exact: true }).click();
-  const restoredJob = dialog.getByRole("link", { name: /Fixture world LoRA/ });
+  await transfer.getByRole("button", { name: "Training", exact: true }).click();
+  const restoredJob = transfer.getByRole("link", { name: /Fixture world LoRA/ });
   await restoredJob.waitFor();
   assert.equal(new URL(await restoredJob.getAttribute("href")).searchParams.get("job"), trainedId);
-  await dialog.getByText(/Checkpoint saved/).waitFor();
+  await transfer.getByText(/Checkpoint saved/).waitFor();
+  // Reference world: record the evaluation, read the station's capability report (v1 asks for an upgrade, v2
+  // supports the handover), prepare the handover, register a trial, import the operator's trial and save an
+  // assessment; each step posts its own event in order.
   await button("Worlds").click();
   await button("World reference").click();
   await button("Evaluation & handover").click();
   await button("Record simulation evaluation").click();
-  await dialog.getByText("Evaluation recorded.", { exact: true }).waitFor();
-  await choose(dialog.getByRole("combobox", { name: "Physical arm" }), "fixture-arm");
-  await dialog.getByText(/Station receiver · Unknown/).waitFor();
-  const capabilities = dialog.getByLabel("Commissioning capability report");
+  await transfer.getByText("Evaluation recorded.", { exact: true }).waitFor();
+  await choose(transfer.getByRole("combobox", { name: "Physical arm" }), "fixture-arm");
+  await transfer.getByText(/Station receiver · Unknown/).waitFor();
+  const capabilities = transfer.getByLabel("Commissioning capability report");
   await capabilities.setInputFiles({name:"v1.json",mimeType:"application/json",
     buffer:Buffer.from(JSON.stringify({...station, max_handover_version:1, supported_handover_versions:[1], reported_at:1}))});
-  await dialog.getByText(/Station receiver · v1 · upgrade/).waitFor();
+  await transfer.getByText(/Station receiver · v1 · upgrade/).waitFor();
   await capabilities.setInputFiles({name:"v2.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(station))});
-  await dialog.getByText(/Station receiver · v2 · supports/).waitFor();
+  await transfer.getByText(/Station receiver · v2 · supports/).waitFor();
   await button("Prepare handover package").click();
-  await dialog.getByRole("link", { name: /Handover · fixture-arm/ }).waitFor();
-  await dialog.getByText("Register a trial", { exact: true }).click();
-  await dialog.getByLabel("Batch", {exact:true}).fill("Bench batch");
-  await dialog.getByLabel("Task criterion", {exact:true}).fill("Measured lift");
+  await transfer.getByRole("link", { name: /Handover · fixture-arm/ }).waitFor();
+  await transfer.getByText("Register a trial", { exact: true }).click();
+  await transfer.getByLabel("Batch", {exact:true}).fill("Bench batch");
+  await transfer.getByLabel("Task criterion", {exact:true}).fill("Measured lift");
   await button("Register trial").click();
-  await dialog.getByRole("link", {name:/Download plan/}).waitFor();
-  await dialog.getByText(/1 planned · 1 awaiting station return/).waitFor();
-  await dialog.getByText("Import operator trial", { exact: true }).click();
-  await dialog.getByLabel("Operator trial JSON").setInputFiles({
+  await transfer.getByRole("link", {name:/Download plan/}).waitFor();
+  await transfer.getByText(/1 planned · 1 awaiting station return/).waitFor();
+  await transfer.getByText("Import operator trial", { exact: true }).click();
+  await transfer.getByLabel("Operator trial JSON").setInputFiles({
     name: "trial.json",
     mimeType: "application/json",
     buffer: Buffer.from('{"trial_id":"trace-example"}'),
   });
   await button("Import trial receipt").click();
-  await dialog.getByText(/Operator-imported trial · trace-example/).waitFor();
-  await dialog.getByText("Record physical assessment", { exact: true }).click();
-  await choose(dialog.getByRole("combobox", { name: "Physical outcome" }), "inconclusive");
-  await dialog.getByLabel("Evidence note").fill("Independent fixture image has no visible target.");
-  await dialog
+  await transfer.getByText(/Operator-imported trial · trace-example/).waitFor();
+  await transfer.getByText("Record physical assessment", { exact: true }).click();
+  await choose(transfer.getByRole("combobox", { name: "Physical outcome" }), "inconclusive");
+  await transfer.getByLabel("Evidence note").fill("Independent fixture image has no visible target.");
+  await transfer
     .getByLabel("Independent evidence PNG")
     .setInputFiles({ name: "evidence.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
   await button("Save operator assessment").click();
-  await dialog.getByText("Operator-reviewed result · inconclusive").waitFor();
+  await transfer.getByText("Operator-reviewed result · inconclusive").waitFor();
   assert.deepEqual(
     transferRequests.map((r) => r.kind),
     ["evaluation", "handover", "trial-plan", "physical-trial", "physical-assessment"],
   );
+  // A failed evaluation is recorded but cannot produce a handover, and the page fits a phone width.
   await button("Worlds").click();
   await button("World variant-001").click();
   await button("Evaluation & handover").click();
-  await choose(dialog.getByRole("combobox", { name: "Completed policy run" }), failed.id);
-  assert.match(await dialog.getByRole("combobox", { name: "Completed policy run" }).innerText(), /Failed/);
+  await choose(transfer.getByRole("combobox", { name: "Completed policy run" }), failed.id);
+  assert.match(await transfer.getByRole("combobox", { name: "Completed policy run" }).innerText(), /Failed/);
   await button("Record simulation evaluation").click();
-  await dialog.getByText("Evaluation recorded.", { exact: true }).waitFor();
+  await transfer.getByText("Evaluation recorded.", { exact: true }).waitFor();
   assert.ok(await button("Prepare handover package").isDisabled(), "A failed grasp cannot produce a handover.");
   await page.setViewportSize({ width: 390, height: 844 });
   await button("Worlds").click();
   assert.ok(
-    await dialog.evaluate((el) => {
-      const body = el.querySelector(".dialog-body");
-      return el.getBoundingClientRect().right <= window.innerWidth && body.scrollWidth <= body.clientWidth + 1;
-    }),
-    "The transfer dialog must fit the mobile viewport.",
+    await transfer.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth &&
+      document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
+    "The transfer page must fit the mobile viewport.",
   );
-  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await transfer.getByRole("button", { name: "Back to scene editor", exact: true }).click();
+  // The open-jaw run's grasp score: each threshold beside its measurement, and a keyboard-readable lift plot.
   const outcomePage = new URL(page.url());
   outcomePage.searchParams.set("sceneRun", openJaw.id);
   await page.goto(outcomePage.href);
@@ -463,10 +554,19 @@ try {
   await score.getByText("240", { exact: true }).waitFor();
   for (const rule of ["needs ≥ 50", "needs ≥ 95%", "needs 0"]) await score.getByText(rule, { exact: true }).waitFor();
   await score.getByRole("img", { name: /^Lift at each of 4 steps, lowest 0\.0 mm; two-finger contact on 0\.0% of steps$/ }).waitFor();
+  const holdPlot = score.getByRole("img", { name: /^Lift at each/ });
+  await holdPlot.hover();
+  const liftReading = page.getByRole("tooltip").filter({ hasText: "Two-finger contact no" });
+  assert.match(await liftReading.innerText(), /Step [23] of 4 · Lift 0\.0 mm/);
+  await holdPlot.press("Home");
+  assert.match(await liftReading.innerText(), /Step 1 of 4/);
+  await holdPlot.press("Escape");
+  await liftReading.waitFor({ state: "detached" });
   const comparison = page.getByRole("region", { name: "Open-jaw control" });
   await comparison.getByText(openJaw.id.slice(-8), { exact: true }).waitFor();
   assert.equal(await page.getByRole("region", { name: "Recorded runs" })
     .getByRole("button", { pressed: true }).count(), 1, "The selected run is marked in the list.");
+  // A demonstration run lists its scored grasps and links to world training, which keeps the selected world.
   const demo = runs[1];
   await page.route("**/api/scenes/runs/" + demo.id, (r) => r.fulfill({ json: {
     ...demo,
@@ -484,19 +584,22 @@ try {
   assert.equal(await demonstrations.getByRole("link", { name: "Open episode measurements (JSON)" }).getAttribute("href"), demo.demonstrations);
   assert.equal(await page.getByRole("button", {name: "Fine-tune OpenVLA", exact: true}).count(), 0);
   await button("Open world training").click();
-  await dialog.getByRole("region", { name: "Multi-world training" }).waitFor();
+  await transfer.getByRole("region", { name: "Multi-world training" }).waitFor();
   await page.reload();
-  await dialog.getByRole("region", { name: "Multi-world training" }).waitFor();
+  await transfer.getByRole("region", { name: "Multi-world training" }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("world"), "variant-001");
-  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await transfer.getByRole("button", { name: "Back to scene editor", exact: true }).click();
+  // Review world evaluation from a failed run opens World transfer on that evaluation.
   await page.route("**/api/scenes/runs/" + failed.id, (r) => r.fulfill({json: failed}));
   outcomePage.searchParams.set("sceneRun", failed.id);
   await page.goto(outcomePage.href);
   await button("Review world evaluation").click();
-  await dialog.getByText("Evaluation recorded.", { exact: true }).waitFor();
-  assert.match(await dialog.getByRole("combobox", { name: "Completed policy run" }).innerText(), /Failed/);
-  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await transfer.getByText("Evaluation recorded.", { exact: true }).waitFor();
+  assert.match(await transfer.getByRole("combobox", { name: "Completed policy run" }).innerText(), /Failed/);
+  await transfer.getByRole("button", { name: "Back to scene editor", exact: true }).click();
   // A fabricated transport response checks the optical annotation workflow without accessing a camera.
+  // A measured capture without base registration cannot place a reference; with it, the operator confirms the
+  // annotated pixel and creates a measured child family.
   Object.assign(detail.capture, {
     origin: "measured", depth: { shape: [1, 1] }, target_pixel: [0, 0], robot_device_id: "fixture-arm",
     calibration_id: "fixture-calibration", camera_serial: "fixture-serial",
@@ -504,9 +607,9 @@ try {
   });
   await openTransfer();
   await button("Capture").click();
-  await dialog.getByText("fixture-serial", {exact: true}).waitFor();
+  await transfer.getByText("fixture-serial", {exact: true}).waitFor();
   assert.equal(await placeMeasured().count(), 0, "An older capture without base registration remains inspectable.");
-  await dialog.getByRole("button", {name: "Close", exact: true}).click();
+  await transfer.getByRole("button", { name: "Back to scene editor", exact: true }).click();
   detail.capture.base_registration = {schema: "dozo.roarm.base_registration.v1"};
   await page.reload();
   const child = { ...detail, id: "world-family-" + "b".repeat(64), measured_parent: { family_id: family } };
@@ -519,14 +622,16 @@ try {
   });
   await openTransfer();
   await button("Capture").click();
-  await dialog.getByText("0, 0", {exact: true}).waitFor();
+  await transfer.getByText("0, 0", {exact: true}).waitFor();
   assert.ok(await placeMeasured().isDisabled());
-  await dialog.getByRole("checkbox", {name: /the centre of the cube’s top face/}).check();
+  await transfer.getByRole("checkbox", {name: /the center of the cube’s top face/}).check();
   await placeMeasured().click();
   await page.waitForURL(url => url.searchParams.get("worldExperiment") === child.id && url.searchParams.get("world") === "reference");
   await button("Capture").click();
-  await dialog.getByText("Measured top-face centre", {exact: true}).waitFor();
+  await transfer.getByText("Measured top-face center", {exact: true}).waitFor();
   assert.equal(await placeMeasured().count(), 0);
+  // Reviewed physical episodes: the two chosen human demonstrations reach the fine-tune request as its train and
+  // validation sources, each with its episode digest.
   const physicalEpisodes = ["1","2","3"].map((code, i) => ({
     family_id:family, family_name:"Workcell", trial_id:code.repeat(32), episode_sha256:code.repeat(64),
     release_reason:"Reviewed recording", capture_source:i === 2 ? "autonomous_policy" : "human_demonstration",

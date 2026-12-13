@@ -180,8 +180,8 @@ def cache_source_blob(cache, verified_file, spec, limit):
 
 
 def material_variant(limits):
-    # Bump the representation when conversion changes. The edge affects encoded bytes.
-    return 'pbr1-' + str(limits['max_preview_texture_edge'])
+    # Both the selected maps and their encoded resolution affect the GLB bytes.
+    return f"pbr2-{limits['max_preview_texture_edge']}-{limits['max_preview_texture_bytes']}"
 
 
 def material_url(source, limits):

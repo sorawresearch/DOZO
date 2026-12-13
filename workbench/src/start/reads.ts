@@ -31,7 +31,6 @@ export function useHomeReads(needs: ReadonlySet<keyof Reads>): Reads {
     sceneRuns: usePoll<SceneRuns>(url("sceneRuns", "/api/scenes/runs", studio), poll),
     versions: usePoll<Versions>(url("versions", versionsPath), poll),
     checkpoints: usePoll<Catalog>(url("checkpoints", checkpointPath), poll),
-    // The cadence of the Compute page.
     // The cadence of the Compute page. The machines and the queues are separate reads, so the GPU and
     // Machines widgets do not wait for every queue to be read.
     jobs: usePoll<JobsPart>(url("jobs", statePath + "?part=jobs"), Math.max(2000, site.ui.monitor_poll_ms)),

@@ -165,6 +165,65 @@ class WorkspaceTests(unittest.TestCase):
             ["rename", "restore", "archive", "upload"],
         )
 
+    def test_audit_log_merges_filters_pages_and_exports(self):
+        accounts = Accounts(self.root)
+        accounts.bootstrap("admin", "test-only passphrase long enough")
+        manage = lambda action, **body: accounts.manage("admin", {"action": action, **body})
+        manage("create_workspace", id="alpha", name="Alpha lab")
+        manage("create_account", user="alice", password="test-only passphrase long enough")
+        manage("grant_workspace", id="alpha", subject_type="user", subject="alice", role="editor")
+        manage("create_team", id="grasp", name="Grasp team")
+        manage("set_team_member", id="grasp", user="alice", member=True)
+        a, admin = actor(), actor("admin", "legacy", admin=True)
+        for name in ("one", "two"):
+            self.management(a, "/api/access/files?name=" + name, "POST", b"x")
+        read = lambda query="": self.management(admin, "/api/access/audit" + query)
+        everything = read().body
+        events = everything["events"]
+        self.assertEqual([e["action"] for e in events][:2], ["upload", "upload"])
+        by_action = {e["action"]: e for e in events}
+        self.assertEqual(by_action["grant_workspace"]["label"], "Changed workspace access")
+        self.assertEqual(by_action["grant_workspace"]["target"], "alice as editor in Alpha lab")
+        self.assertEqual(by_action["set_team_member"]["target"], "alice added to Grasp team")
+        self.assertEqual(by_action["upload"]["workspace_name"], "Alpha lab")
+        self.assertIn({"id": "grant_workspace", "label": "Changed workspace access"}, everything["actions"])
+        self.assertEqual(self.management(a, "/api/access/audit").status, 404)
+        # Filters by account (as actor or subject), workspace, action and time.
+        self.assertEqual({e["action"] for e in read("?account=alice").body["events"]},
+                         {"create_account", "grant_workspace", "set_team_member", "upload"})
+        self.assertEqual({e["action"] for e in read("?workspace=alpha").body["events"]},
+                         {"create_workspace", "grant_workspace", "upload"})
+        self.assertEqual(len(read("?action=upload").body["events"]), 2)
+        self.assertEqual(read("?until=1").body["events"], [])
+        self.assertEqual(len(read("?since=1&action=create_team").body["events"]), 1)
+        for query in ("?since=soon", "?before=x", "?format=pdf", "?who=alice"):
+            self.assertEqual(read(query).status, 400, query)
+        # Pages follow one cursor across both sources, also through events that share a second.
+        with patch("workspace_scope.limits", return_value={**limits(), "inventory_page_size": 2}):
+            seen, query = [], ""
+            while True:
+                body = read(query).body
+                seen += body["events"]
+                if not body["next"]:
+                    break
+                query = "?before=" + body["next"]
+        self.assertEqual(seen, events)
+        export = read("?format=csv&account=alice")
+        self.assertEqual(export.response_headers["Content-Type"], "text/csv; charset=utf-8")
+        lines = export.wfile.getvalue().decode().splitlines()
+        self.assertEqual(lines[0], "time_utc,account,action,action_code,target,workspace")
+        self.assertEqual(len(lines), 6)
+        self.assertRegex(lines[-1], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ,admin,Created account,create_account,alice,$")
+
+    def test_trashed_scene_is_listed_as_trashed(self):
+        a, admin = actor(), actor("admin", "legacy", admin=True)
+        scene = self.scene(a, "/api/scenes", "POST", dict(name="Workcell", objects=[])).body
+        library = SceneStore(self.root).library
+        version = next(f for f in library.list() if f["id"] == scene["id"])["version"]
+        library.update(scene["id"], {"action": "trash", "version": version})
+        rows = self.management(admin, "/api/access/resources?kind=scene").body["resources"]
+        self.assertEqual([(r["id"], r["state"]) for r in rows], [(scene["id"], "trashed")])
+
     def test_admin_file_transfer_respects_owner_quota_and_download_scope(self):
         a, b, admin = actor(), actor("bob", "beta"), actor("admin", "legacy", admin=True)
         row = self.management(a, "/api/access/files?name=notes", "POST", b"notes").body["file"]
@@ -359,6 +418,24 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual([r["id"] for r in items], visible)
             inclusive, selected = req.resource_scope.selection("training")
             self.assertEqual([i for i in ids if ((i in selected) == inclusive)], visible)
+
+    def test_job_lists_name_each_visible_row_owner(self):
+        mine, theirs, other = ("train-" + str(i) * 32 for i in range(1, 4))
+        self.catalog.record("training", mine, "alpha", "alice")
+        self.catalog.record("training", theirs, "alpha", "carol")
+        self.catalog.record("training", other, "beta", "bob")
+        rows = {"jobs": [{"id": i, "state": "running"} for i in (mine, theirs, other)], "recipes": []}
+        for principal in (actor(), actor(role="viewer")):
+            req = Request(self.root, "/api/training/jobs?view=registry", "GET")
+            self.assertTrue(scope.authorize(req, "/api/training/jobs", principal, principal["workspace"]))
+            req.json_reply(200, rows)
+            self.assertEqual([(r["id"], r["owner"]) for r in req.body["jobs"]], [(mine, "alice"), (theirs, "carol")])
+        # Other lists are filtered as before and gain no owner field.
+        self.catalog.record("dataset", "ds-" + "1" * 32, "alpha", "alice")
+        req = Request(self.root, "/api/data/versions", "GET")
+        self.assertTrue(scope.authorize(req, req.path, actor(), "alpha"))
+        req.json_reply(200, {"versions": [{"id": "ds-" + "1" * 32}]})
+        self.assertEqual(req.body["versions"], [{"id": "ds-" + "1" * 32}])
 
     def test_legacy_assignment_and_input_scopes(self):
         admin, a, b = actor("admin", "legacy", admin=True), actor(), actor("bob", "beta")

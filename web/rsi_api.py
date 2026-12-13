@@ -109,6 +109,7 @@ _lock = threading.Lock()
 
 
 def installed(root):
+    """Whether the ``rsi`` research component is switched on in this installation's receipt."""
     try:
         return root is not None and research_components.enabled(root, COMPONENT)
     except (OSError, ValueError):
@@ -118,6 +119,11 @@ def installed(root):
 # ---- reading lines --------------------------------------------------------------------------------
 
 def _revisions(root, workspace, line, *, require_all=False):
+    """The line's revisions, oldest first, each marked ``superseded`` when ``current`` cannot reach it.
+
+    With ``require_all`` a damaged revision record raises IntegrityError; otherwise the verified
+    ancestry of ``current`` stands in so the listing can still show the line.
+    """
     try:
         rows = store.revisions(root, workspace, line["id"])
     except IntegrityError:
@@ -138,6 +144,7 @@ def _last_decision(line):
 
 
 def _fields(line):
+    """The ROW fields read from ``line.json`` alone; raises KeyError or IndexError for a malformed record."""
     settings = line["settings"]
     return {**{key: line.get(key) for key in ROW}, "generations": settings["generations"],
             "approval": settings["approval"], "updated_at": line["history"][-1]["at"],
@@ -145,6 +152,7 @@ def _fields(line):
 
 
 def _row(root, workspace, line):
+    """The ROW a write returns for a line it just saved."""
     return {**_fields(line), "revisions": [{key: row[key] for key in LISTED} for row in _revisions(root, workspace, line)],
             "integrity_error": None}
 
@@ -228,6 +236,8 @@ def _detail(root, workspace, line_id, part=""):
 
 
 def _head(root, workspace, line):
+    """The ``part=line`` view: the stored line, its revisions, the active run's Studies state and progress,
+    and the pending artifact with its digest (null when verification fails)."""
     active = None
     if line["active_run"]:
         found = _run(root, workspace, line["active_run"])
@@ -246,7 +256,10 @@ def _head(root, workspace, line):
 
 
 def _generations(root, workspace, line, base):
+    """The ``part=generations`` view: per-generation rows, then credit, gains and calibration from
+    completed generations (see the module docstring for each field). ``base`` is ``generations/``."""
     approvals = base.parent / "approvals"
+    # Only canonical integer folder names; ``<g>.superseded-<run>`` folders and "07"-style names are skipped.
     numbers = sorted(int(path.name) for path in base.iterdir()
                      if path.is_dir() and path.name.isdecimal() and str(int(path.name)) == path.name) if base.is_dir() else []
     folders = [(g, base / str(g), _record(base / str(g) / "decision.json")) for g in numbers]
@@ -293,6 +306,7 @@ def _generations(root, workspace, line, base):
 # ---- routes ---------------------------------------------------------------------------------------
 
 def _changed(handler, status, value):
+    """Reply with ``value`` after waking the driver thread so it reacts to the write immediately."""
     wake = getattr(handler.server, "rsi_driver_wake", None)
     if wake is not None:
         wake.set()  # the driver admits or stops a generation now instead of at its next 2 s tick
@@ -300,6 +314,12 @@ def _changed(handler, status, value):
 
 
 def _act(handler, root, workspace, user, line_id, action, expected_revision):
+    """Apply a line action (pause, resume, cancel, approve, decline, retry, rollback) for ``user``.
+
+    ``base_revision`` must be the line's ``n`` the editor loaded (missing 428, stale 409 through
+    ``lines.act``); rollback also names the target ``revision``. The write runs under
+    ``ownership_write``, so editor access is re-checked at commit time.
+    """
     store.read(root, workspace, line_id)  # a line of another workspace is unknown before the body is read
     body = read_body(handler, MAX_ACTION_BYTES)
     allowed = {"base_revision", "revision"} if action == "rollback" else {"base_revision"}
@@ -314,6 +334,12 @@ def _act(handler, root, workspace, user, line_id, action, expected_revision):
 
 
 def serve_rsi(handler, path, writing=False):
+    """Serve every ``/api/rsi`` route for the session's workspace (contract in the module docstring).
+
+    ``writing`` is set for a POST. Lines live under the session's workspace, so a line ID from another
+    workspace reads as unknown (404). A revision download goes through Studies' download authorization
+    after its digest is checked.
+    """
     root = handler.server.launch_root
     if not installed(root):
         return handler.json_reply(404, dict(UNKNOWN))
@@ -365,7 +391,7 @@ def serve_rsi(handler, path, writing=False):
     except (ValueError, TypeError) as exc:
         return handler.json_reply(400, {"error": str(exc)})
     except PermissionError:
-        return handler.json_reply(403, {"error": "The research host refused access to an RSI record."})
+        return handler.json_reply(403, {"error": "The Simulation Computer refused access to an RSI record."})
     except OSError as exc:
         return handler.json_reply(503, {"error": "RSI is unavailable: " + str(exc)})
 
@@ -409,6 +435,7 @@ def start_driver(server):
 
 
 def stop_driver(server):
+    """Stop the ``rsi-driver`` thread at shutdown and wait for its current step to finish."""
     thread = getattr(server, "rsi_driver", None)
     if thread:
         server.rsi_driver_stop.set()

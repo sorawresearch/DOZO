@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { signInFixture } from "./gateway-login.mjs";
+import { openAccountItem } from "./account-menu.mjs";
 
 const { research } = JSON.parse(process.argv[2]);
 assert.equal(new URL(research).hostname, "127.0.0.1");
@@ -17,8 +18,8 @@ try {
   const field = page => settings(page).getByLabel("Listen address", { exact: true });
   const button = (page, name) => settings(page).getByRole("button", { name, exact: true });
   async function open(page) {
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await button(page, "Devices & access").click();
+    await openAccountItem(page, "Settings");
+    await button(page, "Gateway & nodes").click();
     await field(page).waitFor();
   }
   async function submit(page, name = "Save changes", endpoint = api) {

@@ -1,8 +1,22 @@
 """GPU fine-tune and evaluation runs. The web service and CLI worker share this registry.
 
-The folder is the job identity. job.json stores the last atomic state transition,
+The folder is the run identity. job.json stores the last atomic state transition,
 config.json is pinned at admission, and the worker inherits the owner and device leases.
 The CPU queue and GPU simulator remain independent consumers of their own protocols.
+
+A run lives in ``var/dozo/vla/runs/vla-<32 hex>``. Its kind is ``finetune`` (a policy training run),
+``foundation`` (a native foundation-model stage) or ``benchmark`` (an evaluation of a completed
+checkpoint). State moves from ``starting`` to ``running`` and ends ``completed``, ``failed`` or
+``cancelled``; a reader reports ``interrupted`` for an active run whose worker no longer holds
+``owner.lock``. The catalog seen at launch is pinned under ``var/dozo/config/vla/<revision>.json``
+and a completed run seals its outputs in ``artifacts.json``. Times are seconds since the epoch.
+
+Callers: ``web/research_api.py`` serves ``/api/training/vla`` and ``/api/training/vla/runs/...`` (the
+Training page's runs and evaluations); the gateway's resource scope authorizes each run ID and passes
+``include`` to filter lists to the workspace, so this module applies no workspace rule of its own beyond
+binding launch inputs to ``workspace``. The checkpoint catalog, Compute's Jobs list, notifications,
+the model arena, scene policy inference and world transfer read runs through it. Run as a module,
+it is the detached worker that executes one admitted run (see ``execute``).
 """
 import argparse
 import errno
@@ -38,18 +52,22 @@ from dozo.simulation.protocols import digest
 from dozo.core.paths import CONFIG_DIR as CONFIG, PACKAGE_ROOT as PACKAGE
 RUN_ID = re.compile(r"vla-[a-f0-9]{32}")
 ACTIVE = {"starting", "running"}
+# Public artifact names, as used in /files/<name> links, mapped to their file in the run folder.
 FILES = {"configuration": "config.json", "metrics": "metrics.jsonl", "report": "report.json",
          "benchmark": "benchmark.json", "episodes": "episodes.jsonl", "actions": "actions.jsonl",
          "predictions": "predictions.jsonl", "dataset": "dataset.json", "normalization": "normalization.json",
          "training-log": "native.log", "baseline": "baseline.json", "profile": "profile.json", "manifest": "artifacts.json"}
+# The module the worker runs for each run kind.
 MODULE = {"foundation": "dozo.robot_learning.training.publisher.runner", "finetune": "dozo.robot_learning.training.finetune", "benchmark": "dozo.robot_learning.evaluation.robot_benchmark"}
 
 
 def read(path):
+    """Parse a JSON file. Raises OSError or ValueError when it is missing or malformed."""
     return json.loads(path.read_bytes())
 
 
 def file_digest(path):
+    """The hex SHA-256 of a file, read in 1 MiB blocks."""
     with path.open("rb") as stream:
         h = hashlib.sha256()
         for block in iter(lambda: stream.read(1024 * 1024), b""):
@@ -58,7 +76,15 @@ def file_digest(path):
 
 
 def catalog(source=CONFIG):
-    """The revision covers each selectable protocol, including the evaluator."""
+    """The revision covers each selectable protocol, including the evaluator.
+
+    Reads ``research/vla-monitor.json`` and the files it names under ``source``, plus the simulation GPU
+    index, the robot-learning extensions and the published foundation models. Returns
+    ``(profile, configs, revision)``: ``profile`` is the public catalog (recipes, suites, metrics,
+    execution limits in seconds), ``configs`` maps each recipe, foundation stage and suite ID to its full
+    protocol, and ``revision`` is the digest of both, which a client sends back as ``X-Dozo-VLA-Config``.
+    Raises ConfigError when any file is missing or inconsistent.
+    """
     try:
         profile = read(source / "research/vla-monitor.json")
         profile["gpu_index"] = read(source / "simulation/workbench.json")["execution"]["gpu_index"]
@@ -118,7 +144,11 @@ def catalog(source=CONFIG):
 
 
 def pin_catalog(root, profile, configs, revision):
-    """A content-addressed copy also preserves the metric definitions seen at launch."""
+    """A content-addressed copy also preserves the metric definitions seen at launch.
+
+    Writes ``[profile, configs]`` once under ``var/dozo/config/vla/<revision>.json`` and returns its path.
+    Raises IntegrityError when an existing copy does not hash to ``revision``.
+    """
     path = root / "var/dozo/config/vla" / (revision + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists():
@@ -129,6 +159,12 @@ def pin_catalog(root, profile, configs, revision):
 
 
 def recorded_catalog(folder, job):
+    """The catalog pinned when the run was admitted: ``(path, profile)``.
+
+    Verifies the catalog file against its revision and the run's protocol (with its foundation dataset
+    binding, parameters and scene input) against ``config_digest``. Raises IntegrityError when either
+    check fails or the pinned file is missing or a symbolic link.
+    """
     revision = job["config_revision"]
     if not re.fullmatch(r"[a-f0-9]{64}", revision):
         raise IntegrityError("Invalid VLA catalog revision")
@@ -154,6 +190,11 @@ def recorded_catalog(folder, job):
 
 @lru_cache(maxsize=32)
 def _installed_policy(python, distribution, version, key, interval):
+    """True when ``python`` can load the external policy entry point within 5 s.
+
+    ``interval`` is only part of the cache key: callers pass the current inventory-cache window, so a
+    result is reused for at most ``inventory_cache_s`` seconds.
+    """
     # Query metadata in the selected worker interpreter; the gateway does not load the ML runtime.
     probe = ("from dozo.robot_learning.registry import external_entry; import sys; "
              "external_entry(dict(zip(('distribution', 'version', 'id'), sys.argv[1:])))")
@@ -165,8 +206,9 @@ def _installed_policy(python, distribution, version, key, interval):
         return False
 
 
+# Readiness codes and the only operator messages a gateway reply may carry for them, in display order.
 _READINESS_ISSUES = {
-    "gpu_undetected": "No CUDA GPU detected on the research host.",
+    "gpu_undetected": "No CUDA GPU detected on the Simulation Computer.",
     "gpu_busy": "All CUDA GPUs are busy or reserved. Wait for a free GPU.",
     "interpreter": "Training interpreter missing or not executable.",
     "trainer": "OpenVLA trainer missing.",
@@ -177,12 +219,22 @@ _READINESS_ISSUES = {
 
 
 def unavailable(issues):
-    """Only publish known conditions. Worker paths and probe output stay on the host."""
-    codes = [code for code in _READINESS_ISSUES if code in issues] or ["runtime"]
-    return {"ready": False, "issues": codes, "message": " ".join(_READINESS_ISSUES[code] for code in codes)}
+    """Only publish known conditions. Worker paths and probe output stay on the Simulation Computer.
+
+    Returns ``{"ready": False, "issues", "messages", "message"}`` for the known codes in ``issues``, or the
+    generic ``runtime`` code when none is known. The resource scope also uses it to redact readiness.
+    """
+    codes =[code for code in _READINESS_ISSUES if code in issues] or ["runtime"]
+    messages = [_READINESS_ISSUES[code] for code in codes]
+    return {"ready": False, "issues": codes, "messages": messages, "message": " ".join(messages)}
 
 
 def readiness(profile, config):
+    """Whether a recipe's trainer can run on the Simulation Computer: ``{"ready", "message", ...}``.
+
+    Checks the training interpreter, and for OpenVLA the trainer, base weight manifest and (for LIBERO
+    recipes) the configured demonstrations; an external policy is probed in the worker interpreter.
+    """
     spec = learning.policy_spec(config, "finetune")
     interpreter = Path(profile["python"])
     issues = []
@@ -209,6 +261,11 @@ def readiness(profile, config):
 
 
 def run_path(root, identity):
+    """The folder of run ``identity``, which need not exist.
+
+    Raises KeyError for a value that is not a run ID and IntegrityError when the folder is a symbolic link.
+    Applies no workspace rule.
+    """
     if not isinstance(identity, str) or not RUN_ID.fullmatch(identity):
         raise KeyError("Unknown VLA run")
     folder = root / "var/dozo/vla/runs" / identity
@@ -218,6 +275,10 @@ def run_path(root, identity):
 
 
 def locked(file):
+    """True when another process holds an exclusive lock on ``file``.
+
+    Otherwise the probe itself takes the lock, which lasts until the caller closes the file.
+    """
     try:
         fcntl.flock(file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         return False
@@ -226,6 +287,15 @@ def locked(file):
 
 
 def record(folder, *, historical=False):
+    """The run's ``job.json`` as readers see it, without writing anything back.
+
+    An active run whose worker no longer holds ``owner.lock`` reads as ``interrupted``. A run with a
+    checkpoint gains its ``checkpoint_card`` and ``has_checkpoint`` turns false while it is in the trash;
+    ``cancel_requested`` says whether an operator asked an active run to stop. With ``historical`` (a
+    registry warm-up) an active run or a checkpoint with a pending purge returns None and no lock or
+    purge recovery is attempted. Raises KeyError when there is no record and IntegrityError when it names
+    another run.
+    """
     path = folder / "job.json"
     if not path.is_file():
         raise KeyError("Unknown VLA run")
@@ -258,6 +328,11 @@ def record(folder, *, historical=False):
 
 
 def benchmark_suites(job, suites):
+    """IDs of the evaluation suites that can evaluate this run's checkpoint.
+
+    A foundation-model suite needs a completed fine-tune of that model on its eligible dataset; any other
+    suite needs an OpenVLA fine-tune whose input (scene demonstrations or LIBERO) matches the suite's.
+    """
     available = []
     for suite in suites:
         if suite.get("foundation_model"):
@@ -270,6 +345,11 @@ def benchmark_suites(job, suites):
 
 
 def listed_run(folder, project, *, historical=False):
+    """One run's record through the registry index ``project``, or None when the folder is not a run.
+
+    The cached projection is keyed by the stamps of ``job.json``, the checkpoint card and ``config.json``;
+    only ended, non-interrupted records are cached.
+    """
     if not RUN_ID.fullmatch(folder.name) or folder.is_symlink():
         return None
     job = registry_index.stamp(folder / "job.json")
@@ -281,7 +361,21 @@ def listed_run(folder, project, *, historical=False):
                    lambda value: value is not None and value["state"] not in ACTIVE and value["state"] != "interrupted")
 
 
+def newest_first(job):
+    """Sort key for "latest attempt", shared by the registry and the checkpoint catalog.
+
+    Equal creation times prefer a record that names the exact parent weights, then the run ID,
+    so every reader picks the same record whatever order the file system lists folders in.
+    """
+    return job["created_at"], bool(job.get("parent_artifact_digest")), job["id"]
+
+
 def listed_runs(root, project, include=None):
+    """Every readable run, newest first (see ``newest_first``).
+
+    ``include(run_id)`` is the workspace filter from the resource scope; an evaluation is listed only when
+    its parent checkpoint's run is visible too. None lists every run.
+    """
     runs = []
     for folder in (root / "var/dozo/vla/runs").glob("vla-*"):
         if include and not include(folder.name):
@@ -289,10 +383,11 @@ def listed_runs(root, project, include=None):
         item = listed_run(folder, project)
         if item is not None and (not include or item.get("kind") != "benchmark" or include(item.get("parent_id"))):
             runs.append(item)
-    return sorted(runs, key=lambda j: j["created_at"], reverse=True)
+    return sorted(runs, key=newest_first, reverse=True)
 
 
 def _notice_receipt(folder):
+    """The few fields a training notification needs, read without following links. Raises IntegrityError if malformed."""
     with open_native(folder / "job.json") as stream:
         item = json.load(stream)
     if not isinstance(item, dict) or item.get("id") != folder.name or not isinstance(item.get("state"), str):
@@ -303,7 +398,10 @@ def _notice_receipt(folder):
 
 
 class NoticeRegistry:
-    """Keep compact notification receipts for one server. A terminal job has no new training events."""
+    """Keep compact notification receipts for one server. A terminal run has no new training events.
+
+    The gateway keeps one instance per server for ``GET /api/training/vla?view=notices``.
+    """
     def __init__(self):
         self.lock = threading.Lock()
         self.rows = {}
@@ -312,6 +410,13 @@ class NoticeRegistry:
         self.reconcile_at = 0
 
     def read(self, root, include, reconcile_seconds):
+        """Return ``{"runs": [receipt, ...]}`` for the runs ``include`` allows.
+
+        Folders are rescanned when the runs directory changes, and every receipt is reread each
+        ``reconcile_seconds``; between scans only new or still-active runs are reread. An active run whose
+        worker lease is free is reported as ``interrupted``. Damaged receipts are left out until a
+        reconcile pass finds them repaired.
+        """
         base = root / "var/dozo/vla/runs"
         with self.lock:
             now = time.monotonic()
@@ -359,12 +464,20 @@ class NoticeRegistry:
 
 
 def registry_view(root, include=None):
+    """Runs, suites and metric definitions for ``GET /api/training/vla?view=registry``, filtered by ``include``."""
     with registry_index.open_index(root) as project:
         profile = catalog()[0]
         return {"runs": listed_runs(root, project, include), "suites": profile["suites"], "metrics": profile["metrics"]}
 
 
 def overview(root, operator, gpu_status=None, *, include=None):
+    """The Training page's VLA view for ``GET /api/training/vla``.
+
+    Returns the catalog revision, public recipes (each with its policy, multi-GPU support and readiness)
+    and suites, foundation models, metric definitions, execution limits with the available GPUs, an
+    overall ``readiness`` and the runs ``include`` allows. ``operator`` tells the workbench whether the
+    caller may edit. ``gpu_status`` is accepted for the handler's signature and not read here.
+    """
     profile, configs, rev = catalog()
     with registry_index.open_index(root) as project:
         runs = listed_runs(root, project, include)
@@ -396,6 +509,7 @@ def overview(root, operator, gpu_status=None, *, include=None):
 
 
 def snapshot(folder, job):
+    """The run's pinned ``config.json``; raises IntegrityError when it no longer matches ``config_digest``."""
     config = read(folder / "config.json")
     if digest(config) != job["config_digest"]:
         raise IntegrityError("VLA run configuration failed its digest check")
@@ -403,8 +517,12 @@ def snapshot(folder, job):
 
 
 def inventory(folder):
-    """Hash finalized artifacts once; compare checkpoint bytes before each reuse."""
-    candidates = [folder / name for name in FILES.values() if name != "artifacts.json"]
+    """Hash finalized artifacts once; compare checkpoint bytes before each reuse.
+
+    Returns ``{relative POSIX path: sha256}`` for the known output files and every regular file under
+    ``checkpoint/`` and ``replays/``, skipping links and anything that resolves outside the run folder.
+    """
+    candidates =[folder / name for name in FILES.values() if name != "artifacts.json"]
     for name in ("checkpoint", "replays"):
         candidates.extend((folder / name).rglob("*"))
     return {p.relative_to(folder).as_posix(): file_digest(p) for p in sorted(candidates)
@@ -412,6 +530,7 @@ def inventory(folder):
 
 
 def artifact_manifest(folder, job):
+    """The sealed ``artifacts.json``; raises IntegrityError when it no longer matches ``artifact_digest``."""
     manifest = read(folder / "artifacts.json")
     if digest(manifest) != job.get("artifact_digest"):
         raise IntegrityError("VLA artifact inventory failed its digest check")
@@ -419,7 +538,15 @@ def artifact_manifest(folder, job):
 
 
 def checkpoint(folder, expected=None, *, foundation_model=None, verify_weights=True):
-    """Validate the parent metadata at admission and hash native weights before consumption."""
+    """Validate the parent metadata at admission and hash native weights before consumption.
+
+    ``folder`` is a completed training run whose checkpoint an evaluation or scene policy will load.
+    ``expected`` is the artifact digest the consumer recorded at admission; it also allows a checkpoint
+    that was trashed after admission. ``foundation_model`` requires a native π0.5 fine-tune instead of a
+    policy fine-tune. ``verify_weights`` False skips rehashing the weight files (admission does this on
+    the HTTP thread; the worker verifies them fully). Returns the run record. Raises ValueError for a run
+    that cannot serve as a parent and IntegrityError when the lineage or any sealed file differs.
+    """
     job = record(folder)
     if foundation_model is not None:
         if (foundation_model != "pi05" or job["kind"] != "foundation" or job.get("model_id") != foundation_model
@@ -464,6 +591,12 @@ def checkpoint(folder, expected=None, *, foundation_model=None, verify_weights=T
 
 
 def resource(folder, job, name, *, verify=True):
+    """The path of a downloadable artifact of the run, for ``/api/training/vla/runs/<id>/files/<name>``.
+
+    ``name`` is a key of FILES, ``catalog``, a sealed ``checkpoint/...`` file or ``replays/<name>.mp4``.
+    For a completed run the file must be in the sealed manifest and, with ``verify``, still match its
+    digest. Raises KeyError for an unknown or unavailable name and IntegrityError for a changed file.
+    """
     if name == "catalog":
         return recorded_catalog(folder, job)[0]
     if name in FILES:
@@ -488,6 +621,12 @@ def resource(folder, job, name, *, verify=True):
 
 
 def metric_rows(path, *, finalized=False):
+    """Yield the metric rows of a ``metrics.jsonl`` file in order.
+
+    Each row is a JSON object with an integer ``step`` greater than the previous one and only finite
+    numbers. Until ``finalized`` an unterminated last line is skipped. Raises IntegrityError for a
+    malformed or out-of-order row.
+    """
     # jsonl writers flush complete observations. A partial last line may still
     # belong to a running update; sample order is never inferred from the clock.
     def finite(value):
@@ -515,11 +654,18 @@ def metric_rows(path, *, finalized=False):
 
 
 def metric_history(path, *, finalized=False):
+    """All rows ``metric_rows`` yields, as a list."""
     return list(metric_rows(path, finalized=finalized))
 
 
 def live_frame_url(job, protocol, report):
-    """Identify one observation of the currently running native trial."""
+    """Identify one observation of the currently running native trial.
+
+    Returns the ``live-frame`` URL naming the task, initial state, step and frame SHA-256 that the running
+    LIBERO-spatial evaluation's report points at, or None when any field is missing or outside the pinned
+    protocol. The HTTP handler serves a frame only when its path equals this URL, so a superseded frame
+    is never served.
+    """
     if (job["state"] != "running" or job["kind"] != "benchmark" or not report or
             protocol.get("native_suite") != "libero_spatial" or protocol.get("kind") != "simulation" or
             job["suite"] != protocol["suite"] or report.get("suite") != job["suite"] or
@@ -538,6 +684,11 @@ def live_frame_url(job, protocol, report):
 
 
 def _detail_evidence(folder, item, links):
+    """Report, benchmark, metric history and definitions, and weight names for ``detail``.
+
+    For a completed run a damaged report or metric file raises IntegrityError; for an active or failed run
+    it becomes a warning so the readable part still shows.
+    """
     protocol = snapshot(folder, item)
     _, pinned_catalog = recorded_catalog(folder, item)
     payload = {}
@@ -580,6 +731,11 @@ def _detail_evidence(folder, item, links):
 
 
 def detail(root, identity):
+    """One run for ``GET /api/training/vla/runs/<id>``: the record, its evidence and ``artifact_links``.
+
+    A completed run's evidence is cached in the registry index, keyed by the record and the stamps of its
+    source files. Raises KeyError for an unknown run; the gateway has already authorized the run ID.
+    """
     folder = run_path(root, identity)
     item = record(folder)
     links = {"catalog": f"/api/training/vla/runs/{identity}/files/catalog"}
@@ -615,6 +771,7 @@ def detail(root, identity):
 
 
 def _require_staging_space(directory, required_bytes):
+    """Raise ConfigChanged unless the volume has ``required_bytes`` free and a free file entry."""
     space = os.statvfs(directory)
     available = space.f_bavail * space.f_frsize
     if available < required_bytes or (space.f_files > 0 and space.f_favail == 0):
@@ -623,7 +780,14 @@ def _require_staging_space(directory, required_bytes):
 
 
 def pin_scene_recording(root, run_id, target):
-    """Snapshot manifested bytes into the training job before admitting the worker."""
+    """Snapshot manifested bytes into the training run before admitting the worker.
+
+    Copies the completed demonstration run's ``demonstrations.json`` and every episode file into
+    ``target``, checking each against its recorded SHA-256. Returns the scene input record (scene ID and
+    revision, run ID, manifest digest and task ID). Raises ValueError for a run that is not a completed
+    demonstration or lacks separate train and validation episodes, and IntegrityError for a missing,
+    linked or changed file.
+    """
     from dozo.scenes.tasks import recorded_task
     if not isinstance(run_id, str) or not re.fullmatch(r"scene-run-[a-f0-9]{32}", run_id):
         raise ValueError("Select a saved scene demonstration run")
@@ -668,6 +832,16 @@ def pin_scene_recording(root, run_id, target):
 
 
 def launch(root, body, vla_revision, config, gpu_status, *, on_create=None, workspace="legacy", actor=None):
+    """Admit a training run or evaluation for ``POST /api/training/vla/runs``. Returns the new record.
+
+    ``body`` names ``kind`` and its recipe or suite, plus its inputs (``parent_id``, ``dataset_id``,
+    ``parameters``, one demonstration source), optional ``gpu_indices``, ``wall_time_s`` (whole seconds)
+    and ``request_id``. ``vla_revision`` is the catalog revision the operator reviewed and ``config`` the
+    research settings; either changing raises ConfigChanged. A repeated ``request_id`` from the same
+    workspace and actor with the same request returns the run it admitted. ``on_create`` reserves the
+    new run ID's workspace grant before the folder exists. Storage quota errors become ConfigChanged.
+    The gateway has checked editor access and every input the body names.
+    """
     from dozo.core.submissions import submit
     body = dict(body)
     key = body.pop("request_id", None)
@@ -683,6 +857,13 @@ def launch(root, body, vla_revision, config, gpu_status, *, on_create=None, work
 
 
 def _launch(root, body, vla_revision, config, gpu_status, on_create, workspace, identity):
+    """Validate, pin inputs, reserve GPUs and start the detached worker for one run.
+
+    Order matters: catalog and settings revisions are checked first, then the parent checkpoint (held
+    by its guard against purge), runtime readiness and GPU allocation, then scene inputs are staged on
+    the run volume. The GPUs are reserved and rechecked, and both revisions checked again, before the
+    run folder is created and ``owner.lock`` taken. The worker inherits the GPU and owner leases.
+    """
     kind = body.get("kind")
     if kind not in MODULE:
         raise ValueError("Select a registered training or benchmark operation")
@@ -703,7 +884,7 @@ def _launch(root, body, vla_revision, config, gpu_status, on_create, workspace, 
         (root / "logs").mkdir(parents=True, exist_ok=True)
         profile, configs, rev = catalog()
         if rev != vla_revision:
-            raise ConfigChanged("Training settings changed. Reload and review the selected protocol.")
+            raise ConfigChanged("Training and evaluation settings changed. Reload and review the selected protocol.")
         config.require_current()
         target = next((o for o in profile[group] if o["id"] == body[key]), None)
         if kind == "foundation":
@@ -807,7 +988,7 @@ def _launch(root, body, vla_revision, config, gpu_status, on_create, workspace, 
             raise ConfigChanged("GPU topology changed while preparing inputs. Refresh the device selection.")
         config.require_current()
         if catalog()[2] != rev:
-            raise ConfigChanged("Training settings changed while preparing inputs.")
+            raise ConfigChanged("Training and evaluation settings changed while preparing inputs.")
         now = time.time()
         identity = identity or "vla-" + uuid.uuid4().hex
         if on_create is not None:
@@ -856,8 +1037,17 @@ def _launch(root, body, vla_revision, config, gpu_status, on_create, workspace, 
 
 
 def cancel(root, identity, vla_revision):
+    """Ask an active run to stop and return its current record.
+
+    ``vla_revision`` is the catalog revision the client last read (``X-Dozo-VLA-Config``); a stale
+    revision raises ConfigChanged so the operator reloads before acting. Cancelling only touches
+    ``cancel.requested`` in the run folder: the worker's ``run_command`` loop sees the marker within a
+    quarter second, stops the native process group and records ``cancelled``. A run that already
+    finished is returned unchanged, so a repeated or late request is harmless. The caller authorizes
+    the run ID against the workspace before calling.
+    """
     if catalog()[2] != vla_revision:
-        raise ConfigChanged("Training settings changed. Reload the workspace.")
+        raise ConfigChanged("Training and evaluation settings changed. Reload the workspace.")
     folder = run_path(root, identity)
     current = record(folder)
     if current["state"] in ACTIVE:
@@ -870,6 +1060,18 @@ class RunDeadline(TimeoutError):
 
 
 def run_command(args, folder, env, leases, grace, wall_time_s):
+    """Run the native trainer or evaluator under a guard process and wait for its result.
+
+    ``args`` is the native command line, ``env`` its environment, ``leases`` the inherited owner and
+    GPU lease file descriptors, ``grace`` the seconds between SIGTERM and SIGKILL, and
+    ``wall_time_s`` the admitted wall-clock budget in seconds. The guard
+    (``dozo.training.worker_processes``) reports the exit status through a pipe.
+
+    Returns True when the command exits with status 0 and False when the operator cancelled through
+    ``cancel.requested``. Raises CalledProcessError for a nonzero exit, RunDeadline when the budget
+    runs out, and RuntimeError when the guard exits without reporting. The process group is always
+    killed and reaped on the way out.
+    """
     # The guard owns the native process tree and inherited leases if this supervisor
     # disappears. An unreaped guard also lets this supervisor clean up a broken guard.
     read_fd, write_fd = os.pipe()
@@ -897,13 +1099,29 @@ def run_command(args, folder, env, leases, grace, wall_time_s):
                         time.sleep(grace)
                         if cancelled:
                             return False
-                        raise RunDeadline(f"Training exceeded its {wall_time_s} s wall time. Its process group was stopped.")
+                        raise RunDeadline(f"The run exceeded its {wall_time_s} s wall time. Its process group was stopped.")
             finally:
                 signal_child_group(child.pid, signal.SIGKILL)
                 child.wait()
 
 
 def execute(root, identity, python, leases):
+    """Execute one admitted run in the detached worker and seal its outputs.
+
+    Called by ``python -m dozo.training.vla_runs`` that ``launch`` starts. ``python`` is the native
+    interpreter for the method, and ``leases`` are the inherited lease file descriptors. The worker
+    re-verifies the pinned protocol and, for an evaluation, the parent checkpoint's artifact digest,
+    then records ``running`` with ``started_at`` and ``deadline_at`` (seconds since the epoch) before
+    the native command starts.
+
+    A completed run must leave a nonempty report. A fine-tune must also leave a nonempty optimizer
+    history that agrees with the step count and ``metrics_sha256`` the report states, a nonempty
+    checkpoint and, for policies other than OpenVLA, the scene action schema in
+    ``checkpoint/normalization.json``. Only then is
+    ``artifacts.json`` written and the run marked ``completed``. Any failure, including a missed
+    deadline (``termination_reason`` ``wall_time_exceeded``), is recorded as ``failed`` with an
+    operator-readable error rather than raised. Returns True only for ``completed``.
+    """
     folder = run_path(root, identity)
     job = read(folder / "job.json")
     try:

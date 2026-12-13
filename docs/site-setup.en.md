@@ -48,9 +48,9 @@ python3 scripts/setup_site.py --update \
   --label 'arm_A=Bench manipulator'
 ```
 
-On a newly commissioned gateway these bindings select the collectors at first use. Subsequent releases retain saved hardware participation. The Hardware library and Spatial controls manage participation after setup. The command itself only writes the profile. It sends no device commands. The two built-in arm channels identify serial driver slots. You can assign your own model IDs, device names and external observation channels in the Hardware library. Optional example hardware and mesh bindings are in [hardware-inventory.example.json](../configs/project/hardware-inventory.example.json). Copy and edit the example before importing it on a gateway with an empty inventory.
+On a newly commissioned gateway these bindings select the collectors at first use. Subsequent releases retain saved hardware participation. **Hardware → Status** and the Spatial controls manage participation after setup. The command itself only writes the profile. It sends no device commands. The two built-in arm channels identify serial driver slots. You can assign your own model IDs, device names and external observation channels in the Hardware library. Optional example hardware and mesh bindings are in [hardware-inventory.example.json](../configs/project/hardware-inventory.example.json). Copy and edit the example before importing it on a gateway with an empty inventory.
 
-On the research host, from the installed release directory, a local administrator can import the edited inventory file. Subsequent registration and binding changes are available in **Hardware library**.
+On the research host, from the installed release directory, a local administrator can import the edited inventory file. Subsequent registration and binding changes are available under **Hardware → Devices**.
 
 ```bash
 runtime/.venv/bin/python deploy/hardware_site_inventory.py --root "$PWD" --profile "$INVENTORY_JSON"

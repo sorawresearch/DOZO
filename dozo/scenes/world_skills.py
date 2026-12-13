@@ -2,6 +2,11 @@
 
 The card schema and the ranking library are adapted from Real2Worlds2Real.
 The operator workflow that records the skill is World transfer.
+
+Callers: ``dozo.scenes.world_studies`` builds a card with ``experience`` when it publishes a
+study; the assistant's world skill recall (``web/ra_resources.py``) ranks cards with ``recall``;
+``web/world_study_api.py`` serves ``matched_effect`` for
+``GET /api/scenes/worlds/studies/<study>/compare/<study>``.
 """
 import hashlib
 import json
@@ -12,6 +17,13 @@ from dozo.scenes.astra import environment, settings
 
 
 def experience(receipt):
+    """Return the experience card a published study receipt records, or None without a skill.
+
+    The skill's development pass count, total and checkpoint digest must match the receipt's
+    frozen development rollouts of the improved model; raises ValueError otherwise. The card ID
+    derives from the study commitment and the procedure text. The card is "verified" only when
+    the skill is marked qualified and at least one development rollout exists, else "candidate".
+    """
     skill = receipt.get("skill") or {}
     procedure = skill.get("description")
     if not isinstance(procedure, str) or not procedure.strip():
@@ -38,6 +50,12 @@ def recall(cards, tags, *, home=None):
 
     The validator and ranking come from the Real2Worlds2Real station package.
     DOZO supplies the cards and the tags. The library does not see the workspace.
+
+    ``tags`` holds optional ``scene`` and ``robot`` strings and ``phases`` and ``objects`` lists.
+    ``home`` overrides the configured tool directory. The library runs in the pinned release's own
+    interpreter with a 20 s timeout and a throwaway store. Returns its ranked result. Raises
+    ValueError when the tools are not installed, and ``subprocess.CalledProcessError`` or
+    ``subprocess.TimeoutExpired`` when the library fails.
     """
     if not cards:
         return []
@@ -45,7 +63,7 @@ def recall(cards, tags, *, home=None):
     release = Path(home or config["tool_directory"]) / config["revision"]
     marker = release / "runtime"
     if not marker.is_file():
-        raise ValueError("Install the pinned World transfer tools on this research host.")
+        raise ValueError("Install the pinned World transfer tools on this Simulation Computer.")
     code = """import json,sys,tempfile
 from astra_station.memory import Library
 cards,tags=json.load(sys.stdin)
@@ -63,7 +81,16 @@ with tempfile.TemporaryDirectory() as directory:
 
 
 def matched_effect(with_card, without_card, with_plan, without_plan, with_freeze, without_freeze):
-    """Compare frozen independent layouts. A development qualification alone yields no effect."""
+    """Compare frozen independent layouts. A development qualification alone yields no effect.
+
+    The ``*_card`` arguments are study records, ``*_plan`` their committed plans and ``*_freeze``
+    their frozen model manifests. The with-card study must have committed a prior skill card and
+    the control none; everything else in the two plans, the base expert dataset and the
+    demonstration budget must match. Each planned held-out layout and repetition needs exactly one
+    boolean verdict from the with-card improved model, the control's improved model and the
+    control's random control. Returns per-layout success rates, their with-minus-without
+    ``delta``, and the mean delta as ``paired_success_difference``. Raises ValueError otherwise.
+    """
     if not with_plan.get("prior_skill") or without_plan.get("prior_skill"):
         raise ValueError("Choose a study with a committed prior card and a control with no prior card.")
     def controls(plan):

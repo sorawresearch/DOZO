@@ -1,9 +1,16 @@
 """Carve editable metric objects from independent, rectified camera observations.
 
-Each voxel center is expressed in the capture's registered Z-up frame, in metres.
+Each voxel center is expressed in the capture's registered Z-up frame, in meters.
 Fit photos constrain volume. Held-out photos only score the finished geometry.
 The editor and native engines render the measured surface and use a registered
 editable cuboid for contacts. Both have independent held-out silhouette measurements.
+
+Each view carries ``world_from_color``, the rigid transform from the camera's color optical
+frame (x right, y down, z forward) into that registered frame, and rectified pinhole intrinsics
+in color pixels. Limits come from ``configs/simulation/reconstruction.json``.
+
+Callers: ``web/scene_reconstruction_api.py`` (``POST /api/scenes/reconstructions``) and the
+``fit`` action of ``python -m dozo.scenes.reconstruct_cli``.
 """
 
 import base64
@@ -26,6 +33,7 @@ from .store import OBJECT, text_value
 
 
 def profile():
+    """Return the reconstruction limits from ``configs/simulation/reconstruction.json``."""
     return json.loads((CONFIG_DIR / 'simulation/reconstruction.json').read_text())
 
 
@@ -40,6 +48,11 @@ def _matrix(value, shape, label):
 
 
 def _image(encoded, mode, cfg):
+    """Decode one base64 PNG and return ``(array, sha256 of the PNG bytes)``.
+
+    ``mode`` is "RGB" for color, "L" for a binary mask, or "depth" for 16-bit raw depth counts.
+    Raises ValueError for another format, an animated image or a pixel count over the limit.
+    """
     if not isinstance(encoded, str) or len(encoded) > cfg['max_request_bytes']:
         raise ValueError("Supply a base64-encoded PNG.")
     try:
@@ -57,6 +70,11 @@ def _image(encoded, mode, cfg):
 
 
 def _views(rows, cfg):
+    """Validate the bundle's views and return decoded records with depth converted to meters.
+
+    Requires at least two fit views and one held-out view, unique view IDs and images, distinct
+    optical centers, and a total pixel count within the profile budget.
+    """
     if not isinstance(rows, list) or not 3 <= len(rows) <= cfg['max_views']:
         raise ValueError("Use at least two fitting photos and one independent validation photo.")
     views = []
@@ -85,7 +103,7 @@ def _views(rows, cfg):
             depth, _ = _image(row['depth_png'], 'depth', cfg)
             unit = row.get('depth_unit_m')
             if depth.shape != rgb.shape[:2] or type(unit) not in (float, int) or not 0 < unit <= 1:
-                raise ValueError("Depth needs matching dimensions and a positive metre scale.")
+                raise ValueError("Depth needs matching dimensions and a positive meter scale.")
             depth = depth.astype(float) * unit
         ids.add(identifier)
         hashes.add(rgb_digest)
@@ -98,6 +116,11 @@ def _views(rows, cfg):
 
 
 def _mask(view, obj, cfg):
+    """Return the object's boolean foreground mask in a view.
+
+    An explicit mask from the view wins; otherwise the object's calibrated inclusive RGB range
+    segments the color image. An empty or full mask is rejected.
+    """
     rgb = view['rgb']
     if obj['id'] in view['masks']:
         mask = _image(view['masks'][obj['id']], 'L', cfg)[0] > 0
@@ -116,6 +139,11 @@ def _mask(view, obj, cfg):
 
 
 def _project(points, view):
+    """Project world points (meters) into a view.
+
+    Returns pixel columns and rows (clipped so they can index the image), the depth along the
+    optical axis in meters, and a mask of points in front of the camera and inside the image.
+    """
     pose = view['pose']
     camera = (points - pose[:3, 3]) @ pose[:3, :3]
     xyz = camera @ view['k'].T
@@ -128,10 +156,15 @@ def _project(points, view):
 
 
 def _grid(obj, cfg):
+    """Lay voxel centers over the object's search volume ``bounds_m`` at spacing ``voxel_m``.
+
+    Returns integer cell indices, world voxel centers in meters, grid dimensions, the lower
+    corner and the spacing. Raises ValueError when the volume or voxel budget is exceeded.
+    """
     bounds = _matrix(obj['bounds_m'], (2, 3), 'metric search volume')
     voxel = obj['voxel_m']
     if type(voxel) not in (float, int) or not cfg['min_voxel_m'] <= voxel <= cfg['max_extent_m']:
-        raise ValueError("Invalid voxel spacing in metres.")
+        raise ValueError("Invalid voxel spacing in meters.")
     extent = bounds[1] - bounds[0]
     if np.any(extent <= voxel) or np.any(extent > cfg['max_extent_m']) or np.any(abs(bounds) > cfg['max_extent_m']):
         raise ValueError("The metric search volume must contain multiple voxel centers on each axis.")
@@ -147,6 +180,13 @@ def _iou(observed, predicted):
 
 
 def _heldout(view, mask, occupied, corners, voxel):
+    """Score finished geometry against one held-out view.
+
+    ``silhouette_iou`` compares the observed mask with the projected occupied voxels;
+    ``editor_proxy_iou`` compares it with the projected cuboid proxy given by ``corners``. With
+    aligned depth, ``depth_mae_m`` is the mean absolute difference between the measured depth and
+    the nearest projected carved voxel, over observed foreground pixels.
+    """
     from PIL import ImageDraw
     x, y, depth, inside = _project(occupied, view)
     predicted = np.zeros(mask.shape, dtype=bool)
@@ -174,6 +214,15 @@ def _heldout(view, mask, occupied, corners, voxel):
 
 
 def _carve(obj, views, cfg):
+    """Carve one object from the fit views and score it on the held-out views.
+
+    A voxel survives when it projects inside every fit view and its mask, and, where depth is
+    available, lies no more than the depth tolerance plus one voxel in front of the measured
+    surface. Components smaller than ``min_component_fraction`` of the largest are dropped.
+    The cuboid proxy uses the carved bounds, or robust depth quantiles when at least two fit views
+    carry depth, with an optional support plane fixing its bottom. Returns the evidence record and
+    ``(occupancy, lower corner, voxel, color)`` for meshing.
+    """
     idx, xyz, dims, origin, voxel = _grid(obj, cfg)
     fit = [v for v in views if v['split'] == 'fit']
     center = xyz.mean(axis=0)
@@ -250,7 +299,8 @@ def _carve(obj, views, cfg):
 
 
 def _mesh(occ, origin, voxel, cfg):
-    # Exposed faces only. Integer lattice indices share each vertex between neighbours.
+    """Return world vertices in meters and outward, counterclockwise quad faces of the occupied voxels."""
+    # Exposed faces only. Integer lattice indices share each vertex between neighbors.
     vertices, faces = {}, []
     pad = np.pad(occ, 1)
     for axis in range(3):
@@ -276,7 +326,21 @@ def _mesh(occ, origin, voxel, cfg):
 
 
 def reconstruct(bundle, assets, cfg=None, *, meshes=None):
-    """Return scene draft, immutable evidence manifest, and a metric USDA visual hull."""
+    """Return scene draft, immutable evidence manifest, and a metric USDA visual hull.
+
+    ``bundle`` is a ``dozo.reconstruction.photos.v1`` document with a name, a provenance
+    ``source``, an ``origin`` ("measured" or "simulated"), the ``objects`` to carve (each with an
+    ID, a box or table asset, a search volume and voxel spacing in meters, and masks or an RGB
+    range), the ``views``, and optional already registered ``anchors`` copied into the draft.
+    ``assets`` maps asset IDs to Scene editor catalog rows. ``cfg`` defaults to ``profile()``.
+
+    Each carved object becomes an axis-aligned cuboid placement whose ``position_m`` is the center
+    of its bottom face and whose ``scale`` stretches the asset's ``size_m`` to the measured size.
+    When ``meshes`` is a dict, it receives each object's surface mesh in unscaled local asset
+    coordinates. The receipt's ``input_sha256`` digests the bundle; ``physical_validation`` stays
+    "pending". Raises ValueError for invalid input or when carving finds no common volume, and
+    KeyError for a missing required field.
+    """
     cfg = cfg or profile()
     if not isinstance(bundle, dict) or bundle.get('schema') != 'dozo.reconstruction.photos.v1':
         raise ValueError("Expected dozo.reconstruction.photos.v1.")

@@ -6,7 +6,7 @@ For CLI experiments, the same six-view bundle lives at `examples/reconstruction/
 
 ## Capture a new scene
 
-1. Download the [board image](/docs/examples/world-transfer/charuco-board.png) and [capture settings](/docs/examples/world-transfer/charuco-settings.json). Print the board flat. Measure the **full square pitch** and **black marker side** after printing. Set both in metres. The template uses seven columns by five rows, 30 mm squares and 22 mm markers with OpenCV's 4×4/1000 dictionary. Measure the actual paper.
+1. Download the [board image](/docs/examples/world-transfer/charuco-board.png) and [capture settings](/docs/examples/world-transfer/charuco-settings.json). Print the board flat. Measure the **full square pitch** and **black marker side** after printing. Set both in meters. The template uses seven columns by five rows, 30 mm squares and 22 mm markers with OpenCV's 4×4/1000 dictionary. Measure the actual paper.
 2. Fix the board beside the stationary object. Default world X runs right across the chart, world Y runs up the chart and world Z points out of the paper. Express target search bounds and any known robot anchors in that frame. A known board-to-lab transform can be set through `world_from_board`. The known support height is optional.
 3. Move one fixed-zoom camera around the target. Aim for eight sharp photos or a short video with varied horizontal viewpoints and heights. Keep the object fully visible and at least twelve interior board corners identifiable per frame. Include object colors under the actual lighting or supply separate object masks in a calibrated photo bundle.
 4. Upload settings and ordered PNG/JPEG photos or MP4/MOV/AVI/MKV/WebM video. Set a video stride in frames. An interval of four reserves every fourth usable view for geometric validation. The server detects coded corners, estimates camera intrinsics on fitting views, estimates each view's pose, and undistorts its image. Each pose has an independent error from corners excluded from estimation.
@@ -20,10 +20,10 @@ Try the [synthetic camera video](/docs/examples/world-transfer/charuco-demo.avi)
 | --- | --- |
 | `origin`, `source` | `measured` for a physical capture, `simulated` for a simulator. Fill in the template's empty `source` with your capture date, equipment and provenance or dataset URL. The saved reconstruction receipt uses this description. |
 | `objects[].asset_id`, `id` | Submit a registered box or table asset for contacts and a unique instance ID, for example `cube` and `yellow`. The measured surface is rendered separately. |
-| `bounds_m`, `voxel_m` | Two XYZ corners of a generous region of interest in metres and cell spacing, for example 0.002 m. Extending beyond this region or using too few distinct views can produce an incomplete shape. |
+| `bounds_m`, `voxel_m` | Two XYZ corners of a generous region of interest in meters and cell spacing, for example 0.002 m. Extending beyond this region or using too few distinct views can produce an incomplete shape. |
 | `segmentation` | Inclusive 8-bit RGB ranges, for example yellow from `[140,100,0]` to `[255,255,100]`. A calibrated bundle can instead supply grayscale, same-resolution mask PNGs under each view's `masks[object_id]`. |
 | `support_z_m`, `anchors` | Optionally record measured support-plane elevation and known placements such as the calibrated robot base. Without a base registration, leave the robot out until its position has been determined. |
-| `intrinsics`, `world_from_color` | For already calibrated rectified images, use pixel-space 3×3 K and a rigid 4×4 camera-to-world transform in metres; optical XYZ is right/down/forward. Depth is uint16 optical-axis distance aligned to RGB, with `depth_unit_m`. |
+| `intrinsics`, `world_from_color` | For already calibrated rectified images, use pixel-space 3×3 K and a rigid 4×4 camera-to-world transform in meters; optical XYZ is right/down/forward. Depth is uint16 optical-axis distance aligned to RGB, with `depth_unit_m`. |
 | `video_stride`, `holdout_every` | Sample every Nth video frame; reserve every Nth accepted image. Defaults are 20 and 4. A static video from one optical center has no geometric parallax. |
 
 ### Reproduce from public real photos

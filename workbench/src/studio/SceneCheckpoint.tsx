@@ -1,3 +1,7 @@
+// Policy checkpoint picker and policy test results for the Scene editor's simulation panel (SceneRuns).
+// SceneCheckpoint lists checkpoints from GET /api/training/checkpoints (read by SceneRuns) and, for the chosen
+// one, reads its source demonstration run (GET /api/scenes/runs/{id}) and that run's manifest to show the
+// training instruction. PolicyResult summarizes a completed policy test or open-jaw control run.
 import { Banner, Icon, StatusBadge } from "../ui";
 import { Select } from "../ui/Select";
 import { usePoll } from "../data";
@@ -12,7 +16,9 @@ import {
 } from "../research/eval/checkpointData";
 import { recordHref } from "../research/api";
 import { policyOutcome, sceneApi, studioHref, type SceneRun } from "./sceneApi";
+import { plural } from "../ui/plural";
 
+// Held-out benchmark metrics shown for the selected checkpoint: [metric key, label, unit ("" when unitless)].
 const heldOutScores = [
   ["translation_rmse", "Translation RMSE", "m"],
   ["rotation_rmse", "Rotation RMSE", "rad"],
@@ -20,6 +26,21 @@ const heldOutScores = [
   ["gripper_accuracy", "Gripper accuracy", ""],
 ] as const;
 
+/**
+ * Checkpoint field and model card for a scene policy test.
+ *
+ * A checkpoint is offered when the server marks it a compatible scene policy and it either names no task or
+ * names `taskId`; trashed and purged checkpoints are left out. The others are listed under "Unavailable
+ * checkpoints" with the server's reason.
+ *
+ * @param props.catalog The checkpoint catalog, or null while the first read is pending.
+ * @param props.error The catalog read error, shown as a warning; "" when the last read succeeded.
+ * @param props.sceneId The open scene, used to mark checkpoints trained on this scene's recordings.
+ * @param props.checkpoint The selected checkpoint when it is still compatible and present in the catalog.
+ * @param props.selectedId The selected checkpoint ID, kept even when the checkpoint has disappeared.
+ * @param props.select Called with a checkpoint ID, or "" for no selection.
+ * @param props.taskId The task the policy test will run, which filters task-specific checkpoints.
+ */
 export function SceneCheckpoint({
   catalog,
   error,
@@ -41,6 +62,8 @@ export function SceneCheckpoint({
   const compatible = records.filter(c => c.scene_policy?.compatible && (!c.scene_policy.task_id || c.scene_policy.task_id === taskId));
   const unavailable = records.filter(c => !compatible.includes(c));
   const source = checkpoint?.scene_input;
+  // The training instruction lives in the source recording's demonstration manifest. Both reads run once
+  // (live = false) since a completed recording does not change.
   const sourceRun = usePoll<SceneRun>(
     source ? sceneApi + "/runs/" + source.run_id : null,
     site.ui.tasks_poll_ms,
@@ -53,6 +76,7 @@ export function SceneCheckpoint({
     0,
     false,
   );
+  // The held-out benchmark is the checkpoint's first offline benchmark run.
   const benchmark = checkpoint?.benchmarks.find((b) => b.kind === "offline");
   return (
     <section className="studio-checkpoint" aria-label="Policy checkpoint">
@@ -183,7 +207,7 @@ export function SceneCheckpoint({
               </a>
               {benchmark && (
                 <a href={recordHref("training", { job: benchmark.id })} target="_top">
-                  Held-out benchmark · {benchmark.samples ?? "—"} samples
+                  Held-out benchmark · {plural(benchmark.samples, "sample")}
                 </a>
               )}
             </div>
@@ -207,11 +231,19 @@ export function SceneCheckpoint({
   );
 }
 
+/**
+ * Result card for a policy test or open-jaw control run: the outcome badge, the instruction, the measured
+ * metrics that are present and finite, and links to the checkpoint record, rollout NPZ, inference log and
+ * action trace. Lengths are meters unless the label says mm; times are seconds or milliseconds as labeled.
+ *
+ * @param props.run A scene run whose mode is "policy" or "control".
+ */
 export function PolicyResult({ run }: { run: SceneRun }) {
   const m = run.metrics;
   const outcome = policyOutcome(run);
   // A grasp run's lift and contact are shown with their thresholds in the Grasp score card.
   const grasp = run.task_id === graspTask;
+  // [label, value, unit suffix, decimal places]. Missing or non-finite values are dropped below.
   const cells: [string, number | undefined, string, number][] = [
     ...(grasp ? [] : [
       ["Minimum held lift", m?.minimum_hold_lift_mm, " mm", 1],
@@ -231,6 +263,7 @@ export function PolicyResult({ run }: { run: SceneRun }) {
       ["Return error", m?.return_error_m, " m", 3],
     );
   }
+  // An open-jaw control is confirmed when the grasp is not scored a success, so its badge inverts the verdict.
   return (
     <section className="studio-policy-result" aria-label="Policy test results">
       <header>

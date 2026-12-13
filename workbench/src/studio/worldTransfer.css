@@ -1,7 +1,11 @@
-/* World transfer. Source: design/prototype/WorldTransfer.dc.html. */
-.dialog.wide:has(.world-transfer) {
-  width: min(1180px, calc(100vw - 32px));
-}
+/* World transfer. Source: design/prototype/WorldTransfer.dc.html.
+   Styles the World transfer page (WorldTransferPage) and the forms and panels it hosts: the capture form,
+   world maps and cards, multi-world training, physical episodes and assessments, and research studies.
+   World roles use the data palette (train and validation as series colors); status colors mark accepted,
+   rejected, sealed and in-progress evidence, always beside a label or icon. */
+
+/* Sections stack as single-column grids; min-width 0 lets long IDs wrap inside them. */
+.world-transfer-view,
 .world-transfer,
 .world-form,
 .world-form fieldset,
@@ -11,6 +15,10 @@
   gap: 14px;
   min-width: 0;
 }
+/* The subtitle states the whole flow, so it wraps instead of ending in an ellipsis. */
+.world-transfer-view .page-title { flex: 1 1 280px; }
+.world-transfer-view .page-title .label { white-space: normal; }
+/* Buttons keep their natural width inside the stacked grids. */
 .world-transfer button,
 .world-transfer a.btn {
   justify-self: start;
@@ -19,6 +27,7 @@
 .world-transfer h3 {
   margin: 0;
 }
+/* Capture form fieldsets are separated by a rule instead of a box. */
 .world-form fieldset {
   margin: 0;
   padding: 12px 0 0;
@@ -31,6 +40,7 @@
   font-weight: 600;
   padding: 0 8px 0 0;
 }
+/* Wrapping rows of fields and actions; the toolbar aligns the experiment picker with its button. */
 .world-fields,
 .world-actions,
 .wt-toolbar {
@@ -50,6 +60,7 @@
   min-width: 0;
   max-width: 460px;
 }
+/* File inputs, disclosures and JSON blocks inside the page. */
 .world-transfer input[type="file"] {
   width: 100%;
   font-size: 12px;
@@ -63,10 +74,11 @@
 }
 .world-transfer pre {
   margin: 8px 0 0;
-  font: 11.5px/1.5 var(--mono);
+  font: 12px/1.5 var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Introduction shown before an experiment is chosen. */
 .world-intro {
   border-left: 2px solid var(--rule);
   padding-left: 12px;
@@ -81,6 +93,7 @@
   align-items: center;
   gap: 3px;
 }
+/* Shared inline row and the faint separator icon of the evidence chain. */
 .wt-row {
   display: flex;
   align-items: center;
@@ -92,7 +105,7 @@
   flex: none;
 }
 
-/* Step bar */
+/* Step bar: four equal step buttons; the current step uses the accent and finished steps a success mark. */
 .wt-steps {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -154,7 +167,8 @@
   white-space: nowrap;
 }
 
-/* Chips: world roles and evidence states */
+/* Chips: world roles (r-*) and evidence chain states (c-*). Train and validation take series colors;
+   sealed and in-progress use the warning color, rejected the danger color, accepted and done the success color. */
 .wt-chip {
   display: inline-flex;
   align-items: center;
@@ -166,7 +180,7 @@
   font-weight: 500;
   white-space: nowrap;
   color: var(--muted);
-  background: #ede9e014;
+  background: var(--rule);
 }
 .wt-chip.r-train { color: var(--series-2); background: color-mix(in srgb, var(--series-2) 14%, transparent); }
 .wt-chip.r-validation { color: var(--series-3); background: color-mix(in srgb, var(--series-3) 14%, transparent); }
@@ -175,7 +189,7 @@
 .wt-chip.r-rejected { color: var(--danger); background: var(--danger-dim); }
 .wt-chip.r-ok, .wt-chip.c-done { color: var(--success); background: var(--success-dim); }
 
-/* Worlds */
+/* Worlds: a fill grid of world cards beside a 330 px detail panel. */
 .wt-head {
   display: flex;
   align-items: center;
@@ -241,19 +255,22 @@
   font-size: 12px;
   color: var(--danger);
 }
+/* Top-view map (WorldMap): support and fixtures in neutral fills, a dashed reach line, the arm base, the
+   camera in a series color, and a dashed danger outline around a rejected world's cube. */
 .wt-map {
   display: block;
   width: 100%;
   height: 100%;
 }
 .wt-map-support { fill: var(--surface-raised); stroke: var(--rule); }
-.wt-map-fixture { fill: #ede9e00f; stroke: var(--stroke); }
+.wt-map-fixture { fill: var(--rule-soft); stroke: var(--stroke); }
 .wt-map-reach { stroke: var(--muted); stroke-opacity: 0.35; stroke-dasharray: 3 3; }
 .wt-map-robot { fill: var(--popover); stroke: var(--muted); stroke-width: 1.5; }
 .wt-map-camera { fill: var(--series-2); }
 .wt-map-cube { stroke: #0006; }
 .wt-world.rejected .wt-map-cube { fill-opacity: 0.45; }
 .wt-map-reject { fill: none; stroke: var(--danger); stroke-dasharray: 3 2; }
+/* World detail panel and its key-value list: labels on the left, monospace values right-aligned. */
 .wt-detail {
   padding: 16px 18px;
   display: flex;
@@ -303,6 +320,7 @@
 .wt-kv code {
   font-size: 12px;
 }
+/* Pass or fail value of a geometry check, with its icon. */
 .wt-check {
   display: inline-flex;
   align-items: center;
@@ -312,7 +330,7 @@
 .wt-check.pass .icon { color: var(--success); }
 .wt-check.fail { color: var(--danger); }
 
-/* Capture */
+/* Capture: the RGB image beside its facts; the marker sits on the annotated pixel, positioned in percent. */
 .wt-capture {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
@@ -361,7 +379,7 @@
   pointer-events: none;
 }
 
-/* Training */
+/* Training: three stat cards (train, validation, held out) and the lists of sources and earlier runs. */
 .wt-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -382,7 +400,7 @@
   font-size: 13px;
 }
 .wt-stat-v .mono {
-  font-size: 24px;
+  font-size: 20px;
   line-height: 30px;
   color: var(--text);
 }
@@ -403,7 +421,8 @@
   border-bottom: 1px solid var(--rule);
 }
 
-/* Evaluation & handover */
+/* Evaluation & handover: simulation evaluation and physical handover side by side, verdict tiles, the
+   waiting notice for a station receipt and the evidence chain. */
 .wt-eval {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -459,6 +478,7 @@
 .wt-chain > .cap {
   margin-right: 4px;
 }
+/* Related tools below the steps, and the score table used by research studies. */
 .wt-tools {
   display: grid;
   gap: 10px;
@@ -469,6 +489,7 @@
 .world-score-table :is(th,td) { text-align: left; padding: .35rem; border-bottom: 1px solid var(--rule); }
 .world-transfer video { max-width: 100%; }
 
+/* Narrow windows: two-column layouts stack and the step bar uses two columns. */
 @media (max-width: 900px) {
   .wt-worlds,
   .wt-capture,
@@ -479,6 +500,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+/* Phones: stat cards and tiles stack, world cards go two across and the step numbers hide. */
 @media (max-width: 520px) {
   .wt-stats,
   .wt-tiles {

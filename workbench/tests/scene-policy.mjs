@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { choose, choices } from "./controls.mjs";
+import { choose, choices, reportGpu } from "./controls.mjs";
 
 // A deterministic transport fixture exercises pinned model selection, GPU transitions, and training
 // guards without reserving the shared GPU. The layout, controls, polling and event handlers are real.
 export async function scenePolicyWorkflow(browser, origin, sceneUrl) {
   assert.equal(new URL(origin).hostname, "127.0.0.1");
   const page = await browser.newPage();
+  // The fixture host has no CUDA GPU. Policy tests here run against a transport fixture.
+  await reportGpu(page);
   try {
     const scene = new URL(sceneUrl).searchParams.get("scene");
     const archive = "/api/scenes/runs";
@@ -259,6 +261,34 @@ export async function scenePolicyWorkflow(browser, origin, sceneUrl) {
       .click();
     await page.getByText("Scene compatible", { exact: true }).waitFor();
     assert.equal(await page.getByRole("combobox", { name: "Policy checkpoint" }).getAttribute("value"), fit);
+    // A late acknowledgement must clear the retry key without taking over a
+    // different replay or rewriting the address of a newly opened scene.
+    for (const leaveScene of [false, true]) {
+      let release;
+      const delayed = new Promise(resolve => { release = resolve; });
+      const holdLaunch = async route => {
+        if (route.request().method() !== "POST") return route.fallback();
+        await delayed;
+        await route.fulfill({ status: 202, json: { ...policy, id: id("scene-run-", leaveScene ? "7" : "6") } });
+      };
+      await page.route("**" + archive, holdLaunch);
+      const launched = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith(archive));
+      await btn("Run policy test").click();
+      const key = (await launched).postDataJSON().request_id;
+      assert.ok(await page.evaluate(key => Object.values(sessionStorage).includes(key), key));
+      if (leaveScene) {
+        await btn("New scene").click();
+        await page.getByText("Scene is empty.").waitFor();
+      } else {
+        await page.getByRole("region", { name: "Recorded runs" }).getByRole("button", { name: /11111111/ }).click();
+        await page.waitForURL(u => u.searchParams.get("sceneRun") === sourceId);
+      }
+      const destination = page.url();
+      release();
+      await page.waitForFunction(key => !Object.values(sessionStorage).includes(key), key);
+      assert.equal(page.url(), destination);
+      await page.unroute("**" + archive, holdLaunch);
+    }
     await page.goto(origin + "/workbench/?scope=scene#runs");
     await choose(page.getByRole("combobox", {name:"Scene recording experiment"}), "policy");
     await page.getByLabel("Search scene recordings").fill(fit);
