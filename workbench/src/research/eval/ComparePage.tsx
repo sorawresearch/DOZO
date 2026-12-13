@@ -112,7 +112,7 @@ export default function ComparePage() {
   // newest checkpoints. Waits for the Arena read (or its failure or delay) only when such a pair is possible.
   useEffect(() => {
     if (selection !== null || !index || !checkpoints.length) return;
-    if (choosingPair && !protocols.data && !protocols.error && !protocols.delayed) return;
+    if (choosingPair && (!protocols.data || protocols.data.lab_snapshot_ready === false) && !protocols.error && !protocols.delayed) return;
     // Match only attempts that Compare will display. An older verified run cannot
     // stand in for a newer incomplete attempt. Never select a pair by score.
     if (choosingPair && protocols.data && protocols.data.lab_snapshot_ready !== false) {
@@ -678,10 +678,12 @@ function Replays({ suite, selected, color, benchFor, pending }: { pending: boole
   // The control step shown by the shared scrubber, in the lead episode's steps.
   const [step, setStep] = useState(0);
   // Seeks requested before a video knew its duration, applied when its metadata loads.
+  const beforeMount = useRef(new Map<string, number>());
   const pendingSeeks = useRef(new WeakMap<HTMLVideoElement, number>());
 
   useEffect(() => {
     writeParams({ task: task && task.id !== tasks[0]?.id ? task.id : "", start: state !== undefined && state !== states[0] ? String(state) : "" });
+    beforeMount.current.clear();
     setStep(0);
   }, [task?.id, state]);
 
@@ -703,7 +705,10 @@ function Replays({ suite, selected, color, benchFor, pending }: { pending: boole
     setStep(s);
     cells.forEach((c, i) => {
       const v = videos.current[i];
-      if (v && c.trial?.steps) seekVideo(v, Math.min(1, s / c.trial.steps));
+      if (!c.src || !c.trial?.steps) return;
+      const fraction = Math.min(1, s / c.trial.steps);
+      if (v) seekVideo(v, fraction);
+      else beforeMount.current.set(c.src, fraction);
     });
   }
   /** Apply `update` to every replay except the lead, which carries the visible player controls. */
@@ -753,6 +758,11 @@ function Replays({ suite, selected, color, benchFor, pending }: { pending: boole
                       linked={i !== lead}
                       ref={(el) => {
                         videos.current[i] = el;
+                        if (!el || !c.src) return;
+                        const fraction = beforeMount.current.get(c.src);
+                        if (fraction === undefined) return;
+                        beforeMount.current.delete(c.src);
+                        seekVideo(el, fraction);
                       }}
                       src={c.src}
                       muted

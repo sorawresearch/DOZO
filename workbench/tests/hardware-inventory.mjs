@@ -120,6 +120,7 @@ try {
       await page.getByTitle("Hardware status",{exact:true}).click(); await page.waitForTimeout(500); });
     await shot("settings-devices", "#home", async w => {
       if (w < 720) return;
+      await page.getByRole("button",{name:/^User menu/}).click();
       await page.getByRole("button",{name:"Settings",exact:true}).click();
       await page.getByRole("dialog",{name:"Settings"}).getByRole("button",{name:"Devices & access"}).click(); await page.waitForTimeout(800); });
     await page.setViewportSize({width:1440, height:900});

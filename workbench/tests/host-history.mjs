@@ -90,7 +90,7 @@ try {
   await journal.getByText("State changed",{exact:true}).first().waitFor();
   await journal.getByText(/Collection resumed/).first().waitFor();
   // Each resumed collection follows a stretch without observations, which the journal names.
-  await journal.getByText(/^Disconnected · .* without observations$/).first().waitFor();
+  await journal.getByText(/^Observation gap · .* without observations$/).first().waitFor();
   assert.ok(await journal.getByText("Controller feedback",{exact:true}).count());
   assert.ok(await journal.getByText("No signal",{exact:true}).count());
   await journal.getByRole("button",{name:"Close",exact:true}).click();

@@ -21,7 +21,12 @@ function writeDraft(key: string, text: string) {
 }
 const draftKey = (place: string, id: string | null) => ["dozo.ra.draft", ...submissionScope(), place, id ?? "new"].join(":");
 // Drafts end with the account that wrote them: signing out or switching accounts in this tab removes them.
+let draftAccount = submissionScope()[0], accountEpoch = 0;
 addEventListener("dozo:session-changed", () => {
+  if (draftAccount !== submissionScope()[0]) {
+    draftAccount = submissionScope()[0];
+    accountEpoch++;
+  }
   const own = "dozo.ra.draft:" + submissionScope()[0] + ":";
   try {
     for (const key of Object.keys(sessionStorage)) if (key.startsWith("dozo.ra.draft:") && !key.startsWith(own)) sessionStorage.removeItem(key);
@@ -58,12 +63,16 @@ export function Composer({ blocked, running, canStop, onSend, onStop, placeholde
   const send = async () => {
     if (!text.trim()) return;
     if (why) { setSaid(true); return; }
-    const key = draftKey, sent = text;
+    const key = draftKey, sent = text, epoch = accountEpoch;
     edit("");
     // A refused message returns ahead of anything typed since.
     if (await onSend(sent.trim())) return;
-    if (shownNow.current !== key) writeDraft(key, sent);
-    else edit(latest.current.trim() ? sent + "\n\n" + latest.current : sent);
+    if (epoch !== accountEpoch) return;
+    const mounted = ref.current && shownNow.current === key;
+    const current = mounted ? latest.current : readDraft(key);
+    const restored = current.trim() ? sent + "\n\n" + current : sent;
+    if (mounted) edit(restored);
+    else writeDraft(key, restored);
   };
   return <form className="ra-composer" onSubmit={e => { e.preventDefault(); void send(); }}>
     <div className="ra-message-field">

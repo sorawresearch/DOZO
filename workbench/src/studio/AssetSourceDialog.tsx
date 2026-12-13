@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { askToDiscard } from "../navigationDecision";
 import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
-import { useToast, Dialog, Icon } from "../ui";
+import { useToast, Dialog, FieldError, invalidProps, Icon } from "../ui";
 import { sceneApi, sceneRequest, type Catalog, type Vec3 } from "./sceneApi";
 import { OnlineAssets } from "./OnlineAssets";
 import "./onlineAssets.css";
@@ -39,8 +39,17 @@ export function AssetSourceDialog({
   const tabs = useRef<HTMLDivElement>(null);
   const browseOffset = useRef(0);
   const [selection, setSelection] = useState<Package | null | undefined>(null);
-  const form = useRef<HTMLFormElement>(null);
-  const [valid, setValid] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  function validate(inputs: HTMLInputElement[]) {
+    const found: Record<string, string> = {};
+    for (const input of inputs) {
+      if (!input.value.trim()) found[input.name] = "This field is required.";
+      else if (!input.validity.valid) found[input.name] = input.name === "revision"
+        ? "Enter the 40 lowercase hexadecimal characters of the commit." : "Enter a dimension of at least 0.000001 m.";
+    }
+    setErrors(found);
+    return inputs.find(input => found[input.name]);
+  }
   const [prefill, setPrefill] = useState<Package | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
@@ -68,7 +77,7 @@ export function AssetSourceDialog({
     if (!body) return;
     body.scrollTop = manual ? 0 : browseOffset.current;
     if (manual) {
-      setValid(form.current?.checkValidity() ?? false);
+      setErrors({});
       body.querySelector<HTMLElement>(".source-heading")?.focus({preventScroll: true});
     }
   }, [manual, prefill]);
@@ -77,6 +86,8 @@ export function AssetSourceDialog({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!catalog.can_manage_assets || busy) return;
+    const invalid = validate(Array.from(event.currentTarget.querySelectorAll("input")));
+    if (invalid) { invalid.focus(); return; }
     const data = new FormData(event.currentTarget);
     const model = Object.fromEntries(
       fields.map(([key]) => [key, String(data.get(key) || "").trim()]),
@@ -147,11 +158,11 @@ export function AssetSourceDialog({
         <form
           hidden={!manual}
           key={formKey(prefill)}
-          ref={form}
+          noValidate
           onChange={e => {
             const inputs = Array.from(e.currentTarget.querySelectorAll("input"));
             setEdited(inputs.some(input => input.value !== input.defaultValue));
-            setValid(inputs.every(input => input.validity.valid && !!input.value.trim()));
+            if (Object.keys(errors).length) validate(inputs);
           }}
           className="studio-sourceform"
           onSubmit={submit}
@@ -170,7 +181,7 @@ export function AssetSourceDialog({
               <span>{label}</span>
               <input
                 className="input"
-                name={key}
+                name={key} {...invalidProps("asset-" + key, errors[key])}
                 required
                 placeholder={placeholder}
                 defaultValue={
@@ -180,6 +191,7 @@ export function AssetSourceDialog({
                 pattern={key === "revision" ? "[a-f0-9]{40}" : undefined}
                 disabled={busy}
               />
+              <FieldError id={"asset-" + key}>{errors[key]}</FieldError>
             </label>
           ))}
           <fieldset>
@@ -196,9 +208,10 @@ export function AssetSourceDialog({
                     step="any"
                     min=".000001"
                     required
-                    name={axis}
+                    name={axis} {...invalidProps("asset-" + axis, errors[axis])}
                     disabled={busy}
                   />
+                  <FieldError id={"asset-" + axis}>{errors[axis]}</FieldError>
                 </label>
               ))}
             </div>
@@ -212,7 +225,7 @@ export function AssetSourceDialog({
             >
               Cancel
             </button>
-            <button className="btn primary" disabled={busy || !valid}>
+            <button className="btn primary" disabled={busy}>
               <Icon name={busy ? "running" : "plus"} />
               {busy ? "Registering…" : "Register source"}
             </button>

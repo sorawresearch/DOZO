@@ -459,7 +459,7 @@ export function VlaInspector({
           kind: "Parent checkpoint",
           icon: "checkpoint",
           name: run.report?.model ? run.report.model + " · base"
-            : "Published " + (run.model_id ?? run.policy_id ?? "base") + " weights",
+            : foundation ? "Foundation initialization" : "Published " + (run.model_id ?? run.policy_id ?? "base") + " weights",
           meta: [run.report?.base_revision?.slice(0, 8), run.report?.dtype].filter(Boolean).join(" · ") || undefined,
         },
         {

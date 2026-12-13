@@ -71,9 +71,12 @@ export function choiceReason(settings: Settings, sources: SourcesRead, choice: M
     if (status.error) return "Status unavailable";
   }
   if (kind === "local" && !localServer(settings, sources, choice)) return "Saved server unavailable";
-  if (kind !== "local" &&
-      !availableModels(settings, settings.workspace.values.enabled_models, sources, choice.provider).includes(choice.model))
-    return "Model not enabled for this workspace";
+  if (kind !== "local") {
+    const ids = availableModels(settings, settings.workspace.values.enabled_models, sources, choice.provider);
+    const alias = kind === "plan" && settings.registry.providers[choice.provider]?.known.some(
+      m => ids.includes(m.id) && m.aliases?.includes(choice.model));
+    if (!ids.includes(choice.model) && !alias) return "Model not enabled for this workspace";
+  }
   return null;
 }
 

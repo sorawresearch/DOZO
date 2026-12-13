@@ -384,7 +384,13 @@ try {
   await choose(method, "open-jaw");
   await page.getByLabel("Example template name").fill("Workspace control");
   await page.getByLabel("Template seed").fill("-1");
-  assert.ok(await button("Save example template").isDisabled());
+  const invalidWrites = [];
+  const watchTemplate = r => { if (r.method() === "POST" && r.url().endsWith("/api/scenes/templates")) invalidWrites.push(r.url()); };
+  page.on("request", watchTemplate);
+  await button("Save example template").click();
+  assert.ok(await page.getByLabel("Template seed").evaluate(el => el === document.activeElement));
+  page.off("request", watchTemplate);
+  assert.deepEqual(invalidWrites, []);
   assert.equal(await page.getByLabel("Template seed").getAttribute("aria-invalid"), "true");
   await page.getByLabel("Template seed").fill("27");
   await page.getByRole("button",{name:"Save example template"}).click();

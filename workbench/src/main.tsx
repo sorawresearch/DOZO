@@ -1201,7 +1201,7 @@ function Workbench() {
   };
   // The floating assistant window needs a signed-in account with an active workspace.
   const assistant = identity.status === "signed-in" && identity.workspace &&
-    <AssistantWindow page={page} />;
+    <React.Suspense fallback={null}><AssistantWindow page={page} /></React.Suspense>;
   // An unknown address, or a page this installation does not include.
   if (!page) return <div className="app"><ConnectedNav active={null}/>{assistant}
     <main className="app-main" tabIndex={-1}><NotFoundPage /></main></div>;
@@ -1523,7 +1523,8 @@ installAppNavigation();
  * workbench.
  */
 export default function Application() {
-  return <ToastProvider><DeviceParticipationProvider><LabStatusProvider><MonitorProvider>
+  const { workspace } = useAuth();
+  return <ToastProvider workspace={workspace}><DeviceParticipationProvider><LabStatusProvider><MonitorProvider>
     <RunNotices />
     <SettingsHost />
     <NavigationConfirmations />

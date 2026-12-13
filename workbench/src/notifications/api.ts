@@ -70,7 +70,7 @@ export function useOpenNotification() {
   return useCallback(async (n: Notification) => {
     const target = n.workspace && n.workspace !== workspace ? workspaces.find((w) => w.id === n.workspace) : undefined;
     // The switch remounts the workspace, so the note is carried to its new notice stack.
-    const withdraw = target && carryNotice({ tone: "info", title: "Switched to " + target.name, body: "This notification belongs to that workspace." });
+    const withdraw = target && carryNotice(target.id, { tone: "info", title: "Switched to " + target.name, body: "This notification belongs to that workspace." });
     try {
       if (target && !await selectWorkspace(target.id)) { withdraw?.(); return false; }
       return await navigateInApp(resourceHref(n));

@@ -739,6 +739,8 @@ try {
   // On a phone, Manage training runs is a 40 px main action on the first screen. The run's log shows each attempt,
   // the prediction evaluation fits with both splits, and the same values reflow into columns on a desktop.
   await page.setViewportSize({ width: 390, height: 844 });
+  // Metrics scrolls to its curves on entry. Check the header from the top of the page.
+  await page.locator(".app-main").evaluate(el => { el.scrollTop = 0; window.scrollTo(0, 0); });
   const manageRun = page.locator("header").getByRole("button", { name: "Manage training runs", exact: true });
   await manageRun.waitFor();
   const manageBox = await manageRun.boundingBox();

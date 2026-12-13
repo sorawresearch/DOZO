@@ -62,12 +62,24 @@ try {
     const path = new URL(response.url()).pathname;
     if (path.endsWith(".js") && path.includes("/assets/")) scripts.push({ path, size: (await response.body().catch(() => Buffer.alloc(0))).length });
   });
+  // Delay idle prefetch independently of the time needed to observe the first render.
+  await page.addInitScript(() => {
+    if (location.protocol === "about:" || window !== window.top || sessionStorage.prefetchTest) return;
+    sessionStorage.prefetchTest = "1";
+    const idle = window.requestIdleCallback?.bind(window);
+    window.requestIdleCallback = (callback, opts) => {
+      window.releasePrefetch = () => idle ? idle(callback, opts) : setTimeout(callback, 0);
+      return 1;
+    };
+  });
   const requested = [];
   page.on("request", request => requested.push(new URL(request.url()).pathname));
   await page.goto(origin + "/workbench/");
   await page.getByRole("heading", { name: "Home", exact: true }).waitFor();
   const otherPage = /\/(ArenaPage|SimulationPage|TrainingWorkspace|StudiesPage|ComputePage|HardwarePage|AssistantPage)-/;
   assert.deepEqual(requested.filter(path => otherPage.test(path)), [], "Home loads only its own page code first");
+  await page.waitForFunction(() => !!window.releasePrefetch);
+  await page.evaluate(() => window.releasePrefetch());
   await page.waitForFunction(() => document.documentElement.dataset.pages === "ready");
   assert.ok(requested.some(path => otherPage.test(path)), "the other pages follow once Home is up");
   await page.waitForLoadState("networkidle");
@@ -347,6 +359,7 @@ try {
 
   // Jobs: this workspace's simulation runs, scene recordings, training runs and evaluations in one list, newest first.
   const jobsData = {
+    studies: { runs: [{ id: "study-1", study_id: "probe", title: "Policy probe", state: "completed", actor: "alice", created_at: 1 }] },
     runs: { operator: true, page: 0, total: 1, counts: { runs: 1, trash: 0 }, records: [{ id: "run-1", name: "run-1", task: "yellow_cube_grasp",
       simulator: "MuJoCo", state: "completed", outcome: "success", updated_at: now - 100, started_at: now - 200, owner: "alice" }] },
     scenes: { runs: [{ id: "scene-run-9", scene_id: "scene-1", state: "running", mode: "demonstrate", engine: "mujoco", created_at: now - 50,
@@ -362,7 +375,7 @@ try {
   let jobsDenied = false;
   /** Answer one Jobs source from jobsData[key], or with 403 once access is withdrawn. */
   const jobsReply = key => r => jobsDenied ? r.fulfill({ status: 403, json: { error: "Workspace unavailable." } }) : r.fulfill({ json: jobsData[key] });
-  const jobRoutes = [["**/api/runs/library?view=history&limit=100", "runs"], ["**/api/scenes/runs", "scenes"],
+  const jobRoutes = [["**/api/studies/runs", "studies"], ["**/api/runs/library?view=history&limit=100", "runs"], ["**/api/scenes/runs", "scenes"],
     ["**/api/training/jobs?view=registry", "training"], ["**/api/training/vla?view=registry", "vla"]];
   for (const [url, key] of jobRoutes) await page.route(url, jobsReply(key));
   await page.goto(origin + "/workbench/");
@@ -373,12 +386,13 @@ try {
   /** The first line of the first four cells (name, type, status, owner) of each Jobs row. */
   const jobRows = () => jobsTable.locator("tbody tr").evaluateAll(rows => rows.map(r => [...r.cells].slice(0, 4).map(c => c.innerText.split("\n")[0])));
   await jobsTable.getByRole("link", { name: /LIBERO eval/ }).waitFor();
+  await jobsTable.getByRole("link", { name: /Policy probe/ }).waitFor();
   assert.deepEqual(await jobRows(), [
     ["LIBERO eval", "Evaluation", "Starting", "carol"], ["Demonstrations", "Simulation", "Running", "bob"],
     ["Yellow cube grasp", "Simulation", "Completed", "alice"], ["Train MLP dynamics", "Training", "Failed", "alice"],
-    ["OpenVLA LoRA", "Training", "Cancelled", "—"],
+    ["OpenVLA LoRA", "Training", "Cancelled", "—"], ["Policy probe", "Study", "Completed", "alice"],
   ]);
-  for (const [name, href] of [[/LIBERO eval/, /\?view=runs&job=vla-2#training$/], [/Demonstrations/, /\?studio=scene&scene=scene-1&sceneRun=scene-run-9#simulation$/],
+  for (const [name, href] of [[/Policy probe/, /\?study=probe&run=study-1#studies$/], [/LIBERO eval/, /\?view=runs&job=vla-2#training$/], [/Demonstrations/, /\?studio=scene&scene=scene-1&sceneRun=scene-run-9#simulation$/],
     [/Yellow cube grasp/, /\?run=run-1#simulation$/], [/Train MLP dynamics/, /\?view=runs&job=train-1#training$/]])
     assert.match(await jobsTable.getByRole("link", { name }).getAttribute("href"), href);
   // Type and status filters, and a way back when nothing matches.
@@ -390,7 +404,7 @@ try {
   await jobStatus.getByRole("button", { name: "Active", exact: true }).click();
   await page.getByText("No jobs match these filters").waitFor();
   await page.getByRole("button", { name: "Clear filters" }).click();
-  assert.equal((await jobRows()).length, 5);
+  assert.equal((await jobRows()).length, 6);
   // Live statuses refresh with the site's training polling while a job is active.
   jobsData.vla.runs[0].state = "running";
   await jobsTable.locator("tbody tr").first().getByText("Running").waitFor();

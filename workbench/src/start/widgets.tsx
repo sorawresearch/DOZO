@@ -248,7 +248,7 @@ const resultText = (b: Benchmark) => {
 function checkpointLabel(c: Checkpoint) {
   return c.label === c.id ? c.label : c.id.slice(-6) + " · " + c.label;
 }
-const newestResult = (c: Checkpoint) => c.benchmarks.reduce<Benchmark | undefined>((n, b) => !n || b.saved_at > n.saved_at ? b : n, undefined);
+const newestResult = (c: Checkpoint) => c.benchmarks[0];
 
 /** The newest checkpoints outside Trash, each with its newest benchmark result. */
 function Checkpoints({ size, reads }: BodyProps) {

@@ -53,6 +53,7 @@ export function ActionDialog({
   const toast = useToast();
   const [confirmation, setConfirmation] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const focusError = useRef(false);
   const id = useId(), form = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (!form.current) return;
@@ -68,7 +69,8 @@ export function ActionDialog({
         control.removeAttribute("aria-describedby");
       }
     }
-    first?.focus();
+    if (focusError.current) first?.focus();
+    focusError.current = false;
   }, [errors, id]);
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -77,6 +79,7 @@ export function ActionDialog({
     const found: Record<string, string> = {};
     for (const control of controls(element))
       if (!control.disabled && !control.checkValidity()) found[control.name] ??= problem(control);
+    focusError.current = true;
     setErrors(found);
     if (Object.keys(found).length) return;
     const data = new FormData(element);
@@ -90,7 +93,7 @@ export function ActionDialog({
       if (await submit(data) !== false) close();
     } catch (e) {
       const field = (e as { field?: unknown })?.field;
-      if (typeof field === "string" && controls(element).some(control => control.name === field)) setErrors({ [field]: errorText(e) });
+      if (typeof field === "string" && controls(element).some(control => control.name === field)) { focusError.current = true; setErrors({ [field]: errorText(e) }); }
       else toast({ tone: "danger", title: errorText(e) });
     } finally {
       setBusy(false);

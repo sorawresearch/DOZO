@@ -215,7 +215,7 @@ export function initialParam(name: string) {
  * gives …?version=ID#data. Pages read these parameters on mount and on popstate.
  */
 export function recordHref(
-  page: "data" | "training" | "simulation" | "runs",
+  page: "data" | "training" | "simulation" | "runs" | "studies",
   params: Record<string, string> = {},
 ) {
   const url = new URL(location.pathname, location.origin);

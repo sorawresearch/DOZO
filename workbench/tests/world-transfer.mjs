@@ -239,6 +239,14 @@ try {
   // Chart readings portal into the document body.
   const coordinates = page.getByRole("tooltip").filter({ hasText: "variant-001 · World XY" });
   assert.match(await coordinates.innerText(), /Cube center -?[\d.]+, -?[\d.]+ mm/);
+  await page.mouse.move(0, 0);
+  await coordinates.waitFor({ state: "hidden" });
+  await card.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  assert.ok(await card.evaluate(el => el === document.activeElement));
+  await coordinates.waitFor();
+  await transfer.locator(".wt-detail-map .wt-map").focus();
+  await coordinates.waitFor();
   // Save as scene revision materializes the variant and opens it in the editor bound to the family and world.
   const published = page.waitForResponse(
     (r) => r.url().endsWith("/materialize") && r.request().method() === "POST",

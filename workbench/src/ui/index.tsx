@@ -49,7 +49,10 @@ export function ResearchPlot(props: PlotProps) {
   const [Plot, setPlot] = useState<typeof import("./ResearchPlot").ResearchPlot | null | undefined>(() => loadedPlot);
   const [attempt, retry] = useState(0);
   useEffect(() => {
-    if (loadedPlot) return;
+    if (loadedPlot) {
+      setPlot(() => loadedPlot);
+      return;
+    }
     let active = true;
     import("./ResearchPlot").then(module => {
       loadedPlot = module.ResearchPlot;
@@ -382,7 +385,7 @@ export function PageTabs<T extends string>({
 
 // Where Dialog puts focus first: an enabled field, then any enabled control. Hidden inputs, disabled controls and
 // tabindex="-1" elements are skipped, and Dialog also skips elements that are not rendered (checkVisibility).
-const firstField = "input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable=true]";
+const firstField = "input:not([type=hidden]):not(:disabled), select:not(:disabled):not([aria-hidden=true]), button[role=combobox]:not(:disabled), textarea:not(:disabled), [contenteditable=true]";
 const focusable = firstField + ", button:not(:disabled), a[href], [tabindex]:not([tabindex='-1'])";
 
 /**

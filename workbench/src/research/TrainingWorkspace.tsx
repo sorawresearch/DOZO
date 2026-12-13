@@ -73,10 +73,11 @@ function TrainingReader() {
   // An old Metrics link, or one to a chart, opens with the curves in view once they load.
   const landed = useRef(route.view !== "metrics");
   useEffect(() => {
+    if (route.view !== "metrics") { landed.current = false; return; }
     if (landed.current || !first.series) return;
     landed.current = true;
     if (!route.chart) document.getElementById("training-curves")?.scrollIntoView({ block: "start" });
-  }, [first.series, route.chart]);
+  }, [first.series, route.chart, route.view]);
   const benchmark = useBenchmarkReports(
     gpuRuns,
     [primary?.id || "", comparison?.id || ""],

@@ -271,6 +271,7 @@ export function SceneRuns({
   const [goalObject, setGoalObject] = useState("");
   const [axis, setAxis] = useState("z");
   const [lower, setLower] = useState("");
+  const maximum = useRef<HTMLInputElement>(null);
   const [upper, setUpper] = useState("");
   // A position goal applies to a preview: the chosen box's center must end between the bounds on the world
   // axis (meters).
@@ -326,6 +327,7 @@ export function SceneRuns({
   // (null for a new name), so the server rejects a save over a revision written elsewhere.
   async function saveTemplate() {
     if (!catalog?.operator || compositionLocked) return;
+    if (reversed) { maximum.current?.focus(); return; }
     setBusy("save"); fail("");
     try {
       const name = templateName.trim();
@@ -599,7 +601,7 @@ export function SceneRuns({
                       aria-describedby={reversed ? "bounds-error" : undefined} onChange={e => setLower(e.target.value)} />
                   </label>
                   <label className="field"><span>Maximum (m)</span>
-                    <input className="input" type="number" step="any" value={upper} aria-invalid={reversed}
+                    <input className="input" type="number" step="any" ref={maximum} value={upper} aria-invalid={reversed}
                       aria-describedby={reversed ? "bounds-error" : undefined} onChange={e => setUpper(e.target.value)} />
                   </label>
                 </div>
@@ -607,7 +609,7 @@ export function SceneRuns({
               </>}
               {(templates.error || templates.delayed) && <Banner tone="warn">Unable to check template revisions. {templates.error}</Banner>}
               <button className="btn" disabled={compositionLocked || !templates.data || !!templates.error || templates.delayed || !templateName.trim() ||
-                (needsBounds && (!lower || !upper || reversed))} onClick={saveTemplate}>
+                (needsBounds && (!lower || !upper))} onClick={saveTemplate}>
                 {templates.data?.templates[templateName.trim()] ? "Save new revision" : "Save template"}</button>
               {templates.data?.templates[templateName.trim()] && <p>Saved revision <code>{templates.data.templates[templateName.trim()].slice(0,12)}</code>. Launch it from Simulation.</p>}
             </details>}

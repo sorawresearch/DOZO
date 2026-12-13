@@ -44,13 +44,13 @@ export async function choices(trigger) {
 export const selectedValue = (trigger) => trigger.getAttribute("value");
 
 /** Answer the launch status with a chosen GPU state and keep the rest of the fixture's reply. */
-export async function reportGpu(page, gpu = () => ({ ready: true, message: "GPU ready" })) {
+export async function reportGpu(page, gpu = () => ({ ready: true, message: "GPU ready" }), capabilities = {}) {
   await page.route("**/api/launch", async (r) => {
     if (r.request().method() !== "GET") return r.fallback();
     // Read a full body and return one without a validator, so a cached copy never hides a GPU change.
     const { "if-none-match": _, ...headers } = r.request().headers();
     const response = await r.fetch({ headers });
     const { etag: __, ...kept } = response.headers();
-    await r.fulfill({ status: 200, headers: kept, json: { ...(await response.json()), gpu: gpu() } });
+    await r.fulfill({ status: 200, headers: kept, json: { ...(await response.json()), ...capabilities, gpu: gpu() } });
   });
 }

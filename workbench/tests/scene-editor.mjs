@@ -29,7 +29,7 @@ try {
   const button = (name) => page.getByRole("button", { name, exact: true });
   // The fixture host may have no CUDA GPU; the GPU state the launch endpoint reports is set per check.
   let gpu = { ready: true, message: "GPU ready" };
-  await reportGpu(page, () => gpu);
+  await reportGpu(page, () => gpu, { mujoco_cpu_render: false });
   // The sidebar opens an empty Scene editor that says how to start a demonstration.
   await page.goto(origin + "/workbench/#simulation");
   const editor = page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Scene editor", exact: true });
@@ -40,11 +40,15 @@ try {
   await page.getByText("Scene is empty.").waitFor();
   await page.getByText(/To record a demonstration, place a robot/).waitFor();
   assert.equal(await page.getByText(/Demonstration setup · Step/).count(), 0);
-  // An empty scene is not offered as the primary action, and the editor says why it cannot be saved.
+  // A named empty floor can be saved for preview. A blank name still needs correction.
   const saveScene = button("Save scene");
+  const sceneName = page.getByLabel("Scene name", { exact: true });
+  await sceneName.fill("Floor");
+  assert.ok(await saveScene.isEnabled());
+  await sceneName.fill(" ");
   assert.ok(await saveScene.isDisabled());
-  assert.equal(await saveScene.evaluate((b) => b.classList.contains("primary")), false);
-  await page.getByText("Place at least one asset to save this scene.", { exact: true }).waitFor();
+  assert.equal(await sceneName.getAttribute("aria-invalid"), "true");
+  assert.equal(await sceneName.getAttribute("aria-describedby"), "studio-save-issue");
   await page.getByLabel("Scene name", { exact: true }).fill("Bench layout");
   // A robot alone is placed at once; Run simulation waits until the scene is saved. A cube dragged onto the
   // viewport is placed there, and its position (m) and rotation (degrees) are edited in the inspector.
@@ -245,7 +249,13 @@ try {
   await choose(simulation.getByLabel("Evaluate final position"), "cube-1");
   await simulation.getByLabel("Minimum (m)").fill("0.01");
   await simulation.getByLabel("Maximum (m)").fill("0");
-  assert.ok(await simulation.getByRole("button", {name:"Save template", exact:true}).isDisabled());
+  const invalidWrites = [];
+  const watchTemplate = r => { if (r.method() === "POST" && r.url().endsWith("/api/scenes/templates")) invalidWrites.push(r.url()); };
+  page.on("request", watchTemplate);
+  await simulation.getByRole("button", {name:"Save template", exact:true}).click();
+  assert.ok(await simulation.getByLabel("Maximum (m)").evaluate(el => el === document.activeElement));
+  page.off("request", watchTemplate);
+  assert.deepEqual(invalidWrites, []);
   assert.equal(await simulation.getByLabel("Maximum (m)").getAttribute("aria-invalid"), "true");
   await simulation.getByLabel("Maximum (m)").fill("0.25");
   const save = page.waitForResponse(r => r.url().endsWith("/api/scenes/templates") && r.request().method()==="POST");

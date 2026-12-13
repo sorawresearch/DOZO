@@ -596,7 +596,7 @@ export function WorldTransferPage({
                         <Icon name={world.accepted ? "ok" : "fail"} size={12} />{world.accepted ? "Accepted" : "Rejected"}
                       </span>
                     </div>
-                    {reference && <div className="wt-detail-map"><WorldMap scene={reference} family={detail} world={world} width={300} height={190} /></div>}
+                    {reference && <div className="wt-detail-map"><WorldMap detail scene={reference} family={detail} world={world} width={300} height={190} /></div>}
                     <dl className="wt-kv">
                       <div><dt>Layout seed</dt><dd>{world.seed ?? (world.id === "reference" ? "Reference" : "Not archived")}</dd></div>
                       <div><dt>XY offset</dt><dd>{world.offset_xy_m.length === 2 ? world.offset_xy_m.map(signed).join(", ") + " mm" : "Not archived"}</dd></div>

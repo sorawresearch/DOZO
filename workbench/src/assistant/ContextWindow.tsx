@@ -28,14 +28,14 @@ export function ContextWindow({ choice, maximum, onChange, label = "Context wind
   if (inline) return <div className="ra-budgets" role="radiogroup" aria-label={label} title={title}>
     <span>Context</span>
     {(["", ...sizes] as const).map(size => <label key={size}>
-      <input type="radio" name={group} checked={(value ?? "") === size} disabled={disabled || !sizes.length}
+      <input type="radio" name={group} checked={(value ?? "") === size} disabled={disabled}
         value={size} onChange={e => update(e.target.value)} />
       {size ? tokens(size) : auto}
     </label>)}
   </div>;
   return <div className="ra-context-window" title={title}>
     <span>Context window</span>
-    <Select aria-label={label} value={value ?? ""} disabled={disabled || !sizes.length}
+    <Select aria-label={label} value={value ?? ""} disabled={disabled}
       onValueChange={update}>
       <option value="">{auto}</option>
       {sizes.map(n => <option key={n} value={n}>{tokens(n)}</option>)}

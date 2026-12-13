@@ -3,6 +3,7 @@
 // permanently delete its weights; every change is a PUT to /api/training/checkpoints/{id} that carries the loaded
 // weights' digest and card revision, so a change made elsewhere in the meantime is rejected rather than overwritten.
 // Viewers see the same dialog read-only. A completed dynamics model can also run inference or start a fine-tune.
+import { useDraftNavigationGuard } from "../../ui/useDraftNavigationGuard";
 import { useState } from "react";
 import { useToast, Banner, Dialog, Icon, Time } from "../../ui";
 import { NumericalInference } from "../NumericalInference";
@@ -80,6 +81,8 @@ export function CheckpointDetails({
   const dirty =
     JSON.stringify(parts) !== JSON.stringify(base.card.tags) ||
     star !== base.card.starred;
+  const release = useDraftNavigationGuard(dirty, "Discard unsaved checkpoint changes?", undefined, busy);
+  function finish() { release(); onClose(); }
   // The catalog moved past the edit base: another tab or editor changed the card, or the weights changed.
   // Every write button is disabled until the operator loads the latest version.
   const stale =
@@ -128,7 +131,7 @@ export function CheckpointDetails({
       if (!resp.ok)
         throw new Error(result.error || "Checkpoint update failed.");
       onReload();
-      onClose();
+      finish();
     } catch (e) {
       toast({ tone: "danger", title: e instanceof Error ? e.message : String(e) });
       onReload();
@@ -140,7 +143,7 @@ export function CheckpointDetails({
   if (item.archive_error) {
     return <Dialog open title={name(item)} subtitle={item.id} icon="checkpoint" onClose={close}>
       <Banner tone="warn">{item.archive_error} Downloads and changes are unavailable until the archive is verified.</Banner>
-      {discard && <button className="btn" onClick={onClose}>Discard label edits and close</button>}
+      {discard && <button className="btn" onClick={finish}>Discard label edits and close</button>}
     </Dialog>;
   }
   const job = inferenceJob(item);
@@ -230,7 +233,7 @@ export function CheckpointDetails({
               <button className="btn sm" onClick={() => setDiscard(false)}>
                 Keep editing
               </button>{" "}
-              <button className="btn sm" onClick={onClose}>
+              <button className="btn sm" onClick={finish}>
                 Discard changes
               </button>
             </>

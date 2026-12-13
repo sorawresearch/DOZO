@@ -79,7 +79,7 @@ export function WorkspaceTemplates({operator, catalogRevision, refresh, editExam
       cancel();
     };
     // A status poll that fails for a moment does not cancel a launch: the server may already have accepted it.
-  }, [revision]);
+  }, [selected]);
   // One launch at a time. Results are applied only while the same page is open (`current`), so a late reply
   // cannot navigate away from where the operator went meanwhile.
   async function run() {
@@ -159,11 +159,13 @@ export function SaveExample({choice, catalogRevision, draft, saved}: {
 }) {
   const [name, setName] = useState(draft?.name ?? ""), [seed,setSeed] = useState(String(choice.seed ?? ""));
   const [base,setBase] = useState(draft), [message,notify] = useState(""), [busy,wait] = useState(false);
+  const seedField = useRef<HTMLInputElement>(null);
   const invalidSeed = choice.preset === "mujoco" && seed !== "" &&
     (!Number.isInteger(Number(seed)) || Number(seed) < 0 || Number(seed) > 4294967295);
   // Saves with the Scene editor settings revision read just before, so the write is checked against current settings.
   async function persist() {
     if (!catalogRevision) return;
+    if (invalidSeed) { seedField.current?.focus(); return; }
     wait(true); notify("");
     try {
       const scene = await sceneRequest<Catalog>(sceneApi + "/catalog");
@@ -182,11 +184,11 @@ export function SaveExample({choice, catalogRevision, draft, saved}: {
     </label>
     {choice.preset === "mujoco" && <label className="field"><span>Template seed</span>
       <input className="input" type="number" min={0} max={4294967295} step={1} disabled={busy}
-        aria-invalid={invalidSeed} aria-describedby={invalidSeed ? "seed-error" : undefined}
+        ref={seedField} aria-invalid={invalidSeed} aria-describedby={invalidSeed ? "seed-error" : undefined}
         placeholder="Site default" value={seed} onChange={e=>{ setSeed(e.target.value); notify(""); }}/>
     </label>}
     {invalidSeed && <span className="field-error" id="seed-error">Enter a whole number from 0 to 4294967295 or leave the seed blank.</span>}
-    <button className="btn" disabled={!catalogRevision || !name.trim() || busy || invalidSeed} onClick={persist}>{busy ? "Saving…" : "Save example template"}</button>
+    <button className="btn" disabled={!catalogRevision || !name.trim() || busy} onClick={persist}>{busy ? "Saving…" : "Save example template"}</button>
     {message && <p role="status">{message}</p>}
   </div>;
 }

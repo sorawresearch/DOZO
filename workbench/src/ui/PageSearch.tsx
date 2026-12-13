@@ -76,7 +76,7 @@ type Source = { page: RouteId; group: string; icon: IconName; url: string; admin
 const at = (query: Record<string, string>, hash: string) => location.pathname + "?" + new URLSearchParams(query) + "#" + hash;
 const sources: Source[] = [
   { page: "checkpoints", group: "Checkpoint", icon: "checkpoint", url: checkpointPath, rows: (data: Checkpoints) =>
-    data.checkpoints.filter(c => !c.card.trashed).map(c => ({ id: c.id, label: checkpointTitle(c), detail: c.recipe, href: at({ q: c.id }, "checkpoints") })) },
+    data.checkpoints.filter(c => !c.card.trashed).map(c => ({ id: c.id, label: checkpointTitle(c), detail: c.recipe, href: at({ checkpoint: c.id }, "checkpoints") })) },
   { page: "trainingRuns", group: "Training run", icon: "queue", url: "/api/training/jobs?view=registry",
     rows: (data: { recipes: { id: string; label: string }[]; jobs: { id: string; recipe: string; state: string }[] }) =>
       data.jobs.map(j => ({ id: j.id, label: data.recipes.find(r => r.id === j.recipe)?.label ?? j.recipe, detail: j.state,

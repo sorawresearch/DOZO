@@ -190,8 +190,9 @@ export type Fit = "fits" | "tight" | "unclear" | "estimated_over" | "no" | "unkn
 export function fit(memory: Memory, capacity?: number): Fit {
   if (!memory || !capacity) return "unknown";
   if (memory.gb > capacity) return memory.kind === "estimated" || memory.bound === "approx" ? "estimated_over" : "no";
-  // A lower bound or an estimate is uncertain only near the device's capacity. Half of it leaves room for the error.
-  if (memory.bound === "min" || memory.kind === "estimated") return memory.gb > capacity * 0.5 ? "unclear" : "fits";
+  // A lower bound cannot establish an upper bound, even on a large device.
+  if (memory.bound === "min") return "unclear";
+  if (memory.kind === "estimated") return memory.gb > capacity * 0.5 ? "unclear" : "fits";
   return memory.gb > capacity * 0.85 ? "tight" : "fits";
 }
 /**

@@ -211,8 +211,10 @@ function Timeline<T extends { time: number }>({
             ...axis,
             // Fit the widest tick label, so neither "100%" nor "0.000" is clipped at the canvas edge.
             size: (u: uPlot, values: string[] | null) => {
+              u.ctx.save();
               u.ctx.font = axisFont;
-              const widest = Math.max(0, ...(values ?? []).map(v => u.ctx.measureText(v).width / uPlot.pxRatio));
+              const widest = Math.max(0, ...(values ?? []).map(v => u.ctx.measureText(v).width));
+              u.ctx.restore();
               return Math.max(spec.unit === "%" ? 40 * scale : 32 * scale, Math.ceil(widest + 14 * scale));
             },
             space: 28 * scale,

@@ -833,15 +833,26 @@ try {
   await menu.getByRole("option", { name: /Claude Sonnet 4\.6/ }).click();
   await main.getByRole("button", { name: "Model: Claude Sonnet 4.6", exact: true }).waitFor(); await idle(page);
   await message.fill("Please refresh the arena");
-  await message.press("Enter");
-  await page.evaluate(() => document.activeElement.blur());
   const approval = transcript.locator(".ra-approval.waiting");
-  await approval.waitFor();
   // A new card ignores a stray click for a moment, then takes free focus on its safe answer.
   const decisions = [];
   const seeDecision = request => { if (new URL(request.url()).pathname.endsWith("/approvals")) decisions.push(request.method()); };
   page.on("request", seeDecision);
-  await approval.locator(".approve").evaluate(button => button.click());
+  // Click in the insertion microtask, before the timer can run even on a slow test host.
+  await transcript.evaluate(root => {
+    const observer = new MutationObserver(() => {
+      const button = root.querySelector(".ra-approval.waiting .approve");
+      if (!button) return;
+      observer.disconnect();
+      document.activeElement?.blur();
+      button.click();
+      root.dataset.earlyClick = "done";
+    });
+    observer.observe(root, { childList: true, subtree: true });
+  });
+  await message.press("Enter");
+  await approval.waitFor();
+  assert.equal(await transcript.getAttribute("data-early-click"), "done");
   await page.waitForFunction(() => document.activeElement?.matches("main .ra-approval.waiting button") &&
     document.activeElement.textContent === "Deny");
   page.off("request", seeDecision);

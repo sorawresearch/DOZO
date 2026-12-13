@@ -134,7 +134,7 @@ export default function ArenaNav({ arena, refresh, active, description, crumbs, 
       : tab === "overview" && same ? arenaHref("matrix", { view: "matrix", reference: "1" })
       : tab === "compare" ? compareHref ?? savedComparison : arenaHref(view);
   // The lab tab of the suite measured most recently, where a checkpoint and a run can be chosen.
-  const labSuite = [...(arena?.lab ?? [])].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0]?.suite ?? arena?.lab_suites?.[0]?.id;
+  const labSuite = (arena?.lab ?? []).filter(row => arena?.lab_suites?.some(s => s.id === row.suite)).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0]?.suite ?? arena?.lab_suites?.[0]?.id;
   return <header className="an-head">
     <div className="an-top">
       <div className="an-title"><h1>Model arena</h1><span>{description}</span></div>

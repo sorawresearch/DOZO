@@ -329,7 +329,7 @@ export function ModelButton({ host, sources, picker, setPicker, events, running 
             const at = rows.indexOf(row), why = blockedRow(row) && unavailable(row.choice);
             return <button type="button" key={rowKey(row.choice)} role="option" id={base + at}
               aria-selected={active === row} tabIndex={active === row ? 0 : -1} aria-disabled={!!why || undefined}
-              title={row.choice.model} className="ra-model-row" onClick={() => choose(row)}>
+              title={row.choice.model} onFocus={() => setCursor(rowKey(row.choice))} className="ra-model-row" onClick={() => choose(row)}>
               <span>{row.label}
                 {row.label !== row.choice.model && <small className="mono">{row.choice.model}</small>}
                 {group.key === "recent" && <small>{settings?.providers[row.choice.provider]?.label.split(" · ")[0]}</small>}

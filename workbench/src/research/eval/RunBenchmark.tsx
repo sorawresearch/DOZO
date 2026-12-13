@@ -21,5 +21,7 @@ function Launch({ checkpoint, suite, close }: Props) {
 }
 
 export function RunBenchmark(props: Props) {
-  return <ResearchSettings><Launch {...props} /></ResearchSettings>;
+  return <ResearchSettings renderFailure={error => <Dialog open title="Run task benchmark" onClose={props.close}>{error}</Dialog>}>
+    <Launch {...props} />
+  </ResearchSettings>;
 }

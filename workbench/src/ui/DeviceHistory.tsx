@@ -53,7 +53,7 @@ export function DeviceHistory({id, label, close}: {id:DeviceId; label:string; cl
       // A resumed row follows a stretch with no observations: the device or its recorder was unreachable.
       e.reason==="resumed" && e.previous_observed_at != null && <li key={e.at+":gap"} className="device-gap">
         <Icon name="warn" size={14}/>
-        <div><b>Disconnected · {span(e.at - e.previous_observed_at)} without observations</b>
+        <div><b>Observation gap · {span(e.at - e.previous_observed_at)} without observations</b>
           <time dateTime={isoAt(e.previous_observed_at)}>From {time(e.previous_observed_at, "seconds")}</time>
           <small>No sample reached the recorder until the row above</small>
         </div></li>])}</ol> : !error && <p className="label">{data ? "No transitions recorded in this retention period." : "Loading device history…"}</p>}

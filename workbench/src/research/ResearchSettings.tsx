@@ -65,7 +65,7 @@ export function useLoadedResearchSettings() {
 
 // Forms keep the revision they opened with. The server rejects a write when its
 // current revision differs, so the user can review the latest limits before retrying.
-export function ResearchSettings({ children }: { children: ReactNode }) {
+export function ResearchSettings({ children, renderFailure }: { children: ReactNode; renderFailure?: (error: ReactNode) => ReactNode }) {
   const [pinned, setPinned] = useState<Settings | null>(null);
   // Counts the replacements of the pinned defaults. The first answer fills the mounted page in place.
   const [generation, setGeneration] = useState(0);
@@ -87,6 +87,8 @@ export function ResearchSettings({ children }: { children: ReactNode }) {
   }, []);
   const again = <button type="button" className="text-btn tone-danger" onClick={() => retry(n => n + 1)}><Icon name="retry" size={14} /> Try again</button>;
   // Access to the workspace is gone: nothing of the page stays mounted.
+  if (renderFailure && !settings && (failure || unavailable))
+    return <>{renderFailure(<Banner tone="danger" action={again}>{failure || "Workspace defaults unavailable."}</Banner>)}</>;
   if (unavailable) return <Banner tone="danger" action={again}>{failure}</Banner>;
   return <Context.Provider key={generation} value={settings ? { ...settings, ready: true } : pending}>
     {failure && !settings && <Banner tone="danger" action={again}>{failure} Saving is unavailable until the workspace defaults load.</Banner>}

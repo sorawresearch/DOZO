@@ -112,7 +112,7 @@ export function LabStatusProvider({ children }: { children: ReactNode }) {
     const older = !!readings.data && participation.revision !== null && readings.data.revision < participation.revision;
     const delayed = older || readings.delayed || !!readings.error;
     // Units with their own participation key (USB, external, the Simulation Computer stream or none) get their own rows.
-    const units = !allowed ? [] : participation.instances.filter(instance => !workcellDevices.some(slot => slot === instance.key)).map((instance): StatusRow => {
+    const units = !allowed ? [] : participation.instances.filter(instance => !devices.some(row => row.key === instance.key)).map((instance): StatusRow => {
       const row = matchingReading(instance, readings.data?.instances.find(reading => reading.id === instance.id));
       return {
         id: "instance:" + instance.id, kind: "device", name: instance.name, detail: sourceLabel(instance.observation),

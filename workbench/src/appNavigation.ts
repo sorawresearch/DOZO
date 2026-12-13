@@ -87,8 +87,16 @@ function guardHistory() {
     void answer.then(ok => { if (ok && location.href === from) publish(target); });
   });
 
+  // Native fragment links create entries without state in browsers without the Navigation API.
+  // Give each one a position before a draft can make the return trip subject to confirmation.
+  function positionedEntry() {
+    if (!navigation && history.state?.dozoPosition === undefined && location.hash !== "#settings") {
+      history.replaceState({ ...history.state, dozoPosition: (here.index ?? 0) + 1 }, "");
+    }
+    return entry();
+  }
   window.addEventListener("popstate", event => {
-    const next = entry();
+    const next = positionedEntry();
     skipHash = false;
     if (restore) {
       event.stopImmediatePropagation();
@@ -117,6 +125,7 @@ function guardHistory() {
   }, true);
   window.addEventListener("hashchange", event => {
     if (skipHash) { event.stopImmediatePropagation(); skipHash = false; }
+    else if (!navigation && location.hash !== "#settings") here = positionedEntry();
   }, true);
 }
 

@@ -311,8 +311,7 @@ export default function SceneStudio() {
   const recordingSetup = context.get("sceneMode") === "demonstrate";
   const recordingStep = !hasRobot ? 1 : !saved || dirty ? 2 : 3;
   const saveLabel = saved && (saved.file.head !== saved.id || changedFile) ? "Save a copy" : "Save scene";
-  const saveIssue = scenePending || readonly ? "" : !objects.length ? "Place at least one asset to save this scene."
-    : !name.trim() ? "Name the scene to save it." : "";
+  const saveIssue = scenePending || readonly ? "" : !name.trim() ? "Name the scene to save it." : "";
   const saveDisabled = blocked || !!saveIssue || (!dirty && !!saved) || archived || !!(saved && saved.file.head !== saved.id);
   async function discard() {
     return !dirty || !!await ask({title:"Discard unsaved scene changes?",
@@ -688,6 +687,8 @@ export default function SceneStudio() {
               id="studio-name"
               className="input"
               aria-label="Scene name"
+              aria-invalid={!!saveIssue}
+              aria-describedby={saveIssue ? "studio-save-issue" : undefined}
               value={scenePending ? "" : name}
               maxLength={catalog?.limits.max_name_length}
               onChange={(e) => {

@@ -64,10 +64,10 @@ export function ConnectedNav({active}: {active: RouteId | null}) {
   const observed = peripherals.some(row => !["Unknown", "Stale", "Waiting for status"].includes(row.state));
   const tally = !peripherals.length ? "Not monitored" : observed ? `${online}/${peripherals.length} online`
     : peripherals.some(row => row.state === "Stale") ? "Stale" : "Unknown";
-  const lines: [string, string, Tone][] = [
-    ...[...status.machines, ...status.devices.filter(row => row.id === "workcell")].map((row): [string, string, Tone] => [row.name, row.state, lineTone(row.state)]),
+  const lines: [string, string, Tone, string][] = [
+    ...[...status.machines, ...status.devices.filter(row => row.id === "workcell")].map((row): [string, string, Tone, string] => [row.name, row.state, lineTone(row.state), row.id]),
     ...(status.devices.length > 1 ? [["Camera & arms", tally,
-      !peripherals.length || !observed ? "unknown" : online === peripherals.length ? "ok" : peripherals.some(row => lineTone(row.state) === "bad") ? "bad" : "warn"] as [string, string, Tone]] : []),
+      !peripherals.length || !observed ? "unknown" : online === peripherals.length ? "ok" : peripherals.some(row => lineTone(row.state) === "bad") ? "bad" : "warn", "peripherals"] as [string, string, Tone, string]] : []),
   ];
   // The desktop sidebar shows one line, the least healthy of them; the button's accessible name carries every line.
   const worst = (["bad", "warn", "unknown", "ok"] as const).find((tone) => lines.some((line) => line[2] === tone)) ?? "unknown";
@@ -75,7 +75,7 @@ export function ConnectedNav({active}: {active: RouteId | null}) {
   const summary = <>
     <span className="visually-hidden">Hardware status</span>
     <Icon name="chip" size={18} className="device-shortcut" />
-    {lines.map(([name, value, tone]) => <DeviceLine key={name} label={name} value={value} tone={tone} />)}
+    {lines.map(([name, value, tone, id]) => <DeviceLine key={id} label={name} value={value} tone={tone} />)}
     <span className="device-summary" aria-hidden="true"><i className={worst} /><span>Hardware</span></span>
   </>;
   // A phone has no room for a popover above the menu. Its summary opens Hardware status directly.

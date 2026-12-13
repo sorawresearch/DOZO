@@ -31,6 +31,13 @@ try {
   await page.goto(research + "/login");
   await page.getByText("Use your lab account to open DOZO.", {exact:true}).waitFor();
   assert.ok(!statuses.includes(401), "opening a public sign-in form should not fail a request");
+  // Hold the floating assistant chunk while the requested page and navigation render.
+  let releaseWindow;
+  const windowGate = new Promise(resolve => { releaseWindow = resolve; });
+  await page.route("**/assets/AssistantWindow-*.js", async route => {
+    await windowGate;
+    await route.continue();
+  }, { times: 1 });
   let release;
   const gate=new Promise(resolve=>{release=resolve;});
   await page.route("**/workbench/site.js",async route=>{await gate; await route.continue();});
@@ -49,6 +56,10 @@ try {
   await page.waitForURL(research+to);
   await page.getByRole("heading",{name:"Research assistant",exact:true}).waitFor();
   await page.getByText("FLock",{exact:true}).first().waitFor();
+  await page.getByRole("navigation", { name: "Workspace", exact: true }).waitFor();
+  assert.ok(requests.some(path => path.includes("/AssistantWindow-")));
+  releaseWindow();
+  await page.waitForLoadState("networkidle");
   assert.ok(!requests.includes("/api/ra/sessions"));
   await page.reload();
   await page.getByText("FLock",{exact:true}).first().waitFor();

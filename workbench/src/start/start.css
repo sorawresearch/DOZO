@@ -74,7 +74,7 @@
 .home-widget[data-size="M"] { grid-column: span 2; grid-row: span 2; }
 .home-widget[data-size="L"] { grid-column: span 4; grid-row: span 2; }
 /* An empty widget, or one listing a single row, sizes to its content: one grid row. */
-.home-grid:not(:has(.home-handle)) .home-widget:not([data-size="S"]):is(:has(.home-empty):not(:has(.btn + .btn)), :has(.home-rows[data-short])) { grid-row: span 1; }
+.home-grid:not(:has(.home-handle)) .home-widget:not([data-size="S"]):is(:has(.home-empty):not(:has(.btn + .btn)), :has(.home-rows[data-short]):not(:has(.home-spark))) { grid-row: span 1; }
 .home-grid:not(:has(.home-handle)) .home-widget:has(.home-empty) .home-widget-body { padding-block: 8px; }
 .home-widget-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
 .home-widget h3 { flex: 1 1 0; min-width: 0; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600;

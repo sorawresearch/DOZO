@@ -101,7 +101,7 @@ const LOCAL = "simulation";
  * monitor interval (at least 2 s); `enabled` false stops the read.
  */
 export function useMachines(enabled = true) {
-  return usePoll<MachinesPart>(enabled ? statePath + "?part=machines" : null, Math.max(2000, site.ui.monitor_poll_ms));
+  return usePoll<MachinesPart>(statePath + "?part=machines", Math.max(2000, site.ui.monitor_poll_ms), 0, true, { enabled });
 }
 
 /**

@@ -10,7 +10,7 @@ import { Icon, StatusBadge, Time } from "../ui";
 import { displayMetric, type Dataset, type Job, type Metrics, type Recipe } from "./api";
 import { isVla, stageLabels, type VlaDetail, type VlaIndex } from "./vlaApi";
 import { clockLabel, type MetricRun } from "./trainingMetricSeries";
-import { benchmarkSuiteLabel, runLabel, uniqueLabel, type BenchmarkEntry, type ReaderRun } from "./trainingReaderData";
+import { benchmarkSuiteId, benchmarkSuiteLabel, runLabel, uniqueLabel, type BenchmarkEntry, type ReaderRun } from "./trainingReaderData";
 import { numberLabel, fractionLabel } from "./format";
 import { baseScore, benchmarkScoreLabel, benchmarkScoreText, suiteScore } from "./VlaEvaluation";
 
@@ -239,7 +239,7 @@ function vlaTiles(detail: VlaDetail | null, history: MetricRun["history"], repor
     // Suite and score name together, so the same suite lines up across the Primary and Compare cards.
     const key = `${benchmarkSuiteLabel(entry, suites)} · ${benchmarkScoreLabel(result)}`;
     tiles.push({
-      key,
+      key: benchmarkSuiteId(entry) + ":" + benchmarkScoreLabel(result),
       label: key,
       title: `${key} · Latest attempt ${run.id.slice(-6)}`,
       value: benchmarkScoreText(result),

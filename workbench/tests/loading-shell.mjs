@@ -67,7 +67,9 @@ try {
   assert.equal(await shortcuts.getAttribute("aria-modal"), "true");
   await page.keyboard.press("Escape");
   await shortcuts.waitFor({state:"hidden"});
-  // Search finds a checkpoint by name after the pages and opens it on the registry.
+  assert.equal(await header.evaluate(el=>el===window.initialHeader),true);
+  assert.equal(await progress.count(),0);
+  // Search finds a checkpoint by name after the pages and opens its detail page.
   const checkpoint = (await table.getByRole("button",{name:/Manage /}).first().getAttribute("aria-label")).replace(/^Manage /, "");
   await page.keyboard.press("Control+k");
   const finder = page.getByRole("dialog",{name:"Search pages and records"});
@@ -76,10 +78,9 @@ try {
   await found.waitFor();
   assert.equal(await finder.getByRole("button",{name:"Resize window"}).count(), 0, "The command palette is not a window");
   await found.click();
-  await page.waitForURL(/\?q=[^#]+#checkpoints$/);
+  await page.waitForURL(/\?checkpoint=[^#]+#checkpoints$/);
   await finder.waitFor({state:"hidden"});
-  assert.equal(await header.evaluate(el=>el===window.initialHeader),true);
-  assert.equal(await progress.count(),0);
+  await page.getByRole("region", {name:"Checkpoint summary"}).waitFor();
 
   // Pages load on demand, and the rest download while the browser is idle after the first page.
   // From then on, navigation must work even if the network cannot deliver another JS or CSS file.

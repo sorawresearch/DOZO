@@ -31,7 +31,7 @@ try {
     registry: { efforts: [], providers: {
       anthropic: { kind: "hosted", known: [known("claude-sonnet-4-6", "Claude Sonnet 4.6"),
         known("claude-haiku-4-5-20251001", "Claude Haiku 4.5", ["claude-haiku-4-5"])] },
-      "claude-code": { kind: "plan", known: [known("claude-opus-5-5", "Claude Opus 5.5")] },
+      "claude-code": { kind: "plan", known: [known("claude-opus-5-5", "Claude Opus 5.5", ["opus"])] },
       codex: { kind: "plan", known: [] },
     } },
     plans: { "claude-code": { allowed: true }, codex: { allowed: false } },
@@ -108,6 +108,7 @@ try {
   assert.equal(localRows(oneEndpoint, chat)[0].under, undefined);
   assert.equal(localRows(local(catalog.local.map(e => ({ ...e, models: [] }))), chat), undefined);
   assert.equal(m.choiceReason(settings, sources, { provider: "claude-code", model: "removed" }), "Model not enabled for this workspace");
+  assert.equal(m.choiceReason(settings, plan({ models: [{ id: "claude-opus-5-5" }] }), { provider: "claude-code", model: "opus" }), null);
   assert.equal(m.choiceReason(settings, sources, chat), null);
   assert.equal(m.choiceReason(settings, sources, { provider: "anthropic", model: "claude-haiku-4-5" }), "Model not enabled for this workspace");
   assert.equal(m.choiceReason(settings, sources, { provider: "flock", model: "x" }), "Turned off for this workspace");

@@ -235,7 +235,8 @@ try {
   await button("Start blank").click();
   await discard.getByRole("button", {name: "Discard changes"}).click();
   assert.equal(await displayName.inputValue(), "");
-  assert.ok(await button("Register source").isDisabled());
+  await button("Register source").click();
+  assert.ok(await dialog.locator("input[name=id]").evaluate(el => el === document.activeElement && el.getAttribute("aria-invalid") === "true"));
   await button("Use selected package").click();
   assert.ok(await button("Register source").isEnabled());
   assert.equal(await dialog.getByLabel("Package directory").inputValue(), "object-20");

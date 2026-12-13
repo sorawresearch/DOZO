@@ -6,10 +6,10 @@
 // The list rereads whenever the shared summary that RunNotices polls reports a newer notification. main.tsx loads
 // this page lazily for the "notifications" route; Settings → Preferences links here.
 // Source: the Notifications step of the workspace walkthrough and design/prototype/Notifications.dc.html.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../auth";
 import { errorText, unavailableRead } from "../access/api";
-import { Banner, EmptyState, Icon, PageHeader, PanelPending, Segmented, isoAt, useTimeFormat, type IconName } from "../ui";
+import { Banner, EmptyState, FieldError, invalidProps, Icon, PageHeader, PanelPending, Segmented, isoAt, useTimeFormat, type IconName } from "../ui";
 import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
 import { usePreferences, type Notices } from "../ui/preferences";
 import { dismiss, filters, kinds, listNotifications, markRead, notificationScope, otherWorkspace, publish, readPreferences, refreshEvent, resourceHref,
@@ -236,7 +236,10 @@ function PreferencesPanel({ listing, saved, refresh }: { listing: Pick<Listing, 
   // Quiet hours are stored and evaluated in UTC (quiet() in notifications/api, used by RunNotices), so the panel labels
   // them UTC whatever Settings → Time zone says.
   const quiet = (change: Partial<Preferences["quiet_hours"]>) => setDraft({ ...draft, quiet_hours: { ...draft.quiet_hours, ...change } });
+  const startTime = useRef<HTMLInputElement>(null);
+  const timeError = draft.quiet_hours.start === draft.quiet_hours.end ? "Choose different start and end times." : "";
   async function save() {
+    if (timeError) { startTime.current?.focus(); return; }
     setState("saving"); setError("");
     try {
       if (permission === "default" && Object.values(draft.kinds).some((k) => k.browser)) await Notification.requestPermission();
@@ -275,13 +278,13 @@ function PreferencesPanel({ listing, saved, refresh }: { listing: Pick<Listing, 
       </div>
       <div className="nt-quiet">
         <div className="nt-quiet-row">
-          <input className="input" type="time" aria-label="Quiet hours start" value={draft.quiet_hours.start} required
+          <input className="input" type="time" ref={startTime} aria-label="Quiet hours start" {...invalidProps("quiet-time-error", timeError)} value={draft.quiet_hours.start} required
             disabled={state === "saving"} onChange={(e) => e.target.value && quiet({ start: e.target.value })} />
           <span>–</span>
-          <input className="input" type="time" aria-label="Quiet hours end" value={draft.quiet_hours.end} required
+          <input className="input" type="time" aria-label="Quiet hours end" {...invalidProps("quiet-time-error", timeError)} value={draft.quiet_hours.end} required
             disabled={state === "saving"} onChange={(e) => e.target.value && quiet({ end: e.target.value })} />
         </div>
-        {draft.quiet_hours.start === draft.quiet_hours.end && <span role="alert" className="field-error">Choose different start and end times.</span>}
+        <FieldError id="quiet-time-error">{timeError}</FieldError>
         <p className="label">Failures and silent machines still notify. Everything else waits in this list.</p>
       </div>
     </section>
@@ -289,8 +292,8 @@ function PreferencesPanel({ listing, saved, refresh }: { listing: Pick<Listing, 
       : error && <Banner tone="danger">{error}</Banner>}
     <div className="nt-save">
       <span className="label" role="status">{state === "saving" ? "Saving…" : dirty ? "Unsaved changes" : state === "saved" ? "Preferences saved" : ""}</span>
-      <button type="button" className="btn primary" disabled={!dirty || state === "saving" || draft.quiet_hours.start === draft.quiet_hours.end}
-        title={draft.quiet_hours.start === draft.quiet_hours.end ? "Choose different start and end times." : !dirty && state !== "saving" ? "No unsaved changes." : undefined}
+      <button type="button" className="btn primary" disabled={!dirty || state === "saving"}
+        title={!dirty && state !== "saving" ? "No unsaved changes." : undefined}
         onClick={save}>Save preferences</button>
     </div>
   </>;

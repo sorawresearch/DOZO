@@ -51,6 +51,7 @@ export function AuditLog({ directory, revision, retry }: { directory: Directory 
   const { utc } = useTimeFormat();
   const route = query(filters, utc);
   // The query of the list on screen, so a late older page for a previous query is dropped.
+  const generation = useRef(0);
   const current = useRef(route);
   current.current = route;
   // The query whose verified events `rows` holds, or null when it holds none.
@@ -64,6 +65,7 @@ export function AuditLog({ directory, revision, retry }: { directory: Directory 
     readJson<AuditPage>(route, { signal: controller.signal })
       .then((page) => {
         if (controller.signal.aborted) return;
+        generation.current++;
         shown.current = route;
         setRows(page.events); setNext(page.next); setActions(page.actions); fail("");
       })
@@ -71,6 +73,7 @@ export function AuditLog({ directory, revision, retry }: { directory: Directory 
         if (controller.signal.aborted) return;
         // Lost access clears the events. Any other failure keeps the last verified events of this query.
         if (unavailableRead(e)) {
+          generation.current++;
           shown.current = null;
           setRows([]); setNext(null);
         }
@@ -81,16 +84,16 @@ export function AuditLog({ directory, revision, retry }: { directory: Directory 
   // Append the next older page, read with the `next` cursor of the last page.
   async function older() {
     if (!next || busy) return;
-    const asked = route;
+    const asked = route, batch = generation.current;
     setBusy(true);
     try {
       const page = await readJson<AuditPage>(query(filters, utc, { before: next }));
       // A page for filters that have since changed belongs to another list.
-      if (current.current !== asked) return;
+      if (current.current !== asked || generation.current !== batch) return;
       setRows((rows) => [...(rows ?? []), ...page.events]);
       setNext(page.next);
     } catch (e) {
-      if (current.current === asked) fail(errorText(e));
+      if (current.current === asked && generation.current === batch) fail(errorText(e));
     } finally {
       setBusy(false);
     }

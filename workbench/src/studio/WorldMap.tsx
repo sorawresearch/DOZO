@@ -1,6 +1,6 @@
 // Schematic top-view map of one World transfer world, drawn from the reference scene and the transfer record
 // already loaded by WorldTransferPage (no requests of its own). Used on each world card and in the world detail.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChartTip } from "../ui/ChartInspector";
 import type { SceneObject, SceneRecord } from "./sceneApi";
 import type { Transfer, World } from "./worldTransfer";
@@ -49,11 +49,25 @@ function cube(scene: SceneRecord, target: SceneObject, world: World) {
  * @param props.height SVG height in CSS pixels (default 112).
  * @returns null when the reference scene lacks the experiment's robot or target.
  */
-export function WorldMap({ scene, family, world, width = 168, height = 112 }: {
-  scene: SceneRecord; family: Transfer; world: World; width?: number; height?: number;
+export function WorldMap({ scene, family, world, width = 168, height = 112, detail = false }: {
+  scene: SceneRecord; family: Transfer; world: World; width?: number; height?: number; detail?: boolean;
 }) {
   const anchor = useRef<SVGSVGElement>(null);
   const [inspecting, setInspecting] = useState(false);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    const target = detail ? anchor.current : anchor.current?.closest("button");
+    if (!target) return;
+    const show = () => setFocused(target.matches(":focus-visible")), hide = () => setFocused(false);
+    target.addEventListener("focus", show);
+    target.addEventListener("pointerdown", hide);
+    target.addEventListener("blur", hide);
+    return () => {
+      target.removeEventListener("focus", show);
+      target.removeEventListener("pointerdown", hide);
+      target.removeEventListener("blur", hide);
+    };
+  }, [detail, scene]);
   const robot = scene.objects.find((o) => o.id === family.robot_id);
   const target = scene.objects.find((o) => o.id === family.target_id);
   if (!robot || !target) return null;
@@ -92,10 +106,10 @@ export function WorldMap({ scene, family, world, width = 168, height = 112 }: {
   const lens = camera && at(camera);
   const box = own.corners.map(at), [bx, by] = [box.map((p) => p[0]), box.map((p) => p[1])];
   return (
-    <svg ref={anchor} className="wt-map" viewBox={`0 0 ${width} ${height}`} role="img" aria-description={reading}
+    <svg ref={anchor} tabIndex={detail ? 0 : undefined} className="wt-map" viewBox={`0 0 ${width} ${height}`} role="img" aria-description={reading}
       onPointerEnter={() => setInspecting(true)} onPointerLeave={() => setInspecting(false)}
       aria-label={`Top view of ${world.id}: arm base, ${fixtures.length ? "fixtures, " : ""}${camera ? "camera, " : ""}cube`}>
-      {inspecting && <ChartTip anchor={anchor} reading={reading} />}
+      {(inspecting || focused) && <ChartTip anchor={anchor} reading={reading} />}
       {fixtures.map((f) => (
         <polygon key={f.id} points={poly(f.corners)} className={f.id === family.support_id ? "wt-map-support" : "wt-map-fixture"} />
       ))}

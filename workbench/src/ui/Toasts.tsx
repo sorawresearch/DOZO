@@ -140,15 +140,15 @@ function NoticeStack({ children, active }: { children: ReactNode; active: boolea
 }
 
 // A workspace change remounts the signed-in application with a new provider. A notice queued before
-// the change is shown by the next provider that mounts; the returned function withdraws it if the change is canceled.
-const carried = new Set<ToastMessage>();
+// the change is shown when the target workspace mounts; the returned function withdraws it if the change is canceled.
+const carried = new Map<ToastMessage, string>();
 /**
- * Queue a toast for the next ToastProvider that mounts, for work that ends in a workspace change
+ * Queue a toast for the destination workspace, for work that ends in a workspace change
  * (notifications/api.ts opens a notification from another workspace this way). Returns a function that withdraws
  * the toast if the change is canceled before a provider shows it.
  */
-export function carryNotice(message: ToastMessage) {
-  carried.add(message);
+export function carryNotice(workspace: string, message: ToastMessage) {
+  carried.set(message, workspace);
   return () => { carried.delete(message); };
 }
 
@@ -159,7 +159,7 @@ export function carryNotice(message: ToastMessage) {
  * danger toasts fill every place; a toast pushed out of view by it waits, without counting down, until it goes.
  * On mount it shows any toasts queued with carryNotice.
  */
-export function ToastProvider({ children }: { children: ReactNode }) {
+export function ToastProvider({ children, workspace }: { children: ReactNode; workspace: string | null }) {
   const [items, setItems] = useState<Notice[]>([]);
   const delayed = useSyncExternalStore(readDelay.subscribe, readDelay.current);
   const limit = site.ui.notice_stack_limit;
@@ -177,9 +177,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     return () => dismiss(id);
   }, [dismiss, limit]);
   useEffect(() => {
-    for (const message of carried) push(message);
-    carried.clear();
-  }, [push]);
+    for (const [message, target] of carried) {
+      if (target !== workspace) continue;
+      carried.delete(message);
+      push(message);
+    }
+  }, [push, workspace]);
   const showDelay = delayed && items.filter(n => n.tone === "danger").length < limit;
   const visible = items.slice(0, limit - (showDelay ? 1 : 0));
   return <ToastContext.Provider value={push}>
