@@ -30,7 +30,8 @@ export default defineConfig({
   build: {
     license: { fileName: "assets/third-party-licenses.md" },
     // Each small shared chunk costs a new TLS connection on the installed HTTP/1.0 gateway.
-    // Keep route components and heavy chart, video and scene libraries lazy.
+    // Each page loads when it opens and the rest download while the browser is idle (main.tsx).
+    // Chart, video, search and 3D engines load inside their panels.
     rolldownOptions: {
       output: {
         codeSplitting: {

@@ -1,12 +1,23 @@
+// The Accounts, Teams and Workspaces tabs of Account & access, for platform administrators: lists with search and
+// the dialogs that create, edit, retire and grant. Every change goes through the `save` callback of AccessPage,
+// which posts it to /api/admin/directory; this module reads nothing from the server itself.
 import { PasswordField, PasswordHint, verifyPasswordPair } from "./PasswordField";
 import { useState } from "react";
 import { useAuth } from "../auth";
 import { Select } from "../ui/Select";
-import { Banner, EmptyState } from "../ui";
+import { Banner, EmptyState, Time, useToast } from "../ui";
+import { LoadingState, LoadingTableRow } from "../ui/LoadingState";
 import { ActionDialog, Field } from "./ActionDialog";
-import type { Account, Directory, Mutation, WorkspaceRecord } from "./api";
+import { errorText, type Account, type Directory, type Mutation, type WorkspaceRecord } from "./api";
 
-export type DirectoryTab = "Accounts" | "Teams" | "Workspaces" | "Audit log";
+/** The directory tab a DirectoryPanel shows. */
+export type DirectoryTab = "Accounts" | "Teams" | "Workspaces";
+/**
+ * The open dialog. `id` is the account ID, team ID or workspace ID it acts on. `initialFlags` keeps the account's
+ * active and administrator flags as the Manage dialog opened, to warn when a directory refresh changes them under
+ * the draft.
+ * `subject` and `subjectType` name the account or team of an existing grant or team membership.
+ */
 type DialogState = {
   type:
     | "create"
@@ -17,36 +28,55 @@ type DialogState = {
     | "revoke"
     | "retire"
     | "endSessions"
-    | "resetFactor";
+    | "resetFactor"
+    | "withdraw";
   id?: string;
   initialFlags?: Pick<Account, "enabled" | "admin">;
   subject?: string;
   subjectType?: "user" | "team";
 };
 type Props = {
+  /** Which list to show. AccessPage remounts the panel per tab, so dialogs and search start fresh. */
   tab: DirectoryTab;
-  directory: Directory;
+  /** The last verified directory, or null while the first read is pending (the lists show a loading row). */
+  directory: Directory | null;
+  /** Posts one change; it rejects with the server's message, and the dialog stays open with its draft. */
   save: (change: Mutation) => Promise<void>;
+  /** The signed-in account ID, marked "You" in the accounts table. */
   currentUser: string;
+  /** The directory is stale after a failed read: dialogs keep their drafts but cannot submit. */
   readOnly?: boolean;
 };
+/** Team and workspace IDs: a lowercase letter, then up to 47 lowercase letters, digits, hyphens or underscores. */
 const slug = "[a-z][a-z0-9_\\-]{0,47}";
 
-/** The header rows of the two directory tables, also shown while the directory is read. */
-export const directoryColumns = {
-  Accounts: <tr><th>Account</th><th>Role</th><th>Status</th><th>Teams</th><th /></tr>,
-  "Audit log": <tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th></tr>,
-};
+/** The header row of the accounts table, also shown while the directory is read. */
+const accountColumns = <tr><th>Account</th><th>Role</th><th>Status</th><th>Last sign-in</th><th>Teams</th><th /></tr>;
 
+/**
+ * One directory tab: a search field, a create button and the list, then whichever dialog is open.
+ *
+ * - Accounts: a table of active accounts (deactivated ones behind a filter), each with Manage, which edits the
+ *   flags, resets the password, resets the authenticator, ends sessions or retires the account.
+ * - Teams: a card per team with its members and Manage members.
+ * - Workspaces: a card per workspace with its grants; each grant's role opens an edit and Revoke withdraws it.
+ *   The historical "legacy" workspace is listed without controls.
+ *
+ * Dialogs are ActionDialogs: they validate their fields, show a server rejection under the field it names, and
+ * leave focus on the first invalid field.
+ */
 export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: Props) {
   const [dialog, open] = useState<DialogState | null>(null),
-    [query, search] = useState("");
-  const { accounts, teams, workspaces, audit } = directory;
+    [query, search] = useState(""),
+    [deactivated, showDeactivated] = useState(false);
+  const toast = useToast();
+  const { accounts = [], teams = [], workspaces = [] } = directory ?? {};
   const { mfa_enabled } = useAuth();
   const [kind, setKind] = useState<"user" | "team">("user"),
     [subject, setSubject] = useState(""),
     [permission, setPermission] = useState("viewer");
   const [member, setMember] = useState("");
+  // Case-insensitive substring search over the given labels.
   const match = (...v: string[]) => v.join(" ").toLowerCase().includes(query.trim().toLowerCase());
   const noun = tab === "Accounts" ? "account" : tab === "Teams" ? "team" : "workspace";
   const rows = tab === "Teams" ? teams : workspaces;
@@ -59,10 +89,13 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
     kind === "user"
       ? accounts.filter((a) => a.enabled && !a.admin && !workspace?.users[a.user]).map((a) => a.user)
       : teams.filter((t) => !workspace?.teams[t.id]).map((t) => t.id);
+  // The grant's subject: fixed when editing an existing grant, otherwise the choice if it is still offered.
   const target = dialog?.subject || (principals.includes(subject) ? subject : "");
   const availableMembers = accounts.filter((a) => a.enabled && !team?.members.includes(a.user));
+  // The account to add: the choice while it is still available, otherwise the first available account.
   const memberId = member && !availableMembers.some(a => a.user === member) ? "" : member || availableMembers[0]?.user;
   const close = () => open(null);
+  // Open the grant dialog for a new grant (no `s`) or for the existing grant of account or team `s`.
   const editGrant = (w: WorkspaceRecord, k: "user" | "team" = "user", s = "") => {
     setKind(k);
     setSubject(s);
@@ -73,25 +106,7 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
     ...Object.entries(w.users).map(([who, role]) => ({ group: "user" as const, who, role })),
     ...Object.entries(w.teams).map(([who, role]) => ({ group: "team" as const, who, role })),
   ];
-  if (tab === "Audit log")
-    return (
-      <div className="table-scroll">
-        <table className="data-table" aria-label="Audit log">
-          <thead>{directoryColumns["Audit log"]}</thead>
-          <tbody>
-            {audit.map((entry, i) => (
-              <tr key={i}>
-                <td className="mono">{entry.at ? new Date(entry.at * 1000).toLocaleString() : "—"}</td>
-                <td>{entry.actor}</td>
-                <td>{entry.action}</td>
-                <td>{entry.target ?? "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {audit.length === 0 && <p>No events recorded.</p>}
-      </div>
-    );
+  const hidden = accounts.filter((a) => !a.enabled).length;
   return (
     <>
       <div className="access-tools">
@@ -102,17 +117,22 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
           value={query}
           onChange={(e) => search(e.target.value)}
         />
-        <button className="btn primary" onClick={() => open({ type: "create" })}>
+        {tab === "Accounts" && <label className="access-filter">
+          <input type="checkbox" checked={deactivated} onChange={(e) => showDeactivated(e.target.checked)} />
+          Show deactivated{hidden ? " (" + hidden + ")" : ""}
+        </label>}
+        <button className="btn primary" disabled={!directory} onClick={() => open({ type: "create" })}>
           Create {noun}
         </button>
       </div>
       {tab === "Accounts" ? (
         <div className="table-scroll">
           <table className="data-table account-directory" aria-label="Accounts">
-            <thead>{directoryColumns.Accounts}</thead>
+            <thead>{accountColumns}</thead>
             <tbody>
+              {!directory && <LoadingTableRow columns={6} label="Loading directory…" />}
               {accounts
-                .filter((a) => match(a.user))
+                .filter((a) => match(a.user) && (a.enabled || deactivated))
                 .map((a) => (
                   <tr key={a.user}>
                     <td>
@@ -120,7 +140,11 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
                       {a.user === currentUser && <small> You</small>}
                     </td>
                     <td>{a.admin ? "Administrator" : "Member"}</td>
-                    <td>{a.enabled ? "Active" : "Disabled"}</td>
+                    <td>{a.enabled ? "Active" : "Deactivated"}</td>
+                    <td className="mono">
+                      <span className="account-team-label" aria-hidden="true">Last sign-in </span>
+                      {a.last_sign_in ? <Time at={a.last_sign_in} /> : "Never"}
+                    </td>
                     <td>
                       <span className="account-team-label" aria-hidden="true">Teams </span>
                       {teams
@@ -128,7 +152,12 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
                         .map((t) => t.name)
                         .join(", ") || "—"}
                     </td>
-                    <td>
+                    <td className="account-actions">
+                      {!a.enabled && <button className="btn sm" disabled={readOnly}
+                        onClick={() => void save({ action: "update_account", user: a.user, enabled: true })
+                          .catch((e) => toast({ tone: "danger", title: errorText(e) }))}>
+                        Reactivate
+                      </button>}
                       <button className="btn sm" onClick={() => open({ type: "edit", id: a.user, initialFlags: a })}>
                         Manage
                       </button>
@@ -183,15 +212,25 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
                         {grants(row).map((g) => (
                           <li key={g.group + "-" + g.who}>
                             <span>
-                              {g.who} <small>{g.group}</small>
+                              {g.who} <small>{g.group === "user" ? "account" : "team"}</small>
                             </span>
-                            <button
-                              className="text-btn"
-                              aria-label={"Edit " + g.who + " access"}
-                              onClick={() => editGrant(row, g.group, g.who)}
-                            >
-                              {g.role}
-                            </button>
+                            <span className="access-grant-actions">
+                              <button
+                                className="text-btn"
+                                aria-label={"Edit " + g.who + " access"}
+                                title="Change the role"
+                                onClick={() => editGrant(row, g.group, g.who)}
+                              >
+                                {g.role}
+                              </button>
+                              <button
+                                className="text-btn tone-danger"
+                                aria-label={"Revoke " + g.who + " access"}
+                                onClick={() => open({ type: "withdraw", id: row.id, subject: g.who, subjectType: g.group })}
+                              >
+                                Revoke
+                              </button>
+                            </span>
                           </li>
                         ))}
                       </ul>
@@ -203,7 +242,7 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
                 </section>
               );
             })}
-          {!rows.length && (
+          {!directory ? <LoadingState label="Loading directory…" /> : !rows.length && (
             <EmptyState icon={tab === "Teams" ? "user" : "folder"} title={"No " + tab.toLowerCase() + " yet"} />
           )}
         </div>
@@ -267,6 +306,8 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
           }}
           close={close}
           submit={(form) => {
+            // Send only the flags that differ from the current record (never for the built-in administrator) and a
+            // password only when one was typed.
             const change: Mutation = { action: "update_account", user: account.user };
             if (!account.deployment_managed) {
               if (account.admin !== form.has("admin")) change.admin = form.has("admin");
@@ -274,6 +315,7 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
             }
             const password = form.get("password");
             if (password) change.password = password;
+            // `action` and `user` are always present; with nothing else there is nothing to save.
             return Object.keys(change).length > 2 ? save(change) : Promise.resolve();
           }}
         >
@@ -282,7 +324,7 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
           )}
           {/* Refresh only the flag that changed on the server, preserving the rest of the draft. */}
           <label>
-            <input key={String(account.enabled)} name="enabled" type="checkbox" defaultChecked={account.enabled} disabled={account.deployment_managed} /> Account enabled
+            <input key={String(account.enabled)} name="enabled" type="checkbox" defaultChecked={account.enabled} disabled={account.deployment_managed} /> Account active
           </label>
           <label>
             <input key={String(account.admin)} name="admin" type="checkbox" defaultChecked={account.admin} disabled={account.deployment_managed} /> Administrator privileges
@@ -351,7 +393,7 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
         >
           <p>
             {dialog.type === "retire"
-              ? "The operator ID will be permanently retired. Resource ownership remains in the research records."
+              ? "The account ID is retired for good and cannot be reactivated or reused. To pause access instead, deactivate the account. Resource ownership remains in the research records."
               : "The account must sign in again on every device."}
           </p>
         </ActionDialog>
@@ -439,13 +481,26 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
           <p>Team membership grants end when the change is saved.</p>
         </ActionDialog>
       )}
+      {dialog?.type === "withdraw" && workspace && dialog.subject && (
+        <ActionDialog readOnly={readOnly}
+          title={"Revoke access to " + workspace.name + " for " + dialog.subject + "?"}
+          label="Revoke access"
+          danger
+          close={close}
+          submit={() => save({ action: "grant_workspace", id: workspace.id, subject_type: dialog.subjectType, subject: dialog.subject, role: null })}
+        >
+          <p>{dialog.subjectType === "team"
+            ? "Members of this team lose the access it gave them. Access granted to them directly or through another team stays."
+            : "The account loses this direct grant. Access through a team stays."}</p>
+        </ActionDialog>
+      )}
       {dialog?.type === "grant" && workspace && (
         <ActionDialog readOnly={readOnly}
           title={"Access to " + workspace.name}
           label="Save access"
           close={close}
           submit={() => {
-            if (!target) throw Error("Select an account or team.");
+            if (!target) throw Error(kind === "user" ? "Choose an account." : "Choose a team.");
             return save({
               action: "grant_workspace",
               id: workspace.id,
@@ -457,7 +512,7 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
         >
           <Field label="Grant to">
             <Select
-              aria-label="Principal type"
+              aria-label="Grant to"
               value={kind}
               disabled={!!dialog.subject}
               onValueChange={(v) => {
@@ -471,12 +526,12 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
           </Field>
           <Field label={kind === "user" ? "Account" : "Team"}>
             <Select
-              aria-label="Principal"
+              aria-label={kind === "user" ? "Account" : "Team"}
               value={target}
               disabled={!!dialog.subject}
               onValueChange={setSubject}
             >
-              {!target && principals.length > 0 && <option disabled value="">Choose a principal</option>}
+              {!target && principals.length > 0 && <option disabled value="">{kind === "user" ? "Choose an account" : "Choose a team"}</option>}
               {Array.from(new Set([...(dialog.subject ? [dialog.subject] : []), ...principals])).map((v) => (
                 <option key={v} value={v}>
                   {v}
@@ -488,7 +543,7 @@ export function DirectoryPanel({ tab, directory, save, currentUser, readOnly }: 
             <Select aria-label="Permission" value={permission} onValueChange={setPermission}>
               <option value="viewer">Viewer · read</option>
               <option value="editor">Editor · read and write</option>
-              {dialog.subject && <option value="">Remove grant</option>}
+              {dialog.subject && <option value="">Revoke access</option>}
             </Select>
           </Field>
         </ActionDialog>

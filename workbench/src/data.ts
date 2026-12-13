@@ -211,7 +211,8 @@ export function useWidth() {
   }, []);
   return { ref, width };
 }
-// Each origin stores its own workbench settings (Jetson and RTX use distinct origins).
+// Each origin stores its own workbench settings (the Onboard Computer and the Simulation Computer use distinct
+// origins).
 // Migrate once so an older open tab cannot restore a preference the user later clears.
 function migrateWorkbenchSettings() {
   try {

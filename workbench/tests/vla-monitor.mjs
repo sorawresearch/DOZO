@@ -1,3 +1,11 @@
+// Training runs, task benchmarks and comparisons of VLA checkpoints as a researcher reads and starts them: runtime
+// readiness and the recipe catalog, recipe choice by dataset channel, the metrics panel (expand, time axis, hide,
+// reorder by drag), benchmark suites with replays, benchmark and fine-tune submissions with GPU, DDP and wall-time
+// choices, cancellation, suite summaries that never claim a winner from partial results, CSV export, guarded MAE
+// comparisons, cold paired replays and running native evaluations. It also runs foundation-training.mjs,
+// rollout-camera.mjs and training-reader.mjs. Every /api/training/vla read and write is intercepted with the fixture
+// runs below, so nothing reaches the real queue; the recorded POST bodies are checked instead.
+// Run by simulation_fixture.py.
 import { choose, selectedValue } from "./controls.mjs";
 // Browser contract tests on a disposable server. Route interception keeps fixture runs off the real compute queue.
 import assert from "node:assert/strict";
@@ -22,6 +30,7 @@ try {
   const settings = await (await page.request.get(origin + "/api/research/config")).json();
   const research = settings.revision;
   await checkFoundationTraining(browser, { origin, profile, research });
+  // Fixture runs: a fine-tune parent, an OpenVLA comparison, and a simulation and an offline benchmark of the parent.
   const revision = "test-vla-revision";
   const parent = "vla-" + "a".repeat(32),
     comparison = "vla-" + "e".repeat(32),
@@ -150,10 +159,13 @@ try {
   };
   runs[simulation].created_at = runs[parent].created_at + 2;
   runs[offline].created_at = runs[parent].created_at + 3;
+  // Switches the tests flip: publish the parent's checkpoint, fail one comparison read, and mark the runtime ready.
   let publishCheckpoint = false, failComparisonOnce = false, runtimeReady = false;
   const missing = { ready: false, message: "OpenVLA base weight manifest missing." };
   const missingLibero = { ready: false, message: missing.message + " Configured LIBERO demonstrations missing." };
   const requests = [];
+  // The intercepted VLA API: POSTs must carry the research and VLA revisions and the train action, and are recorded;
+  // the catalog read reflects the switches above; per-run reads answer from `runs`.
   await page.route("**/api/training/vla**", async (route) => {
     const req = route.request(),
       parts = new URL(req.url()).pathname.split("/");
@@ -205,12 +217,14 @@ try {
     }
     return route.fulfill({ json: runs[parts[5]] || {} });
   });
+  // Until the runtime is ready, the catalog names each missing input and links to the setup guide, and fine-tuning
+  // cannot start.
   await page.goto(origin + "/workbench/?view=runs#training");
   await page.getByRole("group", {name:"Compute status"}).getByText(/CUDA GPU available.*manifest missing/).waitFor();
   await page.getByRole("button", {name:"Recipes", exact:true}).click();
   const catalog = page.getByRole("dialog", {name:"Recipe catalog"});
   await catalog.getByText(missingLibero.message, {exact:true}).waitFor();
-  await catalog.getByText(/research host administrator/).waitFor();
+  await catalog.getByText(/Simulation Computer administrator/).waitFor();
   assert.match(await catalog.getByRole("link", {name:"Training setup guide"}).getAttribute("href"), /^\/docs\/en\/training\.html#/);
   await page.goto(origin + "/workbench/?launch=scene#training");
   const recipeCards = page.getByRole("radiogroup", {name:"Training recipe"});
@@ -256,6 +270,7 @@ try {
   await checkRolloutCamera(page, { origin, runs, simulation });
   await checkTrainingReader(page, { origin, parent, comparison, sim, held });
   assert.deepEqual(requests, []);
+  // Run benchmark appears only once the parent has a published checkpoint.
   await page.goto(origin + "/workbench/?view=runs#training");
   const resultsPanel = page.getByRole("region", {
     name: "Task benchmarks",
@@ -272,6 +287,7 @@ try {
   await resultsPanel
     .getByRole("button", { name: "Run benchmark", exact: true })
     .waitFor();
+  // The metrics panel: expand to a dialog, switch to the elapsed-time axis, hide and restore a chart, reorder charts.
   await page.goto(origin + "/workbench/?job=" + parent + "#training");
   const metrics = page.getByRole("region", {
     name: "Training metrics",
@@ -311,6 +327,10 @@ try {
   await metrics.getByRole("button", { name: "Expand Training loss" }).waitFor();
   const cards = metrics.locator(".tl-chart");
   const ordered = await cards.locator("h3").allTextContents();
+  // Scroll before pressing the handle. Scrolling a partially visible target during pointerdown cancels native drag.
+  await cards.nth(1).scrollIntoViewIfNeeded();
+  assert.ok(await cards.locator(".tl-drag").evaluateAll(headings =>
+    headings.every(el => el.scrollWidth <= el.clientWidth + 1)), "Metric paths fit beside the chart controls");
   await cards.nth(0).locator(".tl-drag").dragTo(cards.nth(1));
   const moved = await cards.locator("h3").allTextContents();
   assert.deepEqual(moved.slice(0, 2), [ordered[1], ordered[0]]);
@@ -321,6 +341,30 @@ try {
     .check();
   await page.keyboard.press("Escape");
   await metrics.waitFor();
+  // The muted baseline row of the action evaluation is laid out as a table row, not as a per-dimension grid row.
+  const actionEvaluation = page.getByRole("region", { name: "Action evaluation", exact: true });
+  const baseRow = actionEvaluation.getByRole("row")
+    .filter({ has: page.getByRole("rowheader", { name: "Base", exact: true }) });
+  assert.deepEqual(await baseRow.evaluate(row => [getComputedStyle(row).display, row.cells.length]), ["table-row", 5]);
+  // Latest loss and Peak VRAM read the newest row that logged each value; the comparison's last row logged neither.
+  runs[comparison].history[2].peak_vram_gib = 9.5;
+  await page.goto(origin + "/workbench/?job=" + comparison + "#training");
+  const fact = (label) => page.locator(".tl-facts > div")
+    .filter({ has: page.getByText(label, { exact: true }) }).locator(".stat-value");
+  await fact("Latest loss").getByText("5.5", { exact: true }).waitFor();
+  assert.equal(await fact("Peak VRAM").innerText(), "9.5 GiB");
+  delete runs[comparison].history[2].peak_vram_gib;
+  // A benchmark's error line stays at the top of its newest-first log.
+  runs[simulation].error = "Fixture benchmark stopped";
+  await page.goto(origin + "/workbench/?job=" + simulation + "#training");
+  const benchmarkLog = page.getByRole("region", { name: "Log", exact: true }).locator("pre");
+  await benchmarkLog.getByText(/initial state 49/).waitFor();
+  assert.equal((await benchmarkLog.innerText()).split("\n")[0], "Fixture benchmark stopped");
+  delete runs[simulation].error;
+  await page.goto(origin + "/workbench/?job=" + parent + "#training");
+  await metrics.waitFor();
+  // Benchmark suites: a simulation task offers its replays; an offline task shows its own metrics and description
+  // without a task-success figure.
   const benchmarks = page.getByRole("region", {
     name: "Task benchmarks",
     exact: true,
@@ -345,6 +389,7 @@ try {
     0,
   );
   await page.keyboard.press("Escape");
+  // Run benchmark defaults to the suite on screen and submits one request with a fresh request ID, then cancels.
   await benchmarks
     .getByRole("button", { name: "Run benchmark", exact: true })
     .click();
@@ -376,7 +421,7 @@ try {
   await page.route(versionsUrl, route => route.fulfill({json:{versions:[]}}));
   await page.reload();
   await page
-    .getByRole("button", { name: "New training job", exact: true })
+    .getByRole("button", { name: "New training run", exact: true })
     .click();
   await page.waitForURL(
     (url) => url.hash === "#training" && url.searchParams.get("launch") === "new",
@@ -385,6 +430,8 @@ try {
   assert.equal(await selectedRecipe.count(), 0);
   assert.ok(await page.getByRole("button", {name:"Start training", exact:true}).isDisabled());
   await page.getByRole("link", {name:"Create a dataset version"}).waitFor();
+  // A recipe card opens the fine-tune form; the chosen GPU, DDP mode and wall time reach the request, with its own
+  // request ID. The run page fits a phone width.
   await recipeCards.getByText(train.id, {exact:true}).click();
   await page
     .getByRole("heading", { name: "Fine-tune OpenVLA", level: 1 })
@@ -419,6 +466,7 @@ try {
   Object.assign(runs[offline].benchmark, {status:"completed", episodes:2, planned_episodes:2, errors:0});
   await page.goto(origin + "/workbench/?suite=" + held.id + "#benchmarks");
   await suiteSummary.getByText("points, on the same 9 frames").waitFor();
+  // While a refreshed report is being read, and when that read fails, the suite summary keeps its measured result.
   const reportPath = origin + "/api/training/vla/runs/" + offline;
   let releaseReport;
   const heldReport = new Promise(resolve => { releaseReport = resolve; });
@@ -454,6 +502,7 @@ try {
   await failedLink.waitFor();
   assert.ok((await failedLink.getAttribute("href")).includes(failed));
   assert.equal(await page.getByText(/Not evaluated on this suite.*comparison fixture/).count(), 0);
+  // Download the CSV of the suite on screen and return its text.
   async function exportCsv() {
     const download = page.waitForEvent("download");
     await page.getByRole("button",{name:"Export CSV"}).click();
@@ -498,6 +547,7 @@ try {
   const linkedUrl = new URL(compareUrl);
   linkedUrl.searchParams.set("suite", sim.id);
   await page.goto(linkedUrl.href);
+  // Paired replays of the same task and start load no media until the operator scrubs; then both videos seek together.
   await page.reload();
   const pairedReplays = page.getByRole("region", {name:"Same task, same start"});
   await pairedReplays.locator("video").nth(1).waitFor();
@@ -532,6 +582,8 @@ try {
     benchmark:{...header, status:"completed", metrics:{translation_rmse:0.75}}};
   runs[active] = {...runs[previous], id:active, created_at:runs[previous].created_at + 1, state:"running", benchmark:header};
   ids.push(native, previous, active);
+  // A running evaluation shows as running everywhere (summary, CSV, comparison and the all-suites chart) without
+  // another attempt's score; once it completes its own score appears, including a measured 0.
   await page.goto(origin + "/workbench/?job=" + active + "#training");
   await resultsPanel.getByText("Benchmark running", {exact:true}).waitFor();
   const nativeUrl = origin + "/workbench/?suite=" + pi.id + "#benchmarks";
@@ -559,13 +611,13 @@ try {
   Object.assign(runs[active], {state:"completed", updated_at:runs[active].updated_at + 1,
     benchmark:{...header, ...nativeTask, status:"completed", tasks:[nativeTask]}});
   await refreshReports();
-  await page.getByRole("button", {name:/Native fixture.+translation rmse 0\.000/}).waitFor();
+  await page.getByRole("button", {name:/Native fixture.+translation rmse 0( |$)/}).waitFor();
   const measured = await exportCsv();
   assert.ok(measured.includes(",0," + active + ",completed"));
   assert.ok(measured.includes(",0," + simulation + ",completed"));
   assert.ok(measured.includes(",," + failed + ",failed"));
   await page.goto(nativeCompare);
-  await nativeSummary.getByText("0.000", {exact:true}).waitFor();
+  await nativeSummary.getByText("0", {exact:true}).waitFor();
   assert.equal(await nativeSummary.locator(".delta, .best").count(), 0);
   assert.deepEqual(errors, []);
   console.log(

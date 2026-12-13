@@ -1,21 +1,32 @@
 // Every result the assistant returns, rendered by kind. Unknown kinds fall back to metadata and a download,
 // never to raw HTML. Design: design/prototype/RARender.dc.html.
-import { Component, createContext, memo, useContext, useMemo, useState, type ReactNode } from "react";
+// The server validates each part before it is recorded (`_check_part` in dozo/assistant/tools.py): table, chart.line,
+// chart.bar, metrics, code, diff, plan and ref have fixed shapes, any other kind is opaque JSON. Chat.tsx renders the
+// Transcript; ResultPanel.tsx shows one PartView large. Nothing here sends a request: links and downloads point at
+// workbench routes and /api/access/files, which check access when followed.
+import { Component, createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { RAMark, type RAFigure } from "./RAMark";
-import { Icon, type IconName } from "../ui";
-import { ResearchPlot, type PlotTheme } from "../ui/ResearchPlot";
+import { Icon, ResearchPlot, type IconName, type PlotTheme } from "../ui";
+import "./charts.css";
 import { usageTotals, type Part, type RAEvent } from "./raApi";
+import { plural } from "../ui/plural";
 
-const SERIES = ["--series-1", "--series-2", "--series-3", "--series-4", "--series-5", "--series-6", "--accent", "--success"];
+// Six data colors; a seventh series and beyond share the neutral base rather than borrow a status color.
+// The server allows up to eight series per line chart, so the last two can share `--series-base`.
+const SERIES = ["--series-1", "--series-2", "--series-3", "--series-4", "--series-5", "--series-6"];
+const seriesVar = (i: number) => SERIES[i] ?? "--series-base";
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+// Six significant digits, without trailing zeros; null and undefined read as "—".
 const fmt = (v: unknown) => num(v) ? String(Number((v as number).toPrecision(6))) : v == null ? "—" : String(v);
 
+// Save text through a temporary object URL. The URL is revoked a second later, after the browser has started the save.
 function download(name: string, text: string, type = "text/csv") {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = Object.assign(document.createElement("a"), { href: url, download: name });
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+// RFC 4180 quoting: a cell with a quote, comma or newline is wrapped in quotes and its quotes are doubled.
 const csv = (columns: string[], rows: unknown[][]) =>
   [columns, ...rows].map(r => r.map(v => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s; }).join(",")).join("\n");
 
@@ -29,6 +40,8 @@ const SUP: Record<string, string> = { "0": "⁰", "1": "¹", "2": "²", "3": "³
 const tex = (s: string) => s.replace(/\\([A-Za-z]+)/g, (m, w) => TEX[w] ?? m).replace(/\^\{?([0-9n+-]+)\}?/g, (_, d: string) => [...d].map(c => SUP[c] ?? c).join(""))
   .replace(/_\{([^}]*)\}/g, "$1").replace(/[{}]/g, "");
 
+// Inline Markdown: code spans, bold, italic, links and $math$. Links accept only http(s), "#" and "/" targets, so a
+// reply cannot produce a javascript: or data: link. Bold and italic recurse for nested markup.
 function inline(text: string, key = 0): ReactNode[] {
   const out: ReactNode[] = [];
   const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\((?:https?:\/\/|#|\/)[^)\s]+\))|(\$[^$\n]+\$)/g;
@@ -50,6 +63,13 @@ function inline(text: string, key = 0): ReactNode[] {
   return out;
 }
 
+/**
+ * The assistant's reply text as React elements, never as HTML: fenced code, headings (# and ## become h3, ### and ####
+ * become h4), pipe tables with a separator row, bullet and numbered lists, block quotes, rules and paragraphs.
+ * Fenced code and tables reuse the result renderers in their inline Markdown form (no result header).
+ *
+ * @param props.text The Markdown source. Parsing is memoized on the text and runs again only when the text changes.
+ */
 export function Markdown({ text }: { text: string }) {
   const blocks = useMemo(() => {
     const lines = text.replace(/\r/g, "").split("\n");
@@ -73,6 +93,7 @@ export function Markdown({ text }: { text: string }) {
         const columns = cells(line);
         const rows: string[][] = [];
         for (i += 2; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) rows.push(cells(lines[i]));
+        // Cells that are plain decimal numbers become numbers so the column sorts and aligns numerically.
         out.push(<TablePart key={i} data={{ columns, rows: rows.map(r => r.map(c => (/^-?\d+(\.\d+)?$/.test(c) ? Number(c) : c))) }} markdown />);
       } else if (/^\s*([-*]|\d+\.)\s/.test(line)) {
         const ordered = /^\s*\d+\./.test(line);
@@ -91,6 +112,7 @@ export function Markdown({ text }: { text: string }) {
       } else {
         const para: string[] = [];
         for (; i < lines.length && lines[i].trim() && !/^(```|#{1,4}\s|>|\s*([-*]|\d+\.)\s|\s*\|)/.test(lines[i]); i++) para.push(lines[i]);
+        // A line that only looks like a block start (for example a lone "|") still advances, so the loop always ends.
         if (!para.length) { para.push(lines[i]); i++; }
         out.push(<p key={i}>{inline(para.join(" "))}</p>);
       }
@@ -106,10 +128,11 @@ export function Markdown({ text }: { text: string }) {
 // large variant in the side panel.
 type View = { onExpand?: () => void; panel?: { onClose: () => void } };
 const ViewContext = createContext<View>({});
+// Kinds that offer Expand. Metrics, plans, references and unknown kinds stay inline.
 const EXPANDS = new Set(["table", "chart.line", "chart.bar", "json", "diff", "code"]);
 
 /** The one header every result has: kind icon, title, kind, the kind's action, then Expand. In the panel the same
- *  header is the panel's head with Close. `as` names the kind for Expand when the chip shows something else. */
+ *  header is the panel's head with Close. `kind` is both the chip text and the key that decides whether Expand shows. */
 function Card({ icon, title, kind, children, tools }: { icon: IconName; title?: string | null; kind: string; children: ReactNode; tools?: ReactNode }) {
   const { onExpand, panel } = useContext(ViewContext);
   if (panel) return <section className="ra-result ra-panel-result">
@@ -120,6 +143,8 @@ function Card({ icon, title, kind, children, tools }: { icon: IconName; title?: 
     {onExpand && EXPANDS.has(kind) && <button type="button" className="ra-mini" onClick={onExpand}>Expand</button>}</header>{children}</section>;
 }
 
+// A sortable table. The first click on a numeric column sorts descending, on a text column ascending. CSV exports every
+// row in the recorded order, whatever the sort.
 function TablePart({ data, title, markdown }: { data: Record<string, unknown>; title?: string | null; markdown?: boolean }) {
   const columns = data.columns as string[], rows = data.rows as unknown[][];
   const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
@@ -146,17 +171,21 @@ function TablePart({ data, title, markdown }: { data: Record<string, unknown>; t
       : <span>{rows.length} {rows.length === 1 ? "row" : "rows"}</span>}{data.unit ? <span>{String(data.unit)}</span> : null}</footer></Card>;
 }
 
+// The shared tooltip style of both chart kinds: plain text (no HTML from series names) kept inside the chart.
 function chartTooltip({ color, scale }: PlotTheme) {
   return {
     trigger: "axis", renderMode: "richText", confine: true,
     backgroundColor: color("--popover"), borderColor: color("--stroke"),
     textStyle: { color: color("--text"), fontSize: 12 * scale },
-    axisPointer: { type: "line", lineStyle: { color: color("--muted") } },
+    axisPointer: { type: "line", snap: true, lineStyle: { color: color("--muted") } },
   };
 }
 
+// Series of [x, y] points on value axes. The legend toggles a series by emptying its data, so the axes keep the bounds
+// of every point and do not jump when a series is hidden.
 function LinePart({ data, title }: { data: Record<string, unknown>; title?: string | null }) {
   const series = data.series as { name: string; points: [number, number][] }[];
+  const [hidden, setHidden] = useState<number[]>([]);
   const { panel } = useContext(ViewContext);
   const points = series.flatMap(s => s.points);
   if (!points.length) return <Card icon="curve" title={title} kind="chart.line"><p className="ra-foot">No data points.</p></Card>;
@@ -191,16 +220,26 @@ function LinePart({ data, title }: { data: Record<string, unknown>; title?: stri
             const s = series[seriesIndex], [x, y] = s.points[dataIndex];
             return s.name + ": " + fmt(x) + ", " + fmt(y);
           }).join("\n") },
+        // Markers show only on short series, where each point is still distinguishable.
         series: series.map((s, i) => ({
-          type: "line", name: s.name, data: s.points, symbol: "circle", symbolSize: 5.2 * scale,
-          showSymbol: s.points.length <= 40, lineStyle: { width: 2.2 * scale }, itemStyle: { color: color(SERIES[i]) },
+          type: "line", name: s.name, data: hidden.includes(i) ? [] : s.points, symbol: "circle", symbolSize: 5.2 * scale,
+          showSymbol: s.points.length <= 40, lineStyle: { width: 2.2 * scale }, itemStyle: { color: color(seriesVar(i)) },
         })),
       };
     }} />
-    <footer className="ra-foot ra-legend">{series.map((s, n) => <span key={n}><i style={{ background: `var(${SERIES[n]})` }} />{s.name}</span>)}{yLabel && <span>{yLabel}</span>}</footer>
+    <footer className="ra-foot ra-legend">
+      {series.map((s, n) => <button key={n} type="button" aria-pressed={!hidden.includes(n)}
+        title={(hidden.includes(n) ? "Show " : "Hide ") + s.name}
+        onClick={() => setHidden(prev => prev.includes(n) ? prev.filter(i => i !== n) : [...prev, n])}>
+        <i style={{ background: `var(${seriesVar(n)})` }} />{s.name}
+      </button>)}
+      {yLabel && <span>{yLabel}</span>}
+      {series.every((s, n) => !s.points.length || hidden.includes(n)) && <span>All series hidden</span>}
+    </footer>
   </Card>;
 }
 
+// Horizontal bars in the recorded order, labels on the left and values on the right; the height grows 30 px per bar.
 function BarPart({ data, title }: { data: Record<string, unknown>; title?: string | null }) {
   const bars = data.bars as { label: string; value: number }[];
   if (!bars.length) return <Card icon="bars" title={title} kind="chart.bar"><p className="ra-foot">No bars.</p></Card>;
@@ -224,7 +263,7 @@ function BarPart({ data, title }: { data: Record<string, unknown>; title?: strin
             axisLabel: { ...tick, color: color("--text"), width: right - 18 * scale, fontFamily: "JetBrains Mono",
               formatter: (id: string) => fmt(bars[Number(id)].value) + unit } },
         ],
-        tooltip: { ...chartTooltip(theme), axisPointer: { type: "none", axis: "y" },
+        tooltip: { ...chartTooltip(theme), axisPointer: { type: "shadow", axis: "y", shadowStyle: { color: color("--surface-raised") } },
           formatter: (items: { dataIndex: number }[]) => items.map(item => describe(item.dataIndex)).join("\n") },
         series: [{ type: "bar", data: bars.map(b => b.value), barWidth: 12 * scale,
           itemStyle: { color: color("--series-1"), borderRadius: 3 * scale } }],
@@ -233,6 +272,7 @@ function BarPart({ data, title }: { data: Record<string, unknown>; title?: strin
   </Card>;
 }
 
+// Up to twelve labeled values, each with an optional unit and note.
 function MetricsPart({ data, title }: { data: Record<string, unknown>; title?: string | null }) {
   const items = data.items as { label: string; value: unknown; unit?: string; note?: string }[];
   return <Card icon="gauge" title={title} kind="metrics">
@@ -240,6 +280,7 @@ function MetricsPart({ data, title }: { data: Record<string, unknown>; title?: s
   </Card>;
 }
 
+// A collapsible JSON tree. The first two levels open; each node lists at most 200 children to bound the DOM.
 function JsonNode({ name, value, depth }: { name?: string; value: unknown; depth: number }) {
   if (value === null || typeof value !== "object") {
     return <div className="ra-json-leaf">{name !== undefined && <span className="k">{name}: </span>}
@@ -247,7 +288,7 @@ function JsonNode({ name, value, depth }: { name?: string; value: unknown; depth
   }
   const entries = Array.isArray(value) ? value.map((v, i) => [String(i), v] as const) : Object.entries(value as object);
   return <details open={depth < 2} className="ra-json-node"><summary>{name !== undefined && <span className="k">{name}: </span>}
-    {Array.isArray(value) ? `[ ${entries.length} items ]` : `{ ${entries.length} keys }`}</summary>
+    {Array.isArray(value) ? `[ ${plural(entries.length, "item")} ]` : `{ ${plural(entries.length, "key")} }`}</summary>
     {entries.slice(0, 200).map(([k, v]) => <JsonNode key={k} name={k} value={v} depth={depth + 1} />)}</details>;
 }
 
@@ -260,6 +301,8 @@ function CodePart({ data, title, markdown }: { data: Record<string, unknown>; ti
   return <Card icon="terminal" title={title || String(data.language || "code")} kind="code" tools={copy}><div className="ra-code"><pre><code>{code}</code></pre></div></Card>;
 }
 
+// A line diff from a longest-common-subsequence table. Above 250,000 cells the table would be too large to build in the
+// browser, so the diff shows every old line removed and every new line added.
 function diffLines(a: string[], b: string[]) {
   if (a.length * b.length > 250000) return [...a.map(t => ({ t, k: "-" })), ...b.map(t => ({ t, k: "+" }))];
   const dp = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
@@ -276,6 +319,7 @@ function diffLines(a: string[], b: string[]) {
   return out;
 }
 
+// A proposed file change, shown for review. The footer says the change applies only through the file's own page.
 function DiffPart({ data, title }: { data: Record<string, unknown>; title?: string | null }) {
   const lines = diffLines(String(data.before).split("\n"), String(data.after).split("\n"));
   return <Card icon="edit" title={title || String(data.path)} kind="diff">
@@ -292,6 +336,8 @@ function PlanPart({ data, title }: { data: Record<string, unknown>; title?: stri
   </Card>;
 }
 
+// Where each reference type opens. Records open their workbench page in this document (the page checks access); a file
+// downloads from /api/access/files. The types match REF_TYPES in dozo/assistant/tools.py.
 const REF: Record<string, { icon: IconName; href: (id: string) => string; word: string }> = {
   file: { icon: "file", href: id => "/api/access/files/" + encodeURIComponent(id), word: "File" },
   run: { icon: "history", href: id => location.pathname + "?view=runs&job=" + encodeURIComponent(id) + "#training", word: "Run" },
@@ -308,6 +354,7 @@ function RefPart({ data }: { data: Record<string, unknown> }) {
   </Card>;
 }
 
+// Pick the renderer for a part's kind. A ref with an unknown type and any unknown kind fall back to RawPart.
 function TypedPart({ part }: { part: Part }) {
   const { kind, data, title } = part;
   if (kind === "table") return <TablePart data={data} title={title} />;
@@ -322,19 +369,29 @@ function TypedPart({ part }: { part: Part }) {
   return <RawPart part={part} />;
 }
 
+// A part whose data does not match its kind's shape throws while rendering; show its recorded JSON instead of
+// breaking the transcript.
 class PartBoundary extends Component<{ part: Part; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   render() { return this.state.failed ? <RawPart part={this.props.part} /> : this.props.children; }
 }
 
-/** One result. With onExpand (and the part's seq) it offers Expand; with panel it is the large variant. */
+/**
+ * One result. With onExpand (and the part's seq) it offers Expand; with panel it is the large variant.
+ *
+ * @param props.part The recorded part: its kind, optional title and kind-specific data.
+ * @param props.seq The part's event sequence number, passed back to onExpand.
+ * @param props.onExpand Opens this part in the side panel. Absent (the floating window), no Expand shows.
+ * @param props.panel Renders the panel variant, whose header carries Close and calls panel.onClose.
+ */
 export const PartView = memo(function PartView({ part, seq, onExpand, panel }: {
   part: Part; seq?: number; onExpand?: (seq: number) => void; panel?: { onClose: () => void } }) {
   const view = useMemo<View>(() => ({ onExpand: onExpand && seq !== undefined ? () => onExpand(seq) : undefined, panel }), [onExpand, seq, panel]);
   return <ViewContext.Provider value={view}><PartBoundary part={part}><TypedPart part={part} /></PartBoundary></ViewContext.Provider>;
 });
 
+// The fallback for an unknown kind or a part that failed to render: a 4,000-character preview and a JSON download.
 function RawPart({ part }: { part: Part }) {
   const kind = String(part.kind), title = typeof part.title === "string" ? part.title : undefined;
   const text = JSON.stringify(part.data ?? null, null, 2);
@@ -353,19 +410,35 @@ const TOOL_ICON: Record<string, { icon: IconName; tone: string }> = {
 };
 
 type Tool = Extract<RAEvent, { type: "tool" }>;
+// A duration in milliseconds as "850 ms" or "1.3 s".
 const took = (ms: number) => ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(1) + " s";
+/** A token count for compact display: 950 stays "950", 12,345 becomes "12.3k". */
 export const fmtTokens = (n: number) => n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n);
 
 /** One run of tool activity as one line: what is running, or what ran last, how many steps and how long. Opening it
- *  lists each tool. A run with a failed, denied or blocked tool starts open. */
-function Activity({ items, thoughts, live }: { items: Tool[]; thoughts: { seq: number; text: string }[]; live: boolean }) {
+ *  lists each tool. The steps show while the run works and fold away once it settles, unless the reader opened or
+ *  closed the line, or is reading inside it. A run with a failed, denied or blocked tool stays open. */
+function Activity({ items, thoughts, live, working }: { items: Tool[]; thoughts: { seq: number; text: string }[]; live: boolean; working: boolean }) {
   // A tool is at work only while its turn runs. One left unfinished by a turn that ended (a restart) was interrupted.
   const unfinished = items.find(t => t.state === "running");
   const busy = live ? unfinished : undefined, cut = !live && !!unfinished;
   const bad = items.some(t => t.state === "failed" || t.state === "denied" || t.state === "blocked");
   const ms = items.reduce((sum, t) => sum + (t.ms ?? 0), 0);
   const tone = busy ? "run" : bad ? "bad" : cut ? "warn" : "ok";
-  return <details className={"ra-activity " + tone} open={bad || undefined}>
+  const line = useRef<HTMLDetailsElement>(null);
+  const touched = useRef(false);
+  const [open, setOpen] = useState(working || bad);
+  // Fold the line once the run settles, but never while the reader has focus, the pointer or a text selection in it.
+  useEffect(() => {
+    if (touched.current) return;
+    if (working || bad) { setOpen(true); return; }
+    const el = line.current!, selection = getSelection();
+    const reading = el.contains(document.activeElement) || el.matches(":hover") ||
+      (!!selection && !selection.isCollapsed && el.contains(selection.anchorNode));
+    if (!reading) setOpen(false);
+  }, [working, bad]);
+  return <details ref={line} className={"ra-activity " + tone} open={open}
+    onToggle={e => { if (e.currentTarget.open !== open) { touched.current = true; setOpen(e.currentTarget.open); } }}>
     <summary>{busy ? <i className="ra-spin" aria-hidden="true" /> : <Icon name={bad ? "fail" : cut ? "warn" : "ok"} size={15} />}
       <span>{(unfinished ?? items[items.length - 1]).label} · {items.length} {items.length === 1 ? "step" : "steps"}{cut ? " · interrupted" : !busy && items.some(t => t.ms != null) ? " · " + took(ms) : ""}</span>
       <Icon name="down" size={13} className="ra-activity-caret" /></summary>
@@ -374,6 +447,7 @@ function Activity({ items, thoughts, live }: { items: Tool[]; thoughts: { seq: n
   </details>;
 }
 
+// Each tool call with its arguments. A tool still marked running after its turn ended reads "interrupted".
 function Tools({ items, live }: { items: Tool[]; live: boolean }) {
   return <div className="ra-tools">{items.map(t => {
     const s = t.state === "running" && !live ? { icon: "warn" as IconName, tone: "warn" } : TOOL_ICON[t.state] ?? TOOL_ICON.running;
@@ -394,6 +468,65 @@ const Reply = memo(function Reply({text, figure, streaming = false, failed = fal
   </div>;
 });
 
+/** Thinking as it streams, with the seconds it has taken so far. */
+// The elapsed count starts when this element mounts, and only the last 600 characters show so the line stays short.
+function LiveThinking({ text }: { text: string }) {
+  const [start] = useState(Date.now);
+  const [now, setNow] = useState(start);
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
+  return <div className="ra-thinking live"><span>Thinking… {Math.floor((now - start) / 1000)} s</span><p>{text.slice(-600)}</p></div>;
+}
+
+type ApprovalEvent = Extract<RAEvent, { type: "approval" }>;
+/** A request to run a tool. For half a second after it appears its buttons ignore a click or key meant for something
+ *  else. If nothing has focus then, focus moves to the safe answer: Deny for a tool that changes the workspace. */
+function Approval({ approval: e, onDecide }: { approval: ApprovalEvent; onDecide?: (approval: string, decision: "approve" | "deny") => void }) {
+  const card = useRef<HTMLDivElement>(null);
+  const [armed, setArmed] = useState(false);
+  const waiting = e.state === "waiting";
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => {
+      setArmed(true);
+      const focus = document.activeElement;
+      if (e.kind && (!focus || focus === document.body))
+        card.current?.querySelector<HTMLButtonElement>(e.kind === "act" ? ".deny" : ".approve")?.focus();
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+  const decide = (decision: "approve" | "deny") => {
+    if (!armed || !onDecide) return;
+    onDecide(e.id, decision);
+    // The buttons leave with the answer. Focus that was on them returns to the message field, except on touch,
+    // where it would raise the keyboard over the transcript.
+    const focus = document.activeElement;
+    if (matchMedia("(pointer: coarse)").matches || (focus && focus !== document.body && !card.current?.contains(focus))) return;
+    card.current?.closest(".ra-conversation")?.querySelector<HTMLTextAreaElement>(".ra-composer textarea")?.focus();
+  };
+  return <div ref={card} className={"ra-approval " + e.state}>
+    <header><Icon name={waiting ? "warn" : e.state === "approved" ? "ok" : "ban"} size={18} /><b>{waiting ? e.label + "?" : e.label}</b><span className="mono">{e.name}</span></header>
+    <p>{e.describe}</p>
+    {waiting ? <div className="ra-approval-actions">
+      <button type="button" className="btn primary approve" disabled={!onDecide} aria-disabled={!armed || undefined} onClick={() => decide("approve")}><Icon name="check" size={16} />Approve</button>
+      <button type="button" className="btn deny" disabled={!onDecide} aria-disabled={!armed || undefined} onClick={() => decide("deny")}>Deny</button></div>
+      : <small>{e.state === "approved" ? "Approved" : "Denied"}</small>}
+  </div>;
+}
+
+/**
+ * A conversation as the reader sees it: user messages, replies, result cards, approvals and folded tool activity,
+ * then the live partial reply while a turn runs.
+ *
+ * @param props.events The recorded events in sequence order, as folded by useConversation.
+ * @param props.liveFrom Index of the first event of the running turn (events.length when no turn runs). A tool before
+ *   it that is still marked running was interrupted.
+ * @param props.partial The streaming reply text and thinking of the running turn, or null.
+ * @param props.running Whether a turn is running; it shows the streaming reply and the working indicator.
+ * @param props.onDecide Answers an approval. Absent, approval buttons are disabled.
+ * @param props.onFork Starts a new conversation from a user message. Absent, no Branch button shows.
+ * @param props.compact The tighter layout of the floating window.
+ * @param props.figure The avatar drawn beside each reply.
+ */
 export function Transcript({ events, liveFrom, partial, running, onDecide, onFork, compact, figure, nameOf, onExpand }: {
   figure?: RAFigure; events: RAEvent[]; liveFrom: number; partial: { text: string; thinking: string } | null; running: boolean; compact?: boolean;
   onDecide?: (approval: string, decision: "approve" | "deny") => void; onFork?: (seq: number) => void;
@@ -407,7 +540,8 @@ export function Transcript({ events, liveFrom, partial, running, onDecide, onFor
   // and key of the run's first tool, so nothing moves while events arrive.
   // Thinking that comes between a run's tools is listed inside its line, so one task reads as one line.
   let run: { at: number; tools: Tool[]; thoughts: { seq: number; text: string }[]; live: boolean } | null = null;
-  const flush = () => { if (run) { blocks[run.at] = <Activity key={"t" + run.tools[0].id} items={run.tools} thoughts={run.thoughts} live={run.live} />; run = null; } };
+  // A run is settled once a later event closes it. The last run still works while its turn runs and no answer streams.
+  const flush = (working = false) => { if (run) { blocks[run.at] = <Activity key={"t" + run.tools[0].id} items={run.tools} thoughts={run.thoughts} live={run.live} working={working} />; run = null; } };
   let replies: RAEvent[] = [], asked: { provider: string; model: string } | undefined;
   const finishUsage = () => {
     if (nameOf && replies.length) {
@@ -428,6 +562,7 @@ export function Transcript({ events, liveFrom, partial, running, onDecide, onFor
     }
     if (e.type === "assistant") replies.push(e);
     if (e.type === "user" || e.type === "approval" || e.type === "turn" || (e.type === "assistant" && e.text)) flush();
+    // A new user message ends the previous turn's usage line; the turn event names the model that was asked for.
     if (e.type === "user") finishUsage();
     if (e.type === "turn" && e.model) asked = e.model;
     if (e.type === "user") blocks.push(<div key={e.seq} className="ra-user">
@@ -441,23 +576,19 @@ export function Transcript({ events, liveFrom, partial, running, onDecide, onFor
       if (e.text) blocks.push(<Reply key={e.seq} figure={figure} text={e.text} failed={!!e.error} />);
       if (e.error) blocks.push(<div key={e.seq + "e"} className="ra-notice bad"><Icon name="fail" size={16} />{e.error}</div>);
     } else if (e.type === "part") blocks.push(<PartView key={e.seq} part={e} seq={e.seq} onExpand={onExpand} />);
-    else if (e.type === "approval") blocks.push(<div key={e.seq} className={"ra-approval " + e.state}>
-      <header><Icon name={e.state === "waiting" ? "warn" : e.state === "approved" ? "ok" : "ban"} size={18} /><b>{e.state === "waiting" ? e.label + "?" : e.label}</b><span className="mono">{e.name}</span></header>
-      <p>{e.describe}</p>
-      {e.state === "waiting" ? <div className="ra-approval-actions"><button type="button" className="btn primary" disabled={!onDecide} onClick={() => onDecide?.(e.id, "approve")}><Icon name="check" size={16} />Approve</button>
-        <button type="button" className="btn" disabled={!onDecide} onClick={() => onDecide?.(e.id, "deny")}>Deny</button></div>
-        : <small>{e.state === "approved" ? "Approved" : "Denied"}</small>}
-    </div>);
+    else if (e.type === "approval") blocks.push(<Approval key={e.seq} approval={e} onDecide={onDecide} />);
     else if (e.type === "turn" && e.state !== "running" && e.state !== "done") blocks.push(<div key={e.seq} className={"ra-notice " + (e.state === "failed" ? "bad" : "warn")}>
       <Icon name={e.state === "failed" ? "fail" : "warn"} size={16} />{e.error || (e.state === "stopped" ? "Stopped." : "The task ended early.")}</div>);
     if (e.type === "turn" && e.state !== "running") finishUsage();
   }
-  flush();
+  // The last run is still working only if it belongs to the running turn and no reply text has started.
+  flush(!!run?.live && running && !partial?.text);
   if (!running) finishUsage();
   if (running && partial) {
-    if (partial.thinking && !partial.text) blocks.push(<div key="pth" className="ra-thinking live"><span>Thinking…</span><p>{partial.thinking.slice(-600)}</p></div>);
+    if (partial.thinking && !partial.text) blocks.push(<LiveThinking key="pth" text={partial.thinking} />);
     if (partial.text) blocks.push(<Reply key="ptx" figure={figure} text={partial.text} streaming />);
   }
+  // The three-dot indicator fills the gap while the turn runs with nothing else on screen showing progress.
   if (running && !partial?.text && !partial?.thinking && !events.some((e, n) => n >= liveFrom &&
     ((e.type === "tool" && e.state === "running") || (e.type === "approval" && e.state === "waiting"))))
     blocks.push(<div key="wait" className="ra-working"><i /><i /><i /></div>);

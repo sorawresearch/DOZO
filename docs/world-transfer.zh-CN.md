@@ -2,7 +2,7 @@
 
 ## 第一次运行仿真实验
 
-在侧边栏 Loops 分组中打开 **World transfer**，或打开 **Simulation → Scene editor → World transfer**。使用工作区编辑者账号录示范、微调 OpenVLA，再检验它能否在新布局中抓起黄色积木并持稳。两台机械臂都可以保持断开。
+在侧边栏打开 **Loops → World transfer**，或在 **Scene editor** 中点击 **World transfer**。使用工作区编辑者账号录示范、微调 OpenVLA，再检验它能否在新布局中抓起黄色积木并持稳。两台机械臂都可以保持断开。
 
 1. 在空白 **Scene editor** 中点击 **World transfer → Load example layout**。编辑器会显示一台 RoArm-M3 和地面上的黄色积木。给场景命名，点击 **Save scene**。如需保留已有场景，先点 **New scene**。
 2. 再次打开 **World transfer**。在 **New experiment** 下点击 **Use simulated capture**，保留默认变体数，再点 **Create transfer experiment**。示例加载的是该布局在 MuJoCo 中实际渲染的彩色图和对齐深度图，相机位姿和目标像素都来自仿真。[采集来源](/docs/examples/world-transfer/provenance.txt) · [原始彩色图](/docs/examples/world-transfer/rgb.png) · [完整采集文件](/docs/examples/world-transfer/capture.json)
@@ -10,7 +10,7 @@
 4. 进入 **World transfer → Training**。把参考场景的录制加到 **Training**，把变体的录制加到 **Validation**。选训练方案、显卡和最长运行时间，点击 **Train OpenVLA on selected worlds**。关闭页面再打开，从 **Training runs for this experiment** 可找到训练记录、曲线和检查点。
 5. 在 **Worlds** 选择未参与前两步录制的第三张通过检查的布局卡片，按需保存场景版本。点击 **Test a checkpoint**，选上一步产出的检查点，勾选 **Reserve one sealed trial for this checkpoint and world**，点击 **Run policy test**。在 **Evaluation & handover** 选择已结束的运行，点 **Record simulation evaluation** 登记结果，再点 **View run and replay** 查看回放。完成运行后可能显示 **Failed**，这项结果会保留，页面也会说明当前无法交接的原因。
 
-World transfer 是一个分四步的对话框：**Capture**、**Worlds**、**Training** 和 **Evaluation & handover**。步骤条上每一步都显示是否完成和一行状态，例如通过检查的布局数，或最新训练任务的分组。在 **Worlds** 中，每张卡片按参考场景画出示意俯视图：支撑面、其他固定物、机械臂底座、采集带有 `base_from_color` 时的相机位置，以及按偏移放置的积木。外形只按各物体的偏航角旋转。未通过检查的卡片变暗，并写出未通过的检查项。标签说明该布局的用途：**Train** 与 **Validation** 取自引用本实验的最新训练任务；**Held out · sealed** 表示该布局已登记封存评测；**Unassigned** 表示尚无训练任务或封存登记使用它。选中卡片后，侧栏列出种子、XY 偏移、物理引擎和每项检查，并提供 **Test a checkpoint** 与 **Open scene**。**Evaluation & handover** 将仿真评测与实机交接并排显示，下方的 **Evidence chain** 标出采集、布局、检查点、试验、评测、交接和实机评估中哪些环节已有记录。
+World transfer 是位于当前场景草稿之上的独立页面，分四步：**Capture**、**Worlds**、**Training** 和 **Evaluation & handover**。步骤条上每一步都显示是否完成和一行状态，例如通过检查的布局数，或最新训练运行的分组。在 **Worlds** 中，每张卡片按参考场景画出示意俯视图：支撑面、其他固定物、机械臂底座、采集带有 `base_from_color` 时的相机位置，以及按偏移放置的积木。外形只按各物体的偏航角旋转。未通过检查的卡片变暗，并写出未通过的检查项。标签说明该布局的用途：**Train** 与 **Validation** 取自引用本实验的最新训练运行；**Held out · sealed** 表示该布局已登记封存评测；**Unassigned** 表示尚无训练运行或封存登记使用它。选中卡片后，侧栏列出种子、XY 偏移、物理引擎和每项检查，并提供 **Test a checkpoint** 与 **Open scene**。**Evaluation & handover** 将仿真评测与实机交接并排显示，下方的 **Evidence chain** 标出采集、布局、检查点、试验、评测、交接和实机评估中哪些环节已有记录。
 
 示例中机械臂位于原点，积木 XYZ 为 [0.255, 0, 0.0001] 米，使用地面支撑，两者均无旋转、缩放为 1。换用自己的布局时请选 **Use my own capture**。走完仿真流程可得到带来源的观测、按布局分开的训练和验证数据、冻结检查点以及留出布局的原生回放。训练曲线衡量预测示范动作的表现，留出布局的测量用于判断抓取是否成功。
 
@@ -50,11 +50,11 @@ World transfer 是一个分四步的对话框：**Capture**、**Worlds**、**Tra
 
 1. 从世界家族打开一个场景，选择 **Run → Demonstrations**，在 Isaac Sim 或 MuJoCo 录制。检查回放、双侧接触和离台高度。在相同布局选 **Run → Open-jaw** 并点 **Run open-jaw control** 跑张爪对照，可以检查漏抓是否被正确判为失败。**Open-jaw control** 卡片会把对照与最新一次专家示范并排比较。
 2. 进入 **World transfer → Training**，添加不同世界的录制，整组分配给训练集或验证集。相同布局换名字不能跨分组，重复片段也不能混入。清单保留原场景、执行、片段、摘要和分组。标为 `within_capture` 表示两个分组有同一份来源图像。标为 `disjoint_capture_images` 只说明原始图像摘要不同。
-3. 选择 **OpenVLA 7B · World transfer LoRA**、GPU 和运行预算。在对应的训练任务查看检查点。默认科研配置每个训练片段最多取 24 帧、每个验证片段最多取 12 帧，训练 100 个优化步，每步累积一次梯度。四步 Scene Studio 配置用于快速验证链路。[训练配置](../configs/robot_learning/policies/vla/openvla/world-finetune.json)
+3. 选择 **OpenVLA 7B · World transfer LoRA**、GPU 和运行预算。在对应的训练运行中查看检查点。默认科研配置每个训练片段最多取 24 帧、每个验证片段最多取 12 帧，训练 100 个优化步，每步累积一次梯度。四步 Scene editor 配置用于快速验证链路。[训练配置](../configs/robot_learning/policies/vla/openvla/world-finetune.json)
 4. 打开第三个布局，选择 **Run → Policy test** 和刚生成的检查点，在启动前勾选封存评测。系统核对训练和验证布局，登记场景、模型摘要、计划与运行 ID。失败或中断也占用此次名额。编辑者能查看布局，这种做法记录的是事前约定的评测。
 5. 在 **Evaluation & handover** 登记结果。重新打开实验可找回回放、原生测量和检查点。通过条件是最后连续 1 秒内，每一物理步离台高度至少 50 毫米，至少 95% 的步同时接触两侧夹爪，且没有支撑面接触。窗口不完整不能判定通过。统计成功率时保留失败记录。
 
-示范控制器可以读取仿真物体状态。OpenVLA 的输入是执行前的 RGB 和任务指令。每段数据的 RGB 为 `[T,H,W,3]`，对应动作是 `[T,7]`，前三维是世界系 TCP 位移（米），中间三维是旋转增量（弧度），末维是二值夹爪指令。真机回读的是六个关节实测值。[Scene Studio 手册](scene-studio.zh-CN.md)
+示范控制器可以读取仿真物体状态。OpenVLA 的输入是执行前的 RGB 和任务指令。每段数据的 RGB 为 `[T,H,W,3]`，对应动作是 `[T,7]`，前三维是世界系 TCP 位移（米），中间三维是旋转增量（弧度），末维是二值夹爪指令。真机回读的是六个关节实测值。[Scene editor 手册](scene-studio.zh-CN.md)
 
 工作区编辑者可向 `/api/scenes/runs` 发送 POST 请求，指定 `mode` 为 `method`、`method` 为 `visual-target`，并提供引擎、场景 ID、家族 ID 和世界 ID，运行仅用于仿真的视觉目标选择试验。黄方块任务需要已标定的采集相机。配置的视觉模型接收仿真渲染的 RGB 图像并选出像素，仿真器将像素投影到方块顶面。首次运行前将 `sealed_evaluation` 设为 `true`，即可按世界与方法摘要预留封存试验。相同组合一旦用于开发试跑，便无法再封存。完成后通过 `/api/scenes/worlds/{family_id}/evaluation` 提交家族版本、世界 ID 和运行 ID 登记结果。此类试验不能交接到真机。
 
@@ -68,11 +68,11 @@ World transfer 是一个分四步的对话框：**Capture**、**Worlds**、**Tra
 
 导入已结束试次的 `trial.json`，再在 **Station frames → Resume and confirm delivery** 选择原始 `rgb-*.png` 和 `terminal.png`。重新打开页面或重试上传时仅补传缺帧。登记表分别显示计划待回、已回报、中断、待确认帧和待审核数量。命令确认丢失保留为执行未知；终态图像缺失保留原因。旧版 v1 试次继续按历史轨迹读取。
 
-操作员单独提交判定、独立证据 PNG 和说明。回传确认后，编辑者可以在 **Station frames → Release for development** 发布已复核的开发试次。**Data → Reviewed physical development episodes** 提供原计划、轨迹、判定、帧摘要和基于实测通道生成的数据视图。独立评测保留在试次登记表内。针对开发失败，可以重新实测同一设备和目标的位置，再点 **Link target remeasurement** 登记假设和新场景版本。
+操作员单独提交判定、独立证据 PNG 和说明。回传确认后，编辑者可以在 **Station frames → Release for development** 发布已复核的开发试次。**Datasets → Reviewed physical development episodes** 提供原计划、轨迹、判定、帧摘要和基于实测通道生成的数据视图。独立评测保留在试次登记表内。针对开发失败，可以重新实测同一设备和目标的位置，再点 **Link target remeasurement** 登记假设和新场景版本。
 
 预登记时设置 **Recording source**。录制人工示范时，操作员在已调试的工位界面操作机械臂。向工位采集命令传入下载的计划、对应步数和 `--observe-only human_demonstration`。对外部操作员接管的片段使用 `--observe-only operator_takeover`。这两种模式按交接包的最短运动间隔采集带时间戳的 RGB、关节和 TCP 实测位姿，最后一帧用于计算最后一个动作。训练清单保留实际曝光间隔。现场推理服务仅用于自主策略试次。
 
-在 **Data → Reviewed physical development episodes → Fine-tune on human demonstrations** 选择同一任务下两个审核成功的人工示范。按设备将同一批次、同一 UTC 采集日分别锁在同一个分组内。选择 GPU 启动训练后，服务端将原始 RGB、世界系 TCP 实测增量和夹爪状态固化为既有 OpenVLA 配方的数据，并逐步检查时间对齐和终态帧。自主策略、人工接管的数据可用于分析。关节目标及状态转移视图要求有已确认的实际关节目标和执行后反馈。
+在 **Datasets → Reviewed physical development episodes → Fine-tune on human demonstrations** 选择同一任务下两个审核成功的人工示范。按设备将同一批次、同一 UTC 采集日分别锁在同一个分组内。选择 GPU 启动训练后，Simulation Computer 将原始 RGB、世界系 TCP 实测增量和夹爪状态固化为既有 OpenVLA 配方的数据，并逐步检查时间对齐和终态帧。自主策略、人工接管的数据可用于分析。关节目标及状态转移视图要求有已确认的实际关节目标和执行后反馈。
 
 ## 配置与复现
 
@@ -88,13 +88,13 @@ World transfer 是一个分四步的对话框：**Capture**、**Worlds**、**Tra
 | `max_translation_m`、`max_rotation_rad`、`max_joint_step_rad` | 0.005 米、0.04 弧度、0.08 弧度 | 单步平移和旋转向量的模长上限，以及独立的关节变化上限。 |
 | `min_motion_time_s`、`control_timeout_s`、`model_timeout_s` | 0.5 秒、6 秒、120 秒 | 最短运动时间、控制器超时、模型通讯超时。图像新鲜度独立检查。 |
 
-[世界配置](../configs/simulation/worlds.json)、[抓取协议](../configs/simulation/grasp.json)和[真机限制](../configs/project/physical-transfer.json)分别管理场景、评分和现场执行。工作区按 `var/dozo/scenes/worlds/families.sqlite3` 持久化采集与追加式证据，场景运行、视频、数据和权重仍由各自原有的注册表管理。科研助手可以从已登记的开发集失败提出下一组候选，记录原始实验和修改假设。[科研助手手册](research-assistant.zh-CN.md)
+[世界配置](../configs/simulation/worlds.json)、[抓取协议](../configs/simulation/grasp.json)和[真机限制](../configs/project/physical-transfer.json)分别管理场景、评分和现场执行。工作区按 `var/dozo/scenes/worlds/families.sqlite3` 持久化采集与追加式证据，场景录制、视频、数据和权重仍由各自原有的注册表管理。科研助手可以从已登记的开发集失败提出下一组候选，记录原始实验和修改假设。[科研助手手册](research-assistant.zh-CN.md)
 
 World transfer 借鉴 Real2Worlds2Real 对观测、世界变体、冻结策略评测和真机交接的分工。当前工作台的几何体由操作者摆放并标注可见表面。任意物体的图像重建、接触材料的实测拟合，以及真机抓取效果，都需要另外的实现或实验依据。[借鉴的来源](https://github.com/real2worlds2real/real2worlds2real/tree/6c5ef5fc461a3a8830dff810231e2af0f89f1e6f)
 
 ## 校准并检查生成的场景
 
-在 **Scene editor → Real-to-World → Capture** 中选择桌面变体。固定种子后，可以复现目标放置位置、偏航角、长宽高、黄色外观、支撑面配色和照明。物化前会检查可达范围、障碍间隙、支撑和夹爪开口。参考场景保留采集时的外观，每个通过的变体可以另存为独立场景版本。
+在 **World transfer → New experiment** 中将 **Variation profile** 设为 **Tabletop cousins**。固定种子后，可以复现目标放置位置、偏航角、长宽高、黄色外观、支撑面配色和照明。物化前会检查可达范围、障碍间隙、支撑和夹爪开口。参考场景保留采集时的外观，每个通过的变体可以另存为独立场景版本。
 
 | 测量 | 如何准备数据 | 结果如何解读 |
 | --- | --- | --- |
@@ -138,15 +138,15 @@ World transfer 工具固定于 `configs/simulation/world_transfer.json` 里的�
 
 在固定参考家族内选择对同一个静止方块的第二次实测采集，核对目标实例、相机和标定，确认标注点是顶面中心。系统按已归档的场景容差计算平面误差与高度误差。独立检查不会重拟合位置，新的失败测量会阻止后续签发合格包。
 
-对同一冻结权重，在实测参考布局使用“Apply station action, timing and step limits”运行并记录一次通过的评测，另在不同布局记录一次预先预约的通过结果。v2 交接包绑定独立测量、权重、评测回执及当前工位配置。草稿展示仍缺的条件。历史 v1 包和已有试次可以继续查阅导入，新物理试次需要 v2。仿真检查动作限幅、控制间隔、观测时效和步数；ROS/MoveIt 规划、帧时序与物理跟踪误差需要已调试的工位实测。
+对同一冻结权重，在实测参考布局使用 **Apply station action, timing and step limits** 运行并记录一次通过的评测，另在不同布局记录一次预先预约的通过结果。v2 交接包绑定独立测量、权重、评测回执及当前工位配置。草稿展示仍缺的条件。历史 v1 包和已有试次可以继续查阅导入，新物理试次需要 v2。仿真检查动作限幅、控制间隔、观测时效和步数；ROS/MoveIt 规划、帧时序与物理跟踪误差需要已调试的工位实测。
 
 在已调试工位测链路时延时，保留模型连接参数，添加 `--latency-only`，指定新的输出目录和采样数，省去试次计划。该命令采集相机原图、请求真实模型并校验候选动作，全程不下发运动指令。在 `inference-timing.json` 可查每帧曝光、回包时间、候选动作就绪时的帧龄、中断原因和已返回候选中的过期比例。
 
 ## 配对评估与技能复用
 
-在交接页的“Paired native evaluations”中预登记已物化的世界、检查点摘要、引擎和重置种子。选择尚未评测过的世界与权重组合。两种引擎使用同一种子的确定性初始关节偏移。逐格启动并记录原生判定，启动失败也保留预约。JSON 导出包含全部计划格、尝试、中断、可评分及成功数，无法评分的格子保留原状态。历史一次性预约沿用原协议。
+在交接页的 **Paired native evaluations** 中预登记已物化的世界、检查点摘要、引擎和重置种子。选择尚未评测过的世界与权重组合。两种引擎使用同一种子的确定性初始关节偏移。逐格启动并记录原生判定，启动失败也保留预约。JSON 导出包含全部计划格、尝试、中断、可评分及成功数，无法评分的格子保留原状态。历史一次性预约沿用原协议。
 
-在 Research Studies 打开使用了技能卡的研究，选择匹配的无卡研究。系统核对预登记协议、基础示范及实际示范数，逐布局展示有卡、无卡、随机纠正选样的留出成功率，并计算按布局平均的配对差异。开发集达标记录单独保存。Scene Studio 展示检查点任务、观测、动作与控制时钟；轨迹策略使用专用 MuJoCo 研究执行器，预测模型要进入闭环还需要控制器。
+在 **Policy improvement studies** 中打开使用了技能卡的研究，选择匹配的无卡研究。系统核对预登记协议、基础示范及实际示范数，逐布局展示有卡、无卡、随机纠正选样的留出成功率，并计算按布局平均的配对差异。开发集达标记录单独保存。Scene editor 展示检查点任务、观测、动作与控制时钟；轨迹策略使用专用 MuJoCo 研究执行器，预测模型要进入闭环还需要控制器。
 
 工位交接采用家族内该权重最早登记的独立预约或矩阵。矩阵须在开跑前填写最低成功比例，该检查点在所有非参考布局的格子都须有评分。交接包保存计划 ID、分母、成功数及全部报告摘要，有中断或缺失时不能单选一个成功格来获得资格。
 

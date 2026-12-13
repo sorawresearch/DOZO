@@ -1,6 +1,22 @@
+// Archived World transfer measurements: read-only panels for the `archive` field a transfer record
+// (GET /api/scenes/worlds/{id}) may carry. WorldTransferPage shows ArchivedTraining on the Training step and
+// ArchivedTrial beside the matching held-out evaluation.
 // The set of archived measurements can be smaller than the working experiment.
 // Only publish the optional station record when both sides name the same bytes.
+import { plural } from "../ui/plural";
+
+// Offline validation scores: mean absolute action error and action-token accuracy as a fraction (0 to 1).
 type ActionMetrics = { action_mae: number; token_accuracy: number };
+/**
+ * Archived training and held-out trial of one transfer experiment.
+ *
+ * `scene_files_available` false means the archive has layouts, IDs and scores but no editable scene files.
+ * `source_report` and `source_station` are archive paths; only their file names are shown.
+ * `validation` compares the base model with the adapted checkpoint. `metrics` is the held-out MuJoCo grasp
+ * of `run_id` in `world_id`: lift in millimeters, two-finger contact as a fraction, contacts in steps.
+ * `station` is the optional station-side model rehearsal: `proposal` is the returned action vector,
+ * `inference_ms` milliseconds, and `physical_hardware` false when the hardware and calibration were simulated.
+ */
 export type WorldArchive = {
   scene_files_available: boolean;
   source_report: string;
@@ -32,6 +48,12 @@ export type WorldArchive = {
   };
 };
 
+/**
+ * Collapsed summary of the archived OpenVLA LoRA training: optimizer steps, sample counts and the base to
+ * adapted change in validation action MAE and token accuracy.
+ *
+ * @param props.archive The transfer record's archive.
+ */
 export function ArchivedTraining({ archive }: { archive: WorldArchive }) {
   return (
     <details className="world-job-history">
@@ -66,8 +88,15 @@ export function ArchivedTraining({ archive }: { archive: WorldArchive }) {
   );
 }
 
+/**
+ * Held-out grasp measurements and, when present, the station-side model rehearsal.
+ *
+ * @param props.archive The transfer record's archive. The caller shows this only when the archive's run,
+ *   world and checkpoint match the evaluation on screen.
+ */
 export function ArchivedTrial({ archive }: { archive: WorldArchive }) {
   const { metrics, station } = archive;
+  // Show the rehearsal only for a software-only station that loaded the same checkpoint ID and digest.
   const rehearsal =
     station &&
     !station.physical_hardware &&
@@ -96,7 +125,7 @@ export function ArchivedTrial({ archive }: { archive: WorldArchive }) {
           </div>
           <div>
             <dt>Table contacts</dt>
-            <dd>{metrics.table_contact_steps} steps</dd>
+            <dd>{plural(metrics.table_contact_steps, "step")}</dd>
           </div>
         </dl>
         <p className="label">

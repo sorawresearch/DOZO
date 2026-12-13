@@ -1,37 +1,59 @@
 /* Application frame: sidebar plus content; a bottom bar on phones. */
+/* ui/AppNav.tsx imports this file and renders the frame; main.tsx wraps every signed-in page in .app. On a desktop the
+   frame is a two-column grid: the sidebar spans both rows on the left, and the workspace bar sits above the page.
+   Under 720px (the phone breakpoint, matched by ui/usePhone.ts) the sidebar and workspace bar give way to a sticky
+   phone bar, fixed tabs at the bottom and a full-screen All pages menu.
+   The 62px bar and 232px sidebar match the boot frame in boot.css, so the first paint does not shift when the
+   application mounts. The collapsed sidebar is a 60px icon rail. */
 .app {
-  display: flex;
+  --workspace-height: 62px;
+  --sidebar-width: 232px;
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  grid-template-rows: var(--workspace-height) 1fr;
   min-height: 100dvh;
   background: var(--bg);
 }
+.app:has(.app-sidebar.is-collapsed) { --sidebar-width: 60px; }
+/* The page column. It takes focus from the skip link and after a view swap removes the focused control (AppNav), so
+   it draws no ring; it is the positioning context for pages that place layers absolutely (the spatial world). */
+.app-main:focus { outline: none; }
 .app-main {
+  grid-area: 2 / 2;
   flex: 1 1 0;
   min-width: 0;
   position: relative;
 }
+/* The sidebar stays in view while the page scrolls (sticky, full window height) and lays out head, scrolling
+   navigation and footer as a column, stacked above ordinary page layers (z-index 10). */
 .app-sidebar {
   position: sticky;
   top: 0;
   height: 100dvh;
-  flex: 0 0 232px;
+  grid-area: 1 / 1 / 3 / 2;
   /* A long workspace name ellipsizes rather than widening the sidebar. */
   min-width: 0;
   background: var(--sidebar);
   border-right: 1px solid var(--rule);
-  padding: 12px 10px 8px;
+  padding: 0 10px 8px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   color: var(--muted);
   z-index: 10;
 }
+/* The wordmark and the collapse button, as tall as the workspace bar so their bottom rules meet in one line. The
+   negative inline margin carries the rule to the sidebar's edges past its padding. */
 .sidebar-head {
+  min-height: var(--workspace-height);
+  margin-inline: -10px;
+  padding-inline: 10px;
+  border-bottom: 1px solid var(--rule);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 2px;
 }
-/* Sized in pixels like the wordmark beside it, so the two fit at every interface scale. */
 .sidebar-head .icon-btn {
   width: 28px;
   height: 28px;
@@ -41,6 +63,7 @@
   flex: 0 1 auto;
   min-width: 0;
 }
+/* The brand link (home). ui/mark.css sets the wordmark's own sizes and brand colors; these rules place it. */
 .brand {
   display: flex;
   align-items: center;
@@ -65,6 +88,8 @@
   line-height: 15px;
   color: var(--faint);
 }
+/* The navigation list takes the height left between head and footer and scrolls on its own, so the footer's hardware
+   status stays visible on a short window. */
 .nav-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -73,21 +98,50 @@
   flex-direction: column;
   gap: 0;
   scrollbar-width: thin;
+  /* Local covers hide the scroll shadows at each end of the list. */
+  background:
+    linear-gradient(var(--sidebar), var(--sidebar)) top / 100% 10px no-repeat local,
+    linear-gradient(var(--sidebar), var(--sidebar)) bottom / 100% 10px no-repeat local,
+    linear-gradient(var(--rule), transparent) top / 100% 10px no-repeat scroll,
+    linear-gradient(transparent, var(--rule)) bottom / 100% 10px no-repeat scroll;
 }
 .nav-section {
   display: flex;
   flex-direction: column;
   gap: 1px;
 }
+/* The group heading is a disclosure. In the icon rail every destination stays available. */
+/* The heading reads label, a hairline to the edge, then the chevron (order: 1 moves the icon after the ::after
+   rule). A folded group's heading shows in --text, so a hidden group is easy to find again; AppNav stores folded
+   groups in the browser and unfolds the group of the page being opened. */
 .nav-heading {
-  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  font-family: inherit;
+  font-size: 12px;
   line-height: 16px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.055em;
   text-transform: uppercase;
-  color: var(--disabled);
+  color: var(--faint);
   padding: 9px 10px 2px;
 }
+.nav-heading::after {
+  content: "";
+  height: 1px;
+  background: var(--rule);
+  flex: 1;
+}
+.nav-heading .icon { order: 1; }
+.nav-heading:hover, .nav-heading:focus-visible, .nav-heading[aria-expanded="false"] { color: var(--text); }
+.nav-heading:focus-visible { outline-offset: -2px; }
+/* A destination row: icon, label and an optional count. Rows are 28px here; the desktop rules near the end of this
+   file size them to the window height, and the phone menu makes them 42px. */
 .nav-link {
   height: 28px;
   border-radius: 8px;
@@ -101,22 +155,22 @@
   color: var(--muted);
   text-decoration: none;
 }
-.nav-link .icon {
-  color: var(--faint);
-}
 .nav-link:hover {
   color: var(--text);
   background: var(--rule-soft);
 }
+.nav-scroll .nav-link:focus-visible { outline-offset: -2px; }
+/* The current page: a raised row with the accent as a thin edge, so the accent marks the place, not a block. */
 .nav-link[aria-current="page"] {
   background: var(--surface-raised);
   color: var(--text);
-  font-weight: 500;
   box-shadow: inset 2px 0 0 var(--accent);
+  font-weight: 600;
 }
 .nav-link[aria-current="page"] .icon {
   color: var(--accent);
 }
+/* A long label ellipsizes; the link's title keeps the full name. */
 .nav-text {
   flex: 1 1 0;
   min-width: 0;
@@ -124,13 +178,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The number of active items on a destination, when AppNav's caller passes counts: a mono pill with a small dot.
+   Its aria-label reads the number with "active". */
 .nav-count {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   font: 11px/18px var(--mono);
-  color: var(--accent);
-  background: var(--accent-dim);
+  color: var(--muted);
+  background: var(--rule);
   border-radius: 999px;
   padding: 0 7px;
 }
@@ -140,19 +196,26 @@
   border-radius: 999px;
   background: currentColor;
 }
+/* The sidebar footer (the hardware status card) and the account rows at the end of the phone menu. */
 .nav-foot {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+/* The chip icon that stands for the hardware card in the icon rail. */
 .device-card .device-shortcut {
   display: none;
 }
+/* The collapsed sidebar: a 60px icon rail. The wordmark shrinks to the mark, headings, counts and text lines hide, and
+   group boundaries become rules. Labels move off screen but stay in the accessibility tree (the same clipping as
+   .visually-hidden), so every link keeps its name, and each link's title shows it on hover. */
 .app-sidebar.is-collapsed {
-  flex-basis: 60px;
   padding-inline: 8px;
 }
 .is-collapsed .sidebar-head {
+  margin-inline: -8px;
+  padding-block: 8px;
+  min-height: auto;
   flex-direction: column;
   gap: 6px;
 }
@@ -193,6 +256,8 @@
 .is-collapsed .device-shortcut {
   display: block;
 }
+/* The hardware status card at the foot of the sidebar (ui/ConnectedNav.tsx): a button that opens the popover on a
+   desktop and a link to Hardware status on a phone. Its accessible name carries every line. */
 .device-card {
   width: 100%;
   border: 1px solid var(--rule);
@@ -211,6 +276,9 @@
 .device-card:hover {
   border-color: var(--stroke);
 }
+/* One summary line: a status dot, the machine or group name, and its state in mono. The dot defaults to --danger
+   and the ok, warn and unknown classes recolor it; the state text beside it carries the meaning, so the dot is
+   aria-hidden. */
 .device-line {
   display: flex;
   align-items: center;
@@ -242,6 +310,9 @@
 .device-line i.warn {
   background: var(--warn);
 }
+/* The Hardware status popover above the sidebar footer. ConnectedNav sets its bottom so it opens 8px above the card
+   that opened it, and its max-height to the room above. The block after the phone rules widens it and lifts it over
+   the scrim. */
 .device-popover {
   position: fixed;
   left: 12px;
@@ -274,8 +345,11 @@
 }
 
 /* Spatial: the world fills the content area under its header. Source: Workcell.dc.html. */
+/* The page does not scroll: the content area is the window minus the workspace bar. The header floats at the top
+   (--bar-height) and the flight deck fills the rest as one grid cell that stacks the world, the "Spatial view is
+   closed" notice and the instrument windows, with the status bar as a second row under them. */
 .spatial-app .app-main {
-  height: 100dvh;
+  height: calc(100dvh - var(--workspace-height));
   overflow: hidden;
 }
 .spatial-head {
@@ -306,6 +380,7 @@
   display: flex;
   gap: 8px;
 }
+/* A header button whose menu is open, or whose mode is on, keeps the hover fill. */
 .spatial-head .btn[aria-expanded="true"],
 .spatial-head .btn[aria-pressed="true"] {
   background: var(--popover);
@@ -318,6 +393,7 @@
 .flight-deck > :is(.spatial-world, .restore-world, .flight-instruments) {
   grid-area: 1 / 1 / 2 / 2;
 }
+/* The readouts under the world: one row that scrolls sideways rather than wrapping, so the world keeps its height. */
 .spatial-statusbar {
   grid-area: 2 / 1 / 3 / 2;
   min-width: 0;
@@ -337,9 +413,15 @@
   pointer-events: auto;
 }
 .spatial-statusbar .scene-pill { flex: none; }
+/* The arm summary is the long one: it shortens with an ellipsis and keeps its full text as a tooltip. */
+.spatial-statusbar .scene-pill.arm-pill { flex: 0 1 auto; min-width: 0; }
+.scene-pill.arm-pill > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Under 1280px the readouts stack in one column. */
 @media (max-width: 1279px) {
   .spatial-statusbar .scene-readouts { grid-template-columns: minmax(0, 1fr); }
 }
+/* On a phone the spatial page fills the window between a 52px header and the fixed tabs (72px plus the safe area).
+   Keyboard hints, button text and the visible title drop out; the title stays for screen readers. */
 @media (max-width: 719px) {
   .spatial-statusbar .walk-hint .key-hint {
     display: none;
@@ -381,27 +463,28 @@
   }
 }
 
-/* The frame for research pages served by the RTX host. */
-.app-main > .sim-frame {
-  display: block;
-  width: 100%;
-  height: 100dvh;
-  border: 0;
-}
-
 /* Phone */
+/* The phone bar and tabs stay in the document and are hidden on a desktop; the All pages menu mounts only while it
+   is open on a phone. */
 .phone-bar,
 .phone-menu,
 .phone-tabs {
   display: none;
 }
 @media (max-width: 719px) {
+  /* Leave keyboard focus clear of the fixed phone tabs and sticky toolbar. */
+  html:has(.phone-tabs) { scroll-padding-block: 65px calc(74px + env(safe-area-inset-bottom)); }
+  /* A column instead of the grid: phone bar, page, then the fixed tabs over the bottom. */
   .app {
+    --workspace-height: 0px;
+    display: flex;
     flex-direction: column;
   }
   .app-sidebar {
     display: none;
   }
+  /* The sticky top bar: wordmark, page search, the assistant's slot, notifications and Menu. Its icon buttons are
+     44px touch targets. */
   .phone-bar {
     position: sticky;
     top: 0;
@@ -418,14 +501,15 @@
     flex: 1 1 0;
     padding: 0;
   }
-  .phone-bar .brand b {
-    letter-spacing: 0;
-    font-size: 16px;
-  }
+  .phone-bar .brand.wordmark { --word: 20px; }
+  .phone-bar :is(.icon-btn, .page-search) > .icon { width: 20px; height: 20px; }
   .phone-bar .icon-btn {
     width: 44px;
     height: 44px;
   }
+  /* The section tabs fixed to the bottom, padded by the safe area so they clear the home indicator. Each tab is at
+     least 56px tall; the current page, or the tab whose group holds it (aria-current="location"), shows in --text with
+     an accent icon. */
   .phone-tabs {
     position: fixed;
     inset: auto 0 0;
@@ -448,18 +532,27 @@
     color: var(--faint);
     text-decoration: none;
   }
-  .phone-tabs a[aria-current="page"] {
+  .phone-tabs a[aria-current] {
     color: var(--text);
   }
-  .phone-tabs a[aria-current="page"] .icon {
+  .phone-tabs a[aria-current] .icon {
     color: var(--accent);
   }
-  .phone-menu {
+  /* All pages: a modal dialog that covers the screen, with the hardware card first, the workspace switcher, every
+     destination and the account rows at the bottom. Rows grow to 40px to 42px for touch. */
+  .phone-menu[open] {
     position: fixed;
     inset: 0;
-    z-index: 50;
+    width: 100%;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    color: var(--text);
     background: var(--bg);
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 8px 16px 32px;
     display: flex;
     flex-direction: column;
@@ -470,12 +563,10 @@
     flex-direction: column;
     gap: 4px;
   }
-  .phone-menu {
-    z-index: 70;
-  }
   .phone-menu .nav-foot {
     margin-top: auto;
   }
+  .phone-menu .nav-heading { min-height: 40px; padding-block: 6px; }
   .phone-menu .nav-link {
     height: 42px;
   }
@@ -490,9 +581,7 @@
     width: 44px;
     height: 44px;
   }
-  .app-main > .sim-frame {
-    height: calc(100dvh - 61px - 64px);
-  }
+  /* A popover on a phone spans the width with the page's 16px gutters. */
   .device-popover {
     left: 16px;
     right: 16px;
@@ -500,19 +589,29 @@
   }
 }
 
+/* The popover's final size and layer: up to 350px wide, above its scrim (95) and below the toasts (110). Rows grow
+   to 44px with the state badge beside a name and its last report time. */
 .device-popover { width: min(350px, calc(100vw - 32px)); max-height: calc(100dvh - 100px); overflow-y: auto; z-index: 96; }
 .device-scrim { z-index: 95; }
 .device-popover header { display: flex; align-items: center; justify-content: space-between; }
-.device-popover .device-row { height: auto; min-height: 60px; padding-block: 5px; }
+.device-popover .device-row { height: auto; padding-block: 5px; }
 .device-popover .device-row > div { flex: 1; min-width: 0; }
 .device-popover .device-row b { font-weight: 500; }
 .device-popover .device-row small { display: block; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
 .device-actions { display: flex; flex-direction: column; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--rule); }
-.device-actions button { display: flex; align-items: center; height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
-.device-actions button:hover, .device-actions button:focus-visible { background: var(--rule-soft); }
+.device-actions :is(button, a) { display: flex; align-items: center; height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; text-decoration: none; cursor: pointer; }
+.device-actions :is(button, a):hover, .device-actions :is(button, a):focus-visible { background: var(--rule-soft); }
+.device-popover .device-row { min-height: 44px; }
+.device-popover .device-row .badge { flex: none; }
+.device-note { padding: 4px 10px; }
+a.device-card { text-decoration: none; }
+/* A device's state history (ui/DeviceHistory.tsx): one row per transition, with a warn-colored row for each stretch
+   without observations. */
 .device-events { list-style:none; margin:0; padding:0; }
 .device-events li { display:flex; gap:10px; padding:10px 0; border-bottom:1px solid var(--stroke); }
 .device-events time, .device-events small { display:block; color:var(--faint); font-size:12px; }
+.device-events .device-gap { color: var(--warn); }
+/* The signed-in user's name on the phone menu's Sign out row. */
 .nav-user {
   margin-left: auto;
   font-size: 11px;
@@ -520,15 +619,66 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.nav-workspace { display: grid; gap: 5px; min-width:0; padding:0 2px; }
-.nav-workspace .label { font-size:11px; }
-.nav-workspace .dozo-select { max-width:100%; width:100%; height: 34px; border-color: var(--rule); border-radius: 8px; color: var(--muted); }
-/* With one workspace the picker has nothing to choose, so it reads as the workspace's name rather than a disabled field. */
-.nav-workspace .dozo-select:disabled { color: var(--muted); }
-.nav-workspace .dozo-select:disabled .dozo-select-arrow { display: none; }
-.nav-workspace-pick { display:grid; min-width:0; }
+/* The desktop top bar over the page: the workspace switcher (only with more than one membership), then at the right
+   page search, the assistant's slot, notifications and the avatar. The switcher looks like plain text until
+   hovered and is capped at 280px or a quarter of the window, so a long workspace name cannot push the tools away.
+   Without a switcher the tools take the whole bar and search sits at its left. */
+.workspace-bar {
+  grid-area: 1 / 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 32px;
+  background: var(--sidebar);
+  border-bottom: 1px solid var(--rule);
+  color: var(--muted);
+}
+.nav-workspace, .workspace-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.nav-workspace { color: var(--text); gap: 4px; }
+.workspace-bar .nav-workspace { max-width: min(25vw, 280px); }
+.nav-workspace-pick { display: grid; min-width: 0; }
+.nav-workspace .dozo-select { max-width: 100%; width: 100%; height: 34px; color: var(--text); }
+.workspace-bar .dozo-select { background: transparent; border-color: transparent; padding: 0 4px; }
+.workspace-bar .dozo-select:hover:not(:disabled) { background: var(--surface-raised); }
+.workspace-tools { margin-left: auto; flex: none; }
+.workspace-tools:only-child { flex: 1; }
+.workspace-tools:only-child .page-search { margin-right: auto; }
+.workspace-tools:only-child #desktop-assistant { padding-left: 0; border: none; }
+/* The avatar: a 32px circle with up to two initials of the user name (or a user icon) that opens the account menu. */
+.workspace-account {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--rule);
+  border: 1px solid var(--stroke);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 12px;
+  text-decoration: none;
+}
+.workspace-account:hover { border-color: var(--muted); }
+/* The assistant renders its launcher into this slot (assistant/AssistantWindow.tsx); a rule divides it from search
+   when it is present, and the empty slot takes no space. */
+#desktop-assistant:not(:empty) { padding-left: 8px; border-left: 1px solid var(--rule); }
+#desktop-assistant:empty { display: none; }
+@media (max-width: 1200px) {
+  .workspace-bar { padding-inline: 20px; }
+}
+@media (max-width: 719px) {
+  .workspace-bar { display: none; }
+  .phone-menu .nav-workspace-pick { flex: 1; }
+}
 
 /* The account's notifications, with the unread count. */
+/* The count is an accent pill on the bell's top-right corner, capped at "99+" by AppNav; the bell's aria-label
+   carries the number, so the pill is aria-hidden. */
 .sidebar-actions { display: flex; align-items: center; gap: 2px; }
 .is-collapsed .sidebar-actions { flex-direction: column; }
 .nav-bell { position: relative; }
@@ -544,20 +694,18 @@
   border-radius: 999px;
   background: var(--accent);
   color: var(--on-primary);
-  font: 600 10px/16px var(--mono);
+  font: 600 11px/16px var(--mono);
   font-style: normal;
   text-align: center;
 }
+/* The one-line summary that replaces the device lines on a desktop (below). */
 .device-summary { display: none; }
 
-/* On a desktop the sidebar footer is one row of the device status and icon buttons, as in the walkthrough.
-   Labels stay in the document as accessible names; titles give the tooltips. */
+/* On a desktop the sidebar footer is one row: the device status. The account destinations live in the avatar's menu. */
+/* The card loses its box and shows only the least healthy state as a dot with "Hardware"; the full lines stay in its
+   accessible name and in the popover. */
 @media (min-width: 720px) {
-  .app-sidebar .nav-workspace > .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .app-sidebar .nav-foot { flex-direction: row; align-items: center; gap: 0; padding-top: 8px; border-top: 1px solid var(--rule); }
-  .app-sidebar .nav-foot > .nav-link { width: 28px; height: 30px; flex: none; justify-content: center; padding: 0; border-radius: 8px; color: var(--faint); }
-  .app-sidebar .nav-foot > .nav-link[aria-current="page"] { color: var(--accent); box-shadow: none; }
-  .app-sidebar .nav-foot > .nav-link :is(.nav-text, .nav-user) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .app-sidebar:not(.is-collapsed) .nav-foot > .device-card { flex: 1 1 0; min-width: 0; border: 0; background: none; padding: 0 2px; }
   .app-sidebar:not(.is-collapsed) .device-card .device-line { display: none; }
   .app-sidebar:not(.is-collapsed) .device-summary { display: flex; align-items: center; gap: 6px; height: 30px; font: 12px var(--mono); color: var(--muted); }
@@ -568,15 +716,106 @@
   .device-summary i.unknown { background: var(--faint); }
   .app-sidebar.is-collapsed .nav-foot { flex-direction: column; border-top: 0; }
 }
-/* When the sidebar has less than about 980 px of height at the current scale step (theme.css), the rows tighten so every
-   page, the workcell group included, still fits a 1280 x 800 window without scrolling. */
-@media (min-width: 720px) and (max-height: 979px), (min-width: 1620px) and (min-height: 990px) and (max-height: 1101px),
-  (min-width: 1800px) and (min-height: 1100px) and (max-height: 1224px), (min-width: 1980px) and (min-height: 1210px) and (max-height: 1347px),
-  (min-width: 2160px) and (min-height: 1320px) and (max-height: 1469px), (min-width: 2520px) and (min-height: 1540px) and (max-height: 1714px),
-  (min-width: 2880px) and (min-height: 1760px) and (max-height: 1959px) {
+/* Size navigation rows to the window, retaining scroll for short windows and zoom. */
+/* A row is 4.25% of the window height less 11px, between 24px and 33px: 24px up to about 825px tall, the full 33px from
+   about 1035px. Shorter windows also tighten the headings. */
+@media (min-width: 720px) {
   .app-sidebar { gap: 6px; }
   .app-sidebar .nav-section { gap: 0; }
-  .app-sidebar .nav-heading { padding: 3px 10px 0; }
-  .app-sidebar .nav-scroll .nav-link { height: 22px; }
-  .app-sidebar .nav-workspace .dozo-select { height: 30px; }
+  .app-sidebar .nav-heading { padding: 4px 10px 1px; }
+  .app-sidebar .nav-scroll .nav-link { height: clamp(24px, calc(4.25dvh - 11px), 33px); }
+}
+@media (min-width: 720px) and (max-height: 829px) and (pointer: fine) {
+  .app-sidebar .nav-heading { padding-block: 1px 0; }
+}
+/* A tablet-sized touch screen keeps the desktop layout but gives every sidebar and bar control at least 40px of
+   height; the footer card shrinks to its icon with the status dot on its corner. */
+@media (min-width: 720px) and (pointer: coarse) {
+  .app-sidebar:not(.is-collapsed) .sidebar-head .brand { padding-inline: 4px 0; }
+  .app-sidebar .nav-heading, .app-sidebar .nav-scroll .nav-link { min-height: 40px; }
+  .sidebar-head .icon-btn, .workspace-account, .workspace-tools :is(.page-search, .nav-bell) { min-width: 36px; min-height: 40px; }
+  .app-sidebar:not(.is-collapsed) .nav-foot { margin-inline: -4px; }
+  .app-sidebar:not(.is-collapsed) .nav-foot > .device-card { position: relative; min-height: 40px; align-items: center; }
+  .app-sidebar:not(.is-collapsed) .device-shortcut { display: block; }
+  .app-sidebar:not(.is-collapsed) .device-summary { position: absolute; top: 5px; right: 5px; height: auto; }
+  .app-sidebar:not(.is-collapsed) .device-summary span { display: none; }
+}
+
+/* The first Tab reaches this; it moves focus past the navigation to the page. */
+/* It waits above the top edge and slides in on focus, above the rest of the page (z-index 200). */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 200;
+  padding: 8px 14px;
+  border-radius: var(--radius-element);
+  background: var(--surface-raised);
+  border: 1px solid var(--accent);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  translate: 0 calc(-100% - 16px);
+}
+.skip-link:focus { translate: 0; }
+/* A heading focused to announce a new view does not draw a ring. */
+.app-main :is(h1, h2)[tabindex="-1"]:focus { outline: none; }
+
+/* The avatar's menu. */
+/* A 240px popover under the avatar: the user and workspace, the account destinations, then Sign out after a rule.
+   Rows are 34px; the current destination's icon takes the accent. */
+.user-menu-root { position: relative; }
+.workspace-account { cursor: pointer; padding: 0; font-family: inherit; }
+.workspace-account[aria-expanded="true"] { border-color: var(--accent); }
+.user-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 90;
+  width: 240px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  background: var(--popover);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-pop);
+}
+.user-menu-head { display: flex; flex-direction: column; padding: 6px 10px 8px; min-width: 0; }
+.user-menu-head b { color: var(--text); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.user-menu-head small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-menu :is(a, button) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.user-menu :is(a, button):is(:hover, :focus-visible) { background: var(--rule-soft); }
+.user-menu :is(a, button) .icon { color: var(--muted); }
+.user-menu a[aria-current="page"] .icon { color: var(--accent); }
+.user-menu hr { width: 100%; margin: 6px 0; border: 0; border-top: 1px solid var(--rule); }
+
+/* The keyboard shortcuts dialog. */
+/* Each shortcut is a row of keys (a fixed 9.5rem column, 7.5rem on a phone) beside what it does. */
+.shortcut-groups { display: grid; gap: 16px; }
+.shortcut-groups h3 { margin: 0 0 6px; }
+.shortcut-groups dl { margin: 0; display: grid; gap: 4px; }
+.shortcut-groups dl > div { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 12px; align-items: center; }
+.shortcut-groups dt { display: flex; flex-wrap: wrap; gap: 4px; }
+.shortcut-groups dd { margin: 0; color: var(--text); }
+@media (max-width: 719px) { .shortcut-groups dl > div { grid-template-columns: 7.5rem minmax(0, 1fr); } }
+/* The skip link only slides when motion is welcome; otherwise it appears in place. */
+@media (prefers-reduced-motion: no-preference) {
+  .skip-link { transition: translate var(--dur-fast) var(--ease); }
 }

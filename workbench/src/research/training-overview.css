@@ -116,6 +116,10 @@
 .to-suite-card:hover {
   border-color: var(--stroke);
 }
+.to-suite-card :is(.tc-path, .tc-caption) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .to-suite-card[aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   background: color-mix(in srgb, var(--accent) 5%, var(--surface));
@@ -125,6 +129,7 @@
   flex-direction: column;
   gap: 6px;
   padding-top: 6px;
+  margin-top: auto;
 }
 .to-suite-lane {
   display: grid;
@@ -153,6 +158,12 @@
 }
 .to-suite-head .seg {
   background: var(--bg);
+}
+.to-suite-head .seg > button {
+  height: auto;
+  min-height: var(--control-md);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .to-live {
   display: inline-flex;

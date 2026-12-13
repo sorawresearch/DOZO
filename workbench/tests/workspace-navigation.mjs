@@ -1,21 +1,32 @@
+// The workspace pages' own navigation, imported and run by settings.mjs under settings_fixture.py (a disposable
+// research gateway with a signed-in administrator). Pins three things: the Settings dialog opens over the page
+// without losing its URL, scroll position or history entry, and its unsaved preferences ask before reload or close;
+// the Spatial instrument overlay fits every window width and keeps its viewport steady while readouts change; and
+// the standalone simulation preview (web/preview.html) switches feeds with the keyboard.
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
+// Run the checks in `context` against `hosts.research` (the gateway origin). Each part opens and closes its own page.
 export async function checkWorkspaceNavigation(context, hosts) {
   const page = await context.newPage();
   const workspace = hosts.research + "/workbench/?studio=scene#simulation";
   const dialog = page.getByRole("dialog",{name:"Settings",exact:true});
   const close = () => dialog.getByRole("button", {name:"Close",exact:true}).last().click();
-  const open = () => page.getByRole("button",{name:"Settings",exact:true}).click();
   await page.goto(workspace);
   const name = page.getByLabel("Scene name", {exact:true});
   await name.waitFor();
+  // The avatar sits in the top bar, so open its menu first; a click on Settings then must not move the scrolled page.
+  await page.getByRole("button", {name:/^User menu/}).click();
+  const open = () => page.locator("#user-menu").getByRole("button", {name:"Settings", exact:true}).dispatchEvent("click");
+  // Mark the current history entry and scroll the page, so the checks below can tell whether either changed.
   const baseline = await page.evaluate(() => {
     history.replaceState({...history.state, testWorkspace:"spatial-navigation"},"",location.href);
     window.scrollTo(0, 360);
     return {url:location.href,scroll:scrollY,entries:history.length};
   });
   assert.ok(baseline.scroll > 0, "Exercise a genuinely scrolled workspace");
+  // Settings opens as a dialog over the page; Back closes it and restores the same URL, scroll and history entry.
+  // Forward and a reload reopen it, and closing it returns to the page URL.
   await open();
   await dialog.waitFor();
   await page.evaluate(() => history.back());
@@ -35,7 +46,8 @@ export async function checkWorkspaceNavigation(context, hosts) {
   await page.evaluate(() => {location.hash = "settings";});
   await dialog.waitFor();
   assert.equal(page.url(),baseline.url);
-  await dialog.getByRole("button",{name:"Research defaults"}).click();
+  // The shared select inside Settings is the themed listbox, keyboard-driven; Escape closes only the list.
+  await dialog.getByRole("button",{name:"Site defaults"}).click();
   const recipe = dialog.getByRole("combobox",{name:/Default CPU recipe/});
   await recipe.focus();
   await recipe.press("ArrowDown");
@@ -50,8 +62,10 @@ export async function checkWorkspaceNavigation(context, hosts) {
   await page.keyboard.press("Escape");
   await options.waitFor({state:"hidden"});
   assert.ok(await dialog.isVisible());
+  // An unsaved preference (the time zone) makes a reload ask through the browser's unload prompt, and closing the
+  // dialog asks to discard.
   await dialog.getByRole("button",{name:"Preferences"}).click();
-  await dialog.getByRole("switch").first().click();
+  await dialog.getByRole("group",{name:"Time zone"}).getByRole("button",{pressed:false}).click();
   const unload = page.waitForEvent("dialog");
   await page.evaluate(() => {setTimeout(() => location.reload(), 0);});
   const prompt = await unload;
@@ -63,6 +77,7 @@ export async function checkWorkspaceNavigation(context, hosts) {
   await dialog.waitFor({state:"hidden"});
   assert.equal(page.url(),baseline.url);
   await page.close();
+  // A Settings deep link that carries a page query (view=metrics) closes onto the page that owns that view, Training.
   const direct = await context.newPage();
   await direct.goto(hosts.research + "/workbench/?view=metrics#settings");
   const deepSettings = direct.getByRole("dialog", {name:"Settings",exact:true});
@@ -75,6 +90,8 @@ export async function checkWorkspaceNavigation(context, hosts) {
   await spatial.goto(hosts.research + "/workbench/#spatial");
   // A desktop window under 1180 px steps the interface down to 15/16 (theme.css), so the 720 px instrument grid
   // needs a window of at least 893 px beside the 232 px sidebar.
+  // At each width the instrument overlay fits without page or overlay scrollbars; at 890 px and below the panels
+  // become a horizontally scrolling strip.
   for (const width of [1280, 900, 890, 768, 390]) {
     await spatial.setViewportSize({width, height:850});
     const overlay = spatial.locator(".flight-instruments");
@@ -100,6 +117,7 @@ export async function checkWorkspaceNavigation(context, hosts) {
   await spatial.setViewportSize({width:1440,height:850});
   const overlay = spatial.locator(".flight-instruments");
   await overlay.locator(".react-grid-layout").waitFor();
+  // Live readouts in the status bar wrap within a fixed height, so the 3D viewport never reflows as they change.
   const geometry = await spatial.locator(".spatial-statusbar .scene-foot").evaluate(async lane => {
     const statusbar = lane.closest(".spatial-statusbar");
     const badge = lane.firstElementChild;
@@ -113,10 +131,11 @@ export async function checkWorkspaceNavigation(context, hosts) {
   });
   assert.equal(geometry[0],geometry[1],"Changing live readouts must not reflow the viewport");
   assert.equal(await overlay.evaluate(el=>getComputedStyle(el).overflowY),"hidden");
+  // A saved layout taller than the window makes the overlay scroll instead of clipping panels.
   await spatial.evaluate(() => {
-    const layout=JSON.parse(localStorage.getItem("dozo.layout.4"));
+    const layout=JSON.parse(localStorage.getItem("dozo.layout.5"));
     layout.find(panel=>panel.i!=="scene").y=24;
-    localStorage.setItem("dozo.layout.4",JSON.stringify(layout));
+    localStorage.setItem("dozo.layout.5",JSON.stringify(layout));
   });
   await spatial.reload();
   await spatial.waitForFunction(() => {
@@ -125,6 +144,8 @@ export async function checkWorkspaceNavigation(context, hosts) {
   });
   await spatial.close();
 
+  // The standalone simulation preview: a toggle group of feeds (no select), operable from the keyboard, that
+  // records the chosen feed in the URL hash.
   const preview = await context.newPage();
   const previewUrl = hosts.research + "/index.html";
   await preview.route(previewUrl, r=>r.fulfill({contentType:"text/html",path:fileURLToPath(new URL("../../web/preview.html",import.meta.url))}));

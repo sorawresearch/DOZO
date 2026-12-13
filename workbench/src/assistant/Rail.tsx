@@ -9,7 +9,7 @@ import { navigateInApp } from "../appNavigation";
 import type { SessionSummary } from "./raApi";
 
 /** Changes the page's address inside the assistant route and tells the page; an unsaved Settings draft may refuse it. */
-export function go(update: Record<string, string | null>, replace = false) {
+export async function go(update: Record<string, string | null>, replace = false) {
   const url = new URL(location.href);
   for (const [k, v] of Object.entries(update)) if (v) url.searchParams.set(k, v); else url.searchParams.delete(k);
   url.hash = "#assistant";
@@ -40,23 +40,25 @@ export function Rail({ view, current, onOpen, list, listError, listDelayed, stat
   const settingsLink: { href: string; label: string; icon: "sliders" | "chat"; to: Record<string, string | null> } = view === "chat"
     ? { href: "?view=settings#assistant", label: "Assistant settings", icon: "sliders", to: { view: "settings", provider: null, c: null } }
     : { href: "?#assistant", label: "Back to conversations", icon: "chat", to: { view: null, provider: null } };
-  const follow = (e: { preventDefault: () => void }) => { e.preventDefault(); if (go(settingsLink.to)) onDrawer(false); };
+  const follow = async (e: { preventDefault: () => void }) => { e.preventDefault(); if (await go(settingsLink.to)) onDrawer(false); };
   if (collapsed && !drawer) return <aside className="ra-rail collapsed" aria-label="Conversations">
     <div className="ra-head"><h1 className="visually-hidden">Research assistant</h1>
-      <button key="toggle" type="button" className="icon-btn" title="Show conversations" aria-label="Show conversations" onClick={() => collapse(false)}><Icon name="panel" size={16} /></button></div>
+      <button key="toggle" type="button" className="icon-btn" title="Show conversations" aria-label="Show conversations" onClick={() => collapse(false)}><Icon name="sidebar-open" /></button></div>
     <button type="button" className="icon-btn" title="New conversation" aria-label="New conversation" onClick={() => onOpen(null)}><Icon name="plus" size={16} /></button>
     <div className="ra-rail-foot"><a href={settingsLink.href} title={settingsLink.label} aria-label={settingsLink.label} onClick={follow}><Icon name={settingsLink.icon} size={16} /></a></div>
   </aside>;
   const shown = (list ?? []).filter(s => s.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   const pinned = shown.filter(s => s.pinned);
   const groups = ["Today", "This week", "Earlier"].map(g => ({ g, items: shown.filter(s => !s.pinned && groupOf(s.updated_at) === g) })).filter(x => x.items.length);
-  return <aside className={"ra-rail" + (drawer ? " open" : "")} aria-label="Conversations">
+  const Container = drawer ? "div" : "aside";
+  return <Container className={"ra-rail" + (drawer ? " open" : "")} aria-label="Conversations"
+    role={drawer ? "dialog" : undefined} aria-modal={drawer || undefined}>
     <div className="ra-head">
       <span className="ra-tile sm" aria-hidden="true"><RAMark size={22} figure={figure} state={mark} /></span>
       <div className="ra-title"><h1>Research assistant</h1>
         {status && <small className={"ra-status " + (status.ready ? "ok" : "bad")}><i />{status.ready ? "Assistant ready" : status.message}</small>}</div>
       <button key="toggle" type="button" className="icon-btn ra-rail-toggle" title="Hide conversations" aria-label="Hide conversations"
-        onClick={() => drawer ? onDrawer(false) : collapse(true)}><Icon name="panel" size={16} /></button>
+        onClick={() => drawer ? onDrawer(false) : collapse(true)}><Icon name={drawer ? "close" : "sidebar-close"} /></button>
     </div>
     <button type="button" className="btn ra-new" onClick={() => onOpen(null)}><Icon name="plus" size={16} />New conversation</button>
     {view === "chat" && <>
@@ -75,5 +77,5 @@ export function Rail({ view, current, onOpen, list, listError, listDelayed, stat
     <div className="ra-rail-foot">
       <a href={settingsLink.href} onClick={follow}><Icon name={settingsLink.icon} size={16} />{settingsLink.label}</a>
     </div>
-  </aside>;
+  </Container>;
 }

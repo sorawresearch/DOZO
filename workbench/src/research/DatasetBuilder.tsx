@@ -1,8 +1,14 @@
+// Create a dataset or its next version. Source: design/prototype/DatasetBuilder.dc.html.
+// Lists the completed simulation runs whose trajectories fit a data channel (GET /api/data/sources), lets an
+// editor pick the complete set of source runs, name capture sessions for the split, and choose between extending
+// the parent's split plan or starting one with a new seed. Saving posts the selection to /api/data/versions with
+// the workspace settings revision; the server pins the runs, counts transitions, assigns splits and returns the
+// new version. For a next version it also reads the parent (GET /api/data/versions/ID) and its working labels
+// (GET /api/data/versions/ID/annotations) to show what is kept, added, removed and carried over.
 import { routeHref } from "../routes";
 import { Select } from "../ui/Select";
 import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
 import { useWorkbenchPrompt } from "../ui/useWorkbenchPrompt";
-// Create a dataset or its next version. Source: design/prototype/DatasetBuilder.dc.html.
 import { useLoadedResearchSettings } from "./ResearchSettings";
 import { useState } from "react";
 import { usePoll } from "../data";
@@ -23,10 +29,30 @@ import {
 import { DataHeader, SplitBar } from "./data/media";
 import "./data/data.css";
 
+/**
+ * Where the builder starts.
+ * - `name`: the dataset name; "" for a new dataset. A non-empty name makes the form a next version and the name
+ *   read-only.
+ * - `channel`: the data channel to preselect. With `from` or `sourceIds` the channel is fixed.
+ * - `sourceIds`: run IDs preselected (the parent's sources, or one run opened from Run history).
+ * - `from`: the parent version ID for a next version; its split plan and labels can carry over.
+ */
 export type BuilderStart = { name: string; channel?: string; sourceIds?: string[]; from?: string };
+/** Eligible runs per table page. */
 const PAGE = 25;
+/** The navigation guard's discard prompt while the dataset form holds unsaved changes. */
 const discardTitle = "Discard unsaved dataset changes?";
 
+/**
+ * The dataset form. Mounts only after the workspace defaults have loaded (`useLoadedResearchSettings`), because
+ * the name length, the source limit and the validation fraction come from them and the POST carries their revision.
+ *
+ * @param start Where the form starts; see `BuilderStart`.
+ * @param versions The listed versions, used for the next version number and the channel's feature names.
+ * @param onSaved Called with the saved version summary after a successful POST while the form is still mounted.
+ * @param onClose Called by Back and Cancel unless a save is in flight. The draft guard asks first when the form
+ *   has unsaved changes.
+ */
 export function DatasetBuilder({
   start,
   versions,
@@ -44,6 +70,8 @@ export function DatasetBuilder({
     config.ui.sources_poll_ms,
   );
   const existingName = start.name;
+  // The parent detail supplies its sources (kept/added/removed, split and capture-session labels) and its split
+  // seed; its working labels say how many labels a kept run carries over.
   const parent = usePoll<DatasetDetail>(start.from ? resource(versionsPath, start.from) : null, config.ui.detail_poll_ms);
   const parentLabels = usePoll<{ items: { run_id: string }[] }>(
     start.from ? resource(versionsPath, start.from) + "/annotations" : null,
@@ -56,13 +84,17 @@ export function DatasetBuilder({
     [chosen, setChosen] = useState<string[]>(start.sourceIds || []);
   const [busy, setBusy] = useState(false),
     [failed, fail] = useState("");
+  // Capture-session labels typed in this form, by run ID. Runs with one label stay in the same split.
   const [groups, setGroups] = useState<Record<string, string>>({});
+  // "inherit" extends the parent's plan (or the default plan for a new dataset); "new" starts a plan from a seed.
   const [splitMode, setSplitMode] = useState("inherit");
   const [seedText, setSeedText] = useState("");
   const newPlan = splitMode === "new";
   const seed = Number(seedText);
   const priorSeed = parent.data?.split_policy?.seed;
+  // The server takes a seed from 0 to 2^31 − 1. A new plan must also use a seed other than the parent's.
   const validSeed = /^\d+$/.test(seedText) && Number.isSafeInteger(seed) && seed <= 2147483647 && seed !== priorSeed;
+  // The channel defaults to the start's channel, else the first channel any eligible run has.
   const [picked, pick] = useState(start.channel || "");
   const channels = Array.from(new Set([start.channel, ...(data?.sources || []).map(row => row.channel)]
     .filter((id): id is string => !!id)));
@@ -72,6 +104,8 @@ export function DatasetBuilder({
   const selected = eligible.filter(row => chosenSet.has(row.id));
   const selectedIds = selected.map(row => row.id);
   const selectedSet = new Set(selectedIds);
+  // Chosen runs absent from the latest source list for this channel (trashed, or not eligible). Saving
+  // waits until the editor accepts the remaining selection, so a version never drops runs silently.
   const missing = data ? chosen.filter((id) => !selectedSet.has(id)) : [];
   const simulators = Array.from(new Set(eligible.map((r) => r.simulator)));
   const term = query.trim().toLowerCase();
@@ -88,14 +122,19 @@ export function DatasetBuilder({
   const max = config.dataset.max_sources;
   const before = new Map(parent.data?.sources.map((s) => [s.run_id, s]));
   const kept = selectedIds.filter((id) => before.has(id));
+  // An upper bound: the server carries a label only when the kept run's recorded episode is unchanged.
   const labelsCarried = parentLabels.data?.items.filter((l) => selectedSet.has(l.run_id)).length;
   const features = versions.find((v) => v.channel === channel)?.features;
+  // The target validation share (0–1) from the workspace dataset settings; the split bar is hidden without it.
   const fraction = (config.dataset as { validation_fraction?: number }).validation_fraction;
+  // The server allocates the number; this preview is the highest listed version of the name plus one.
   const nextVersion = existingName
     ? Math.max(0, ...versions.filter((v) => v.name === existingName).map((v) => v.version)) + 1
     : null;
   const invalid = !data?.operator || busy || missing.length > 0 || selectedIds.length > max || !selectedIds.length
     || !name.trim() || (newPlan && (!validSeed || (!!start.from && (!parent.data || !!parent.error))));
+  // The capture-session label shown for a run. A label the parent already recorded is kept under a new plan
+  // (the field is read-only then); otherwise a typed label wins over the parent's.
   function groupLabel(id: string) {
     const prior = before.get(id)?.group_label;
     return newPlan && prior ? prior : groups[id] ?? prior ?? "";
@@ -105,11 +144,17 @@ export function DatasetBuilder({
   const dirty = name !== existingName || newPlan || channel !== (start.channel || channels[0] || "")
     || chosen.length !== initialIds.size
     || chosen.some(id => !initialIds.has(id) || groupLabel(id) !== (before.get(id)?.group_label ?? ""));
-  useDraftNavigationGuard(dirty, discardTitle);
-  const { ask, prompt } = useWorkbenchPrompt();
-  async function close() {
-    if (!busy && (!dirty || await ask({ title: discardTitle, action: "Discard changes" }))) onClose();
+  // Leaving goes through the navigation guard, which asks before discarding a draft.
+  const release = useDraftNavigationGuard(dirty, discardTitle);
+  const { prompt } = useWorkbenchPrompt();
+  function close() {
+    if (!busy) onClose();
   }
+  // Say so before the form is filled in when nothing could be selected.
+  const nothing = !!data && !data.sources.length;
+  // POST /api/data/versions with X-Workcell-Action: dataset and the settings revision. The body names the runs,
+  // the typed capture-session labels, `labels_from` for a next version, and either `split_seed` (new plan) or
+  // `split_from` (extend the parent's plan). A stale settings revision fails with 409 and a missing one with 428.
   async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (invalid) return;
@@ -128,7 +173,11 @@ export function DatasetBuilder({
         config.revision,
       );
       // A confirmed exit during the request must not redirect the next page.
-      if (form.isConnected) onSaved(saved);
+      // release() drops the draft guard first, so opening the saved version is not asked about.
+      if (form.isConnected) {
+        release();
+        onSaved(saved);
+      }
     } catch (e) {
       fail(e instanceof Error ? e.message : String(e));
     } finally {
@@ -136,6 +185,8 @@ export function DatasetBuilder({
     }
   }
   const statusLabel = parent.data ? "In v" + parent.data.version : "Status";
+  // "Select all" covers every filtered run, not only the current page, and is disabled when that would exceed
+  // the source limit.
   const visibleIds = new Set(shown.map(r => r.id));
   const allVisible = shown.length > 0 && shown.every(row => chosenSet.has(row.id));
   return (
@@ -146,11 +197,17 @@ export function DatasetBuilder({
         back={{ onClick: close, label: "Back to Datasets" }}
         title={
           <>
-            <span className="label">{existingName ? "Datasets · " + existingName : "Datasets"}</span>
             <h1 id="dataset-form-title">{existingName ? "Create dataset version" : "Create dataset"}</h1>
+            {existingName && <span className="label">{existingName}</span>}
           </>
         }
       />
+      {nothing && (
+        <Banner tone="warn" action={<a className="btn sm" href={routeHref("simulation")}>Open Simulation</a>}>
+          No completed runs with usable trajectories yet, so this dataset cannot be saved. {sourceHint(channel)}
+        </Banner>
+      )}
+      {/* The whole form is inert while the POST is in flight, so the request's selection cannot change. */}
       <div className="ds-builder" inert={busy}>
         <div className="ds-builder-main">
           <section className="card ds-pad ds-fields">
@@ -163,6 +220,7 @@ export function DatasetBuilder({
                   required
                   maxLength={config.dataset.max_name_length}
                   readOnly={!!existingName}
+                  disabled={nothing}
                   placeholder="e.g. Yellow cube grasp trials"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -174,6 +232,7 @@ export function DatasetBuilder({
             </label>
             <label className="field">
               <span>Data channel</span>
+              {/* A next version or a run-started dataset keeps its channel; changing it clears the selection. */}
               <Select
                 className="input"
                 aria-label="Data channel"
@@ -278,6 +337,9 @@ export function DatasetBuilder({
                 </thead>
                 <tbody>
                   {page.map((row) => {
+                    // A run is checked when chosen; an unchecked run is disabled once the source limit is reached.
+                    // Its capture-session field is read-only for a recorded session, and for a parent's label
+                    // under a new split plan. Transitions are known only for runs already in the parent.
                     const on = chosenSet.has(row.id);
                     const prior = before.get(row.id);
                     const outcome = outcomeView(typeof row.outcome === "string" ? row.outcome : null);
@@ -405,6 +467,8 @@ export function DatasetBuilder({
               </span>
               {(() => {
                 // Whole groups go to one split, so a handful of groups cannot approach the target share.
+                // A run's group is, in order: its recorded capture session, a typed label, or (when extending)
+                // the parent's split group. A run with none gets its group only when the server saves the plan.
                 const identities = selected.map(({ id, capture_session_id }) => {
                   const prior = before.get(id);
                   const recorded = capture_session_id || (prior?.group_origin === "recorded_session" && prior.group_label);

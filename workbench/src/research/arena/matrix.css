@@ -1,46 +1,57 @@
 /* Overview matrix and Columns drawer. Source: design/prototype/ArenaMatrix.dc.html and ArenaColumns.dc.html.
-   Icons follow the text: 13px → 16px, 15px → 18px, group marks 28px. */
+   Icons: 16 px beside control text, 18 px for the featured star and the add-column button, 28 px family marks on
+   group rows. Publisher ranks use a fixed gold (#d8c07e, #f2dc9a) shared with the leaderboard's medal colors. */
+/* Page column: 16 px between the header, summary cards, matrix card and compare tray. */
 .mx-page { display: flex; flex-direction: column; gap: 16px; padding-bottom: 24px; }
 .mx-page .mono, .mx-page .mono b { font-family: var(--mono); }
 .ar-chip.gold { background: #d8c07e24; color: #d8c07e; }
 
-/* Summary cards */
+/* Summary cards: the featured RoboDojo card is wider than the three stat cards (Models, Columns shown, Needs
+   attention). Stat values are 20 px; the Columns count reads in a light accent and the attention count in a light
+   warn tone. A card that is a link or button only darkens its border on hover. */
 .mx-cards { display: grid; grid-template-columns: 1.35fr 1fr 1fr 1fr; gap: 12px; }
 .mx-cards .card { padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; min-width: 0; text-align: left; color: var(--text); text-decoration: none; font: inherit; }
-.mx-featured { gap: 8px !important; border-color: #d8c07e59; background: radial-gradient(420px 160px at 100% 0%, #d8c07e1f, transparent 70%), var(--surface); }
-.mx-featured-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #d8c07e; }
+/* Featured is a place on the page, not a state: neutral surface, the accent for its mark. */
+.mx-featured { gap: 8px !important; border-color: var(--stroke); background: var(--surface); }
+.mx-featured-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--accent); }
 .mx-featured-head b { color: var(--text); font-size: 14px; }
 .mx-featured-lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; color: var(--muted); }
-.mx-featured-lead .mono { font-size: 24px; line-height: 34px; color: #f2dc9a; }
-.mx-stat { cursor: pointer; border: 1px solid var(--rule); }
+.mx-featured-lead .mono { font-size: 20px; line-height: 28px; color: var(--text); }
+
 button.mx-stat { background: var(--surface); align-items: flex-start; justify-content: flex-start; }
-.mx-stat:hover, .mx-featured:hover { border-color: var(--stroke); }
+:is(button, a).mx-stat:hover, .mx-featured:hover { border-color: var(--stroke); }
 .mx-stat-v { display: flex; align-items: baseline; gap: 8px; font-size: 13px; color: var(--muted); }
-.mx-stat-v b { font-size: 24px; line-height: 32px; font-weight: 500; color: var(--text); }
+.mx-stat-v b { font-size: 20px; line-height: 28px; font-weight: 500; color: var(--text); }
 .mx-stat-v b.accent { color: #c3cbff; }
 .mx-stat-v b.warn { color: #f2d48f; }
 
-/* Matrix card */
-.mx-card { padding: 0; overflow: hidden; }
+/* Matrix card: heading row (title, counts, search, Columns and Import) and the controls row (Ranks, Color, filter
+   chips), each separated by a --rule. Filter chips are 32 px pills; an active one takes --accent-soft. */
+.mx-card { padding: 0; }
 .mx-heading, .mx-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 14px 16px; border-bottom: 1px solid var(--rule); }
 .mx-controls { padding: 10px 16px; gap: 8px 10px; }
 .mx-heading h2 { margin: 0 4px 0 0; font-size: 16px; line-height: 24px; font-weight: 600; }
-.mx-search { height: var(--control-md); width: 230px; border: 1px solid var(--stroke); border-radius: 8px; background: var(--bg); display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--faint); }
-.mx-search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; outline: none; }
-.mx-columns { border-color: #a5b1ff66; }
+.mx-search { width: 230px; min-width: 0; font-size: 13px; }
+.mx-columns { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 .mx-columns svg { color: var(--accent); }
-.mx-chip { height: 32px; padding: 0 12px; border: 1px solid var(--stroke); border-radius: 999px; background: none; color: var(--muted); font: 500 13px/1 inherit; font-size: 13px;
+.mx-chip { height: 32px; padding: 0 12px; border: 1px solid var(--stroke); border-radius: 999px; background: none; color: var(--muted); font-weight: 500; font-size: 13px;
   display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; cursor: pointer; list-style: none; }
 .mx-chip::-webkit-details-marker { display: none; }
-.mx-chip.on { border-color: #a5b1ff80; background: var(--accent-soft); color: var(--text); }
-.mx-menu { position: relative; }
-.mx-menu > div { position: absolute; right: 0; top: 38px; z-index: 8; min-width: 260px; max-height: 360px; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px;
-  background: var(--popover); border: 1px solid var(--stroke); border-radius: 12px; box-shadow: 0 24px 64px #000a; }
-.mx-menu label { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 8px; font-size: 13px; cursor: pointer; }
+.mx-chip.on { border-color: color-mix(in srgb, var(--accent) 50%, transparent); background: var(--accent-soft); color: var(--text); }
+/* Anchor both menus to the filter group so a wrapped trigger cannot put the panel outside the card. */
+.mx-filters { display: flex; flex-wrap: wrap; gap: 8px 10px; position: relative; min-width: min(100%, 280px); max-width: 100%; }
+.mx-menu[open] > summary { border-color: var(--accent); color: var(--text); }
+.mx-menu > div { position: absolute; left: 0; margin-top: 6px; z-index: 8; width: min(100%, 300px); max-height: min(360px, 52dvh); overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px;
+  background: var(--popover); border: 1px solid var(--stroke); border-radius: 12px; box-shadow: var(--shadow-pop); }
+.mx-menu label { display: flex; overflow-wrap: anywhere; flex-shrink: 0; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 8px; font-size: 13px; cursor: pointer; }
 .mx-menu label:hover { background: var(--surface-raised); }
 
-/* Table */
+/* Table: scrolls sideways inside the card; its minimum width gives the model column 260 px and each score column
+   132 px. Band headers (official, papers, lab, imported) underline their columns in the band's color (--band, set
+   inline from matrixData.BANDS). Column heads link to their leaderboard and show the metric and a count. The hovered
+   row and column ("lane") take a 4% --accent wash. The model column and corner stay pinned at the left edge. */
 .mx-scroll { overflow-x: auto; position: relative; }
+.mx-hint { display: none; }
 .mx-table { border-collapse: separate; border-spacing: 0; width: 100%; min-width: calc(260px + var(--cols, 5) * 132px); }
 .mx-table th, .mx-table td { padding: 0; font-weight: inherit; text-align: left; }
 .mx-table > thead th, .mx-table > thead td { background: var(--surface); }
@@ -56,14 +67,17 @@ button.mx-stat { background: var(--surface); align-items: flex-start; justify-co
 .mx-count { font-size: 11px !important; }
 .mx-count.official { color: #d8c07e !important; }
 .mx-count.lab { color: var(--accent) !important; }
-.mx-table th.lane, .mx-table td.lane, .mx-table tr.lane > * { background: #a5b1ff0a; }
+.mx-table th.lane, .mx-table td.lane, .mx-table tr.lane > * { background: color-mix(in srgb, var(--accent) 4%, var(--surface)); }
 .mx-corner, .mx-table tbody th[scope="row"] { position: sticky; left: 0; z-index: 2; background: var(--surface); width: 260px; min-width: 220px; }
 .mx-corner { padding-left: 16px !important; }
 .mx-corner span { font-size: 13px; color: var(--faint); }
 .mx-add { min-width: 64px !important; text-align: center !important; }
-.mx-add button { display: inline-flex !important; width: var(--control-md); height: var(--control-md); align-items: center; justify-content: center; border: 1px dashed #ede9e04d; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; margin: 0 auto; }
+.mx-add button { display: inline-flex !important; width: var(--control-md); height: var(--control-md); align-items: center; justify-content: center; border: 1px dashed color-mix(in srgb, var(--text) 30%, transparent); border-radius: 8px; background: none; color: var(--muted); cursor: pointer; margin: 0 auto; }
 .mx-add small { text-align: center; font-size: 11px !important; }
 
+/* Publisher group rows: the family mark and name stay pinned at the left while the row scrolls; our own lab group
+   has an --accent edge. Model rows: the Compare checkbox (or a spacer where a row cannot be compared), the name and
+   its subtitle, truncated on one line. A variant shown as its own row is indented under its base model. */
 .mx-group th { padding: 14px 16px 6px; border-top: 1px solid var(--rule); text-align: left; }
 .mx-group th > span { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; position: sticky; left: 16px; width: max-content; }
 .mx-group small { font-size: 12px; font-weight: 400; color: var(--faint); }
@@ -78,22 +92,31 @@ button.mx-stat { background: var(--surface); align-items: flex-start; justify-co
 tr.variant .mx-model { padding-left: 38px; }
 .ar-chip.mx-ours { background: var(--accent-dim); color: var(--accent); }
 
+/* Score cell: a link tinted 30% with its tone (--c, from matrixData.tone over the column's scale) on --surface,
+   hatched for a third-party run. It shows the value, the rank (publisher ranks in gold) and a 3 px value bar, plus
+   the ≠ of another protocol, a dot for a variant's result and a --warn corner for an unconfirmed value. A lab
+   result has a dashed --accent outline; the column's best value has a gold border and glow. Hover and keyboard focus
+   draw an --accent outline. Empty cells show a --faint dash; the last column counts the row's results. */
 .mx-cell { position: relative; margin: 4px; border-radius: 8px; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; overflow: hidden;
-  color: var(--text); text-decoration: none; border: 1px solid transparent; }
-.mx-cell strong { font: 600 15px/1 var(--mono); }
-.mx-cell small { font: 500 10px/1 var(--mono); color: #ede9e0b3; }
+  color: var(--text); text-decoration: none; border: 1px solid transparent;
+  /* Keep the full score color on the bar, with enough contrast for ranks even at the top of the scale. */
+  background: color-mix(in srgb, var(--c) 30%, var(--surface)); }
+.mx-cell[data-third-party] { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 30%, var(--surface)) 0 3px, color-mix(in srgb, var(--c) 12%, var(--surface)) 3px 6px); }
+.mx-cell strong { font: 600 14px/1 var(--mono); }
+.mx-cell small { font: 500 11px/1.2 var(--mono); color: var(--text); }
 .mx-cell small.pub { color: #f2dc9a; }
 .mx-cell .bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--c); }
 .mx-cell .mk { position: absolute; top: 4px; right: 6px; font: 600 11px/1 var(--mono); color: var(--warn); }
-.mx-cell .via { position: absolute; top: 5px; left: 6px; width: 6px; height: 6px; border-radius: 999px; background: #ede9e099; }
+.mx-cell .via { position: absolute; top: 5px; left: 6px; width: 6px; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--text) 60%, transparent); }
 .mx-cell .corner { position: absolute; top: 0; right: 0; border-style: solid; border-color: transparent var(--warn) transparent transparent; border-width: 0 9px 9px 0; }
-.mx-cell.dev strong { color: #d4cfc4; }
-.mx-cell.lab { border: 1px dashed #a5b1ffaa; }
+.mx-cell.lab { border: 1px dashed color-mix(in srgb, var(--accent) 67%, transparent); }
 .mx-cell.best:not(.lab) { border-color: #f2dc9a; box-shadow: 0 0 18px color-mix(in srgb, var(--c) 40%, transparent); }
 .mx-cell:hover, .mx-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.mx-blank { text-align: center !important; color: #3a3835; font-family: var(--mono); }
+.mx-blank { text-align: center !important; color: var(--faint); font-family: var(--mono); }
 .mx-cover { text-align: center !important; font-size: 12px; color: var(--faint); }
 
+/* Footers under the table: RoboDojo entrants that are not arena models (a faint gold wash) and publishers hidden by
+   "Has a result". The legend explains the color scale, rank labels and each cell mark with the same glyphs. */
 .mx-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 16px; border-top: 1px solid var(--rule); color: var(--faint); font-size: 13px; }
 .mx-foot.gold { color: var(--muted); background: #d8c07e08; }
 .mx-foot.gold > svg { color: #d8c07e; }
@@ -105,27 +128,33 @@ tr.variant .mx-model { padding-left: 38px; }
 .mx-legend .warn { color: var(--warn); }
 .mx-scale { width: 120px; height: 9px; border-radius: 4px; display: inline-block; }
 .mx-key { display: inline-block; }
-.mx-key.via { width: 7px; height: 7px; border-radius: 999px; background: #ede9e099; }
+.mx-key.via { width: 7px; height: 7px; border-radius: 999px; background: color-mix(in srgb, var(--text) 60%, transparent); }
 .mx-key.hatch { width: 16px; height: 11px; border-radius: 4px; background: repeating-linear-gradient(135deg, #467eac66 0 3px, #467eac2e 3px 6px); }
-.mx-key.lab { width: 16px; height: 11px; border-radius: 4px; border: 1px dashed #a5b1ffaa; }
+.mx-key.lab { width: 16px; height: 11px; border-radius: 4px; border: 1px dashed color-mix(in srgb, var(--accent) 67%, transparent); }
 .mx-key.corner { border-style: solid; border-width: 0 9px 9px 0; border-color: transparent var(--warn) transparent transparent; }
 
+/* Hover card: fixed to the viewport at the position HoverCard computes, on the --popover surface. It ignores the
+   pointer so moving onto it never hides the cell it describes. */
 .mx-hover { position: fixed; z-index: 30; width: 320px; pointer-events: none; background: var(--popover); border: 1px solid var(--stroke); border-radius: 12px;
   box-shadow: 0 2px 2px #0003, 0 24px 64px #000a; padding: 14px 16px; display: flex; flex-direction: column; gap: 9px; align-items: flex-start; }
 .mx-hover-head { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .mx-hover-value { display: flex; align-items: baseline; gap: 10px; }
-.mx-hover-value .mono { font-size: 24px; }
+.mx-hover-value .mono { font-size: 20px; }
 .mx-hover-text { font-size: 13px; color: var(--muted); }
 .mx-hover-text.warn { color: var(--warn); }
 
+/* Compare tray: sticks to the bottom of the view while models are picked, with an --accent edge. */
 .mx-tray { position: sticky; bottom: 16px; z-index: 6; align-self: center; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 8px 8px 16px;
-  border-radius: 16px; background: #201f1df2; border: 1px solid #a5b1ff4d; box-shadow: 0 12px 32px #000a; font-size: 14px; }
+  border-radius: 16px; background: color-mix(in srgb, var(--surface-raised) 95%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); box-shadow: 0 12px 32px #000a; font-size: 14px; }
 
-/* Columns drawer */
-.mxc { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min(720px, 100vw); max-width: 100vw; padding: 0; border: 0; border-left: 1px solid var(--stroke);
+/* Columns drawer (ArenaColumns): a full-height dialog on the right, up to 720 px wide, over a dark backdrop. The
+   shown columns are chips in order, moved by dragging or the arrow keys. Each band lists its columns as rows with a
+   checkbox, a count and, for a benchmark with suites, a switch that lists the suites as indented child rows. The
+   footer with Reset and Save stays pinned at the bottom. The switch knob slides with --dur-fast. */
+.mxc { margin: 0 0 0 auto; height: 100dvh; max-height: 100dvh; width: min(720px, 100vw); max-width: 100vw; padding: 0; border: 0; border-left: 1px solid var(--stroke);
   background: var(--surface-raised); color: var(--text); box-shadow: -24px 0 64px #000a; }
 .mxc::backdrop { background: #0009; }
-.mxc-panel { display: flex; flex-direction: column; min-height: 100%; }
+.mxc-panel { display: flex; flex-direction: column; height: 100%; overflow: auto; overscroll-behavior: contain; }
 .mxc-head { display: flex; align-items: center; gap: 12px; padding: 20px 24px 14px; border-bottom: 1px solid var(--rule); color: var(--accent); }
 .mxc-head > div { display: flex; flex-direction: column; flex: 1; color: var(--text); }
 .mxc-head h2 { margin: 0; font-size: 16px; line-height: 24px; }
@@ -152,30 +181,52 @@ tr.variant .mx-model { padding-left: 38px; }
 .mxc-row.add { grid-template-columns: 18px 1fr; color: var(--text); text-decoration: none; }
 .mxc-plus { width: 18px; height: 18px; border: 1px dashed var(--accent); border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: var(--accent); }
 .mxc-toggle { justify-self: end; display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; color: var(--faint); font: inherit; font-size: 12px; cursor: pointer; }
-.mxc-toggle i { width: 30px; height: 18px; border-radius: 999px; background: #ede9e024; position: relative; }
-.mxc-toggle i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 999px; background: var(--faint); transition: left .15s; }
+.mxc-toggle i { width: 30px; height: 18px; border-radius: 999px; background: color-mix(in srgb, var(--text) 14%, transparent); position: relative; }
+.mxc-toggle i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 999px; background: var(--faint); transition: left var(--dur-fast) var(--ease); }
 .mxc-toggle.on { color: var(--text); }
 .mxc-toggle.on i { background: var(--accent-deep); }
 .mxc-toggle.on i::after { left: 15px; background: var(--accent); }
 .mxc-foot { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--rule); background: var(--surface); }
 .mxc-foot .label { flex: 1; }
 
-@media (max-width: 1100px) { .mx-cards { grid-template-columns: 1fr 1fr; } }
+/* Tablet widths: tighter summary cards and heading, the search grows to fill its line, and the pinned model column
+   gets a --rule edge so scrolled scores do not seem to run under it. Below 960 px the cards take two columns. */
+@media (721px <= width <= 1160px) {
+  .mx-cards { gap: 8px; grid-template-columns: 1.5fr 1fr 1.15fr 1fr; }
+  .mx-cards .card { gap: 4px; padding: 10px 12px; }
+  .mx-featured-head { row-gap: 4px; }
+  .mx-heading { gap: 8px; padding: 10px 12px; }
+  .mx-heading > .spacer { display: none; }
+  .mx-search { flex: 1 1 160px; }
+  .mx-scroll { scroll-padding-inline-start: 260px; }
+  .mx-corner, .mx-table tbody th[scope="row"] { border-right: 1px solid var(--rule); }
+}
+@media (721px <= width <= 960px) {
+  .mx-cards { grid-template-columns: 1fr 1fr; }
+}
+@media (721px <= width <= 1010px) {
+  .mx-heading > .label { flex: 1 1 calc(100% - 200px); }
+  .mx-search { flex-basis: 120px; }
+}
+/* Phone: one summary card per row and the compare tray lifted above the bottom bar. */
 @media (max-width: 720px) {
   .mx-cards { grid-template-columns: 1fr; }
   .mx-tray { bottom: calc(80px + env(safe-area-inset-bottom)); max-width: 100%; gap: 8px; overflow-wrap: anywhere; }
-  /* On a phone the matrix scrolls in both directions with model names and column heads in view. */
+  /* On a phone the matrix scrolls in both directions with model names and column heads in view.
+     It is as tall as the screen above the bottom bar, so a short matrix shows every row at once. */
   .mx-scroll {
     --model-width: clamp(116px, 36vw, 160px);
     --score-width: min(192px, calc(100vw - 52px - var(--model-width)));
-    max-height: 70vh; overflow: auto;
-    scroll-padding-inline-start: var(--model-width); scroll-snap-type: x mandatory;
+    max-height: calc(100dvh - 160px); overflow: auto;
+    scroll-padding-inline-start: var(--model-width); scroll-snap-type: x proximity;
   }
+  .mx-hint { display: block; padding: 8px 16px 0; margin: 0; }
   .mx-table { table-layout: fixed; min-width: 100%; width: calc(var(--model-width) + var(--cols) * var(--score-width) + 64px); }
   .mx-model-col { width: var(--model-width); }
   .mx-add-col { width: 64px; }
   .mx-table > thead { position: sticky; top: 0; z-index: 3; }
-  .mx-table thead tr:last-child th:not(.mx-corner) { scroll-snap-align: none start; }
+  /* Score columns only: snapping to the Column button would open the matrix at its last column. */
+  .mx-table thead tr:last-child th:not(.mx-corner, .mx-add) { scroll-snap-align: none start; }
   .mx-bands td:first-child { position: sticky; left: 0; z-index: 4; }
   .mx-bands b, .mx-table thead a, .mx-table thead small { white-space: normal; overflow-wrap: anywhere; }
   .mx-bands small { display: none; }
@@ -185,15 +236,26 @@ tr.variant .mx-model { padding-left: 38px; }
   .mx-model input { margin: 0; }
   .mx-name a { white-space: normal; overflow-wrap: anywhere; }
   .mx-name small { display: none; }
+  /* Touch targets of at least 32 px. */
+  .mx-page .seg > button { min-height: 32px; }
+  .mx-model input { width: 24px; height: 24px; }
+  .mx-table thead a, .mx-name a { min-height: 32px; align-items: center; }
+  .mx-name a { display: inline-flex; }
   .mxc-row { grid-template-columns: 1fr auto; }
   .mxc-row > .mono { display: none; }
 }
+/* Touch screens: 40 px filter chips, menu rows, column chips and toggles. */
+@media (pointer: coarse) {
+  .mx-chip, .mx-menu label, .mxc-chip, .mxc-toggle { min-height: 40px; }
+  .mxc-chip button { min-width: 32px; min-height: 36px; }
+}
+/* Narrow phones: the heading becomes a grid with the title, counts and search on full-width lines and 40 px
+   controls. */
 @media (max-width: 480px) {
-  .mx-heading { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mx-heading { display: grid; grid-template-columns: 1fr auto; }
   .mx-heading h2, .mx-heading > .label, .mx-search { grid-column: 1 / -1; }
   .mx-heading .spacer { display: none; }
   .mx-search { width: auto; }
-  .mx-search input, .mx-heading .btn { min-height: 40px; }
-  .mx-search { height: 40px; }
+  .mx-search, .mx-search input, .mx-heading .btn { min-height: 40px; }
   .mx-heading .btn { justify-content: center; }
 }

@@ -1,4 +1,10 @@
-/* The same frame as every other page (.page): full width, its header on the shared 64 px bar. */
+/* Integrations page (IntegrationsPage.tsx) and its views: Registered adapters (Adapters.tsx, with
+   WorkspaceWheels.tsx), Hugging Face imports (HubImports.tsx), Hardware telemetry and the Integration guide.
+   The adapter and import lists read the workspace's adapter registry and Hugging Face import records through
+   integrations/api.ts. */
+/* The same frame as every other page (.page in ui.css): full width, 32px sides and 56px below, 16px sides and
+   96px below on phones. It is a grid rather than a flex column so the PageHeader, the PageTabs and the open view
+   keep the 20px gap and start at the top. */
 .int-page {
   min-width: 0;
   padding: 0 32px 56px;
@@ -10,9 +16,7 @@
 @media (max-width: 719px) {
   .int-page { padding: 0 16px 96px; }
 }
-.int-page > .seg {
-  justify-self: start;
-}
+/* A view's or a dialog's body: one column of sections 14px apart. min-width: 0 lets long IDs wrap inside it. */
 .int-stack,
 .int-files {
   display: grid;
@@ -23,12 +27,15 @@
 .int-stack h3 {
   margin: 0;
 }
+/* Section titles at 16px, subsections at 14px, from the shared type scale. */
 .int-stack h2 {
-  font-size: 1.05rem;
+  font-size: 16px;
 }
 .int-stack h3 {
-  font-size: 0.92rem;
+  font-size: 14px;
 }
+/* Filters, search and actions above a list. The primary action (Register adapter, Import from Hugging Face) is
+   pushed to the right end of the row. */
 .int-toolbar {
   display: flex;
   gap: 12px;
@@ -38,6 +45,8 @@
 .int-toolbar > .primary {
   margin-left: auto;
 }
+/* A "Next:" note after a dataset import is ready: the sentence and the button that opens Foundation models. The
+   sentence keeps 260px before the button wraps under it. */
 .int-next {
   display: flex;
   flex-wrap: wrap;
@@ -50,6 +59,7 @@
 .int-next > span {
   flex: 1 1 260px;
 }
+/* The adapter search field: up to 260px, never narrower than 200px so its placeholder stays readable. */
 .int-toolbar > .input {
   flex: 0 1 260px;
   min-width: 200px;
@@ -59,10 +69,14 @@
   align-items: center;
   gap: 5px;
 }
+/* A list of adapters, imports or wheel sets; each entry is a bordered row. */
 .int-list {
   display: grid;
   gap: 6px;
 }
+/* One row: name with its ID and version below, kind, adapter or size, then the status badge. Minimum column widths
+   keep the kind and badge legible; the name column takes twice the share. Adapter and import rows are buttons that
+   open details, so the border takes the accent on hover. */
 .int-row {
   display: grid;
   grid-template-columns: minmax(130px, 2fr) minmax(70px, 0.65fr) minmax(
@@ -98,6 +112,7 @@
 .int-row .badge {
   justify-self: start;
 }
+/* Manifest and JSON editors: monospace, full width, and resizable only vertically so the dialog width holds. */
 .int-stack textarea,
 .int-page textarea {
   width: 100%;
@@ -110,11 +125,12 @@
   font-family: var(--mono, monospace);
   resize: vertical;
 }
+/* Read-only manifests and provenance, scrollable within 300px. */
 .int-stack pre,
 .int-page pre {
   max-height: 300px;
   overflow: auto;
-  font-size: 0.78rem;
+  font-size: 12px;
   padding: 10px;
   background: var(--bg);
   border: 1px solid var(--stroke);
@@ -123,6 +139,8 @@
 .int-stack details > summary {
   cursor: pointer;
 }
+/* Adapter details: the input and output tensors side by side, each at least 160px, wrapping to one column. Each
+   tensor shows its name, dtype and shape, then features with units and the coordinate frame. */
 .int-spec {
   display: grid;
   gap: 14px;
@@ -133,6 +151,7 @@
   gap: 3px;
   margin-top: 8px;
 }
+/* Term and value pairs: import details (revision, pinned commit, storage path) and the Integration guide. */
 .int-meta,
 .int-guide {
   display: grid;
@@ -148,6 +167,7 @@
 .int-guide dt {
   font-weight: 600;
 }
+/* The verified file list of a ready import scrolls within 280px; each file shows its path, size and SHA-256. */
 .int-files {
   max-height: 280px;
   overflow: auto;
@@ -159,6 +179,8 @@
   border-bottom: 1px solid var(--stroke);
   padding-bottom: 6px;
 }
+/* Narrow windows: a row's four cells fold into two columns, the second sized to its content; the guide stacks
+   each term over its text. */
 @media (max-width: 680px) {
   .int-row {
     grid-template-columns: 1fr auto;

@@ -372,8 +372,11 @@ class Handler(RequestTrace, SimpleHTTPRequestHandler):
         from workspace_scope import can_publish_observations, workcell_capture_enabled
         edit = access_gateway.research_can_edit(self)
         may_record = edit and can_publish_observations(self)
+        # Scene runs reserve the GPU unless MuJoCo renders on the CPU (dozo.scenes.runtime).
+        cpu_mujoco = os.environ.get("MUJOCO_GL", "egl").lower() == "osmesa"
         return dict(run=data, gpu=self.gpu_status(), operator=edit, can_record_workcell=may_record,
-                    workcell_capture_enabled=workcell_capture_enabled(self) if may_record else None)
+                    workcell_capture_enabled=workcell_capture_enabled(self) if may_record else None,
+                    mujoco_cpu_render=cpu_mujoco)
 
     def arena_overview(self):
         """Published results are lab-wide; lab results show only runs the active workspace may read."""

@@ -12,7 +12,7 @@ import secrets
 import sqlite3
 import time
 
-from account_directory import Directory, ID, username
+from account_directory import Directory, FieldError, ID, username
 from auth_factors import FACTOR_SCHEMA, FactorRequired, Factors
 from security_policy import FACTORY_LOGIN_MODES, read_policy
 
@@ -47,7 +47,8 @@ def _digest(value):
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts(
  user TEXT PRIMARY KEY, salt TEXT NOT NULL, hash TEXT NOT NULL, iterations INTEGER NOT NULL,
- admin INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, deleted INTEGER NOT NULL DEFAULT 0);
+ admin INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, deleted INTEGER NOT NULL DEFAULT 0,
+ last_sign_in INTEGER);
 CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY, name TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY, name TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS members(team TEXT REFERENCES teams, user TEXT REFERENCES accounts, PRIMARY KEY(team,user));
@@ -95,6 +96,11 @@ class Accounts(Directory, Factors):
         finally:
             db.close()
         with self.transaction() as db:
+            if "last_sign_in" not in {r["name"] for r in db.execute("PRAGMA table_info(accounts)")}:
+                # An older directory starts from the sign-ins its audit still retains.
+                db.execute("ALTER TABLE accounts ADD COLUMN last_sign_in INTEGER")
+                db.execute("""UPDATE accounts SET last_sign_in=
+                              (SELECT max(at) FROM audit WHERE actor=accounts.user AND action='sign_in')""")
             self._migrate(db)
 
     def _connection(self):
@@ -150,8 +156,8 @@ class Accounts(Directory, Factors):
             or user.casefold() == password.casefold()
             or len(set(password)) < 3
         ):
-            raise ValueError(
-                f"Use a passphrase of {low} to {high} characters with more than two distinct characters."
+            raise FieldError(
+                "password", f"Use a passphrase of {low} to {high} characters with more than two distinct characters."
             )
         salt = secrets.token_hex(16)
         return salt, _hash(password, salt, self.policy["pbkdf2_iterations"]), self.policy["pbkdf2_iterations"]
@@ -360,6 +366,7 @@ class Accounts(Directory, Factors):
             active = "legacy" if account["admin"] else (scopes[0]["id"] if scopes else None)
             token = secrets.token_urlsafe(32)
             db.execute("INSERT INTO sessions VALUES(?,?,?,?,?)", (_digest(token), user, expires, now, active))
+            db.execute("UPDATE accounts SET last_sign_in=? WHERE user=?", (now, user))
             if fixed_password and not trusted:
                 db.execute("INSERT INTO remote_factory_sessions VALUES(?)", (_digest(token),))
             self._audit(db, user, "sign_in", "")

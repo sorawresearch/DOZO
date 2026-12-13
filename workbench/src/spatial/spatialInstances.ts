@@ -1,4 +1,4 @@
-// Registered instances use immutable package geometry and independent observations in metres in the workcell frame.
+// Registered instances use immutable package geometry and independent observations in meters in the workcell frame.
 import * as T from "three";
 import { clone as cloneSkeleton } from "three/addons/utils/SkeletonUtils.js";
 import type { URDFRobot } from "urdf-loader";

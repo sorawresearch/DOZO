@@ -23,6 +23,7 @@ export function LoadingTableRow({ columns, label }: { columns: number; label: st
   return <tr><td className="loading-table-cell" colSpan={columns}><LoadingState label={label} /></td></tr>;
 }
 
+/** A page's title and frame while its code or first read arrives. */
 export function PageLoading({ title, label, children }: { title: string; label?: string; children?: ReactNode }) {
   return <div className="page pending-page">
     <header className="page-header"><h1>{title}</h1></header>

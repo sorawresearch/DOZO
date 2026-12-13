@@ -65,27 +65,29 @@ export function changes(config: SettingsDocument, draft: Edits) {
 }
 
 export function SharedDefaults({ snapshot, draft, edit, disabled }: {
-  snapshot: SharedSnapshot; draft: Edits; edit: (key: string, value: string, original: SharedValue) => void; disabled: boolean;
+  snapshot: SharedSnapshot | null; draft: Edits; edit: (key: string, value: string, original: SharedValue) => void; disabled: boolean;
 }) {
   const [advanced, setAdvanced] = useState(false);
-  const { config } = snapshot;
+  const config = snapshot?.config;
   return <>
     {(Object.keys(fields) as Group[]).map((group) => (
       <fieldset key={group} className="settings-fields" disabled={disabled}>
         <legend>{sections[group]}</legend>
         {fields[group].map((field) => {
-          const key = group + "." + field.key, original = config[group][field.key];
-          const value = draft[key] ?? String(original), change = (v: string) => edit(key, v, original);
+          const key = group + "." + field.key, original = config?.[group][field.key];
+          const value = original === undefined ? "" : draft[key] ?? String(original);
+          const change = (v: string) => { if (original !== undefined) edit(key, v, original); };
           return <label key={key} className="settings-field">
             <span>{field.label}</span>
             {field.key === "default_recipe" ? (
-              <Select className="input" value={value} onValueChange={change}>
-                {snapshot.recipes.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+              <Select className="input" value={value} onValueChange={change} disabled={disabled}>
+                {snapshot ? snapshot.recipes.map((r) => <option key={r.id} value={r.id}>{r.label}</option>) : <option value="">—</option>}
               </Select>
-            ) : typeof original === "boolean" ? (
-              <input type="checkbox" checked={value === "true"} onChange={(e) => change(String(e.target.checked))} />
+            ) : field.key === "pin_memory" || typeof original === "boolean" ? (
+              <input type="checkbox" checked={value === "true"} ref={input => { if (input) input.indeterminate = !config; }}
+                onChange={(e) => change(String(e.target.checked))} />
             ) : (
-              <input className="input" type="number" {...bounds(group, field, config)} step={field.step ?? 1}
+              <input className="input" type="number" {...(config && bounds(group, field, config))} step={field.step ?? 1}
                 value={value} onChange={(e) => change(e.target.value)} />
             )}
           </label>;
@@ -94,7 +96,7 @@ export function SharedDefaults({ snapshot, draft, edit, disabled }: {
     ))}
     <details open={advanced} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
       <summary>Effective configuration and deployment limits</summary>
-      <pre className="settings-json" tabIndex={0}>{JSON.stringify(config, null, 2)}</pre>
+      {config && <pre className="settings-json" tabIndex={0}>{JSON.stringify(config, null, 2)}</pre>}
     </details>
   </>;
 }

@@ -1,9 +1,18 @@
+// The Studies page from an empty installation through an upgrade that retires its recipe. The harness passes the
+// gateway origin, the installed study registry path, a registry that adds the coin-flip fixture recipe (`withCoin`),
+// the component receipt path and the components to enable in it. Covered: the blank registration form and study JSON
+// loading, phase launches with validated parameters, charts and SVG export, pinned files and write guards, parent
+// phases, one active run per study, cancellation, failure, queueing, sweeps, run comparison and CSV export, run notes
+// with edit conflicts, registering, revising and archiving a workspace study, registry filters and scroll
+// restoration, and read-only history once the recipe is gone.
 import { choices, choose } from "./controls.mjs";
 // Run via PYTHONPATH=. python3 workbench/tests/studies_fixture.py. The harness registers the coin-flip study.
 import assert from "node:assert/strict";
+import { decideDraft } from "./draft-decisions.mjs";
 import { createHash } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
+import { openAccountItem } from "./account-menu.mjs";
 
 const { origin, registry, withCoin, receipt, components } = JSON.parse(process.argv[2]);
 const browser = await chromium.launch({ channel: "chrome" });
@@ -12,6 +21,7 @@ try {
   page.setDefaultTimeout(20000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  // Locators for the open run, a phase card, a phase's launch form, a run in a given state and the registration form.
   const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
   const run = page.getByRole("region", { name: "Study run" });
   const phase = (id) => page.locator(`.study-pipeline [data-phase="${id}"]`);
@@ -44,6 +54,7 @@ try {
     phases: [...local.phases, { id: "compare", title: "Compare", description: "Compare results.", requires: ["pilot"] }],
     parameters: [{ name: "method", type: "choice", choices: ["first", "second"], default: "second", doc: "Which method?", phases: ["compare"] }],
   };
+  // Choose a study JSON file (text or an object to serialize) through the editor's file chooser.
   const load = button("Load study JSON", editor);
   const picker = editor.getByRole("combobox", { name: "Study from file" });
   const useDraft = button("Use draft", editor);
@@ -53,11 +64,14 @@ try {
     await (await opened).setFiles({ name: "studies.json", mimeType: "application/json",
       buffer: Buffer.from(typeof value === "string" ? value : JSON.stringify(value)) });
   }
+  // Loading files never writes: every POST under /api/studies is recorded and must stay empty.
   const writes = [];
   const trackWrite = req => {
     if (req.method() === "POST" && req.url().includes("/api/studies")) writes.push(req.url());
   };
   page.on("request", trackWrite);
+  // Unparseable JSON, a managed study, a choice containing a comma and an RSI parameter without the RSI component are
+  // all refused before anything is saved.
   await loadFile("{");
   await editor.getByText(/Cannot load this study JSON/).waitFor();
   await loadFile({ ...local, managed_by: "rsi" });
@@ -69,8 +83,10 @@ try {
   await useDraft.click();
   await editor.getByText(/This study requires the RSI component/).waitFor();
   assert.ok(await button("Save revision 1", editor).isDisabled());
-  page.once("dialog", dialog => dialog.accept());
   await button("Cancel", editor).click();
+  await decideDraft(page, "Discard the study you are editing?", "Discard changes");
+  // A file with several studies lists only the workspace ones, needs an explicit pick, and fills every field; once the
+  // form is edited, loading another file is no longer offered.
   await button("Register a study").click();
   await loadFile({ studies: [local, { ...local, id: "managed", managed_by: "rsi" }, variant] });
   assert.deepEqual((await choices(picker)).map(o => o.value), ["", local.id, variant.id]);
@@ -87,8 +103,8 @@ try {
   assert.equal(await load.count(), 0);
   assert.deepEqual(writes, []);
   page.off("request", trackWrite);
-  page.once("dialog", dialog => dialog.accept());
   await button("Cancel", editor).click();
+  await decideDraft(page, "Discard the study you are editing?", "Discard changes");
   await page.getByText("No study is currently registered.").waitFor();
 
   // Add a launchable release recipe after the managed RSI entry. Only touch the disposable installation.
@@ -114,6 +130,7 @@ try {
   // A phase stays locked until its required phase has a completed run in this workspace.
   assert.ok(await button("Run phase", phase("confirm")).isDisabled());
 
+  // The pilot form validates its parameter (range, then whole number) and a started run gets a study-run ID in the URL.
   await button("Run phase", phase("pilot")).click();
   const pilot = form("Pilot");
   const flips = pilot.getByRole("textbox", { name: /^flips/ });
@@ -130,12 +147,14 @@ try {
   assert.match(first, /^study-run-[0-9a-f]{32}$/);
   assert.equal(new URL(page.url()).searchParams.get("run"), first);
   await run.getByText(/The biased coin landed heads \d+ of 30 times\./).waitFor();
+  // Summary metrics report the interval and sample size of the head-rate difference.
   const summary = run.getByRole("group", { name: "Summary metrics" });
   const difference = summary.getByRole("article", { name: "Head-rate difference" });
   await difference.waitFor();
   assert.match(await difference.innerText(), /-?\d[\s\S]* to -?\d[\s\S]*n = 30/);
   await run.getByText("Headline").waitFor();
   const chart = run.getByRole("img", { name: "Running head rate: Head rate by Flips" });
+  // Reading a point does not move the chart on a desktop, nor change the card's height on a phone.
   await chart.locator("svg").waitFor();
   await chart.scrollIntoViewIfNeeded();
   const top = (await chart.boundingBox()).y;
@@ -151,6 +170,8 @@ try {
   await run.locator(".tc-x").filter({ hasText: /^flips / }).waitFor();
   assert.equal((await card.boundingBox()).height, mobileHeight, "mobile chart stays still while reading");
   await page.setViewportSize({ width: 1440, height: 1000 });
+  // A hidden series is left out of the SVG export, which must parse as a standalone image; hiding every series
+  // disables the export.
   await button("fair", run).click();
   assert.equal(await button("fair", run).getAttribute("aria-pressed"), "false");
   const [svgDownload] = await Promise.all([
@@ -172,12 +193,14 @@ try {
   await button("fair", run).click();
   await button("biased", run).click();
   await chart.locator("svg").waitFor();
+  // An OS appearance change recolors the same mounted chart.
   const instance = await chart.getAttribute("_echarts_instance_");
   await page.emulateMedia({colorScheme:"light"});
   const nextStroke = await chart.evaluate(el => getComputedStyle(el).getPropertyValue("--series-1").trim());
   await chart.locator('svg path[stroke="' + nextStroke + '"]').first().waitFor();
   assert.equal(await chart.getAttribute("_echarts_instance_"), instance, "OS appearance changes keep the same chart mounted");
   await page.emulateMedia({colorScheme:"dark"});
+  // The run record shows its sections, its description and the seed both as requested and as pinned.
   await run.getByRole("heading", { name: "Heads by arm" }).waitFor();
   await run.getByText("A fixture. It measures nothing about a robot.").waitFor();
   assert.equal(await run.locator(".study-facts dt", { hasText: /^seed$/ }).count(), 2);
@@ -260,8 +283,15 @@ try {
   // An unsent draft asks before it is discarded.
   await button("Run phase", phase("pilot")).click();
   await form("Pilot").getByRole("textbox", { name: /^seed/ }).fill("99");
-  page.once("dialog", (dialog) => dialog.dismiss());
+  // Studies writes a canonical query without remounting. Closing Settings must keep that editor.
+  const settingsOverlay = page.getByRole("dialog", { name: "Settings", exact: true });
+  await openAccountItem(page, "Settings");
+  await button("Close", settingsOverlay).last().click();
+  await settingsOverlay.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => !history.state?.dozoSettings);
+  assert.equal(await form("Pilot").getByRole("textbox", { name: /^seed/ }).inputValue(), "99");
   await button("Close", form("Pilot")).click();
+  await decideDraft(page, "Discard the parameters you entered for this run?", "Escape");
   assert.equal(await form("Pilot").getByRole("textbox", { name: /^seed/ }).inputValue(), "99");
   // One run per study is active at a time, and an active run can be cancelled.
   await choose(form("Pilot").getByRole("combobox", { name: "behavior" }), "slow");
@@ -372,11 +402,8 @@ try {
   await notes.getByRole("textbox", { name: "Tags" }).fill("baseline");
   for (const target of [page.locator('tr[data-run="' + sweepRuns[1] + '"]').getByRole("button").first(),
     button("Compare 2"), page.getByRole("group", {name:"Studies view"}).getByRole("button", {name:"Registry"})]) {
-    const dismiss = page.waitForEvent("dialog").then(async dialog => {
-      assert.match(dialog.message(), /unsaved run note/);
-      await dialog.dismiss();
-    });
-    await Promise.all([dismiss, target.click()]);
+    await target.click();
+    await decideDraft(page, "Discard your unsaved run note and tags?");
     assert.equal(await notes.getByRole("textbox", { name: "Note" }).inputValue(), "First sweep run.");
   }
   // A late read still has revision 0. The reply to Save must be visible and editable immediately.
@@ -392,6 +419,7 @@ try {
   await page.locator(`tr[data-run="${sweepRuns[0]}"]`).getByText("baseline").waitFor();
   assert.equal((await page.request.get(origin + `/api/studies/runs/${sweepRuns[0]}/archive.zip`)).status(), 200);
 
+  // A note saved by another editor in the meantime is a conflict: the local draft stays until the editor cancels.
   await button("Edit", notes).click();
   const draft = notes.getByRole("textbox", { name: "Note" });
   await draft.fill("Local changes");
@@ -424,6 +452,8 @@ try {
   await compare.getByText(/Runs differ in bias\./).waitFor();
   assert.equal(await compare.getByRole("table", {name: "Across the runs"}).count(), 0);
   assert.equal(await compare.locator("tr[data-differs]").count(), 1);
+  // On a laptop screen panels open in view after a reload. With no single pilot open, the confirmation asks for a
+  // parent; with one open, it is preselected and selecting another row does not change it.
   await page.setViewportSize({width: 1366, height: 768});
   await page.reload();
   await compare.getByText(/Runs differ in bias\./).waitFor();
@@ -461,6 +491,7 @@ try {
   assert.ok(childRow.startsWith(second + ",confirm,completed," + first + ","));
   assert.ok(pilotRow.startsWith(biasRuns[2] + ",pilot,completed,,"));
   assert.ok(header.includes(",Pinned bias,"));
+  // Run again keeps the original parent, while Run Confirmation from a pilot builds on that pilot.
   await button("Run again", compare).first().click();
   assert.equal(await parent.getByRole("radio", { checked: true }).getAttribute("value"), first);
   await button("Close", confirm).click();
@@ -496,6 +527,7 @@ try {
   assert.equal(await field("Phase 1 ID").inputValue(), "pilot");
   await field("Phase 1 title").fill("Pilot");
   await field("Phase 1 description").fill("Flip both coins.");
+  // New parameter fields start blank.
   await button("Add parameter", editor).click();
   for (const [name, value] of Object.entries({
     name: "seed", default: "31", minimum: "0", maximum: "1000000", description: "Seed for both coins.",
@@ -504,6 +536,8 @@ try {
     assert.equal(await input.inputValue(), "");
     await input.fill(value);
   }
+  // At laptop and phone widths, the parameter limit stays readable, every control fits the editor and the release
+  // study's Open button needs no horizontal scrolling.
   const maximum = editor.getByRole("textbox", { name: "Parameter 1 maximum" });
   const release = page.locator("tr[data-study]").filter({hasText: "Two-arm coin flip"}).first();
   for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
@@ -525,6 +559,7 @@ try {
     }), "Open is visible without horizontal scrolling at " + size.width);
     assert.ok(await release.getByText("—", { exact: true }).isHidden());
   }
+  // Switching the parameter type disables fields the type does not use, and Tab order follows the visible fields.
   const type = editor.getByRole("combobox", { name: "Parameter 1 type" });
   await choose(type, "rsi_revision");
   assert.ok(await field("Parameter 1 default").isDisabled());
@@ -540,6 +575,7 @@ try {
   await page.keyboard.press("Tab");
   assert.ok(await editor.getByRole("textbox", { name: "Parameter 1 unit" }).evaluate(el => el === document.activeElement));
   await page.setViewportSize({ width: 1366, height: 768 });
+  // Phase dependencies and parameter phase lists must name existing earlier phases, each once.
   await editor.getByRole("textbox", { name: "Study ID", exact: true }).fill("coin-lab");
   await editor.getByRole("textbox", { name: "Title", exact: true }).fill("Lab coin flip");
   await editor.getByRole("textbox", { name: "Recipe module", exact: true }).fill("fixture_study_coin_flip");
@@ -571,23 +607,22 @@ try {
     await route.continue();
   });
   const beforeCheck = page.url();
-  let prompt;
   try {
     const [check] = await Promise.all([
       page.waitForRequest(req => req.url() === checkURL && req.method() === "POST"),
       button("Check module", editor).click(),
     ]);
     assert.equal(check.postDataJSON().action, "check");
-    page.once("dialog", dialog => { prompt = dialog.message(); return dialog.dismiss(); });
     await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Studies", exact: true }).click();
+    await decideDraft(page, "Discard the study you are editing?");
   } finally {
     holdCheck.resolve();
   }
-  assert.equal(prompt, "Discard the study you are editing?");
   assert.equal(page.url(), beforeCheck);
-  await editor.getByText("Module imports on this host").waitFor();
+  await editor.getByText("Module imports on the Simulation Computer").waitFor();
   await page.unroute(checkURL);
   assert.equal(await field("Title").inputValue(), "Lab coin flip");
+  // Saving creates revision 1; its page and registry row fit a phone.
   await button("Save revision 1", editor).click();
   await page.getByRole("heading", { name: "Lab coin flip" }).waitFor();
   await page.getByText("Workspace study · r1").waitFor();
@@ -599,6 +634,7 @@ try {
   const action = await button("Open Lab coin flip", registered).boundingBox();
   assert.ok(action.x >= 0 && action.x + action.width <= 390);
   await page.setViewportSize({ width: 1280, height: 800 });
+  // Revising: no file loading, and a catalog outage keeps the draft but blocks Save until the catalog is current.
   await button("Edit", registered).click();
   const revise = page.getByRole("form", { name: "Edit Lab coin flip" });
   assert.equal(await button("Load study JSON", revise).count(), 0);
@@ -617,15 +653,13 @@ try {
   await retained.waitFor({ state: "hidden" });
   assert.equal(await revisedTitle.inputValue(), "Lab coin flip, revised");
   assert.ok(await button("Save revision 2", revise).isEnabled());
+  // Leaving an unsaved revision asks first; staying keeps the URL, history entry and draft.
   const views = page.getByRole("group", { name: "Studies view" });
   for (const target of [button("Open Two-arm coin flip", release), button("Phases", views)]) {
     const before = page.url();
     const entry = await page.evaluate(() => history.state);
-    const dismiss = page.waitForEvent("dialog").then(async dialog => {
-      await dialog.dismiss();
-      assert.match(dialog.message(), /Discard the study/);
-    });
-    await Promise.all([dismiss, target.click()]);
+    await target.click();
+    await decideDraft(page, "Discard the study you are editing?");
     assert.equal(page.url(), before);
     assert.deepEqual(await page.evaluate(() => history.state), entry);
     assert.equal(await revisedTitle.inputValue(), "Lab coin flip, revised");
@@ -643,6 +677,7 @@ try {
   await button("Run phase", phase("pilot")).click();
   assert.equal(await form("Pilot").getByRole("textbox", { name: /^seed/ }).inputValue(), "31");
   await button("Close", form("Pilot")).click();
+  // Archiving keeps the study listed as archived.
   await page.getByRole("group", { name: "Studies view" }).getByRole("button", { name: "Registry" }).click();
   await button("Archive", registered).click();
   await registered.getByText("Archived").waitFor();
@@ -673,6 +708,7 @@ try {
   await unavailable.waitFor();
   await button("Registry", views).click();
   await release.waitFor();
+  // The "Only studies with runs" filter survives a reload and a visit to a study, and focus returns to where it was.
   const studiesHeading = page.getByRole("heading", { name: "Studies", exact: true });
   const onlyWithRuns = page.getByRole("checkbox", {name: "Only studies with runs in this workspace"});
   await onlyWithRuns.check();
@@ -696,6 +732,7 @@ try {
   assert.equal(page.url(), filteredRegistry);
   assert.ok(await onlyWithRuns.isChecked());
   assert.equal(await page.locator('tr[data-study^="fixture-"]').count(), 0);
+  // If the run listing is unavailable, the filter shows nothing and offers to clear itself.
   const listing = origin + "/api/studies/runs";
   await page.route(listing, route => route.fulfill({ status: 503, json: { error: "Listing offline" } }));
   await page.reload();
@@ -707,6 +744,8 @@ try {
   await page.unroute(listing);
   await page.reload();
   await release.waitFor();
+  // A long phone registry keeps its scroll position across reload, and Back from a study returns focus to its Open
+  // button; Forward and reload return to the study with its heading in view.
   const registryURL = page.url();
   assert.equal(new URL(registryURL).searchParams.get("view"), "registry");
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -749,6 +788,28 @@ try {
   await page.getByRole("heading", { name: coin.title }).waitFor();
   assert.equal(await page.evaluate(() => window.scrollY), reading);
   assert.equal(page.url(), phasesURL);
+  // A disabled Run phase names its own cause: a missing interpreter, then a catalog that could not be read again.
+  const runPilot = button("Run phase", phase("pilot"));
+  const rereadCatalog = () => page.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("dozo:catalog-write", { detail: "/api/studies/registry" })));
+  assert.equal(await runPilot.getAttribute("title"), null);
+  catalog.interpreter = { ...catalog.interpreter, available: false };
+  await rereadCatalog();
+  await page.getByText(/The study interpreter is not installed on this host/).waitFor();
+  assert.ok(await runPilot.isDisabled());
+  assert.equal(await runPilot.getAttribute("title"), "The study interpreter is not installed on the Simulation Computer.");
+  catalog.interpreter.available = true;
+  const offline = route => route.fulfill({ status: 503, json: { error: "Catalog offline" } });
+  await page.route(catalogURL, offline);
+  await rereadCatalog();
+  await page.getByText(/Showing the last verified study catalog/).waitFor();
+  assert.ok(await runPilot.isDisabled());
+  assert.equal(await runPilot.getAttribute("title"),
+    "The study catalog could not be read again. Starting a run waits until it is current.");
+  await page.unroute(catalogURL, offline);
+  await rereadCatalog();
+  await page.getByText(/Showing the last verified study catalog/).waitFor({ state: "detached" });
+  assert.ok(await runPilot.isEnabled());
   await page.unroute(catalogURL);
 
   // Simulate an upgrade that retires the fixture recipe and disables RSI but preserves all workspace data.

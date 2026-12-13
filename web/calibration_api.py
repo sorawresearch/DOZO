@@ -1,4 +1,23 @@
-"""Recorded, read-only workcell measurements on the authenticated research host."""
+"""Recorded, read-only workcell measurements on the authenticated Simulation Computer.
+
+Serves the Arm A to D455 calibration sessions (hand-eye correspondences) for the workbench. The
+gateway (``access_gateway``) calls ``serve_calibrations`` for every path under ``/api/calibrations``:
+
+  GET  /api/calibrations                      sessions, the caller's permissions and the fit and holdout counts
+  POST /api/calibrations {"title", "mode", "offset"}             201 a new draft session
+  GET  /api/calibrations/<id>                 the session without its raw rows
+  GET  /api/calibrations/<id>/pairs           download the recorded pixel and arm correspondences
+  GET  /api/calibrations/<id>/export           download the accepted camera transform
+  GET  /api/calibrations/<id>/image/pose-<id> the D455 color image of one capture
+  POST /api/calibrations/<id>/capture|mark|accept {"revision", ...}  capture a pose, mark its pixel, accept
+
+Viewing needs ``workcell_view``, changes ``workcell_edit``, and acceptance a platform administrator.
+A POST must carry ``X-Workcell-Action: calibrate`` and the session revision the operator loaded.
+Sessions are folders under ``var/dozo/calibrations/<24 hex>`` with ``record.json``; captures come from
+the Onboard Computer's ``/api/isaac-snapshot`` over the lab TLS link. Measurement is shared with the
+``scripts/roarm_observation/collect_tcp.py`` CLI. Times are seconds since the epoch; pixels are D455
+color image coordinates.
+"""
 
 from contextlib import closing, contextmanager
 import fcntl
@@ -41,21 +60,34 @@ ROUTE = re.compile(
 
 
 class Conflict(ValueError):
+    """A concurrent or stale change; the reply is 409 and the operator refreshes."""
+
     pass
 
 
 class GrantChanged(Exception):
+    """The caller's session or workcell rights changed during the request; the reply is 403."""
+
     pass
 
 
 class PeerUnavailable(Exception):
+    """The Onboard Computer's snapshot service could not be reached or refused; the reply is 503."""
+
     pass
 
 
 def snapshot(folder, root, nodes, max_bytes):
+    """Fetch one workcell snapshot from the Onboard Computer and unpack it into the new ``folder``.
+
+    ``nodes`` are the gateway's peer addresses (None uses the site defaults) and ``max_bytes`` bounds
+    both the download and the unpacked members. The archive must hold exactly ``SNAPSHOT_FILES`` as
+    nonempty regular files. Raises PeerUnavailable when the peer or its credential is missing and
+    ValueError for an oversized, incomplete or malformed archive.
+    """
     key = _service_key(root)
     if not key:
-        raise PeerUnavailable("The research host has no workcell snapshot credential.")
+        raise PeerUnavailable("The Simulation Computer has no workcell snapshot credential.")
     try:
         with closing(peer_connection("workcell", nodes, timeout=12)) as conn:
             conn.request(
@@ -90,6 +122,7 @@ def snapshot(folder, root, nodes, max_bytes):
 
 @contextmanager
 def exclusive(path):
+    """Hold a nonblocking exclusive lock on ``path``; a second writer gets Conflict instead of waiting."""
     with path.open("a") as stream:
         try:
             fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -101,6 +134,7 @@ def exclusive(path):
 
 
 def permissions(actor):
+    """Map the actor's effective access to the calibration rights the workbench shows: view, edit, accept."""
     access = effective_access(actor)
     return {
         "view": access["workcell_view"],
@@ -111,6 +145,11 @@ def permissions(actor):
 
 
 def check_grant(current, actor, permission):
+    """Require that the session read again now (``current``) is still ``actor`` with ``permission``.
+
+    Raises GrantChanged when the session ended or the right was withdrawn, and Conflict when the
+    operator switched workspace since the request began.
+    """
     if not current or current["user"] != actor["user"] or not permissions(current)[permission]:
         raise GrantChanged("Your workcell permissions changed. Refresh before continuing.")
     if current["workspace"] != actor["workspace"]:
@@ -119,6 +158,7 @@ def check_grant(current, actor, permission):
 
 @contextmanager
 def authorized_write(handler, actor, permission):
+    """Hold the account authority's write transaction and re-check ``permission`` before a commit."""
     # Serialize the file commit with session revocation, new grants, and active workspace changes.
     authority = handler.server.accounts
     with authority.transaction() as db:
@@ -127,10 +167,12 @@ def authorized_write(handler, actor, permission):
 
 
 def state(folder):
+    """Read a session's ``record.json``."""
     return json.loads((folder / "record.json").read_bytes())
 
 
 def summary(record):
+    """The list fields of a session: ID, title, status, owner, update time, revision and pose count."""
     return {
         k: record[k]
         for k in ("id", "title", "status", "owner", "updated", "revision", "pose_count")
@@ -138,6 +180,10 @@ def summary(record):
 
 
 def persist(folder, record, collection):
+    """Save the collection state into ``record``, bump its revision and write it atomically.
+
+    A draft becomes ``validated`` once the collection holds a holdout validation. Returns the record.
+    """
     record.update(
         collection.state(),
         rows=collection.rows,
@@ -152,6 +198,7 @@ def persist(folder, record, collection):
 
 
 def restored(folder, record):
+    """Rebuild the measurement ``Collection`` of a saved session so it can capture, mark or export."""
     collection = Collection(folder, existing=True)
     for key in (
         "marker",
@@ -166,6 +213,8 @@ def restored(folder, record):
 
 
 def view(record):
+    """The session as the workbench reads it: every field except raw rows, plus each pose's slot,
+    capture ID and marked pixel."""
     return {
         **{k: v for k, v in record.items() if k != "rows"},
         "poses": [
@@ -176,6 +225,13 @@ def view(record):
 
 
 def create(store, actor, body, limit):
+    """Create a draft session owned by ``actor`` and return its record.
+
+    ``body`` carries ``title`` (1 to 96 printable characters) and the marker ``mode`` and ``offset``
+    that ``Collection.setup_marker`` validates. ``limit`` is the configured maximum number of sessions.
+    The catalog lock keeps two creates from passing the limit together, and a failed setup removes the
+    half-created folder. Raises ValueError for a bad title, marker or a full catalog.
+    """
     title = body.get("title")
     if (
         not isinstance(title, str)
@@ -211,6 +267,7 @@ def create(store, actor, body, limit):
 
 
 def blob(h, content, mime, name=None):
+    """Send ``content`` uncached; ``name`` makes it a download. HEAD sends only the headers."""
     h.send_response(200)
     h.send_header("Content-Type", mime)
     h.send_header("Content-Length", str(len(content)))
@@ -223,6 +280,14 @@ def blob(h, content, mime, name=None):
 
 
 def serve_calibrations(h, path, actor):
+    """Serve one calibration request (routes in the module docstring) for the signed-in ``actor``.
+
+    Writes take the session's folder lock, require the loaded ``revision`` and reject a frozen
+    (validated or accepted) session for capture and mark. A capture also requires the Onboard
+    Computer, camera and Arm A to be enabled and unchanged for its whole duration, and respects the
+    workspace storage limit in ``configs/project/resource-access.json``. Errors reply 403 (rights),
+    404 (unknown session or artifact), 405, 409 (conflict), 400 (bad request) or 503 (peer or storage).
+    """
     rights = permissions(actor)
     post = h.command == "POST"
     if h.command not in ("HEAD", "GET", "POST"):
@@ -242,6 +307,7 @@ def serve_calibrations(h, path, actor):
             if post
             else None
         )
+        # Calibration requests are tiny JSON objects; anything else is rejected before it is read.
         if post:
             length = int(h.headers.get("Content-Length", "0"))
             if (
@@ -291,6 +357,7 @@ def serve_calibrations(h, path, actor):
                     "application/json",
                     f"{match[1]}-pairs.json",
                 )
+            # Only an accepted session exports a transform; others fall through to 404.
             if action == "export" and record["status"] == "accepted":
                 result = {
                     **record["validation"],
@@ -309,6 +376,7 @@ def serve_calibrations(h, path, actor):
                 )
             if action and action.startswith("image/"):
                 identity = action.split("/")[1]
+                # Serve only images this session recorded or is waiting to have marked.
                 ids = {r["capture_id"] for r in record["rows"]}
                 if identity in ids or (record["pending"] or {}).get("id") == identity:
                     return blob(
@@ -346,9 +414,10 @@ def serve_calibrations(h, path, actor):
                     collection.save(body["id"], body["u"], body["v"])
                     result = persist(folder, record, collection)
             else:
+                # The device admission revision read here must hold until the measurements are published.
                 capture_policy = read_admission(h.server.accounts, builtins_only=True)
                 if not devices_enabled(capture_policy, "camera", "arm_A"):
-                    raise Conflict("Enable the onboard computer, camera and Arm A to capture a calibration pose.")
+                    raise Conflict("Enable the Onboard Computer, camera and Arm A to capture a calibration pose.")
                 with exclusive(store / ".capture"):
                     size = sum(p.stat().st_size for p in store.rglob("*") if p.is_file())
                     if size + 6 * policy["max_upload_bytes"] > policy["workspace_storage_bytes"]:
@@ -374,6 +443,7 @@ def serve_calibrations(h, path, actor):
                                 policy = admission_snapshot(db)
                                 if policy["revision"] != capture_policy["revision"]:
                                     raise Conflict("Device participation changed during calibration capture.")
+                                # A disabled Arm B must not appear in recorded feedback.
                                 if not policy["devices"]["arm_B"]:
                                     for feedback in Path(staging).glob("*/*/monitor-status.json"):
                                         feedback.write_bytes(capture_monitor(feedback.read_bytes(), policy))

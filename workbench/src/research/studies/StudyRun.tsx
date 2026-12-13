@@ -1,10 +1,15 @@
+// One study run on the Studies page: state and live progress, the validated report (headline, summary metrics with
+// intervals, charts, tables and limitations), the editor's note and tags, pinned inputs, parameters, RSI inputs,
+// parent runs, pinned files with their digests, the log and provenance. Design: design/prototype/StudyRun.dc.html.
+// It polls GET /api/studies/runs/{id} (faster while the run is pending) and, for a run tied to an RSI line, the line
+// list for its title. Editors cancel a run (POST …/cancel) and save its note (POST …/notes); viewers read and
+// download. A run an RSI line started is canceled and annotated only by that line.
 import { useEffect, useMemo, useState } from "react";
 import { errorText } from "../../access/api";
 import { usePoll } from "../../data";
 import { site } from "../../site";
-import { Banner, Icon, StatusBadge } from "../../ui";
+import { Banner, Icon, StatusBadge, Time } from "../../ui";
 import { LoadingState } from "../../ui/LoadingState";
-import { timestamp } from "../api";
 import { digest, lineHref, linesPath, type RsiLine } from "../rsi/api";
 import { TrainingChart } from "../LossPlot";
 import {
@@ -22,13 +27,19 @@ import {
   type Notes,
   type RunDetail,
 } from "./api";
+import { plural } from "../../ui/plural";
 
+/** The first 12 characters of a digest or revision, or "—". */
 const short = (value: string | null | undefined) => (value ? value.slice(0, 12) : "—");
+/** A report table cell as text: numbers through formatNumber, booleans as Yes or No, null as "—". */
 const cell = (value: Cell) =>
   value === null ? "—" : typeof value === "number" ? formatNumber(value) : typeof value === "boolean" ? (value ? "Yes" : "No") : value;
-// The theme defines six series colours. A chart with more lines repeats them in order.
+// The theme defines six data series colors, --series-1 to --series-6. A chart with more lines repeats them in order;
+// ReportChartView changes the dash style for each further group of six so repeated colors stay distinguishable.
 const lineColor = (index: number) => "--series-" + ((index % 6) + 1);
+/** A pinned input as text: strings as they are, anything else as JSON. */
 const pin = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
+/** A file size in B, KiB or MiB (1024-based), or "Size unavailable" when the server did not report it. */
 function bytes(size: number | null) {
   if (size == null) return "Size unavailable";
   if (size < 1024) return size + " B";
@@ -36,7 +47,18 @@ function bytes(size: number | null) {
   return (size / 1048576).toFixed(1) + " MiB";
 }
 
-/** An editor's note and tags on a run. They describe it; they are not part of its pinned files. */
+/**
+ * An editor's note and tags on a run. They describe it; they are not part of its pinned files.
+ *
+ * - `notes`: the note record from the run detail; `notes.error` means it could not be read, which hides Edit.
+ * - `revision`: the catalog revision the write sends.
+ * - `writable`: the operator can edit and the run is not owned by an RSI line.
+ * - `changed()`: asks the page to read again after a save or a refused save.
+ * - `setDirty`: reports an unsaved edit to the page's navigation guard.
+ *
+ * Save sends POST /api/studies/runs/{id}/notes with the note revision the edit started from, so the server refuses
+ * a save over a newer note. Tags are split on commas, trimmed and lowercased; the note is at most 2000 characters.
+ */
 function RunNotes({ id, notes: reading, revision, writable, changed, setDirty }: {
   id: string; notes: Notes; revision: string; writable: boolean; changed: () => void; setDirty: (dirty: boolean) => void;
 }) {
@@ -88,12 +110,20 @@ function RunNotes({ id, notes: reading, revision, writable, changed, setDirty }:
       </> : <>
         {(notes.tags ?? []).length > 0 && <div className="study-row wrap">{notes.tags!.map((t) => <span key={t} className="chip">{t}</span>)}</div>}
         <span className={notes.note ? "" : "label"}>{notes.note || "No note yet."}</span>
-        {notes.updated_by && <span className="label">{notes.updated_by} · {timestamp(notes.updated_at ?? null)}</span>}
+        {notes.updated_by && <span className="label">{notes.updated_by} · <Time at={notes.updated_at} /></span>}
       </>}
     </section>
   );
 }
 
+/**
+ * One chart of a study report, drawn with the Training chart, and its values in a collapsible table.
+ *
+ * `chart.lines` hold points `[x, y]` or `[x, y, low, high]` in the report's own units (`x_label`, `y_label`). Points
+ * without an x are left out of the chart and sorted by x; the table keeps them in report order. Lines that share a
+ * name get " (1)", " (2)"… so each legend entry toggles one line. Colors follow --series-1 to --series-6, and each
+ * further group of six lines is dashed, then dotted. Also used by CompareRuns to overlay the charts of several runs.
+ */
 export function ReportChartView({ chart }: { chart: ReportChart }) {
   const series = useMemo(() => {
     const used = new Set(chart.lines.map(line => line.name));
@@ -164,8 +194,13 @@ export function ReportChartView({ chart }: { chart: ReportChart }) {
   );
 }
 
+/**
+ * The run card's state class. studies.css tints the border of `.study-run.done` with --success; no rule styles
+ * `failed`, so a failed run keeps the plain card and its danger Banner carries the state.
+ */
 const tone = (state: string) => state === "completed" ? "done" : state === "failed" ? "failed" : "";
 
+/** The report's summary metrics as cards: value with unit, the interval when both bounds exist, and the sample count. */
 function Metrics({ report }: { report: Report }) {
   if (!report.summary.length) return null;
   return (
@@ -182,6 +217,7 @@ function Metrics({ report }: { report: Report }) {
   );
 }
 
+/** The report's tables. A column whose every cell is a number is right-aligned as numeric. */
 function Tables({ report }: { report: Report }) {
   return <>{report.tables.map((table, index) => (
     <section key={index} className="card study-block">
@@ -200,12 +236,26 @@ function Tables({ report }: { report: Report }) {
     </section>))}</>;
 }
 
+/** A definition list of [name, value] pairs, or the `empty` text when there are none. */
 function Facts({ entries, empty }: { entries: [string, string][]; empty: string }) {
   return entries.length === 0 ? <p className="label">{empty}</p> : (
     <dl className="study-facts">{entries.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>);
 }
 
-/** One saved run: its state, progress, validated report, pinned files and log. */
+/**
+ * One saved run: its state, progress, validated report, pinned files and log.
+ *
+ * - `id`: the run to read; the page remounts this component (keyed by ID) when another run opens.
+ * - `revision`: the catalog revision that cancel and note writes send.
+ * - `writable`: the operator can edit with a current catalog; `canCancel` defaults to it. A run from an unlisted study
+ *   is read-only but can still be canceled by an editor.
+ * - `phaseTitle`: names a phase from the current catalog; the run's own `study_entry` takes precedence, so a renamed
+ *   phase keeps the title it ran under.
+ * - `machineName`: the display name of a registered machine ID.
+ * - `open(run)`: opens another run (a parent).
+ * - `changed()`, `refresh`: ask the page to read again after a write, and re-read when the page bumps `refresh`.
+ * - `setNoteDirty`: reports an unsaved note to the page's navigation guard.
+ */
 export function StudyRun({
   id,
   revision,
@@ -231,8 +281,10 @@ export function StudyRun({
 }) {
   const [live, setLive] = useState(true);
   const { data, error, delayed, unavailable } = usePoll<RunDetail>(runPath(id), live ? site.ui.run_poll_ms : site.ui.library_poll_ms, refresh);
+  // A late reply for the run that was open before must not render under this ID.
   const run = data?.id === id ? data : null;
   const running = !!run && pending(run);
+  // Poll at the run cadence while the run is pending and at the library cadence once it ended.
   if (run && running !== live) setLive(running);
   // A run an RSI line started, or one that pinned an RSI revision, names that line; its title comes from the line list.
   const owned = run?.owner?.kind === "rsi";
@@ -241,6 +293,7 @@ export function StudyRun({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [copied, setCopied] = useState(false);
+  // Copy the page address with ?run= set to this run; the "Copied" label clears after 1.5 s.
   async function copyLink() {
     const url = new URL(location.href);
     url.searchParams.set("run", id);
@@ -254,6 +307,8 @@ export function StudyRun({
       setProblem("Could not copy the link. Copy the run URL from the address bar.");
     }
   }
+  // Cancel the run (POST /api/studies/runs/{id}/cancel). Read again either way, so a refused cancel shows the state
+  // that caused it.
   async function cancel() {
     if (busy) return;
     setBusy(true);
@@ -276,6 +331,7 @@ export function StudyRun({
   const needsGpu = run.needs_gpu ?? run.study_entry?.needs_gpu;
   const outcome = run.reason ? (reasons[run.reason] ?? run.reason) : running ? "In progress" : "—";
   const failure = !running && run.state !== "completed";
+  // A remote run's log is copied back by its machine's agent. Without a capture record the download may be partial.
   const capture = run.remote?.log_capture;
   const partial = running || (run.remote && !capture);
   return (
@@ -289,7 +345,7 @@ export function StudyRun({
           {canCancel && running && !owned && <button className="btn sm danger-outline" disabled={busy} onClick={() => void cancel()}>Cancel run</button>}
         </div>
         {owned && run.owner?.line && <span>Run by RSI line <a href={lineHref(run.owner.line)}>{lineTitle(run.owner.line)}</a></span>}
-        <span className="label">{run.actor} · submitted {timestamp(run.created_at)} · run time {duration(run)}</span>
+        <span className="label">{run.actor} · submitted <Time at={run.created_at} /> · run time {duration(run)}</span>
       </header>
       <div className="study-run-body">
         {(error || delayed) && <Banner tone="warn">Showing the last verified reading of this run. {error}</Banner>}
@@ -322,7 +378,7 @@ export function StudyRun({
           <div className="card study-headline-card">
             <Icon name="ok" size={20} />
             <div><span className="study-sec">Headline</span><p className="study-headline">{run.report.headline}</p>
-              <span className="label">{outcome} · {run.files.length} files pinned with their SHA-256 digests</span></div>
+              <span className="label">{outcome} · {plural(run.files.length, "file")} pinned with their SHA-256 digests</span></div>
           </div>
         )}
         {run.report && <Metrics report={run.report} />}
@@ -382,7 +438,7 @@ export function StudyRun({
                   {Object.entries(run.parents).map(([phase, parent]) => (
                     <li key={phase}>
                       <button className="btn sm" onClick={() => open(parent.run_id)}>{phaseTitle(phase)} · {parent.run_id.slice(-8)}</button>
-                      <span className="label">{Object.keys(parent.artifact_sha256).length} files verified at admission</span>
+                      <span className="label">{plural(Object.keys(parent.artifact_sha256).length, "file")} verified at admission</span>
                     </li>))}
                 </ul>
               </section>

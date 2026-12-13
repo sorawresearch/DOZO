@@ -1,22 +1,38 @@
-/* Full-page errors. Source: design/prototype/ErrorPage.dc.html and Errors.dc.html. */
+/* Full-page errors (ErrorPage.tsx, used by pages.tsx: not found, forbidden, crash, unreachable, Onboard Computer
+   offline, session ended, updating). Text and actions on the left, the arm scene (ErrorScene.tsx) on the right; below
+   860px they stack with the scene first. Source: design/prototype/ErrorPage.dc.html and Errors.dc.html. */
+/* Two columns: the text takes the remaining width and the scene caps at 640px. The minimum height fills the content
+   area up to 900px, so the pair centers vertically in an ordinary window and stays compact in a very tall one. */
 .err-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 640px); gap: 56px; align-items: center;
   min-height: min(100%, 900px); padding: 48px 64px; box-sizing: border-box; }
+/* Outside the shell (before sign-in, gateway unreachable) the page fills the viewport on its own background. */
 .err-page.standalone { min-height: 100vh; max-width: 1280px; margin: 0 auto; background: var(--bg); }
+/* The text column hugs the scene (justify-self: end) and keeps a readable 460px measure; long addresses and error
+   messages wrap anywhere rather than widen it. */
 .err-text { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; overflow-wrap: anywhere; gap: 20px; max-width: 460px; justify-self: end; width: 100%; }
+/* The shared display size, like the login and handbook titles. */
 .err-text h1 { margin: 0; font-size: var(--fs-display); line-height: 1.2; font-weight: 600; letter-spacing: -.015em; }
+/* Explanation copy at 16px, one step above body text, because it is the main content of the page. */
 .err-body { color: var(--muted); font-size: 16px; line-height: 24px; display: grid; gap: 10px; }
 .err-body p { margin: 0; }
 .err-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+/* The status chip ("Error 404", "Offline", "Updating"): a dot plus the status text, so its color is never the only
+   signal. The accent is the default; a server error or a missing permission takes --warn, and offline is neutral
+   (--faint, no fill) because the page works and only the other end is unreachable. Tints mix the tone into transparent so they suit any surface. */
 .err-chip { justify-self: start; display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px; border-radius: 999px;
-  font: 500 12px/16px var(--mono); color: var(--accent); border: 1px solid #a5b1ff55; background: #a5b1ff14; }
+  font: 500 12px/16px var(--mono); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 33%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .err-chip i { width: 6px; height: 6px; border-radius: 8px; background: currentColor; }
-.err-chip.k-serverError, .err-chip.k-forbidden { color: var(--warn); border-color: #e0b86555; background: #e0b86514; }
+.err-chip.k-serverError, .err-chip.k-forbidden { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 33%, transparent); background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .err-chip.k-offline { color: var(--faint); border-color: var(--stroke); background: transparent; }
+/* Copyable details (address, time, error message) under a rule, in the 12px caption size. */
 .err-details { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: baseline; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 12px; }
 .err-details > span { min-width: 0; }
 .err-details .mono { white-space: normal; color: var(--muted); }
+/* "Trying again in N s" on the unreachable page, with a small accent spinner that stops under reduced motion. */
 .err-retry { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
 .err-retry i { width: 14px; height: 14px; border-radius: 999px; border: 2px solid var(--stroke); border-top-color: var(--accent); animation: err-spin 1s linear infinite; }
+/* Release progress on the updating page: one segment per step, the completed steps in the accent, and the step
+   label with "N of M" below. */
 .err-progress { display: grid; gap: 8px; }
 .err-progress > div { display: flex; gap: 4px; }
 .err-progress > div i { flex: 1; height: 6px; border-radius: 4px; background: var(--stroke); }
@@ -24,12 +40,17 @@
 .err-progress > span { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; }
 @keyframes err-spin { to { transform: rotate(360deg); } }
 
+/* The arm scene. The background is the scene's own clear color (errorScenes.ts COLORS.bg), so the frame does not
+   flash while the still image or the canvas loads. The still image sits under the live canvas and fades out on the
+   slow motion token once the canvas is attached (.live). */
 .err-scene { position: relative; aspect-ratio: 4 / 3; width: 100%; border-radius: 16px; overflow: hidden; border: 1px solid var(--rule); background: #141312; }
 .err-scene img, .err-scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-.err-scene img { transition: opacity .4s; }
+.err-scene img { transition: opacity var(--dur-slow) var(--ease); }
 .err-scene.live img { opacity: 0; }
 
 @media (prefers-reduced-motion: reduce) { .err-retry i { animation: none; } }
+/* Narrow windows: one column with the scene first and capped at 240px, so the title stays near the top. Actions take
+   the full width each, matching the 40px main actions on phones. */
 @media (max-width: 860px) {
   .err-page { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 24px 16px; align-content: start; }
   .err-text { justify-self: stretch; max-width: none; }

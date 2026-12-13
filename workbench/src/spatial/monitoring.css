@@ -1,0 +1,6 @@
+/* Monitoring: chart cards in a grid that becomes one column on a phone. */
+.monitoring-page { display: grid; gap: 20px; }
+.monitoring-group { display: grid; gap: 10px; }
+.monitoring-group > h2 { margin: 0; }
+.monitoring-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px; }
+.monitoring-card { display: flex; flex-direction: column; height: 260px; min-width: 0; padding: 10px 12px; }

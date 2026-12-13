@@ -154,7 +154,7 @@ def prepare_weight(home, model, weight, workers):
 def check_weight(folder, weight, *, full=False):
     receipt = folder / RECEIPT
     if not receipt.is_file() or receipt.is_symlink():
-        raise ValueError(f"Prepare the official {weight['id']} weights on the research host")
+        raise ValueError(f"Prepare the official {weight['id']} weights on the Simulation Computer")
     record = json.loads(receipt.read_bytes())
     rows = record["files"]
     if (not rows or record["repo"] != weight["repo"] or record["revision"] != weight["revision"]

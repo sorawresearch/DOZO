@@ -1,29 +1,59 @@
 // Home: widgets that read this workspace's records, in sections each account arranges. The layout is stored per account
-// on the research host; Customize edits a draft and Done saves it with the revision it was read at.
+// on the Simulation Computer (/api/home/layout, see layout.ts); Customize edits a draft and Done saves it with the
+// revision it was read at. The widgets' data comes from the shared Home reads in reads.ts, which poll only the
+// endpoints of the widgets on the drawn layout. main.tsx loads this page lazily for the "home" route.
 import { usePhone } from "../ui/usePhone";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { useAuth } from "../auth";
+import { useAuth, useWorkcellAccess } from "../auth";
 import { unavailableRead } from "../access/api";
 import { Banner, Dialog, Icon, PageHeader, Segmented } from "../ui";
 import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
 import { defaultLayout, known, leading, locate, newSectionId, place, readLayout, saveLayout, step, type Layout, type Section, type Size } from "./layout";
-import { useHomeReads, workspaceEmpty } from "./reads";
+import { studioInstalled, useHomeReads, workspaceEmpty } from "./reads";
 import { SetupBanner } from "./SetupBanner";
 import { catalog, type WidgetId } from "./widgets";
+import { routeById, routeHref } from "../routes";
+import { studioHref } from "../studio/sceneApi";
+import { workcellConfigured } from "../site";
 
+/** The saved layout. `pending`: the read is in flight. `read`: the server answered, and a null layout means the role
+ *  default. `absent`: this gateway keeps no layout (an installation without accounts, or a 404). `failed`: the read
+ *  failed; `layout` keeps the last saved value unless access was lost. `revision` is what Done sends back, so a save
+ *  over a change made in another window is rejected with 409. */
 type Store = { state: "pending" | "read" | "absent" | "failed"; layout: Layout | null; revision: number };
 /** `from` is the layout edit mode opened on. `reset` stands until the next edit and makes Done save null, the role default. */
 type Edit = { draft: Layout; from: Layout; reset: boolean };
 
+// Widget IDs this build knows; a saved layout may name one a newer or older release added or removed.
 const ids: ReadonlySet<string> = new Set(Object.keys(catalog));
 const sizes = [["S", "S"], ["M", "M"], ["L", "L"]] as const;
 const same = (a: Layout, b: Layout) => JSON.stringify(a) === JSON.stringify(b);
 const title = (widget: string) => catalog[widget as WidgetId].title;
+// Selector of a widget's move handle, for moving focus back to it after the widget remounts.
 const handle = (widget: string) => `[data-widget="${widget}"] .home-handle`;
-const Grip = () => <svg width="1rem" height="1rem" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-  {[5, 11].flatMap(x => [3, 8, 13].map(y => <circle key={x * 20 + y} cx={x} cy={y} r={1.4} />))}
-</svg>;
 
+/** The row of task links under the title. Each link uses its area's route icon; the scene link needs the MuJoCo
+ *  Studio component and the workcell link needs an Onboard Computer and workcell access. Hidden while editing. */
+function Shortcuts() {
+  const observe = useWorkcellAccess();
+  return <nav className="home-shortcuts" aria-label="Research shortcuts">
+    {studioInstalled() && <a href={studioHref()}><Icon name={routeById.editor.icon} size={18} />Build a scene</a>}
+    <a href={routeHref("data")}><Icon name={routeById.data.icon} size={18} />Prepare data</a>
+    <a href={routeHref("trainingRuns")}><Icon name={routeById.trainingRuns.icon} size={18} />Train a policy</a>
+    <a href={routeHref("benchmarks")}><Icon name={routeById.benchmarks.icon} size={18} />Evaluate</a>
+    {observe && workcellConfigured && <a href={routeHref("spatial")}><Icon name={routeById.spatial.icon} size={18} />Inspect workcell</a>}
+  </nav>;
+}
+
+/**
+ * The Home page: the shortcuts, then the sections of widgets.
+ *
+ * Customize turns the page into an editor of a draft layout: rename, reorder, add or delete sections; move, resize
+ * or remove widgets. A widget moves by dragging its handle, or with the arrow, Home and End keys on the focused
+ * handle; each move is announced in a polite live region and focus follows the moved handle. Escape during a drag
+ * restores the layout from before the drag. Widget bodies are inert while editing so their links neither navigate
+ * nor take focus. Leaving with unsaved edits asks through the shared draft guard.
+ */
 export default function HomePage() {
   const { status, admin } = useAuth();
   const open = status === "open";
@@ -57,10 +87,12 @@ export default function HomePage() {
   useEffect(load, []);
 
   const saved = store.layout;
+  // A saved layout drops widgets this build does not know. A gateway without accounts draws the administrator default.
   const base = known(saved ?? defaultLayout(admin || store.state === "absent"), ids);
   const shown = edit?.draft ?? base;
   // Only the endpoints of the widgets on the drawn layout are read.
   const widgetIds = shown.sections.flatMap(s => s.widgets.map(w => w.id)).join(" ");
+  // Keyed on the joined IDs so the set, and with it the polls, change only when the widgets on the page change.
   const needs = useMemo(() => new Set(widgetIds.split(" ").flatMap(id => catalog[id as WidgetId]?.needs ?? [])), [widgetIds]);
   const reads = useHomeReads(needs);
   // The role default puts Get started first in an empty workspace; a saved layout is drawn as saved.
@@ -68,6 +100,7 @@ export default function HomePage() {
   const dirty = !!edit && (edit.reset || !same(edit.draft, edit.from));
   useDraftNavigationGuard(dirty, "Discard your changes to Home?");
 
+  // After every render, move focus to the first requested control that exists and is enabled, then clear the request.
   useEffect(() => {
     const target = focusAfter.current.map(s => document.querySelector<HTMLElement>(s))
       .find((el): el is HTMLElement => !!el && !el.matches(":disabled"));
@@ -77,9 +110,11 @@ export default function HomePage() {
     if (target instanceof HTMLInputElement) target.select();
   });
 
+  // Edit helpers. They are called only while editing, so the ref holds a draft.
   const draft = () => editRef.current!.draft;
   const change = (next: Layout) => setEdit({ ...editRef.current!, draft: next, reset: false });
   const sections = (fn: (s: Section, i: number) => Section) => change({ sections: draft().sections.map(fn) });
+  // Screen readers hear the widget's new place: "GPU, Activity, position 2 of 3".
   function announce(widget: string) {
     const at = locate(draft(), widget);
     if (at) setAnnouncement(`${title(widget)}, ${at.section.title.trim()}, position ${at.index + 1} of ${at.section.widgets.length}`);
@@ -105,6 +140,7 @@ export default function HomePage() {
     setSaving(true);
     setError("");
     try {
+      // Null asks the server to forget the layout, so the account follows the role default again.
       const value = current.reset ? null : { sections: current.draft.sections.map(s => ({ ...s, title: s.title.trim() })) };
       const saved = await saveLayout(value, store.revision);
       setStore({ state: "read", layout: saved.layout, revision: saved.revision });
@@ -123,6 +159,8 @@ export default function HomePage() {
     load();
   }
 
+  // Arrow keys move one place, crossing into the previous or next section at either end; Home and End move to the
+  // start or end of the widget's own section. Keys are ignored during a pointer drag.
   function onHandleKey(event: KeyboardEvent, widget: string) {
     const l = draft(), at = locate(l, widget)!;
     const next = event.key === "ArrowLeft" || event.key === "ArrowUp" ? step(l, widget, -1)
@@ -194,6 +232,7 @@ export default function HomePage() {
     window.addEventListener("keydown", escape, true);
   }
 
+  // Focus moves to the next widget's handle, or to the section's Add widget button when it was the last.
   function remove(widget: string) {
     const at = locate(draft(), widget)!;
     const next = at.section.widgets[at.index + 1];
@@ -213,6 +252,7 @@ export default function HomePage() {
     change({ sections: [...draft().sections, { id, title: "New section", widgets: [] }] });
     focusAfter.current = [`[data-section="${id}"] input`];
   }
+  // Focus stays on the same arrow in the moved section, or on the other arrow once it reaches the top or bottom.
   function moveSection(index: number, delta: -1 | 1) {
     const list = [...draft().sections];
     [list[index], list[index + delta]] = [list[index + delta], list[index]];
@@ -229,6 +269,7 @@ export default function HomePage() {
   }
 
   const editing = !!edit;
+  // Each widget appears at most once; Add widget lists the ones not on the draft.
   const missing = edit ? Object.keys(catalog).filter(id => !locate(edit.draft, id)) : [];
   const addingTo = edit?.draft.sections.find(s => s.id === adding);
   return <div className={"page home-page" + (editing ? " editing" : "")}>
@@ -246,8 +287,9 @@ export default function HomePage() {
         <button id="home-done" type="button" className="btn sm primary" onClick={done}
           disabled={saving || !!dragging || edit.draft.sections.some(s => !s.title.trim())}>Done</button>
       </> : (store.state === "read" || store.state === "failed") &&
-        <button id="home-customize" type="button" className="btn sm" onClick={customize}><Icon name="sliders" size={14} />Customize</button>}
+        <button id="home-customize" type="button" className="btn" onClick={customize}><Icon name="sliders" size={14} />Customize</button>}
     </PageHeader>
+    {!editing && <Shortcuts />}
     {store.state === "failed" && <Banner tone="warn" action={!editing && <button type="button" className="btn sm" onClick={reload}>Retry</button>}>
       Your Home layout could not be read. {saved ? "Showing the last saved layout." : "Showing the default."}
     </Banner>}
@@ -264,7 +306,7 @@ export default function HomePage() {
               {editing ? <input className="input" aria-label="Section title" value={s.title} maxLength={40} aria-invalid={!s.title.trim()}
                 onChange={e => sections(x => x.id === s.id ? { ...x, title: e.target.value } : x)} /> : s.title}
             </h2>
-            <span className="label">{s.widgets.length === 1 ? "1 widget" : s.widgets.length + " widgets"}</span>
+            {editing && <span className="label">{s.widgets.length === 1 ? "1 widget" : s.widgets.length + " widgets"}</span>}
             {editing && <div className="home-section-tools">
               <button type="button" className="icon-btn" data-move="-1" aria-label={`Move section ${name} up`} disabled={i === 0}
                 onClick={() => moveSection(i, -1)}><Icon name="up" /></button>
@@ -287,7 +329,7 @@ export default function HomePage() {
                     <span className="label home-failed" role="status">Stale · retrying</span>}
                   {editing ? <div className="home-toolbar">
                     <button type="button" className="icon-btn home-handle" aria-label={`Move ${widget.title}`} aria-describedby="home-move-help"
-                      onPointerDown={e => onHandleDown(e, w.id)} onKeyDown={e => onHandleKey(e, w.id)}><Grip /></button>
+                      onPointerDown={e => onHandleDown(e, w.id)} onKeyDown={e => onHandleKey(e, w.id)}><Icon name="grip" stroke={3.5} /></button>
                     <Segmented label={`Size of ${widget.title}`} value={w.size} options={sizes} onChange={size => resize(w.id, size)} />
                     <button type="button" className="icon-btn" aria-label={`Remove ${widget.title}`} onClick={() => remove(w.id)}><Icon name="close" /></button>
                   </div> : widget.href && <a className="home-more" href={widget.href()}>View all<Icon name="arrow-right" size={14} /></a>}

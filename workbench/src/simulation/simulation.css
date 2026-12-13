@@ -1,4 +1,6 @@
-/* Simulation, run replay and Run history. Source: design/prototype/Simulation.dc.html, RunDetail.dc.html, Runs.dc.html. */
+/* Simulation, run replay and Run history. Styles Simulation.tsx and WorkspaceTemplates.tsx (launcher, run monitor
+   and run detail) and research/recordings/RunHistory.tsx and RunInsights.tsx (the history table and archive
+   analysis). Status text classes (.t-*) pair a status color with words; color alone never carries a state. */
 :is(.simulation, .run-history) .muted { color: var(--muted); }
 :is(.simulation, .run-history) .faint { color: var(--faint); }
 .t-success { color: var(--success); }
@@ -9,7 +11,8 @@
 .simulation .banner strong { display: block; font-weight: 600; }
 .banner-note { display: block; color: var(--muted); }
 
-/* Catalog controls can include a leading icon. */
+/* Catalog controls can include a leading icon. The icon is absolutely placed over the select's left padding and
+   ignores pointer events so a click still opens the select. .plain drops the icon; .sm is the 32 px header form. */
 .sim-select {
   position: relative;
   display: flex;
@@ -46,23 +49,36 @@
 }
 .sim-select.sm.mono .dozo-select { font-family: var(--mono); font-weight: 400; max-width: 340px; }
 
-/* Page layout */
+/* Page layout: setup and monitor share a wrapping row. row-reverse puts the monitor first in the row while the
+   setup card stays first in source and tab order; once the row wraps, setup sits on top and fills the width.
+   The monitor's large flex-grow makes it take any spare width. */
 .sim-layout {
   display: flex;
+  flex-direction: row-reverse;
   flex-wrap: wrap;
   gap: 16px;
   align-items: flex-start;
 }
 .sim-setup {
-  flex: 1 0 320px;
-  max-width: 400px;
+  /* Let the monitor take the extra width beside us, or fill the row once it wraps. */
+  flex: 1 0 min(302px, 100%);
+  min-width: 0;
   padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
-.sim-setup > section, .sim-setup > details[open] { display: grid; gap: 12px; }
-.sim-setup > details > summary { cursor: pointer; }
+.sim-setup > section, .sim-setup > details[open], .sim-setup > details > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.sim-setup > details { border-top: 1px solid var(--rule); padding-top: 14px; }
+.sim-setup > details > summary { cursor: pointer; font-weight: 600; }
+.sim-setup > details[open] > summary { margin-bottom: 10px; }
+.sim-setup p { margin: 0; overflow-wrap: anywhere; }
+.sim-setup .example-template { border-top: 1px solid var(--rule); padding-top: 14px; }
+.sim-setup .btn { white-space: normal; min-height: var(--control-md); height: auto; padding-block: 6px; line-height: 18px; text-align: center; }
 .sim-setup .btn.primary { width: 100%; }
 .task-description {
   margin: 0;
@@ -77,13 +93,7 @@
   flex-direction: column;
   gap: 12px;
 }
-.sim-aside {
-  flex: 1 0 320px;
-  max-width: 400px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
+/* Cards under the monitor: an auto-fit grid of 340 px minimum columns. */
 .sim-lower {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
@@ -92,7 +102,8 @@
 }
 .sim-lower > * { min-width: 0; }
 
-/* Run monitor */
+/* Run monitor: header with run selector and view tabs, then a 16:10 frame that letterboxes images and video.
+   On a run detail page the view switch is drawn as underlined tabs. Frame chips overlay the corners. */
 .sim-monitor {
   padding: 16px 20px 20px;
   display: flex;
@@ -100,7 +111,6 @@
   gap: 14px;
   min-width: 0;
 }
-.run-detail .sim-monitor { padding: 16px; gap: 12px; }
 .sim-monitor .empty { padding: 8px 0; }
 .sim-monitor .empty p { max-width: 48ch; }
 .sim-monitor-head {
@@ -109,22 +119,40 @@
   align-items: center;
   gap: 10px 14px;
 }
-.sim-monitor-head .sim-select { flex: 0 1 auto; }
-.inspected-context { margin: -6px 0 0; }
+.sim-monitor-head .sim-select { flex: 0 1 auto; max-width: 100%; }
+.inspected-context { margin: -6px 0 0; overflow-wrap: anywhere; }
 .sim-views {
   display: flex;
   flex-wrap: wrap;
   gap: 10px 14px;
   align-items: center;
 }
-.run-detail .sim-views { flex-direction: row-reverse; justify-content: space-between; }
+.run-detail .sim-views { gap: 0 24px; border-bottom: 1px solid var(--rule); }
+.run-detail .sim-views .seg {
+  background: transparent;
+  border: none;
+  padding: 0;
+  gap: 0 24px;
+}
+.run-detail .sim-views .seg > button {
+  height: 42px;
+  padding: 0;
+  font-size: 14px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.run-detail .sim-views .seg > button[aria-pressed="true"] {
+  background: transparent;
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
 .live-dot { width: 7px; height: 7px; background: var(--danger); }
 .sim-frame {
   position: relative;
   aspect-ratio: 16 / 10;
   border-radius: var(--radius-element);
   border: 1px solid var(--rule);
-  background: repeating-linear-gradient(135deg, var(--surface-raised) 0 10px, var(--surface) 10px 20px);
+  background: var(--bg);
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -151,7 +179,8 @@
   position: absolute;
   font: 400 11px/16px var(--mono);
   padding: 2px 8px;
-  border-radius: 999px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-small);
   background: color-mix(in srgb, var(--bg) 80%, transparent);
   color: var(--text);
   display: inline-flex;
@@ -169,28 +198,124 @@
 }
 .sim-pair figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
 
-/* Replay controls with the stage timeline */
-.replay-stages {
-  min-height: 30px;
-  border-radius: 4px;
+/* Recorded media remains unfiltered. The inspector uses the selected run's recorded values.
+   Playback is a two-column grid: the frame or image pair on the left, a scrolling facts aside on the right, and
+   the replay timeline across both. The media-chrome player takes the accent color for its range and play button. */
+.sim-playback {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(290px, 26%, 355px);
   overflow: hidden;
+  min-width: 0;
+}
+.sim-playback > .sim-frame {
+  width: 100%;
+  align-self: center;
+  border: none;
+  border-radius: 0;
+}
+.sim-playback > .sim-pair { padding: 16px; align-self: center; }
+.sim-aside {
+  grid-area: 1/2;
+  border-left: 1px solid var(--rule);
+  min-width: 0;
+  overflow: auto;
+  max-height: max(550px, 62vh);
+}
+.sim-aside .facts-card { padding: 18px 20px 12px; }
+.sim-aside .facts > div { gap: 8px; padding: 7px 0; font-size: 13px; }
+.sim-aside .facts dd { font-size: 12px; }
+.sim-aside .facts dt { flex: none; }
+.sim-aside .run-details { padding-block: 14px; }
+.sim-aside .run-details summary h2 { display: inline; font-size: 14px; }
+.sim-playback .replay-timeline { grid-column: 1/-1; border-top: 1px solid var(--rule); padding: 16px 22px 20px; }
+:is(.sim-frame, .studio-run-result) .dozo-player {
+  --media-range-bar-color: var(--accent);
+  --media-range-thumb-background: var(--accent);
+}
+:is(.sim-frame, .studio-run-result) media-control-bar {
+  --media-control-background: transparent;
+  --media-control-hover-background: var(--surface-raised);
+  background: color-mix(in srgb, var(--surface) 95%, transparent);
+  padding: 8px 12px;
+  align-items: center;
+  gap: 4px;
+}
+:is(.sim-frame, .studio-run-result) media-play-button {
+  --media-control-background: var(--accent);
+  --media-control-hover-background: var(--accent-hover);
+  --media-primary-color: var(--on-primary);
+  --media-button-icon-height: 20px;
+  border-radius: 50%;
+}
+/* The video and the native simulation may have different durations.
+   The timeline is a size container: below 420 px every second scale label hides. Stage buttons grow with their simulated
+   duration (set inline) and the playhead is an absolutely positioned 1 px line with a pointer cap. */
+.replay-timeline { min-width: 0; container-type: inline-size; }
+.replay-time, .replay-scale {
   display: flex;
-  gap: 2px;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+}
+.replay-time { gap: 8px; flex-wrap: wrap; font-size: 12px; margin-bottom: 10px; }
+.replay-time strong { color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+.replay-time .mono { color: var(--text); margin-left: 6px; }
+.replay-scale {
+  font: 11px var(--mono);
+  padding-bottom: 10px;
+  margin-bottom: 5px;
+  background: repeating-linear-gradient(to right, var(--stroke) 0 1px, transparent 1px 1%) left bottom / 100% 5px no-repeat;
+}
+@container (max-width: 420px) {
+  .replay-scale > span:nth-child(even) { display: none; }
+}
+.replay-stages {
+  position: relative;
+  min-height: 30px;
+  display: flex;
 }
 .replay-stages > button {
   flex: 1 1 0;
   min-width: 0;
-  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  background: var(--surface-raised);
+  border: 1px solid var(--surface);
+  border-radius: var(--radius-small);
   color: var(--muted);
   font-size: 11px;
   line-height: 20px;
-  padding: 0 6px;
+  padding: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.replay-stages > button[data-on="true"] { background: var(--accent); color: var(--on-primary); }
-/* Telemetry, outcome, stage history and run files */
+.replay-stages > button:hover { background: var(--popover); color: var(--text); }
+.replay-stages > button[aria-current="step"] {
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  color: var(--accent-hover);
+}
+.replay-playhead {
+  position: absolute;
+  top: -8px;
+  bottom: -4px;
+  width: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.replay-playhead::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -4px;
+  transform: translateX(-50%);
+  width: 9px;
+  height: 10px;
+  border-radius: var(--radius-small);
+  background: var(--accent);
+  clip-path: polygon(0 0,100% 0,100% 65%,50% 100%,0 65%);
+}
+/* Telemetry, outcome, stage history and run files: fact lists in cards, file buttons, and a vertical stage list
+   whose dots are joined by a connector line; the current stage takes the accent, a failed one the danger color
+   with its name in the same color. */
 .facts-card {
   padding: 16px 20px 8px;
   display: flex;
@@ -266,20 +391,21 @@
 .history-loading { display: flex; flex-direction: column; gap: 10px; padding: 16px 20px; }
 .facts-card .history-loading { padding: 0 0 12px; }
 
-/* Run replay header */
+/* Run replay header: the run title wraps with its outcome badge. */
 .run-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .run-title h1 { min-width: 0; overflow-wrap: anywhere; }
 .run-outcome { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
 .run-detail .page-title { flex: 1 1 260px; gap: 2px; }
 .run-detail .page-title > .label { white-space: normal; overflow-wrap: anywhere; }
 
-/* Run history */
-.history-search { flex: 0 1 320px; min-width: 180px; }
+/* Run history: a search field that grows, a horizontally scrolling table (900 px minimum) with fixed row height,
+   stacked cell text, and paging controls. */
+.history-search { flex: 1 1 280px; min-width: 180px; }
 .history-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
 .history-card { overflow: hidden; }
 .history-table { min-width: 900px; font-size: 14px; }
-.history-table th { padding: 12px 20px 10px; }
-.history-table td { padding: 8px 20px; height: 56px; }
+.history-table th { padding: 12px 14px 10px; }
+.history-table td { padding: 8px 14px; height: 56px; }
 .history-table td:first-child { width: 30%; }
 .history-run {
   display: flex;
@@ -313,7 +439,7 @@ a.history-run:hover .icon { color: var(--accent); }
 .history-paging > span { flex: 1 1 0; }
 .seg .label.num { margin-left: 2px; }
 
-/* Archive analysis */
+/* Archive analysis: per-group pass rates with a progress bar and a fixed-width percentage. */
 .analysis-card { overflow: hidden; }
 .analysis-card .card-head .label { flex: 0 1 auto; }
 .analysis-table { min-width: 860px; font-size: 14px; }
@@ -325,13 +451,25 @@ a.history-run:hover .icon { color: var(--accent); }
 .pass-rate > .mono { flex: 0 0 64px; text-align: right; }
 .analysis-note { margin: 0; padding: 12px 20px; border-top: 1px solid var(--rule); }
 
+/* Narrow windows: the facts aside moves under the media; on phones paddings shrink, selects take the full row and
+   the player's control bar gets smaller. */
+@media (max-width: 1000px) {
+  .sim-playback { grid-template-columns: minmax(0, 1fr); }
+  .sim-aside { grid-area: auto; max-height: none; border-left: none; border-top: 1px solid var(--rule); }
+}
 @media (max-width: 719px) {
-  .sim-setup, .sim-aside { max-width: none; flex-basis: 100%; }
+  .sim-playback .replay-timeline { padding: 14px; }
   .sim-monitor { padding: 14px; }
   .facts-card { padding: 14px 16px 6px; }
   .history-search { flex: 1 1 100%; }
   .run-history .page-header .sim-select { flex: 1 1 auto; }
   .sim-select.sm.mono .dozo-select { max-width: none; }
   .sim-monitor-head .sim-select { flex: 1 1 100%; }
-  .run-detail .sim-views { flex-direction: column; align-items: flex-start; }
+  .run-detail .sim-views, .run-detail .sim-views .seg { column-gap: 16px; }
+  :is(.sim-frame, .studio-run-result) media-control-bar {
+    padding: 6px;
+    gap: 0;
+    --media-control-padding: 3px;
+    --media-control-height: 18px;
+  }
 }

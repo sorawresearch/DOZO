@@ -55,8 +55,22 @@ export async function checkTrainingReader(
     await benchmarks.getByText(/scored episodes succeeded/).count(),
     0,
   );
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Metrics", exact: true }).click();
-  await urlHas("view", "metrics");
+  // Metrics is a section of the Training page. Its explorer follows the same Primary and Compare runs.
+  const compareUrl = origin + "/api/training/vla/runs/" + comparison;
+  // A card shows each measurement's latest recorded value: train loss was last logged at step 4 of 20.
+  const comparisonLoss = page.getByRole("region", { name: "Compare run" })
+    .getByText("Train loss · step 4", { exact: true });
+  await comparisonLoss.waitFor();
+  assert.equal(await page.getByRole("region", { name: "Compare run" }).getByText("5.5", { exact: true }).count(), 1);
+  await page.getByRole("region", { name: "Metrics explorer" }).waitFor();
+  assert.equal(await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Metrics", exact: true }).count(), 0);
+  // An old Metrics link opens the Training page with the same pair.
+  await page.goto(origin + "/workbench/?view=metrics&job=" + parent + "&compare=" + comparison + "#training");
+  await page.getByRole("heading", { level: 1, name: "Training" }).waitFor();
+  await page.getByRole("region", { name: "Metrics explorer" }).waitFor();
+  assert.equal(await selectedValue(primary), parent);
+  assert.equal(await selectedValue(compare), comparison);
+  await comparisonLoss.waitFor();
   const search = page
     .getByRole("searchbox", { name: "Filter metrics" })
     .or(page.getByRole("textbox", { name: "Filter metrics" }));
@@ -84,7 +98,6 @@ export async function checkTrainingReader(
   const primaryChart = await detail.getByRole("img").elementHandle();
   let releaseComparison;
   const heldComparison = new Promise(done => { releaseComparison = done; });
-  const compareUrl = origin + "/api/training/vla/runs/" + comparison;
   await page.route(compareUrl, async route => { await heldComparison; return route.fallback(); });
   const pendingComparison = page.waitForRequest(compareUrl);
   await choose(compare, comparison);
@@ -166,7 +179,17 @@ export async function checkTrainingReader(
   await page.keyboard.press("Escape");
   // On a phone the bottom bar's Training opens the overview; the other views are in the All pages menu.
   await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Training", exact: true }).click();
-  await page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
+  await page.getByRole("heading", { level: 1, name: "Training" }).waitFor();
+  const overview = new URL(page.url()).searchParams;
+  assert.equal(overview.get("job"), parent);
+  assert.equal(overview.get("compare"), comparison);
+  assert.ok(!overview.has("group") && !overview.has("chart"));
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.getByRole("button", {name: "Manage training runs", exact: true}).waitFor();
+  await suite(sim.label).waitFor();
+  assert.ok(await benchmarks.locator(".tc-path, .tc-caption, .to-suite-head .seg").evaluateAll(nodes =>
+    nodes.length && nodes.every(el => el.scrollWidth <= el.clientWidth + 1)),
+    "Suite names, metrics and selectors fit the phone view");
   assert.equal(
     await page
       .locator("html")

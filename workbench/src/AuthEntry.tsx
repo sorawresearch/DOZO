@@ -28,6 +28,9 @@ function Ready({children}: {children: React.ReactNode}) {
   return children;
 }
 
+// Signed-in navigation belongs to the workbench. Its draft guard must run
+// before any page reader sees a tentative Back or Forward destination.
+const handledInWorkbench = () => () => {};
 function onNavigation(update: () => void) {
   window.addEventListener("hashchange", update);
   window.addEventListener("popstate", update);
@@ -44,11 +47,12 @@ function Entry() {
   if (user) lastUser.current = user;
   const retry = React.useCallback(() => void refreshAuth(), []);
   const [, canonicalized] = React.useReducer(n => n + 1, 0);
-  const address = React.useSyncExternalStore(onNavigation, () => location.href);
+  const authorized = status === "signed-in" || status === "open";
+  const address = React.useSyncExternalStore(authorized ? handledInWorkbench : onNavigation, () => location.href);
   const here = new URL(address);
   const login = here.pathname === "/login";
   const missing = !login && routeFromLocation(here.hash, here.search) === null;
-  const restore = (status === "signed-in" || status === "open") && ["/", "/workbench", "/login"].includes(here.pathname);
+  const restore = authorized && ["/", "/workbench", "/login"].includes(here.pathname);
   React.useLayoutEffect(() => {
     if (status === "signed-out" && !missing && !login) {
       const next = loginDestination(here.href);
@@ -72,7 +76,9 @@ function Entry() {
   if (status === "signed-out" && missing) return <Ready><main><NotFoundPage standalone /></main></Ready>;
   if (status === "signed-out" && ended) return <Ready><main><SessionEndedPage user={lastUser.current} onSignIn={acknowledgeSessionEnd} /></main></Ready>;
   if (restore || status === "checking") return <PendingEntry />;
-  if (status === "signed-out") return <Ready><Login signInRequired={!login || here.searchParams.has("next")} /></Ready>;
+  // Home is where sign-in leads anyway, so only a deeper page counts as requested.
+  const requested = loginDestination(login ? here.searchParams.get("next") : here.href, login ? here.hash : "");
+  if (status === "signed-out") return <Ready><Login signInRequired={!["/workbench/", "/workbench/#home"].includes(requested)} /></Ready>;
   return <React.Fragment key={JSON.stringify([user,workspace,admin,access,workspaces.find(w=>w.id===workspace)?.role])}><React.Suspense fallback={<PendingEntry />}><Ready><Application /></Ready></React.Suspense></React.Fragment>;
 }
 

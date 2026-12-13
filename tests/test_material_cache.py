@@ -33,6 +33,7 @@ class MaterialCacheTest(unittest.TestCase):
         self.specs = {n:(len(b), hashlib.sha256(b).hexdigest()) for n,b in self.files.items()}
         self.specs['lamp.usda'] = (5, hashlib.sha1(b'blob 5\0layer').hexdigest())
         self.bound = ['Images/color.png']
+        self.omitted = []
         self.network = []
         self.calls = []
 
@@ -49,13 +50,71 @@ class MaterialCacheTest(unittest.TestCase):
         elif '--materials' in args:
             self.calls.append('material')
             self.assertFalse((folder/'unbound.png').exists())
-            output.write_bytes(b'glTF' + (folder/self.bound[0]).read_bytes())
+            if '--omitted-textures' in args:
+                sidecar = Path(args[args.index('--omitted-textures')+1])
+                self.assertFalse(sidecar.is_relative_to(folder))
+                self.omitted = json.loads(sidecar.read_text())
+                self.assertFalse(any((folder/name).exists() for name in self.omitted))
+            output.write_bytes(b'glTF' + b''.join((folder/name).read_bytes() for name in dict.fromkeys(self.bound)
+                                                   if name not in self.omitted))
+        elif '--preview-triangles' in args:
+            self.calls.append('geometry')
+            self.assertEqual((folder / 'lamp.usda').read_bytes(), b'layer')
+            output.write_bytes(b'glTFgeometry')
         else:
             self.calls.append('install')
             self.assertEqual({str(f.relative_to(folder)) for f in folder.rglob('*') if f.is_file()}, set(self.files))
             output.write_text('o lamp\n')
             meta.write_text(json.dumps({'size_m':[1,1,1]}))
         return CompletedProcess(args, 0)
+
+    def test_geometry_first_reuses_verified_layers_until_current_material_is_cached(self):
+        self.specs['copy.usda'] = self.specs['lamp.usda']
+        self.files['copy.usda'] = self.files['lamp.usda']
+        self.card['usd_layers'] = {name: list(spec) for name, spec in mesh_preview.layer_files(self.specs).items()}
+
+        def preview():
+            return library_preview(self.store, self.source['repository'], self.source['revision'], 'lamp')
+
+        with patch('dozo.scenes.discovery.package_card', return_value=self.card), \
+             patch.object(mesh_preview, 'tree', return_value=self.specs) as tree, \
+             patch.object(assets, 'urlopen', side_effect=self.fetch), \
+             patch.object(mesh_preview.subprocess, 'run', side_effect=self.inspect):
+            self.assertIs(preview()['geometry_first'], True)
+            _, stream = mesh_preview.mesh_file(self.store, self.card)
+            stream.close()
+            tree.assert_not_called()
+            self.assertEqual(self.network, ['lamp.usda'])
+            self.assertIs(preview()['geometry_first'], True)
+            path, stream = mesh_preview.mesh_file(self.store, {'source': self.source}, materials=True)
+            with stream:
+                self.assertEqual(stream.read(), b'glTFpixels')
+            self.assertEqual(self.network, ['lamp.usda', 'Images/color.png'])
+            self.assertEqual(self.calls, ['geometry', 'plan', 'material'])
+            with patch.object(mesh_preview, 'stream_hash', side_effect=AssertionError('Metadata read the GLB')):
+                self.assertIs(preview()['geometry_first'], False)
+            limit = self.store.limits['max_preview_texture_edge']
+            self.store.limits['max_preview_texture_edge'] = limit // 2
+            self.assertIs(preview()['geometry_first'], True)
+            self.store.limits['max_preview_texture_edge'] = limit
+            path.with_suffix('.sha256').unlink()
+            self.assertIs(preview()['geometry_first'], True)
+
+    def test_geometry_never_retains_invalid_or_over_budget_source_bytes(self):
+        self.card['usd_layers'] = {'lamp.usda': self.specs['lamp.usda']}
+        cache = self.store.base / 'discovery' / 'blobs'
+        with patch.object(assets, 'urlopen', side_effect=self.fetch), \
+             patch.object(mesh_preview.subprocess, 'run', side_effect=self.inspect):
+            self.files['lamp.usda'] = b'wrong'
+            with self.assertRaisesRegex(ValueError, 'verification'):
+                mesh_preview.mesh_file(self.store, self.card)
+            self.assertFalse(list(cache.glob('*.blob')))
+            self.store.limits['max_preview_source_cache_bytes'] = 4
+            self.files['lamp.usda'] = b'layer'
+            _, stream = mesh_preview.mesh_file(self.store, self.card)
+            stream.close()
+            self.assertFalse(list(cache.glob('*.blob')))
+            self.assertEqual(self.calls, ['geometry'])
 
     def test_online_to_native_install_then_offline_saved_scene(self):
         store = self.store
@@ -80,6 +139,8 @@ class MaterialCacheTest(unittest.TestCase):
             pin = store.get(record['id'])['assets']['lamp']
             self.assertEqual(assets.material_url(pin['source'], store.limits), online_url)
             path.unlink()  # Evicted derivatives rebuild from the installed native package offline.
+            preview = library_preview(store, self.source['repository'], self.source['revision'], 'lamp')
+            self.assertIs(preview['geometry_first'], False)
             with patch.object(mesh_preview,'tree',side_effect=AssertionError), patch.object(assets,'urlopen',side_effect=AssertionError):
                 _, stream = mesh_preview.mesh_file(store, {'source':pin['source']}, materials=True)
                 with stream:
@@ -87,16 +148,53 @@ class MaterialCacheTest(unittest.TestCase):
             self.assertEqual(self.calls, ['plan','material','install','plan','material'])
 
     def test_plan_validation_precedes_texture_download(self):
-        self.store.limits['max_preview_texture_bytes'] = 5
+        self.store.limits['max_preview_texture_bytes'] = 6
         with patch.object(mesh_preview,'tree',return_value=self.specs), patch.object(assets,'urlopen',side_effect=self.fetch), \
              patch.object(mesh_preview.subprocess,'run',side_effect=self.inspect):
-            for bound, message in [(['Images/color.png'],'texture transfer'), (['../private.png'],'relative'),
-                                   (['absent.png'],'absent')]:
+            cases = [('Images/color.png','plan'), (['Images/color.png','../private.png'],'relative'),
+                     (['Images/color.png','absent.png'],'absent'), (['lamp.usda'],'absent')]
+            for bound, message in cases:
                 self.bound = bound
                 with self.assertRaisesRegex(ValueError, message):
                     mesh_preview.mesh_file(self.store, self.card, materials=True)
             self.assertEqual(self.network, ['lamp.usda'])
-            self.assertEqual(self.calls, ['plan'] * 3)
+            self.assertEqual(self.calls, ['plan'] * len(cases))
+
+    def test_ordered_plan_skips_oversize_maps_and_budget_changes_cache_identity(self):
+        for name, pixels in [('oversize.png', b'012345678'), ('a.png', b'normal'), ('tiny.png', b't')]:
+            self.files[name] = pixels
+            self.specs[name] = (len(pixels), hashlib.sha256(pixels).hexdigest())
+        self.bound = ['oversize.png', 'Images/color.png', 'Images/color.png', 'a.png', 'tiny.png']
+        self.store.limits['max_preview_texture_bytes'] = 7
+        with patch.object(mesh_preview,'tree',return_value=self.specs), patch.object(assets,'urlopen',side_effect=self.fetch), \
+             patch.object(mesh_preview.subprocess,'run',side_effect=self.inspect):
+            path, stream = mesh_preview.mesh_file(self.store, self.card, materials=True)
+            with stream:
+                self.assertEqual(stream.read(), b'glTFpixelst')
+            self.assertEqual(self.omitted, ['oversize.png', 'a.png'])
+            self.assertCountEqual(self.network, ['lamp.usda', 'Images/color.png', 'tiny.png'])
+            self.store.limits['max_preview_texture_bytes'] = 1
+            reduced, stream = mesh_preview.mesh_file(self.store, self.card, materials=True)
+            with stream:
+                self.assertEqual(stream.read(), b'glTFt')
+            self.assertNotEqual(path, reduced)
+            self.assertEqual(self.omitted, ['oversize.png', 'Images/color.png', 'a.png'])
+            self.assertEqual(self.calls, ['plan','material'] * 2)
+
+    def test_legacy_material_variant_only_reads_verified_cached_bytes(self):
+        legacy = 'pbr1-' + str(self.store.limits['max_preview_texture_edge'])
+        root = self.store.base / 'discovery' / 'meshes'
+        root.mkdir(parents=True,exist_ok=True)
+        path = root / (assets.digest([legacy, assets.package_key(self.source)]) + '.glb')
+        path.write_bytes(b'legacy material')
+        path.with_suffix('.sha256').write_text(assets.blob_hash(path))
+        with patch.object(mesh_preview, 'build', side_effect=AssertionError('Unexpected legacy conversion')):
+            _, stream = mesh_preview.mesh_file(self.store, self.card, materials=True, variant=legacy)
+            with stream:
+                self.assertEqual(stream.read(), b'legacy material')
+            path.unlink()
+            with self.assertRaisesRegex(ValueError, 'settings changed'):
+                mesh_preview.mesh_file(self.store, self.card, materials=True, variant=legacy)
 
     def test_old_resolution_can_only_read_already_cached_bytes(self):
         with patch.object(mesh_preview,'build',side_effect=lambda store, card, directory, output, abandoned, materials:

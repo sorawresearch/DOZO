@@ -1,0 +1,13 @@
+.research-mark {
+  padding: 0;
+  text-align: inherit;
+  justify-content: flex-start;
+}
+.research-mark:is(.progress, .rsi-bar) {
+  width: 100%;
+  gap: 0;
+}
+.research-mark:is(:hover, [aria-pressed="true"]) {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}

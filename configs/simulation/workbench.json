@@ -20,7 +20,7 @@
         {
           "id": "d455_reconstruction",
           "label": "D455 workcell reconstruction",
-          "description": "Reconstruct a fresh Jetson RGB-D capture in Isaac and compare the hover target with a second camera observation."
+          "description": "Reconstruct a fresh Onboard Computer RGB-D capture in Isaac and compare the hover target with a second camera observation."
         }
       ],
       "methods": [

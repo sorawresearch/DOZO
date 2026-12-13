@@ -1,4 +1,7 @@
-/* Training header, notices, run cards and About. Source: design/prototype/Training.dc.html. */
+/* Training header, notices, run cards and About. Source: design/prototype/Training.dc.html.
+   Styles for TrainingWorkspace and TrainingReaderPanels. Colors come from the theme tokens: the run dots take
+   --series-1 (Primary) and --series-2 (Compare) inline, status text takes --success/--warn/--danger. */
+/* Page rhythm: the Training reader spaces its sections 28 px apart; Manage runs and the Metrics address are denser. */
 .page.training {
   gap: 28px;
 }
@@ -6,9 +9,20 @@
 .page.training.view-runs {
   gap: 20px;
 }
+/* The header row wraps title, About link, counters and tools; the wide column gap keeps the counters off the title. */
 .tr-header {
   gap: 12px 28px;
 }
+/* The About link sits beside the title, centered on its line. The title keeps its natural width instead of the
+   shared .page-title basis, and the small button drops by half the difference between the title line box
+   (--title-line) and the small control height (--control-sm). */
+.tr-header > .page-title {
+  flex: 0 1 auto;
+}
+.tr-header > a.btn.sm {
+  margin-top: calc((var(--title-line) - var(--control-sm)) / 2);
+}
+/* Registry totals: each counter stacks an 11 px uppercase caption over its value, right-aligned. */
 .tr-counters {
   margin: 0;
   display: flex;
@@ -30,6 +44,7 @@
 .tr-counters dd {
   margin: 0;
 }
+/* Text tones for counters, notice errors and log lines. Status colors always sit beside words that say the state. */
 .t-accent {
   color: var(--accent);
 }
@@ -43,7 +58,7 @@
   color: var(--danger);
 }
 
-/* Run selectors that read as the run's name */
+/* Run selectors that read as the run's name: the shared Select sized to the run label, never wider than its card. */
 .tr-picker {
   position: relative;
   display: inline-flex;
@@ -56,38 +71,13 @@
   min-width: min(100%, 300px);
   max-width: 100%;
 }
+/* Manage runs and the Metrics address carry page tools in the header, so its columns sit closer. */
 .view-metrics .tr-header,
 .view-runs .tr-header {
   gap: 12px 20px;
 }
-.tr-pickers {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
-}
-.tr-picker-box {
-  height: var(--control-md);
-  padding: 0 4px 0 12px;
-  border: 1px solid var(--stroke);
-  border-radius: 8px;
-  background: var(--surface-raised);
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-}
-.tr-picker-box .dozo-select {
-  height: var(--control-sm);
-  max-width: 240px;
-}
-@media (max-width: 1500px) {
-  .tr-picker-box > .label {
-    display: none;
-  }
-}
-
-/* Notices */
+/* Notices: recent run updates as full-width row buttons divided by --rule-soft hairlines. The time keeps a fixed
+   132 px column so the texts align; on a narrow card the text wraps below it. */
 .tr-notices {
   padding: 16px 20px 8px;
 }
@@ -106,6 +96,7 @@
   font-weight: 500;
   color: var(--muted);
 }
+/* The "phone" Show all button only matters on a phone, where the list shortens to one row (see the phone rules). */
 .tr-more.phone {
   display: none;
 }
@@ -141,7 +132,8 @@
   min-width: 0;
 }
 
-/* Run cards */
+/* Run cards: Primary above Compare. The head row wraps role, color dot, picker, status, step, time, chips and the
+   Run details link; the tile grid follows under a rule. */
 .tr-runs {
   display: flex;
   flex-direction: column;
@@ -161,6 +153,7 @@
   flex: 0 0 64px;
   font-weight: 400;
 }
+/* The run's series color (set inline), pulled toward the picker it identifies. */
 .tr-run-dot {
   width: 10px;
   height: 10px;
@@ -177,6 +170,7 @@
 .tr-faint {
   color: var(--faint);
 }
+/* Elapsed time above, the started or updated time below in the 11 px caption size. */
 .tr-time {
   display: flex;
   flex-direction: column;
@@ -187,6 +181,7 @@
   font-size: 11px;
   line-height: 14px;
 }
+/* Training data and initialization chips: one line each, truncated with an ellipsis at 260 px. */
 .tr-chip {
   display: inline-flex;
   align-items: center;
@@ -204,12 +199,14 @@
   gap: 4px;
   font-weight: 500;
 }
+/* Fixed-width columns, so the Primary and Compare cards line up and a last tile never fills a row. */
 .tr-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   border-top: 1px solid var(--rule);
   margin: 0 -1px -1px 0;
 }
+/* Each tile draws its right and bottom rule; the grid's negative margin tucks the outermost ones under the card edge. */
 .tr-tiles > div {
   border-right: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
@@ -219,23 +216,37 @@
   gap: 6px;
   min-width: 0;
 }
-.tr-tiles .label,
-.tr-tiles .stat-value {
-  white-space: nowrap;
+.tr-tiles .label {
+  color: var(--muted);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  /* Two lines at most. The title carries the full name. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
+/* The value sits at the tile bottom so values line up across tiles whose labels take one or two lines. */
+.tr-tiles .stat-value {
+  margin-top: auto;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 6px;
+  overflow-wrap: anywhere;
+}
+/* Delta and unit are 12 px beside the 20 px value. The unit reads as words, so it takes the text face, not mono. */
 .tr-delta {
   font-size: 12px;
-  padding-left: 8px;
 }
 .tr-unit {
+  font-family: var(--sans);
   font-size: 12px;
   color: var(--faint);
-  padding-left: 6px;
 }
 
-/* Loading */
+/* Loading: the card placeholders shown while the registries and the Primary run's records load. */
 .tr-loading {
   padding: 20px;
   display: flex;
@@ -248,7 +259,7 @@
   gap: 12px;
 }
 
-/* About */
+/* About: a 760 px reading measure with the 20 px and 16 px headings of the type scale. */
 .tr-about {
   max-width: 760px;
   padding: 24px 28px;
@@ -282,24 +293,20 @@
   gap: 4px;
 }
 
+/* Medium windows: the counters move closer so they stay on the title row longer. */
 @media (max-width: 1100px) {
   .tr-counters {
     gap: 16px;
   }
 }
+/* Phone: tighter gaps, the first two counters hidden, the main action across the row, the role caption on its own line,
+   pickers filling the row, one notice until Show all, and two tile columns. */
 @media (max-width: 719px) {
   .page.training {
     gap: 16px;
   }
   .tr-header {
     gap: 8px 16px;
-  }
-  .tr-header h1 {
-    font-size: 16px;
-  }
-  .tr-header > .tr-manage {
-    margin-left: auto;
-    min-height: 40px;
   }
   .tr-header > .spacer {
     display: none;
@@ -311,8 +318,10 @@
   .tr-counters > div:nth-child(-n + 2) {
     display: none;
   }
-  .tr-header > .btn.primary {
-    display: none;
+  .tr-header > .btn.primary,
+  .view-runs .tr-header .page-tools > .btn.primary {
+    margin-left: auto;
+    flex: 1 1 164px;
   }
   .tr-run-head {
     padding: 14px 16px;
@@ -321,9 +330,7 @@
   .tr-role {
     flex-basis: 100%;
   }
-  .tr-picker {
-    flex: 1 1 150px;
-  }
+  .tr-run-head .tr-picker { flex: 1 1 min(240px, calc(100% - 14px)); }
   .tr-notices ul:not([data-all]) li:nth-child(n + 2) {
     display: none;
   }
@@ -338,7 +345,7 @@
     display: none;
   }
   .tr-tiles {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .tr-tiles > div {
     padding: 12px 16px;
@@ -351,13 +358,6 @@
   }
   .tr-notices time {
     flex-basis: auto;
-  }
-  .tr-pickers,
-  .tr-picker-box {
-    width: 100%;
-  }
-  .tr-picker-box .dozo-select {
-    max-width: none;
   }
   .tr-about {
     padding: 20px;

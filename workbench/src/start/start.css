@@ -1,92 +1,128 @@
-/* In the Monitoring header row, so it never changes the height of the instrument overlay. */
+/* Home (HomePage.tsx with the widgets in widgets.tsx), Getting started (GettingStartedPage.tsx), the setup banner
+   (SetupBanner.tsx) and the Jobs page (JobsPage.tsx). Home's layout is stored per account (/api/home/layout); the widgets
+   share the reads in start/reads.ts (runs, datasets, checkpoints, notifications and compute state). */
+/* The setup banner in Home's page tools, to the right of the title: a 28px pill that names the one required step
+   left (the administrator's authenticator) and links to Getting started. It never wraps; on a narrow Home it moves
+   to its own line under the title. */
 .setup-banner { display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 28px; padding: 0 12px;
   border: 1px solid var(--stroke); border-radius: 999px; background: var(--surface-raised); font-size: 12px; white-space: nowrap; }
 .setup-banner a { font-weight: 600; }
+/* The setup checklist on Getting started: one card per step with its state, explanation, optional command and link.
+   The 880px measure keeps the explanations readable on a wide window. */
 .start-page .setup-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; max-width: 880px; }
 .setup-item { padding: 16px; border: 1px solid var(--stroke); border-radius: 12px; background: var(--surface); }
 .setup-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .setup-head strong { font-size: 14px; }
 .setup-item p { margin: 8px 0; color: var(--muted); font-size: 13px; }
 .setup-item pre { margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: var(--bg); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.setup-item a { font-size: 13px; font-weight: 600; }
+/* A step's link is at least 32px tall, the standard control height, so it is easy to hit (40px on touch, below). */
+.setup-item a { display: inline-flex; align-items: center; min-height: 32px; font-size: 14px; font-weight: 600; }
+/* Getting started: what each area is for and the common paths, as cards with their page links. Cards fill 260px
+   columns up to 1180px; the explanation grows so the links line up along the bottom of each row. */
+.start-page section { margin-top: 24px; }
+.start-page h2 { margin: 0 0 12px; font-size: 16px; line-height: 22px; font-weight: 600; }
+.start-intro { margin: -8px 0 0; max-width: 880px; color: var(--muted); }
+.start-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; max-width: 1180px; }
+.start-grid .setup-item { display: flex; flex-direction: column; }
+.start-grid .setup-item p { flex: 1; }
+.start-links { display: flex; flex-wrap: wrap; gap: 0 16px; }
 
 /* Home: sections of widgets each account arranges. A section is a grid of four columns and 120 px rows: S spans 1 x 1,
    M 2 x 2 and L 4 x 2. Dense packing fills holes, so the drawn order can differ slightly from the stored order, which the
-   keyboard and screen readers follow. Below 1100 px of page width the grid has two columns, on a phone one. */
+   keyboard and screen readers follow. Below 960 px of page width the grid has two columns, on a phone one.
+   The page is a named size container (home-page), so these steps follow the page's width, not the window's: the
+   sidebar's share is already taken out. */
 .home-page { container: home-page / inline-size; }
 .home-page .page-tools { margin-inline-start: auto; }
+/* The task shortcuts under the title, each with its area's route icon; muted until hovered. */
+.home-shortcuts { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: -6px; }
+.home-shortcuts a { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); min-height: 34px; text-decoration: none; }
+.home-shortcuts a:hover { color: var(--accent-hover); }
+/* Outside edit mode sections sit closer together and their titles read as headings, not inputs. */
+.home-page:not(.editing) .home-section + .home-section { margin-top: 4px; }
+.home-page:not(.editing) .home-section h2 { font-size: 16px; letter-spacing: -.025em; }
+
+@container home-page (max-width: 810px) {
+  .home-shortcuts { gap: 2px 16px; font-size: 13px; }
+}
+/* A narrow Home: the title and Customize share the first row, the setup banner takes the second, and the shortcuts
+   become two columns of 40px links. display: contents lets the page tools' children join the header grid. */
+@container home-page (max-width: 530px) {
+  .home-page:not(.editing) .page-header { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  .home-page:not(.editing) .page-tools { display: contents; }
+  .home-page .setup-banner { grid-row: 2; grid-column: 1 / -1; justify-self: start; }
+  #home-customize { grid-area: 1 / 2; }
+  .home-shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+  .home-shortcuts a { min-height: 40px; }
+}
+/* A section: its head (title, and in edit mode the title input, widget count and section tools) over its grid. */
 .home-section { display: flex; flex-direction: column; gap: 10px; min-width: 0; border-radius: var(--radius-container); }
 .home-section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; min-height: 32px; }
 .home-section h2 { margin: 0; min-width: 0; font-size: 16px; line-height: 22px; font-weight: 600; overflow-wrap: anywhere; }
 .home-section h2 .input { width: 240px; max-width: 100%; height: 32px; padding: 0 10px; border-radius: var(--radius-inner); font: inherit; }
 .home-section-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-inline-start: auto; }
 .home-section-tools .btn { margin-inline-start: 4px; }
+/* An empty section's placeholder spans the grid as a dashed drop target. */
 .home-section-empty { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; margin: 0; padding: 0 16px; text-align: center;
   border: 1px dashed var(--rule); border-radius: var(--radius-container); }
 .home-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 120px; grid-auto-flow: row dense; gap: 12px; }
 
-/* A widget is a card with a header row (title, then "View all" or the edit toolbar); an S widget reads like a tile. */
+/* A widget is a card with a header row: the title, then "View all" or the edit toolbar. Every size uses the same header.
+   The card clips its body, so a widget never grows past its grid cells. */
 .home-widget { grid-column: span 1; grid-row: span 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
   border: 1px solid var(--rule); border-radius: var(--radius-container); background: var(--surface); }
 .home-widget[data-size="M"] { grid-column: span 2; grid-row: span 2; }
 .home-widget[data-size="L"] { grid-column: span 4; grid-row: span 2; }
-.home-grid:not(:has(.home-handle)) .home-widget[data-widget="running"][data-size="L"]:has(.home-empty) { grid-row: span 1; }
+/* An empty widget, or one listing a single row, sizes to its content: one grid row. */
+.home-grid:not(:has(.home-handle)) .home-widget:not([data-size="S"]):is(:has(.home-empty):not(:has(.btn + .btn)), :has(.home-rows[data-short]):not(:has(.home-spark))) { grid-row: span 1; }
+.home-grid:not(:has(.home-handle)) .home-widget:has(.home-empty) .home-widget-body { padding-block: 8px; }
 .home-widget-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
 .home-widget h3 { flex: 1 1 0; min-width: 0; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-more { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 12px; line-height: 20px; color: var(--faint); text-decoration: none; }
+/* "View all": a 36px hit area pulled into the header with negative margins, so the header row stays one line tall. */
+.home-more { display: inline-flex; min-height: 36px; margin-block: -8px; align-items: center; gap: 4px; flex: none; font-size: 12px; line-height: 20px; color: var(--faint); text-decoration: none; }
 .home-more:hover { color: var(--accent); }
 .home-widget-body { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px 16px; }
-.home-widget[data-size="S"] .home-widget-head { padding: 12px 16px 0; border-bottom: 0; }
-.home-widget[data-size="S"] h3 { font-size: 13px; font-weight: 500; color: var(--muted); }
-.home-widget[data-size="S"] .home-widget-body { padding: 4px 16px 12px; }
+.home-widget[data-size="S"] .home-widget-body { padding-block: 8px; }
 
-/* Edit mode: dashed outlines, a compact toolbar in each widget header, and the dragged widget lifted. */
+/* Edit mode: dashed outlines, a compact toolbar in each widget header, and the dragged widget lifted. Rows may grow
+   past 120px so the toolbar never clips an S widget's body. The toolbar uses the 28px dense size: the drag handle,
+   the S/M/L size Segmented at 24px and Remove. The lifted widget takes the accent border and the popover shadow. */
 .home-page.editing .home-section { outline: 1px dashed var(--stroke); outline-offset: 6px; }
 .home-page.editing .home-widget { border-style: dashed; border-color: var(--stroke); }
-.home-page.editing .home-widget[data-size="S"] .home-widget-head { padding-top: 8px; }
-.home-toolbar { display: flex; align-items: center; gap: 4px; flex: none; }
+.home-page.editing .home-grid { grid-auto-rows: minmax(120px, auto); }
+.home-page.editing .home-widget[data-size="S"] :is(.home-body, .home-widget-body) { flex: auto; min-height: min-content; }
+.home-toolbar { display: flex; align-items: center; gap: 4px; flex: none; margin-inline-start: auto; }
 .home-toolbar .icon-btn { width: 28px; height: 28px; }
 .home-toolbar .seg { padding: 2px; flex-wrap: nowrap; }
-.home-toolbar .seg > button { height: 22px; padding: 0 8px; font-size: 12px; }
+.home-toolbar .seg > button { height: 24px; padding: 0 8px; font-size: 12px; }
+.home-widget-head:has(.home-toolbar) { flex-wrap: wrap; gap: 4px 8px; }
+.home-widget-head:has(.home-toolbar) h3 { flex-basis: max-content; }
 .home-handle { cursor: grab; touch-action: none; }
 .home-widget.lifted { position: relative; z-index: 1; transform: translateY(-2px); border-style: solid; border-color: var(--accent);
   box-shadow: var(--shadow-pop); }
 .home-widget.lifted .home-handle { cursor: grabbing; color: var(--accent); }
 
+/* The Add widget dialog: one button per widget not yet on Home, its title over its one-line description. */
 .home-add-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .home-add-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 12px;
   border-radius: var(--radius-inner); text-align: start; }
 .home-add-list button:hover { background: var(--rule-soft); }
 .home-add-list strong { font-size: 14px; line-height: 20px; color: var(--text); }
 
-@container home-page (min-width: 960px) {
-  [data-section="get-started"] .home-grid:has(> [data-size="M"] + [data-size="M"] + [data-size="M"]:last-child:nth-child(3)) {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-}
-@media (min-width: 720px) {
-  body:has(.ra-fab) .home-widget-head:has(.home-more) { padding-inline-end: 60px; }
-}
+/* Below 960px of page width: two columns, and L spans both. */
 @container home-page (max-width: 959px) {
   .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home-widget[data-size="L"] { grid-column: span 2; }
 }
+/* Phones: one column; M and L keep two rows. HomePage renders an L widget's body at size M on a phone. */
 @media (max-width: 719px) {
   .home-grid { grid-template-columns: minmax(0, 1fr); }
   .home-widget:is([data-size="M"], [data-size="L"]) { grid-column: span 1; grid-row: span 2; }
 }
 
-/* The Start from and Closed-loop tools cards and the This workspace tiles inside their widgets. */
-.home-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; padding: 16px; border: 1px solid var(--rule);
-  border-radius: var(--radius-container); background: var(--surface); }
-.home-card[data-installed="false"] { background: none; border-style: dashed; }
-.home-card-head { display: flex; align-items: center; gap: 8px; width: 100%; }
-.home-card-head strong { font-size: 14px; }
-.home-card-head .label { margin-inline-start: auto; }
-.home-card p { margin: 0; flex: 1; display: flex; flex-direction: column; gap: 8px; color: var(--muted); font-size: 13px; line-height: 18px; }
-.home-suggest { color: var(--text); }
-.home-card-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+/* The This workspace tiles: one per area, with its state in data-state (off: dashed and faint; unavailable: the
+   detail line in --warn, which says in words why the area cannot be read). */
 .home-area { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 16px;
   border: 1px solid var(--rule); border-radius: var(--radius-container); background: var(--surface); }
 .home-area a { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; line-height: 20px; font-weight: 600;
@@ -96,6 +132,7 @@
 .home-area:hover a, .home-area:hover a svg { color: var(--accent); }
 /* The whole tile opens its page. */
 .home-area a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+/* The focus ring is drawn on the whole tile, since the stretched link is what takes focus. */
 .home-area:has(a:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .home-area p { margin: 0; color: var(--muted); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
 .home-area[data-state="off"] { background: none; border-style: dashed; }
@@ -109,17 +146,25 @@
 .home-body > .btn { align-self: flex-start; }
 .home-body .btn { max-width: 100%; overflow: hidden; }
 .home-body p { margin: 0; }
+/* One-line text that truncates; widgets put the full text in a title. */
 .home-clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* "Could not be read." and "Stale · retrying": warn-colored text that states the problem. */
 .home-failed { color: var(--warn); }
 .home-loading { display: flex; flex-direction: column; gap: 8px; }
 .home-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .home-empty p, .home-muted { color: var(--muted); }
+/* Empty-state text and notes clamp to two lines, the next-step suggestion to five, so a body never overflows. */
 .home-empty p, .home-note, .home-body > .home-suggest { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .home-body > .home-suggest { -webkit-line-clamp: 5; }
+/* A figure tile: a 20px value from the type scale over its note. */
 .home-tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.home-tile b, .home-counts b { font-size: 24px; line-height: 30px; font-weight: 600; letter-spacing: -0.02em; }
+.home-tile b, .home-counts b { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.02em; }
 .home-note { color: var(--faint); font-size: 12px; line-height: 16px; }
 
+/* Row lists (most widgets at size M, and Activity): title, meta and a badge or progress bar per row, rows
+   split by rules. .wide is the L layout: two columns of five rows filled top to bottom, so the sixth row starts the
+   second column without a top rule. data-short marks a list of one row, which lets the widget shrink to one grid
+   row (see above). */
 .home-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; min-width: 0; }
 .home-rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; padding: 7px 0; border-top: 1px solid var(--rule); }
 .home-rows > li:first-child, .home-rows.wide > li:nth-child(6) { border-top: 0; padding-top: 0; }
@@ -129,35 +174,31 @@
 .home-row-title a, .home-table a { color: var(--text); text-decoration: none; }
 .home-row-title a:hover, .home-table a:hover { color: var(--accent); }
 .home-rows > li[data-strong] .home-row-title { font-weight: 600; }
+/* The meta may take at most half the row so the title always shows. */
 .home-rows > li > .label { flex: 0 1 auto; max-width: 50%; }
-.home-rows > li > :is(.badge, .home-card-links) { flex: none; margin: 0; max-width: 100%; }
-.home-rows > li:has(.home-card-links) .home-row-title { flex-basis: 155px; }
-/* Leave the trailing action clear of the desktop launcher as a card scrolls under it. */
-@media (min-width: 720px) {
-  @container (width > 420px) {
-    body:has(.ra-fab) .home-rows > li:has(.home-card-links) { padding-inline-end: 50px; }
-  }
-}
-@container (max-width: 420px) {
-  .home-rows > li:has(.home-card-links) { padding-block: 5px; }
-  .home-rows > li:has(.home-card-links) .home-row-title { flex-basis: auto; }
-  .home-rows > li > .home-card-links { flex-basis: 100%; gap: 6px; }
-  .home-rows > li > .home-card-links .btn { padding-inline: 7px; }
-}
+.home-rows > li > .badge { flex: none; margin: 0; max-width: 100%; }
+/* Phones: rows grow with their content; the Next step widget at M takes one row and sizes to its text; row titles
+   wrap instead of truncating. */
 @media (max-width: 719px) {
-  .home-grid:not(:has(.home-handle)) { grid-auto-rows: minmax(120px, auto); }
+  .home-grid { grid-auto-rows: minmax(120px, auto); }
   .home-grid:not(:has(.home-handle)) .home-widget[data-widget="next"][data-size="M"] { grid-row: span 1; }
   .home-widget[data-widget="next"] :is(.home-body, .home-widget-body) { flex: auto; min-height: min-content; }
   .home-rows > li .home-row-title { flex-basis: 140px; white-space: normal; overflow-wrap: anywhere; }
-  .home-widget:has(.home-card-links) .home-body { flex: auto; overflow: visible; }
-  .home-widget:has(.home-card-links) .home-widget-body { flex: auto; min-height: min-content; }
 }
+/* Touch: edit tools reach 36px inside the compact widget header, page and section buttons and setup links 40px. */
+@media (pointer: coarse) {
+  .home-toolbar .seg > button, .home-toolbar .icon-btn, .home-section-tools .icon-btn { min-width: 36px; min-height: 36px; }
+  .home-page .page-tools .btn, .home-section-tools .btn, .setup-item a { min-height: 40px; }
+}
+/* A 4px progress bar in the accent, on its own line under a row or beside its "done / total" text in a table cell. */
 .home-bar { display: block; flex-basis: 100%; height: 4px; border-radius: 999px; background: var(--rule); overflow: hidden; }
 .home-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .home-cell-bar { display: flex; align-items: center; gap: 6px; overflow: hidden; }
 .home-cell-bar .home-bar { flex: 1; min-width: 0; }
 .home-cell-bar .label { flex: none; }
 
+/* Compact tables (most widgets at size L): fixed layout so columns never push the widget wider, 30px rows, every
+   cell one truncated line, and the first column 30% for the record name. At most five rows are drawn. */
 .home-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .home-table th { padding: 0 8px 6px 0; text-align: start; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--faint); }
 .home-table td { height: 30px; padding: 0 8px 0 0; border-top: 1px solid var(--rule); }
@@ -165,41 +206,54 @@
 .home-table :is(th, td):first-child { width: 30%; }
 .home-table a { font-weight: 500; }
 
+/* A body split into a list (2 shares) and a figure (1 share), as in the GPU and Benchmarks widgets at size L. The
+   sparkline fills the figure's ChartInspector box, which grows with the body and keeps 48px at least. Lines keep
+   1.5px at any stretch. Series 0 is --series-1; series 1 (GPU memory beside utilization) is --series-2. The
+   figcaption names each series with a matching .home-key swatch. */
 .home-split { flex: 1; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; min-height: 0; }
 .home-figure { margin: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; }
 .home-spark { display: block; width: 100%; height: 48px; }
-.home-split .home-spark { flex: 1; height: auto; min-height: 48px; }
-.home-spark path { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.home-spark .s1, .home-key.s1::before { stroke: var(--success); background: var(--success); }
-.home-key::before { content: ""; display: inline-block; width: 10px; height: 2px; margin-inline-end: 4px; vertical-align: middle; background: var(--accent); }
+.home-split .home-figure .chart-inspector { flex: 1; min-height: 48px; }
+.home-split .home-spark { position: absolute; inset: 0; height: 100%; }
+.home-spark path { fill: none; stroke: var(--series-1); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.home-spark .s1, .home-key.s1::before { stroke: var(--series-2); background: var(--series-2); }
+.home-key::before { content: ""; display: inline-block; width: 10px; height: 2px; margin-inline-end: 4px; vertical-align: middle; background: var(--series-1); }
 
+/* An outcome or notification tone, as text color or as a dot before a title (.dot.home-tone). The text or title beside
+   it always names the state. An info state takes --info; the accent tone marks the current item. */
 .home-tone { --tone: var(--faint); color: var(--tone); }
 .home-tone[data-tone="success"] { --tone: var(--success); }
 .home-tone[data-tone="danger"] { --tone: var(--danger); }
 .home-tone[data-tone="warn"] { --tone: var(--warn); }
-.home-tone:is([data-tone="accent"], [data-tone="info"]) { --tone: var(--accent); }
+.home-tone[data-tone="accent"] { --tone: var(--accent); }
+.home-tone[data-tone="info"] { --tone: var(--info); }
 .dot.home-tone { margin-inline-end: 6px; vertical-align: 1px; background: var(--tone); }
 
 /* This workspace: M is a 2 x 2 grid of counts, L four tiles with their detail line. */
 .home-counts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .home-counts.wide { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .home-counts .home-area { gap: 2px; padding: 8px 12px; }
-/* Next step L: the four stages, marked by state. */
+/* Next step L: the four stages, marked by state on a 2px top rule (done: --success, unavailable: --warn, off:
+   dashed), each with its title and a detail line that says the same in words. */
 .home-stages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .home-stages li { display: flex; flex-direction: column; min-width: 0; padding-top: 6px; border-top: 2px solid var(--rule); }
 .home-stages li[data-state="done"] { border-top-color: var(--success); }
 .home-stages li[data-state="unavailable"] { border-top-color: var(--warn); }
 .home-stages li[data-state="off"] { border-top-style: dashed; }
-/* Start from and Closed-loop tools: S links, L the cards in one row. */
-.home-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.home-links li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-links a { font-weight: 600; }
-.home-cardgrid { flex: 1; list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; min-height: 0; }
-.home-cardgrid .home-card { padding: 12px; overflow: hidden; }
-.home-cardgrid .home-card-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-cardgrid .home-card p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 /* A narrow L body keeps the first four table columns and draws its four tiles or stages two by two. */
 @container (max-width: 600px) {
   .home-table :is(th, td):nth-child(n+5) { display: none; }
   .home-counts.wide, .home-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Jobs: one table of this workspace's simulation runs, training runs and evaluations, filtered by job type (with a
+   count after each type) and by status. */
+.jobs-intro { margin: -8px 0 12px; }
+.jobs-filters { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 12px; }
+.jobs-filters .seg .num { margin-inline-start: 6px; }
+.jobs-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--text); text-decoration: none; }
+.jobs-title:hover strong { color: var(--accent); }
+.jobs-title .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jobs-table td { vertical-align: middle; }
+/* Long record IDs shorten with an ellipsis so type, status, owner and start stay in view. */
+.jobs-table td:first-child { max-width: min(420px, 50vw); }

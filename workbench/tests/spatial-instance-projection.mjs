@@ -92,10 +92,9 @@ export async function checkInstanceProjection(browser, origin) {
     await drawn("arm-left",true);
     assert.equal(calls.arms,1);
     await page.getByRole("button",{name:"Layers",exact:true}).click();
-    await page.getByRole("button",{name:"Device participation",exact:true}).click();
-    const settings = page.getByRole("dialog",{name:"Settings",exact:true});
-    assert.equal(await settings.getByRole("switch",{name:"Include Right research arm",exact:true}).isChecked(),false);
-    assert.equal(await settings.getByRole("switch",{name:"Include Left research arm",exact:true}).isChecked(),true);
+    await page.getByRole("link",{name:"Device participation",exact:true}).click();
+    assert.equal(await page.getByRole("switch",{name:"Monitor Right research arm",exact:true}).isChecked(),false);
+    assert.equal(await page.getByRole("switch",{name:"Monitor Left research arm",exact:true}).isChecked(),true);
     assert.deepEqual(errors,[]);
     console.log("Spatial instance projection passed for shared model reads, independent joint units, calibrated placement, live/stale updates, retained camera and exclusion.");
   } finally { await context.close(); }

@@ -1,13 +1,16 @@
 // The dialog has its own history entry. The active workspace and drafts stay mounted underneath it.
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-
-const SettingsPage = lazy(() => import("./SettingsPage"));
-const openEvent = "dozo:open-settings";
+import React, { useEffect, useRef, useState } from "react";
+const SettingsPage = React.lazy(() => import("./SettingsPage"));
 export const closeSettingsEvent = "dozo:close-settings";
+
+const openEvent = "dozo:open-settings";
 const marked = () => history.state?.dozoSettings === true;
 export type EntrySection = "viewer" | "devices" | "components";
 const entrySection = (value: unknown): EntrySection => value === "devices" || value === "components" ? value : "viewer";
-const pushDialog = (section: EntrySection = "viewer") => history.pushState({ ...history.state, dozoSettings: true, dozoSettingsSection: section }, "", location.href);
+const pushDialog = (section: EntrySection = "viewer") => history.pushState({
+  ...history.state, dozoPosition: (history.state?.dozoPosition ?? 0) + 1,
+  dozoSettings: true, dozoSettingsSection: section,
+}, "", location.href);
 export const openSettings = (section: EntrySection = "viewer") => window.dispatchEvent(new CustomEvent(openEvent,{detail:section}));
 
 export function normalizeSettingsLink(previous?: string) {
@@ -23,7 +26,8 @@ export function normalizeSettingsLink(previous?: string) {
   else if (query.has("version")) url.hash = "data";
   else if (query.has("studio") || query.has("scene") || query.has("sceneRun")) url.hash = "simulation";
   else url.hash = "home";
-  history.replaceState(history.state, "", url);
+  // A legacy bookmark needs two distinct positions even before the navigation guard mounts.
+  history.replaceState({ ...history.state, dozoPosition: history.state?.dozoPosition ?? 0 }, "", url);
   pushDialog();
 }
 
@@ -32,9 +36,9 @@ export function SettingsHost() {
   const [section, setSection] = useState<EntrySection>(entrySection(history.state?.dozoSettingsSection));
   const shown = useRef(open);
   const origin = useRef(location.href);
+  const closing = useRef(false);
   const focus = useRef<HTMLElement | null>(null);
   const scroll = useRef([window.scrollX, window.scrollY]);
-  const afterClose = useRef("");
   useEffect(() => {
     const show = (event?: Event) => {
       if (shown.current) return;
@@ -48,18 +52,26 @@ export function SettingsHost() {
       setOpen(true);
     };
     const traverse = (event: Event) => {
-      if (!shown.current) {
-        if (location.hash === "#settings") {
-          // popstate precedes hashchange for a same-document link. Only the latter
-          // carries the exact old URL, including the current selection and query.
-          event.stopImmediatePropagation();
-          if (!(event instanceof HashChangeEvent)) return;
-          normalizeSettingsLink(event.oldURL);
+      // Do not deliver overlay-only history entries to page readers. A page may have
+      // canonicalized its query with replaceState while keeping an unsaved editor mounted.
+      if (location.hash === "#settings") {
+        event.stopImmediatePropagation();
+        if (shown.current) {
+          if (event instanceof HashChangeEvent) history.back();
+          return;
         }
-        if (marked()) show();
+        if (!(event instanceof HashChangeEvent)) return;
+        normalizeSettingsLink(event.oldURL);
+      }
+      if (!shown.current) {
+        if (closing.current) {
+          closing.current = false;
+          if (location.href === origin.current) { event.stopImmediatePropagation(); return; }
+        }
+        if (marked()) { event.stopImmediatePropagation(); show(); }
         return;
       }
-      if (marked() && location.href === origin.current) return;
+      if (marked() && location.href === origin.current) { event.stopImmediatePropagation(); return; }
       if (!marked() && location.href === origin.current) {
         event.stopImmediatePropagation();
         const request = new Event(closeSettingsEvent, { cancelable: true });
@@ -71,12 +83,10 @@ export function SettingsHost() {
         }
         return;
       }
-      event.stopImmediatePropagation();
-      afterClose.current = location.href !== origin.current ? location.href : "";
-      // Reconstruct the overlay entry until the person either saves or confirms discard.
-      history.replaceState(history.state, "", origin.current);
-      pushDialog();
-      window.dispatchEvent(new Event(closeSettingsEvent));
+      // A destination outside the overlay was already cleared by the shared draft guard.
+      // Let the workspace consume this same popstate without a reload or a second prompt.
+      shown.current = false;
+      setOpen(false);
     };
     window.addEventListener(openEvent, show);
     window.addEventListener("popstate", traverse, true);
@@ -90,19 +100,14 @@ export function SettingsHost() {
   function close() {
     shown.current = false;
     setOpen(false);
-    const next = afterClose.current;
-    afterClose.current = "";
-    if (marked()) {
-      if (next) window.addEventListener("popstate", () => location.assign(next), { once: true });
-      history.back();
-    }
+    if (marked()) { closing.current = true; history.back(); }
     const target = focus.current?.isConnected ? focus.current : document.querySelector<HTMLElement>(".phone-bar button");
     target?.focus({ preventScroll: true });
-    if (!next) requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
       if (!shown.current && location.href === origin.current)
         window.scrollTo(scroll.current[0], scroll.current[1]);
     });
   }
   if (!open) return null;
-  return <Suspense fallback={null}><SettingsPage initialSection={section} close={close} keepEditing={() => { afterClose.current = ""; }} /></Suspense>;
+  return <React.Suspense fallback={null}><SettingsPage initialSection={section} close={close} /></React.Suspense>;
 }

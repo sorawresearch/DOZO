@@ -1,52 +1,64 @@
-// My devices: the lab's registered units, their live state and the switches that bring them into the system.
+// Hardware → Devices: the lab's registered units, their models, observation sources and state. Hardware → Status monitors them.
+// HardwarePage passes the library's devices part (/api/hardware/library?part=devices); registration and removal go
+// through the administrator inventory form in HardwareInventory, loaded on first use.
 import { lazy, Suspense, useState, type ReactNode } from "react";
-import { Banner, Icon, StatusBadge, useToast } from "../ui";
-import { routeHref } from "../routes";
-import { useDraftNavigationGuard } from "../ui/useDraftNavigationGuard";
-import { useDeviceConnections } from "../hostTelemetry";
-import { DeviceParticipationSettings, useDeviceSelectionDraft } from "./DeviceParticipationSettings";
+import { Icon, Time, useToast } from "../ui";
+import { ConfirmButton } from "../ui/ConfirmAction";
 import { hardwareHref, type LibraryStatus, type DevicesPart } from "./libraryApi";
-import "../settings/settings.css";
+import { DeviceBadge, sourceLabel } from "./labStatus";
+import { useDeviceParticipation } from "./DeviceParticipation";
 
-const Inventory = lazy(() => import("./HardwareInventory"));
-const staysInDevices = (url: URL) => url.hash === "#hardware" && url.searchParams.get("view") === "devices" && !url.searchParams.has("model");
+const Register = lazy(() => import("./HardwareInventory"));
 
-export function HardwareDevices({ library, live, pending }: { library: DevicesPart | null; live: LibraryStatus; pending: ReactNode }) {
-  const participation = useDeviceSelectionDraft();
-  const connection = useDeviceConnections();
-  const [inventoryOpen, openInventory] = useState(false);
-  useDraftNavigationGuard(participation.dirty, "Discard your unsaved device participation changes?", staysInDevices);
+/**
+ * The Devices tab: a table of registered devices with model, interface, observation source and current state.
+ * Administrators (`library.can_edit`) also see each identifier and can register, edit or remove a device.
+ * @param props.library The devices part, or null until its first read answers.
+ * @param props.live The shared state lookup for each device.
+ * @param props.pending What the table body shows while `library` is null.
+ * @param props.retry Forces a re-read of the devices part after a change.
+ */
+export function HardwareDevices({ library, live, pending, retry }: { library: DevicesPart | null; live: LibraryStatus; pending: ReactNode; retry: () => void }) {
+  const [editing, edit] = useState<{ id?: string } | null>(null);
+  const [busy, setBusy] = useState("");
   const toast = useToast();
-  const [busy, setBusy] = useState(false);
   const models = new Map(library?.models.map(e => [e.id, e]));
+  const { reload } = useDeviceParticipation();
+  // Both the library and the participation read list registered units.
+  const refresh = () => { retry(); reload(); };
 
-  async function save() {
-    setBusy(true);
+  // Removal names the device's record revision, so a stale row fails with a conflict instead of removing newer data.
+  async function remove(device: DevicesPart["devices"][number]) {
+    setBusy(device.id);
     try {
-      await participation.save();
-      toast({ tone: "success", title: "Device participation saved. Spatial follows the new settings." });
+      const { removeDevice } = await import("./HardwareInventory");
+      await removeDevice(device);
+      toast({ tone: "success", title: device.name + " removed" });
+      refresh();
     } catch (error) {
-      toast({ tone: "danger", title: error instanceof Error ? error.message : "Device participation was not saved." });
-    } finally { setBusy(false); }
+      toast({ tone: "danger", title: error instanceof Error ? error.message : "The device was not removed." });
+    } finally { setBusy(""); }
   }
 
+  // A unit on a shared built-in stream (camera or an arm) leaves the stream behind when removed, so its confirmation
+  // says the stream returns to its earlier monitoring state; any other observation link goes with the registration.
   return (
     <div className="hw-devices">
       <section className="card card-pad">
         <div className="card-head hw-head-flat">
           <h2>Registered devices</h2>
           <span className="spacer" />
-          {library?.can_edit && <button className="btn sm" type="button" onClick={() => openInventory(true)}>Manage inventory</button>}
-          <a className="btn sm" href={routeHref("spatial")}><Icon name="spatial" size={15} />Open Spatial</a>
+          <a className="btn sm" href={hardwareHref({ view: "status" })}><Icon name="signal" size={15} />Open status</a>
+          {library?.can_edit && <button className="btn sm primary" type="button" onClick={() => edit({})}><Icon name="plus" size={15} />Register device</button>}
         </div>
         {library && !library.devices.length ? (
-          <p className="label">No devices are registered. An administrator can add a unit and bind its observation source in Manage inventory.</p>
+          <p className="label">No devices are registered. Register a unit to name it, link it to a library model and choose what observes it.</p>
         ) : (
           <div className="table-scroll">
             <table className="data-table">
-              <thead><tr><th>Device</th><th>Model</th><th>Interface</th>{library?.can_edit && <th>Identifier</th>}<th>Stream</th><th>Live state</th></tr></thead>
+              <thead><tr><th>Device</th><th>Model</th><th>Interface</th>{library?.can_edit && <th>Identifier</th>}<th>Observed by</th><th>State</th>{library?.can_edit && <th><span className="visually-hidden">Actions</span></th>}</tr></thead>
               <tbody>
-                {!library && <tr><td colSpan={5}>{pending}</td></tr>}
+                {!library && <tr><td colSpan={6}>{pending}</td></tr>}
                 {library?.devices.map(d => {
                   const state = live(d);
                   const model = models.get(d.model_id);
@@ -56,8 +68,17 @@ export function HardwareDevices({ library, live, pending }: { library: DevicesPa
                       <td>{model ? <a href={hardwareHref({ model: model.id })}>{model.name}</a> : d.model_id}</td>
                       <td>{d.interface}</td>
                       {library.can_edit && <td className="mono">{d.identifier || "—"}</td>}
-                      <td className="mono label">{d.observation ?? "—"}</td>
-                      <td>{state.status ? <StatusBadge status={state.status} label={state.label} /> : <span className="label">{state.label}</span>}{state.at != null && <div className="label">Last seen <time dateTime={new Date(state.at * 1000).toISOString()}>{new Date(state.at * 1000).toLocaleString()}</time></div>}</td>
+                      <td>{sourceLabel(d.observation)}</td>
+                      <td>{d.observation ? <DeviceBadge state={state.label} /> : <span className="label">Registration only</span>}
+                        {state.at != null && <div className="label">Last seen <Time at={state.at} style="seconds" /></div>}</td>
+                      {library.can_edit && <td className="hw-row-actions">
+                        <button type="button" className="btn sm" disabled={!!busy} onClick={() => edit({ id: d.id })}>Edit</button>
+                        <ConfirmButton className="btn sm danger-outline" disabled={!!busy} aria-label={"Remove " + d.name}
+                          question={"Remove " + d.name + "?"} action="Remove device" onConfirm={() => void remove(d)}
+                          detail={d.observation && !d.observation.includes(":") && d.observation !== "research" && d.observation !== "workcell"
+                            ? `Its registration and placement are deleted. The ${sourceLabel(d.observation)} stream stays and returns to the monitoring state it had before this unit was registered.`
+                            : "Its registration, placement and observation link are deleted."}>Remove</ConfirmButton>
+                      </td>}
                     </tr>
                   );
                 })}
@@ -66,21 +87,8 @@ export function HardwareDevices({ library, live, pending }: { library: DevicesPa
           </div>
         )}
       </section>
-      <section className="card card-pad hw-live">
-        <div className="card-head hw-head-flat">
-          <h2>Live in system</h2>
-          <span className="label">Include a device to monitor its bound source. Spatial shows its model once a placement is available.</span>
-        </div>
-        <DeviceParticipationSettings state={participation} busy={busy} measured={id => connection(id).state} />
-        {participation.dirty && (
-          <Banner tone="info" action={<>
-            <button type="button" className="btn sm" disabled={busy} onClick={participation.reset}>Discard</button>
-            <button type="button" className="btn sm primary" disabled={busy || participation.conflict || !participation.admission.current} onClick={save}>Save</button>
-          </>}>Unsaved participation changes.</Banner>
-        )}
-      </section>
-      {inventoryOpen && library?.can_edit && <Suspense fallback={<p role="status">Opening inventory…</p>}>
-        <Inventory close={() => openInventory(false)}/>
+      {editing && library?.can_edit && <Suspense fallback={<p role="status">Opening the registration form…</p>}>
+        <Register id={editing.id} close={() => edit(null)} saved={refresh} />
       </Suspense>}
     </div>
   );

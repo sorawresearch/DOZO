@@ -99,6 +99,64 @@ class MaterialPreviewTest(unittest.TestCase):
         with Image.open(io.BytesIO(view(doc['images'][0]['bufferView']))) as image:
             self.assertEqual((image.size,image.getpixel((0,0))[:3]),((8,4),(100,202,13)))
 
+    def test_budget_omissions_keep_color_and_authored_scalars(self):
+        mat, shader = self.surface('Paint', (.2,.4,.6))
+        UsdShade.MaterialBindingAPI.Apply(self.mesh.GetPrim()).Bind(mat)
+        UsdGeom.PrimvarsAPI(self.mesh).CreatePrimvar('st',Sdf.ValueTypeNames.TexCoord2fArray,'vertex').Set(
+            [(0.,0.),(1.,0.),(0.,1.),(1.,1.)])
+        kinds = Sdf.ValueTypeNames
+        for key, kind, scalar, name, channel in [
+                ('normal', kinds.Normal3f, (0.,0.,1.), 'a.png', 'rgb'),
+                ('roughness', kinds.Float, .3, 'b.png', 'g'),
+                ('metallic', kinds.Float, .8, 'b.png', 'b'),
+                ('occlusion', kinds.Float, 1., 'z.png', 'r'),
+                ('emissiveColor', kinds.Color3f, (.1,.2,.3), 'x.png', 'rgb'),
+                ('opacity', kinds.Float, .7, 'y.png', 'r'),
+                ('diffuseColor', kinds.Color3f, (.2,.4,.6), 'z.png', 'rgb')]:
+            tex = UsdShade.Shader.Define(self.stage,'/Panel/Paint/'+key)
+            tex.CreateIdAttr('UsdUVTexture')
+            tex.CreateInput('file',kinds.Asset).Set(Sdf.AssetPath(name))
+            port = shader.CreateInput(key, kind)
+            port.Set(scalar)
+            port.ConnectToSource(tex.ConnectableAPI(), channel)
+        self.stage.GetRootLayer().Save()
+        plan = inspect(self.root,self.file,self.output,20,20,material_plan=True)
+        self.assertEqual(plan['textures'], ['z.png','y.png','x.png','a.png','b.png'])
+        omitted = plan['textures'][1:]
+        with self.assertRaisesRegex(ValueError, 'Unplanned'):
+            inspect(self.root,self.file,self.output,20,20,materials=True,omitted_textures=['unbound.png'])
+        with self.assertRaises(FileNotFoundError):
+            inspect(self.root,self.file,self.output,20,20,materials=True,omitted_textures=omitted)
+        Image.new('RGB',(2,2),(50,100,150)).save(self.root/'z.png')
+        info = inspect(self.root,self.file,self.output,20,20,materials=True,omitted_textures=omitted)
+        doc, _, _ = unpack_glb(self.output)
+        appearance = doc['scenes'][0]['extras']['appearance']
+        self.assertEqual(appearance, info['appearance'])
+        self.assertEqual(appearance['status'], 'partial')
+        self.assertIn('transfer limit omitted 4 images', appearance['warnings'][0])
+        self.assertTrue(all('uri' not in image and image['name']=='z.png' for image in doc['images']))
+        material = doc['materials'][0]
+        pbr = material['pbrMetallicRoughness']
+        self.assertIn('baseColorTexture', pbr)
+        self.assertIn('occlusionTexture', material)
+        self.assertNotIn('normalTexture', material)
+        self.assertNotIn('TANGENT', doc['meshes'][0]['primitives'][0]['attributes'])
+        self.assertNotIn('metallicRoughnessTexture', pbr)
+        self.assertAlmostEqual(pbr['metallicFactor'], .8)
+        self.assertAlmostEqual(pbr['roughnessFactor'], .3)
+        np.testing.assert_allclose(pbr['baseColorFactor'], (1,1,1,.7))
+        np.testing.assert_allclose(material['emissiveFactor'], (.1,.2,.3))
+        self.assertEqual(material['alphaMode'], 'BLEND')
+
+        # If no image fits, authored shader inputs still improve on bare geometry.
+        info = inspect(self.root,self.file,self.output,20,20,materials=True,omitted_textures=plan['textures'])
+        doc, _, _ = unpack_glb(self.output)
+        self.assertEqual(info['appearance']['status'], 'partial')
+        self.assertEqual(info['appearance']['imageCount'], 0)
+        pbr = doc['materials'][0]['pbrMetallicRoughness']
+        self.assertNotIn('baseColorTexture', pbr)
+        np.testing.assert_allclose(pbr['baseColorFactor'], (.2,.4,.6,.7))
+
     def test_omniglass_uses_authored_tint_cutout_frosting_and_ior(self):
         mat, _ = self.surface('Glass',(.18,.18,.18))
         mdl = UsdShade.Shader.Define(self.stage,'/Panel/Glass/OmniGlass')

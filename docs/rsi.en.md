@@ -6,7 +6,7 @@ Every revision, generation record and approval is written once and kept. A promo
 
 ## Turn the component on
 
-RSI is an opt-in research component. It is not part of `full` and is installed only when `rsi` is named in `--research-components`, as described in [Build, test and release](project-operations.en.md#build-test-and-release). **Settings → Devices & access** shows RSI as Enabled or Disabled. The profile `configs/robot_learning/rsi.json` holds the limits, the line defaults, the plug-in entries and the gate defaults; every field is listed in [RSI configuration](research-config.en.md#rsi).
+RSI is an opt-in research component. It is not part of `full` and is installed only when `rsi` is named in `--research-components`, as described in [Build, test and release](project-operations.en.md#build-test-and-release). **Settings → Components** shows RSI as Installed or Not installed. The profile `configs/robot_learning/rsi.json` holds the limits, the line defaults, the plug-in entries and the gate defaults; every field is listed in [RSI configuration](research-config.en.md#rsi).
 
 With the component off:
 
@@ -21,7 +21,7 @@ Records under `var/dozo/rsi/` stay on disk and in the research backup. They reap
 
 1. Choose your workspace and open [RSI](/workbench/#rsi). **Lines in this workspace** lists every line, including those that have ended.
 2. Select **New line**. Under **What to improve**, choose a plug-in to reveal its settings. No plug-in is selected by default. Enter a **Title** of up to 120 characters.
-3. Review the **Plug-in parameters**. Each shows its range or choices, unit, default and description. The built-in **Example rule table** has one parameter, `difficulty`.
+3. Review the plug-in's parameters under **What to improve**. Each shows its range or choices, unit, default and description. The built-in **Example rule table** has one parameter, `difficulty`.
 4. Under **How each generation improves it**, choose the **Credit rule**, **Proposer** and **Gate** among the cards the plug-in offers. Each gate value is marked with its default or **Required: no default**.
    - Credit rules. `outcome` charges every rule a case consulted and counts a failure when the deployed correction did not succeed. `forecast_miss` charges a rule for every readout that fell outside the forecast committed by a decision that consulted it. `random` picks an open rule at random. Ties go to the artifact's review priority.
    - Proposers. `single_rule` edits the rule that credit picks. Under `paired_sequential` it chooses the option the plug-in's predictor scores best on stored cases; otherwise it draws the option. `search` scores every artifact the grammar reaches with the predictor and puts the best one forward when its predicted gain reaches `min_predicted_gain`. Search allows at most 65,535 combinations, counting the option to leave each rule unchanged and excluding the all-unchanged result. A larger grammar stops before scoring. Narrow the grammar or use `single_rule`. Only the best `shortlist` candidates advance to full-library scoring, with earlier edits winning ties.
@@ -127,7 +127,7 @@ PYTHONPATH="$ROOT/runtime" "$ROOT/runtime/.venv/bin/python" -P -m dozo.robot_lea
 
 ## Generation runs on Studies
 
-Each generation is one run of the release study `rsi-generation`, phase `generation`, with the parameters `line`, `generation` and `input_sha256`. The driver admits it on the research host with an `owner` that names the line, and writes its inputs into the run folder before it starts, where they are pinned:
+Each generation is one run of the release study `rsi-generation`, phase `generation`, with the parameters `line`, `generation` and `input_sha256`. The driver admits it on the Simulation Computer with an `owner` that names the line, and writes its inputs into the run folder before it starts, where they are pinned:
 
 - `input.json` (`dozo.rsi.input.v1`): the line, workspace, generation, seed, stream key, plug-in entry and its digest, the loop settings, and the digests of the files below;
 - `incumbent.json`, the current artifact, from the second generation on;
@@ -154,7 +154,7 @@ If recording stopped part way and the line later records another run of the same
 
 ## Use a revision as a study input
 
-A study run can pin any revision of a line in its workspace. Declare a parameter of type `rsi_revision`, and the Studies launch form offers a picker that lists, for each readable line, the revisions on its history with the current revision first; superseded revisions are not offered. The platform copies the artifact into the run folder and pins its digest, so a sealed evaluation of a revision runs as an ordinary study. The file name, placement on the research host, sweeps and refusals are described in [Take an RSI revision as an input](studies.en.md#take-an-rsi-revision-as-an-input). To keep a revision outside DOZO, download it from the line's **Revisions** list; the file is checked against its SHA-256 before it is sent.
+A study run can pin any revision of a line in its workspace. Declare a parameter of type `rsi_revision`, and the Studies launch form offers a picker that lists, for each readable line, the revisions on its history with the current revision first; superseded revisions are not offered. The platform copies the artifact into the run folder and pins its digest, so a sealed evaluation of a revision runs as an ordinary study. The file name, placement on the Simulation Computer, sweeps and refusals are described in [Take an RSI revision as an input](studies.en.md#take-an-rsi-revision-as-an-input). To keep a revision outside DOZO, download it from the line's **Lineage** list; the file is checked against its SHA-256 before it is sent.
 
 ## HTTP interface
 
@@ -266,13 +266,13 @@ A case follows `dozo.rsi.case.v1`. `consulted` is required. `pivotal`, `chosen` 
 
 4. Deploy with the code. The release changes the code revision, so running lines pause with `code_changed` at their next generation.
 
-**The example plug-in.** `dozo.robot_learning.rsi.example` is a rule-table supervisor (`rule_table_v1`) that repairs a tilted lift on a simulated target whose fault has one of two hidden explanations, an off-centre payload or a tool offset. The artifact sets five rules, `preferred_explanation`, `check_other_side`, `on_miss`, `local_retest` and `submit_rule`, and keeps a review priority. The initial artifact assumes the payload explanation and never lifts from the other side, so its corrections fail whenever the hidden explanation is the tool. [`improver.py`](../dozo/robot_learning/rsi/example/improver.py) holds the artifact, the grammar, the environment, `after_reject` (which moves the rejected rules to the back of the review priority) and a closed-form predictor. [`evaluator.py`](../dozo/robot_learning/rsi/example/evaluator.py) holds `development_check`. [`target.py`](../dozo/robot_learning/rsi/example/target.py) simulates the robots; the improver reaches them only through `target.execute`, which returns readings, and a test checks that only the evaluator reads the hidden installation. Its cases carry forecasts but no `pivotal`. The `difficulty` parameter chooses `none` (no key fails), `default` or `hard`.
+**The example plug-in.** `dozo.robot_learning.rsi.example` is a rule-table supervisor (`rule_table_v1`) that repairs a tilted lift on a simulated target whose fault has one of two hidden explanations, an off-center payload or a tool offset. The artifact sets five rules, `preferred_explanation`, `check_other_side`, `on_miss`, `local_retest` and `submit_rule`, and keeps a review priority. The initial artifact assumes the payload explanation and never lifts from the other side, so its corrections fail whenever the hidden explanation is the tool. [`improver.py`](../dozo/robot_learning/rsi/example/improver.py) holds the artifact, the grammar, the environment, `after_reject` (which moves the rejected rules to the back of the review priority) and a closed-form predictor. [`evaluator.py`](../dozo/robot_learning/rsi/example/evaluator.py) holds `development_check`. [`target.py`](../dozo/robot_learning/rsi/example/target.py) simulates the robots; the improver reaches them only through `target.execute`, which returns readings, and a test checks that only the evaluator reads the hidden installation. Its cases carry forecasts but no `pivotal`. The `difficulty` parameter chooses `none` (no key fails), `default` or `hard`.
 
 ## Limits of this release
 
 - RSI runs only in simulation, on the plug-in's own target. A revision reaches a physical station only through the supervised deployment workflow.
 - The loop decides on development checks only. Evaluate a revision on sealed data as a separate study that takes it as an `rsi_revision` input.
-- Generation runs execute on the research host; they are not placed on registered machines.
+- Generation runs execute on the Simulation Computer; they are not placed on registered machines.
 - The proposers are `single_rule` and `search`. A plug-in cannot add its own proposer, and there is no language-model proposer yet.
 - Sites can replace the plug-in list. Limits and defaults remain release values.
 - The line form does not offer the case counts; set them over HTTP.

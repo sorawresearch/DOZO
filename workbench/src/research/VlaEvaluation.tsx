@@ -93,7 +93,7 @@ export function ActionEvaluationPanel({
             </thead>
             <tbody>
               {entries.map(([label, v], i) => (
-                <tr key={label} className={i ? "tl-strong" : "tl-dim"}>
+                <tr key={label} className={i ? "tl-strong" : "tl-baseline"}>
                   <th scope="row">{label}</th>
                   <td className="num">
                     {numberLabel(v?.valid_samples)} / {numberLabel(v?.samples)}

@@ -10,11 +10,21 @@ Conversations are not stored here. See ``conversations``. This module owns:
   ``hint`` is the last four characters when the key is longer than eight.
   ``catalog`` is ``{models: list[str], details: {id: dict}, preselected: list[str], fetched_at, checked_at, error,
   request, failures}``. A local entry also records the ``endpoint`` it was saved for; it is sent nowhere else.
+* ``configs/assistant/plans.local.json`` under the release root: the accounts a site administrator opened each
+  subscription plan to (``plan_access``).
 
 Rows saved by earlier versions are upgraded when read (``upgrade``): missing providers, tools and limits come from the
 profile defaults, and the old personal ``thinking`` level becomes each place's saved ``effort``.
 
 ``profile`` is re-exported from ``config`` so existing callers can use ``store.profile()``.
+
+Callers: ``web/ra_api.py`` serves ``GET /api/ra/settings`` and ``GET /api/ra/launcher`` from ``settings`` and
+``personal_settings`` and handles ``POST /api/ra/settings`` (``save_batch``), ``/api/ra/keys`` (``set_key``),
+``/api/ra/models/refresh`` (``refresh_catalog``) and ``/api/ra/plan-access`` (``save_plan_access``). That handler
+requires workspace editor access for workspace settings, keys and refreshes, and site administrator access for plan
+grants; the functions here trust it for those checks and only scope rows by the workspace and account they are given.
+``routes`` reads settings and keys to admit a turn, ``runner`` records spend, and ``web/preview_server.py`` starts
+``start_catalog_maintenance``.
 """
 from contextlib import closing, contextmanager
 import copy
@@ -100,11 +110,11 @@ def _model(value, label):
 
     Args:
         value (dict): ``provider`` and ``model``, and optionally ``effort`` (one of ``registry.EFFORTS``, or None
-            for the model's default) and ``endpoint`` (Local only: an approved server URL).
+            for the model's default), ``context_window`` (personal token budget) and ``endpoint`` (Local only).
         label (str): Place name used in errors, ``"chat"`` or ``"window"``.
 
     Returns:
-        dict: ``{"provider": str, "model": str, "effort"?: str, "endpoint"?: str}``. ``effort`` is kept only when
+        dict: ``{"provider": str, "model": str, "effort"?: str, "context_window"?: int, "endpoint"?: str}``. ``effort`` is kept only when
         one was chosen; whether the model lists it is decided when a turn starts, so a saved level never fails.
         Local model ids are limited to 120 characters, plan ids to the plan tools' form, hosted ids to
         ``MODEL_ID_LIMIT`` (512).
@@ -113,7 +123,7 @@ def _model(value, label):
         ValueError: Unknown keys or provider, an illegal model id, an unknown effort, or an endpoint on a provider
         other than Local.
     """
-    if not isinstance(value, dict) or not {"provider", "model"} <= value.keys() <= {"provider", "model", "effort", "endpoint"}:
+    if not isinstance(value, dict) or not {"provider", "model"} <= value.keys() <= {"provider", "model", "effort", "endpoint", "context_window"}:
         raise ValueError(f"Choose a provider and a model for {label}.")
     provider = _choice(value["provider"], profile()["providers"], "provider")
     family = kind(provider)
@@ -124,6 +134,8 @@ def _model(value, label):
     effort = value.get("effort")
     if effort is not None:
         choice["effort"] = _choice(effort, registry.EFFORTS, "effort")
+    if "context_window" in value:
+        choice["context_window"] = _int(value["context_window"], 1_000, 2**31 - 1, "Context window")
     if "endpoint" in value:
         if family != "local":
             raise ValueError("Only a local model names a server.")
@@ -232,7 +244,7 @@ def validate(scope, body):
         raise ValueError("Settings must name every page context and launcher option.")
     models = s["models"]
     if not isinstance(models, dict) or models.keys() != defaults["models"].keys():
-        raise ValueError("Choose a model for each place RA runs.")
+        raise ValueError("Choose a model for each place the assistant runs.")
     return {
         "models": {k: _model(v, k) for k, v in models.items()},
         "max_output_tokens": _int(s["max_output_tokens"], 256, 64000, "Longest answer"),
@@ -292,7 +304,7 @@ def upgrade(scope, body):
     """Bring a settings row saved by an earlier version to the current shape, without refusing anything.
 
     Workspace rows gain the providers, tools and limits the profile added, with their defaults, and lose names the
-    profile no longer has. Personal rows lose the old global ``thinking`` level: each place that names no effort gets
+    profile does not list. Personal rows lose the old global ``thinking`` level: each place that names no effort gets
     the level ``_thinking_effort`` matches to its model, or none, so that the provider's default applies.
 
     Args:
@@ -451,8 +463,17 @@ def save_batch(root, user, workspace, changes):
                 team = _view("workspace", _row(db, "workspace", workspace, user))["values"]
                 old_models = _view(scope, row)["values"]["models"]
                 for place, choice in values["models"].items():
-                    # A changed effort alone keeps the model the member already had.
-                    if {**choice, "effort": None} != {**old_models[place], "effort": None}:
+                    previous_choice = old_models[place]
+                    changed_model = any(choice.get(k) != previous_choice.get(k) for k in ("provider", "model", "endpoint"))
+                    # Keep an existing preference if the directory shrank. The live route clamps it per turn.
+                    budget = choice.get("context_window")
+                    if budget and (changed_model or budget != previous_choice.get("context_window")):
+                        provider, model = choice["provider"], choice["model"]
+                        details = catalogs.get(provider, {}).get("details", {}).get(model)
+                        limit = registry.options(profile()["providers"][provider], model, details)["window"]
+                        if limit and budget > limit:
+                            raise ValueError("The selected context window exceeds the model limit.")
+                    if changed_model:
                         check_model(team, choice, catalogs)
                         if kind(choice["provider"]) == "plan" and not plan_allowed(root, choice["provider"], user):
                             raise ValueError(f"{profile()['providers'][choice['provider']]['label']} is not available "

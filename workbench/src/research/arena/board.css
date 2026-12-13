@@ -1,8 +1,5 @@
 /* Model arena leaderboard. Source: design/prototype/Arena.dc.html. Shared parts live in arena.css. */
-.ab-desc {
-  font-size: 13px;
-  white-space: normal !important;
-}
+/* "Needs attention" banner above the summary cards: a link to Sources on a --warn-dim wash with a --warn icon. */
 .ab-attn {
   display: flex;
   flex-wrap: wrap;
@@ -26,7 +23,8 @@
   color: var(--text);
 }
 
-/* KPI cards */
+/* Summary cards: one link per figure with a 2 px top edge in its accent color (--kpi, set inline), the value at
+   28 px monospace and a --faint subtitle. The border shows on hover with --dur-fast. */
 .ab-kpis {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
@@ -42,7 +40,7 @@
   gap: 6px;
   color: var(--text);
   text-decoration: none;
-  transition: border-color 175ms;
+  transition: border-color var(--dur-fast) var(--ease);
 }
 .ab-kpi::before {
   content: "";
@@ -76,15 +74,13 @@
   min-width: 0;
 }
 .ab-kpi-val b {
-  font: 500 26px/34px var(--mono);
+  font: 500 28px/36px var(--mono);
   white-space: nowrap;
 }
 .ab-kpi-val span,
 .ab-kpi-sub {
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .ab-kpi-val span {
   font-size: 13px;
@@ -95,10 +91,12 @@
   color: var(--faint);
 }
 
-/* Board card: tabs, toolbar, filters, table */
+/* Board card: benchmark tabs, toolbar, filters and the table, in that order. */
 .ab-board {
   min-width: 0;
 }
+/* Benchmark tabs, grouped under small captions (official leaderboards, from papers, lab suites, deployment), each
+   with its entry count. The selected tab is underlined; the row scrolls sideways when the groups do not fit. */
 .ab-tabs {
   display: flex;
   align-items: flex-end;
@@ -140,9 +138,12 @@
   border-bottom-color: var(--accent);
 }
 .ab-tabgroup .n {
-  font: 400 10px/1 var(--mono);
+  font: 400 11px/1 var(--mono);
   color: var(--disabled);
 }
+/* Toolbar: search and filter chips. A chip opens a popover panel of options (.ab-opt rows with counts); an
+   option whose input is disabled is dimmed. Active filters repeat as removable chips (.ab-achip) under the
+   toolbar. */
 .ab-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -284,6 +285,7 @@
   background: var(--rule);
   color: var(--text);
 }
+/* Text-style buttons (Show, Clear) and the note row under the table (source, protocol, the lab launch link). */
 .ab-link {
   padding: 0 4px;
   font-size: 12px;
@@ -309,6 +311,9 @@
   border-top: 1px solid var(--rule);
 }
 
+/* Leaderboard tables: wide minimum widths so score columns never squeeze (the board card scrolls sideways), 50 px
+   rows, --faint 12 px headers, a --rule-soft hover row and a picked row that fades in from --accent-soft. Score
+   columns are 62 px and centered, and the average column's cell is wider. */
 .ab-table {
   width: 100%;
   min-width: 1080px;
@@ -372,13 +377,14 @@
   font-size: 12px;
   color: var(--muted);
 }
+/* Two-line headers: the suite or budget over its unit. .ab-groups spans the Deploy table's budget columns. */
 .ab-th2 {
   display: inline-flex;
   flex-direction: column;
   gap: 3px;
 }
 .ab-th2 small {
-  font: 400 10px/1 var(--mono);
+  font: 400 11px/1 var(--mono);
   color: var(--disabled);
 }
 .ab-groups th {
@@ -388,6 +394,7 @@
 .ab-groups + tr th {
   border-top: 0;
 }
+/* Sort buttons in headers and the Compare checkbox column. */
 .ab-sort {
   gap: 4px;
   padding: 0;
@@ -415,6 +422,7 @@
 .ab-ckpt > span:last-child {
   max-width: 210px;
 }
+/* Model and lab checkpoint names: the family mark beside a bold name and a truncated subtitle. */
 .ab-model a,
 .ab-ckpt {
   display: flex;
@@ -446,6 +454,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* "In the lab" links: checkpoint count and latest lab value, or a link to train the model. */
 .ab-inlab {
   font-size: 12px;
   color: var(--muted);
@@ -472,6 +481,7 @@
 a.ab-inlab:hover {
   color: var(--text);
 }
+/* Plain text cells: Updated state, Deploy memory with its fit chip, parameters with provenance, license. */
 .ab-upd {
   font: 400 11px var(--mono);
   color: var(--faint);
@@ -504,6 +514,7 @@ a.ab-inlab:hover {
   font-size: 11px;
   color: var(--faint);
 }
+/* Family group rows and the collapsed footer of models without a result. */
 .ab-famrow td {
   height: auto;
   padding: 14px 16px 6px !important;
@@ -536,6 +547,8 @@ a.ab-inlab:hover {
   gap: 4px;
 }
 
+/* Legend under the board: the score scale gradient, fit glyphs, ≠, the third-party hatch and the evidence corner,
+   drawn with the same marks as the cells. */
 .ab-legend {
   display: flex;
   flex-wrap: wrap;
@@ -572,7 +585,8 @@ a.ab-inlab:hover {
   border-color: transparent var(--warn) transparent transparent;
 }
 
-/* Compare tray */
+/* Compare tray: sticks to the bottom of the view while models are picked, with the picked family marks and names
+   and an --accent edge on the raised surface. */
 .ab-tray {
   position: sticky;
   bottom: 16px;
@@ -598,7 +612,9 @@ a.ab-inlab:hover {
   min-width: 0;
 }
 
-/* Charts */
+/* Charts under the published board: the memory scatter (FitScatter) and the per-suite strips (SuiteStrips) in
+   cards. The scatter's data table sits in a <details> below it. Strip lanes are positioned 0–100 with ticks at 25,
+   50 and 75; dots take the family color (--c) and are hollow when not eligible. */
 .ab-charts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr));
@@ -749,11 +765,14 @@ a.ab-inlab:hover {
   gap: 6px;
 }
 
+/* Phone: the compare tray rises above the bottom bar. */
 @media (max-width: 719px) {
   .ab-tray {
     bottom: calc(80px + env(safe-area-inset-bottom));
   }
 }
+/* Phone: the search takes the full toolbar line; suite strips narrow their label and best-value columns (52 and
+   72 px) and put the best model's name under its value; charts lose some padding and the tray hides the names. */
 @media (max-width: 720px) {
   .ab-toolbar .spacer {
     display: none;
@@ -779,9 +798,11 @@ a.ab-inlab:hover {
     display: none;
   }
 }
+/* A long filter list scrolls inside its popover instead of running off the screen. */
 .ab-pop-panel { max-height: min(28rem, 60vh); overflow-y: auto; }
 
-/* Keep a Lab measurement and its evidence together when the table cannot fit. */
+/* Keep a Lab measurement and its evidence together when the table cannot fit: below 760 px of the card's width
+   each lab row becomes a card with rank, name and score on the first line and the labeled facts under it. */
 .ab-lab {
   container-type: inline-size;
   overflow-wrap: anywhere;
@@ -839,7 +860,9 @@ a.ab-inlab:hover {
   }
 }
 
-/* Keep each published score beside its model, including suites with several metrics. */
+/* Keep each published score beside its model, including suites with several metrics: below 720 px of the
+   board's width the header turns into a row of "Sort by" buttons and each model row becomes a six-column grid of
+   labeled cells. */
 .ab-published { container-type: inline-size; }
 @container (max-width: 720px) {
   .ab-published .ab-table,
@@ -897,6 +920,8 @@ a.ab-inlab:hover {
   .ab-published tbody tr > td.sc { align-self: end; }
   .ab-published tbody tr > td:nth-last-child(2) { grid-column: 1 / span 3; }
   .ab-published tbody tr > td:last-child { grid-column: span 3; }
+  .ab-published .ab-inlab.two { max-width: none; }
+  .ab-published .ab-inlab.two > * { white-space: normal; }
   .ab-published .ar-chip { height: auto; min-height: 22px; white-space: normal; }
   .ab-published :is(.ab-famrow, .ab-missing),
   .ab-published :is(.ab-famrow, .ab-missing) td { display: block; }

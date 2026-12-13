@@ -1,5 +1,11 @@
 import { Select } from "../ui/Select";
 // Selected run in Manage runs. Source: design/prototype/Job.dc.html and Feedback.dc.html.
+// VlaInspector shows one GPU run (`vla-…`: OpenVLA fine-tune, task benchmark or foundation-model training) from
+// `/api/training/vla/runs/{id}`, plus its parent checkpoint and newest benchmark child from the same endpoint.
+// The operator follows the lineage, reads progress, metrics, action evaluation and benchmark trials, starts a
+// benchmark of a completed checkpoint, cancels an active run (POST `…/{id}/cancel`, editors only), and opens Run
+// details with the recorded inputs and downloadable run files. DetailRows, Lineage, LogCard, CancelRunDialog,
+// InspectorSkeleton and shortId are shared with JobInspector, the numerical-run counterpart.
 import { useState, type ReactNode } from "react";
 import { usePoll } from "../data";
 import {
@@ -8,6 +14,8 @@ import {
   Icon,
   Skeleton,
   StatusBadge,
+  Time,
+  useTimeFormat,
   useToast,
   type IconName,
 } from "../ui";
@@ -17,13 +25,21 @@ import { useResearchSettings } from "./ResearchSettings";
 import { TrainingMetrics } from "./TrainingMetrics";
 import { numberLabel, fractionLabel } from "./format";
 import { ActionEvaluationPanel, TaskBenchmarkPanel, benchmarkScoreLabel, benchmarkScoreText, trialOutcome } from "./VlaEvaluation";
-import { clockLabel, utcLabel } from "./trainingMetricSeries";
+import { clockLabel } from "./trainingMetricSeries";
 import { stageLabels, suitesForRun, vlaRunsPath, type VlaDetail, type VlaIndex } from "./vlaApi";
 import type { useTrainingPanels } from "./TrainingPanel";
+import { plural } from "../ui/plural";
 
+/** The last six characters of a run ID without its `vla-` or `train-` prefix: how run lists, toasts and logs name a run. */
 export const shortId = (id: string) => id.replace(/^(vla|train)-/, "").slice(-6);
 
-/** A value in Run details with a copy button. */
+/**
+ * A value in Run details with a copy button.
+ *
+ * `rows` are [label, value, copy]: the value renders in monospace; when `copy` is given a button copies that
+ * exact text (the full ID or digest, not the shortened display) and confirms with a toast. A refused clipboard
+ * shows the text in a warning toast to copy by hand.
+ */
 export function DetailRows({
   rows,
 }: {
@@ -57,6 +73,15 @@ export function DetailRows({
   );
 }
 
+/**
+ * One step of a run's lineage.
+ *
+ * - `kind`: the step's role, e.g. "Training data", "Parent checkpoint", "This run", "Benchmark".
+ * - `name`, `meta`: the identity and a secondary line (revision, state and time).
+ * - `current`: marks the inspected run (`aria-current="step"`).
+ * - `href`: opens the source in a new tab (a dataset file, a scene recording); `onClick` selects another run in
+ *   place. With neither the step is plain text.
+ */
 export type LineageItem = {
   kind: string;
   icon: IconName;
@@ -106,7 +131,13 @@ export function Lineage({ items }: { items: LineageItem[] }) {
   );
 }
 
-/** Log lines derived from a run's own records, newest first. */
+/**
+ * Log lines derived from a run's own records, newest first.
+ *
+ * - `source`: the record the lines come from, shown beside the title (e.g. "metrics · per-step record").
+ * - `lines`: text with an optional tone; the caller composes and orders them.
+ * - `download`: a URL to the recorded file, or a function that builds a JSON download in the browser.
+ */
 export function LogCard({
   source,
   lines,
@@ -153,7 +184,14 @@ export function LogCard({
   );
 }
 
-/** Asks before stopping an active run. */
+/**
+ * Asks before stopping an active run. Focus starts on "Keep running" so Enter does not cancel by accident.
+ *
+ * - `subject`: the run name, ID and progress under the title.
+ * - `body`: what stops and what is kept.
+ * - `busy`: the cancel request is in flight; the confirm button is disabled and reads "Sending…".
+ * - `error`: the failed request's message, shown in the dialog so the operator can retry.
+ */
 export function CancelRunDialog({
   open,
   subject,
@@ -199,6 +237,7 @@ export function CancelRunDialog({
   );
 }
 
+/** The inspector's placeholder until the first run detail arrives, or the read error when none can be shown. */
 export function InspectorSkeleton({ error }: { error?: string }) {
   return (
     <section className="card tl-head-card" aria-busy={!error}>
@@ -224,6 +263,17 @@ export function InspectorSkeleton({ error }: { error?: string }) {
   );
 }
 
+/**
+ * One GPU run in Manage runs.
+ *
+ * - `id`: the `vla-…` run ID to read.
+ * - `index`: the GPU registry (`/api/training/vla`): sibling runs, suites, recipes, the operator flag and the
+ *   registry revision. Null while it loads; cancel and benchmark stay unavailable until it arrives.
+ * - `panels`: which optional panels the operator shows (Training metrics, Action evaluation, Task benchmarks);
+ *   a hidden panel also stops the reads only it needs.
+ * - `select`: opens another run in Manage runs (a parent checkpoint or a benchmark child).
+ * - `launch`: opens the Run task benchmark dialog for a checkpoint ID and an optional preselected suite.
+ */
 export function VlaInspector({
   id,
   index,
@@ -239,12 +289,16 @@ export function VlaInspector({
 }) {
   const config = useResearchSettings();
   const toast = useToast();
+  const time = useTimeFormat();
   const [details, setDetails] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false),
     [cancelling, setCancelling] = useState(false),
     [cancelError, setCancelError] = useState("");
+  // Bumped after a cancel request so the detail poll reads again at once instead of at its next interval.
   const [revision, refresh] = useState(0);
   const summary = index?.runs.find((r) => r.id === id);
+  // Active runs (or a run not yet in the registry) poll at the jobs cadence (`ui.jobs_poll_ms`); settled runs at the
+  // slower detail cadence (`ui.detail_poll_ms`).
   const pollInterval = (summary?: { state: string }) =>
     !summary || summary.state === "running" || summary.state === "starting"
       ? config.ui.jobs_poll_ms
@@ -261,9 +315,11 @@ export function VlaInspector({
     index?.runs
       .filter((r) => r.kind === "benchmark" && r.parent_id === id)
       .sort((a, b) => b.created_at - a.created_at) || [];
+  // Suites that can score the checkpoint: this run's own for a training run, its parent's for a benchmark run.
   const compatibleSuites = suitesForRun(index?.suites ?? [], summary && summary.kind !== "benchmark" ? summary : index?.runs.find(r => r.id === summary?.parent_id));
   const suite = compatibleSuites.find(s => s.id === preferredSuite)?.id || children[0]?.suite || compatibleSuites[0]?.id;
   const child = children.find((r) => r.suite === suite);
+  // A benchmark run shows its parent checkpoint's metrics and action evaluation; read it only while one of those panels is open.
   const { data: parent } = usePoll<VlaDetail>(
     run?.parent_id &&
       (panels.visible("metrics") || panels.visible("evaluation"))
@@ -271,6 +327,7 @@ export function VlaInspector({
       : null,
     config.ui.detail_poll_ms,
   );
+  // For a training run, the newest benchmark of the selected suite fills the Task benchmarks panel.
   const { data: bench, error: benchError } = usePoll<VlaDetail>(
     run && run.kind !== "benchmark" && child && panels.visible("benchmarks")
       ? resource(vlaRunsPath, child.id)
@@ -279,6 +336,11 @@ export function VlaInspector({
   );
   if (!run) return <InspectorSkeleton error={error} />;
   const active = run.state === "running" || run.state === "starting";
+  /**
+   * POST `/api/training/vla/runs/{id}/cancel` with the settings and registry revisions the operator saw. On
+   * success the dialog closes, a toast confirms, and the detail is read again so the badge shows "Cancelling";
+   * a failure stays in the dialog. Requires the registry for its revision.
+   */
   async function cancel() {
     if (!index || cancelling || !run) return;
     setCancelling(true);
@@ -329,8 +391,14 @@ export function VlaInspector({
   const trainingRun = training ? run : parent;
   const offline = run.benchmark?.kind === "offline";
   const last = run.history[run.history.length - 1];
+  // The newest logged value of `key`. A row may log only some metrics, so the last row can lack it.
+  const latest = (key: string) => [...run.history].reverse().find((row) => row[key] != null)?.[key] ?? null;
+  // Foundation runs record the requested step count on the run; fine-tunes publish it in their report.
   const total = foundation ? run.requested_steps : run.report?.steps;
+  // The headline loss: the first featured loss metric a foundation trainer defines, or OpenVLA's train_loss.
   const lossKey = foundation ? run.metrics?.find(metric => metric.featured && metric.key.includes("loss"))?.key : "train_loss";
+  const peakVram = latest("peak_vram_gib");
+  // Only links into this run's own file tree are offered, so a malformed record cannot point a download elsewhere.
   const links = Object.entries(run.artifact_links || {}).filter(
     ([, href]) =>
       typeof href === "string" && href.startsWith(vlaRunsPath + "/" + id + "/"),
@@ -344,6 +412,7 @@ export function VlaInspector({
   let progress: { done: number; total: number; left: string; right: string } | null = null;
   const { episodes, planned_episodes } = run.benchmark ?? {};
   if (training && last && total) {
+    // Remaining time extrapolates the average seconds per step so far; it is shown only while the run is active.
     const rate = last.elapsed_s && last.step ? last.elapsed_s / last.step : null;
     const remaining = active && rate ? (total - last.step) * rate : null;
     progress = {
@@ -379,7 +448,7 @@ export function VlaInspector({
           icon: "data",
           name: run.report?.dataset_sha256
             ? "dataset " + run.report.dataset_sha256.slice(0, 8)
-            : (run.dataset_id ?? recipe?.label ?? "Registered with the recipe"),
+            : (run.dataset_id ?? "Dataset not recorded"),
           meta:
             run.report?.training_samples != null
               ? `${numberLabel(run.report.training_samples)} train · ${numberLabel(run.report.validation_samples)} held out`
@@ -389,7 +458,8 @@ export function VlaInspector({
         {
           kind: "Parent checkpoint",
           icon: "checkpoint",
-          name: run.report?.model ? run.report.model + " · base" : foundation ? "Official recipe initialization" : "Published base weights",
+          name: run.report?.model ? run.report.model + " · base"
+            : foundation ? "Foundation initialization" : "Published " + (run.model_id ?? run.policy_id ?? "base") + " weights",
           meta: [run.report?.base_revision?.slice(0, 8), run.report?.dtype].filter(Boolean).join(" · ") || undefined,
         },
         {
@@ -400,12 +470,13 @@ export function VlaInspector({
           current: true,
         },
         ...(foundation ? [] : children.length
+          // One entry per suite: `children` is newest first, so reversing before the Map keeps the newest run per suite.
           ? Array.from(new Map([...children].reverse().map((c) => [c.suite, c])).values()).map(
               (c): LineageItem => ({
                 kind: "Benchmark",
                 icon: "gauge",
                 name: index?.suites.find((s) => s.id === c.suite)?.label ?? c.label,
-                meta: `${c.state} · ${utcLabel(c.created_at)}`,
+                meta: `${c.state} · ${time(c.created_at)}`,
                 onClick: () => select(c.id),
               }),
             )
@@ -416,7 +487,7 @@ export function VlaInspector({
           kind: "Parent checkpoint",
           icon: "checkpoint",
           name: parentRun ? parentRun.label + " · " + shortId(parentRun.id) : (run.parent_id ?? "—"),
-          meta: parentRun ? utcLabel(parentRun.created_at) : undefined,
+          meta: parentRun ? time(parentRun.created_at) : undefined,
           onClick: run.parent_id ? () => select(run.parent_id!) : undefined,
         },
         {
@@ -428,18 +499,21 @@ export function VlaInspector({
         },
       ];
 
+  // Training runs: error, checkpoint saved, the last 200 logged steps newest first, then run created. Benchmarks:
+  // error, then closed-loop trials newest first, then offline task scores (the trials and scores in reverse order of
+  // recording). The error line stays first in both.
   const logLines: { text: string; tone?: "success" | "warn" | "danger" }[] = [];
   if (run.error) logLines.push({ text: run.error, tone: "danger" });
   if (training) {
     if (run.has_checkpoint)
       logLines.push({
-        text: `${utcLabel(run.updated_at)}  checkpoint saved` + (!foundation && last ? `  step ${last.step}` : ""),
+        text: `${time(run.updated_at)}  checkpoint saved` + (!foundation && last ? `  step ${last.step}` : ""),
         tone: "success",
       });
     for (const row of run.history.slice(-200).reverse())
       logLines.push({
         text: [
-          row.recorded_at ? utcLabel(row.recorded_at) + " UTC" : row.elapsed_s != null && "+" + clockLabel(row.elapsed_s),
+          row.recorded_at ? time(row.recorded_at) : row.elapsed_s != null && "+" + clockLabel(row.elapsed_s),
           "step " + row.step,
           lossKey && row[lossKey] != null && lossKey + " " + numberLabel(row[lossKey]),
           row.token_accuracy != null && "token_acc " + numberLabel(row.token_accuracy),
@@ -451,24 +525,27 @@ export function VlaInspector({
           .filter(Boolean)
           .join("  "),
       });
-    logLines.push({ text: `${utcLabel(run.created_at)}  run created  ${run.recipe ?? ""}` });
+    logLines.push({ text: `${time(run.created_at)}  run created  ${run.recipe ?? ""}` });
   } else if (run.benchmark) {
+    const recorded: typeof logLines = [];
     if (offline) {
-      for (const task of run.benchmark.tasks) logLines.push({
+      for (const task of run.benchmark.tasks) recorded.push({
         text: task.label + " · " + (task.samples ?? 0) + " samples · " + benchmarkScoreLabel(run.benchmark) + " " + benchmarkScoreText(run.benchmark, task),
       });
     }
     for (const task of run.benchmark.tasks)
       for (const trial of task.trials ?? []) {
         const [outcome, , tone] = trialOutcome(trial);
-        logLines.push({
-          text: `${task.label} · initial state ${trial.initial_state} · ${outcome.toLowerCase()} · ${trial.steps} steps${trial.termination ? " · " + trial.termination : ""}`,
+        recorded.push({
+          text: `${task.label} · initial state ${trial.initial_state} · ${outcome.toLowerCase()} · ${plural(trial.steps, "step")}${trial.termination ? " · " + trial.termination : ""}`,
           tone: tone === "success" ? "success" : tone === "danger" ? undefined : "warn",
         });
       }
-    logLines.reverse();
+    logLines.push(...recorded.reverse());
   }
 
+  // The lineage, then the training metrics and action evaluation of the training run (the parent checkpoint for a
+  // benchmark run). A training run shows them above the benchmarks, a benchmark run below.
   const modelPanels = (
     <>
       <Lineage items={lineage} />
@@ -502,7 +579,7 @@ export function VlaInspector({
               <StatusBadge status={run.cancel_requested && active ? "warning" : run.state} label={run.cancel_requested && active ? "Cancelling" : undefined} />
             </div>
             <span className="mono label">
-              started {utcLabel(run.created_at)} UTC · id {id.replace(/^vla-/, "").slice(0, 8)}
+              started <Time at={run.created_at} /> · id {id.replace(/^vla-/, "").slice(0, 8)}
               {run.parent_id && (
                 <>
                   {" · "}
@@ -548,15 +625,16 @@ export function VlaInspector({
           </div>
         )}
         <div className="stat-grid tl-facts">
+          {/* Latest loss and Peak VRAM read the newest row that logged each value, as the run card does. */}
           {(training
             ? [
                 ["Logged steps", run.history.length ? numberLabel(last.step) : "—"],
-                ["Latest loss", numberLabel(lossKey ? last?.[lossKey] : null)],
+                ["Latest loss", numberLabel(lossKey ? latest(lossKey) : null)],
                 [
                   "Peak VRAM",
-                  last?.peak_vram_gib != null ? (
+                  peakVram != null ? (
                     <>
-                      {numberLabel(last.peak_vram_gib, 1)} <span className="label">GiB</span>
+                      {numberLabel(peakVram, 1)} <span className="label">GiB</span>
                     </>
                   ) : (
                     "—"
@@ -597,6 +675,7 @@ export function VlaInspector({
       {training && modelPanels}
       {(!foundation || compatibleSuites.length > 0) && panels.visible("benchmarks") && (
         <TaskBenchmarkPanel
+          // Remount when the benchmark shown changes so trial and replay state never carries over to another run.
           key={training ? child?.id || suite : run.id}
           selected={run}
           suiteSelector={
@@ -714,9 +793,9 @@ export function VlaInspector({
             ...(run.wall_time_s ? [["Wall time limit", run.wall_time_s + " s"] as [string, ReactNode]] : []),
             ...(run.termination_reason ? [["Termination", run.termination_reason] as [string, ReactNode]] : []),
             ["Settings revision", run.config_revision || "—", run.config_revision || undefined],
-            ["Submitted", utcLabel(run.created_at) + " UTC"],
-            ...(training && last?.recorded_at ? [["Last optimizer step saved", utcLabel(last.recorded_at) + " UTC"] as [string, ReactNode]] : []),
-            ["Last update", utcLabel(run.updated_at) + " UTC"],
+            ["Submitted", <Time at={run.created_at} />],
+            ...(training && last?.recorded_at ? [["Last optimizer step saved", <Time at={last.recorded_at} />] as [string, ReactNode]] : []),
+            ["Last update", <Time at={run.updated_at} />],
           ]}
         />
         {links.length > 0 && (

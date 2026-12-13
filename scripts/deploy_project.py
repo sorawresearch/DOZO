@@ -252,6 +252,9 @@ def publish_files(candidate, overlay, record, previous):
             # Hosts without a receipt may safely migrate a byte-identical incoming default.
             profile = target.suffix == ".json" and "configs" in Path(rel).parts[:2]
             moved_profile = "link" in expected or rel.startswith("configs/robot_learning/")
+            if rel == "configs/simulation/scene-studio.json" and current != previous.get(rel):
+                raise ValueError(f"Profile contains unpublished settings: {rel}. Move local preview limits to "
+                                 "scene-studio.local.json and restore the installed profile before deploying.")
             if profile and (rel not in previous or moved_profile) and current != previous.get(rel):
                 default = (overlay / rel).resolve(strict=True)
                 if not default.is_relative_to(overlay.resolve()) or current != fingerprint(default):
@@ -590,7 +593,7 @@ def main():
         folder = Path(tmp)
         overlay = folder / "overlay"
         build_env = {**os.environ, "DOZO_INSTALL_ROOT": options.root, "DOZO_SERVICE_USER": options.user}
-        if options.deploy:
+        if options.role == "simulation":
             build_env["DOZO_RELEASE_LOCKED_NPM"] = "1"
         subprocess.run(["bash", str(repo / "scripts/install_overlay.sh"), options.role, str(overlay)], check=True, env=build_env)
         record = {"schema_version": 1, "role": options.role, "created_unix_s": int(time.time()),

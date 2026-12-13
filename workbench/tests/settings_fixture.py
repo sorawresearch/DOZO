@@ -106,7 +106,7 @@ def seed_usage(server):
 
 
 def seed_notifications(gateway, password):
-    """Two workspaces, a viewer of one of them, and events of both and of a registered machine."""
+    """Two workspaces, a viewer of one of them, and events of both and of a machine. Only the review list still exists."""
     from dozo.core.notifications import Notifications
     accounts = gateway.accounts
     for workspace, name in (("lab", "Manipulation lab"), ("other", "Policy evaluation")):
@@ -127,7 +127,10 @@ def seed_notifications(gateway, password):
         ("fixture:machine", "machine", "danger", "Bench workstation stopped answering", "No report for 60 s. No run was placed on it.", None,
          "?machine=bench#compute", {"type": "machine", "id": "bench"}, now - 60),
         ("fixture:sweep", "finished", "success", "Sweep finished · Pilot × 12", "12 completed, 0 failed · Grasp robustness", "lab",
-         "?study=coin-flip#studies", {"type": "study-sweep", "id": sweep}, now - 30)):
+         "?study=coin-flip#studies", {"type": "study-sweep", "id": sweep}, now - 30),
+        # The only event whose destination exists: the review list of another workspace.
+        ("fixture:review", "review", "accent", "Review requested · OpenVLA 7B", "evaluator submitted OpenVLA 7B for review.", "other",
+         "?view=imports#arena", {"type": "arena-submission", "id": "e" * 32}, now - 45)):
         store.add(key, kind, tone, title, detail, workspace, href, resource, at)
 
 

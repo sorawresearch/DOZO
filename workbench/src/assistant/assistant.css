@@ -1,13 +1,19 @@
-/* Research assistant. Sources: design/prototype/RAChat, RAWidget, RARender and RASettings boards. */
+/* Research assistant. Sources: design/prototype/RAChat, RAWidget, RARender and RASettings boards.
+   Styles AssistantPage, AssistantWindow, Chat, the result renderers and AssistantSettings. The .ra-* and .ras-*
+   class names are stable identifiers used by components and browser fixtures. */
+/* The figure tile: the assistant's mark on an accent gradient, in three sizes (rail head, window head, welcome). */
 .ra-tile { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border-radius: 12px;
   background: linear-gradient(135deg, var(--accent), var(--accent-deep)); color: var(--on-primary); }
 .ra-tile.sm { width: 30px; height: 30px; border-radius: 8px; }
 .ra-tile.big { width: 56px; height: 56px; border-radius: 16px; }
-/* The robot mark. Its eyes blink when idle; the cube turns while RA thinks and turns amber when an action waits. */
+/* The robot mark. Its eyes blink when idle; the cube turns while the assistant thinks and turns amber when an
+   action waits. */
 .ra-mark { display: block; flex: none; overflow: visible; }
-.ra-mark-cube { fill: var(--ra-cube, var(--primary)); transform-box: fill-box; transform-origin: center; transition: fill .3s; }
+.ra-mark-cube { fill: var(--ra-cube, var(--primary)); transform-box: fill-box; transform-origin: center; transition: fill var(--dur-slow) var(--ease); }
 .ra-mark-eyes { transform-box: fill-box; transform-origin: center; }
 .ra-mark.st-ready .ra-mark-eyes { animation: ra-eye-blink 6s infinite; }
+/* The top-bar launcher sits on every page, so it stays still while idle. */
+.ra-fab .ra-mark.st-ready .ra-mark-eyes { animation: none; }
 .ra-mark.st-thinking .ra-mark-cube { animation: ra-turn 1.8s ease-in-out infinite; }
 .ra-mark.st-approval .ra-mark-cube { fill: var(--warn); }
 .ra-mark.st-offline .ra-mark-cube { fill: currentColor; opacity: .35; }
@@ -19,7 +25,7 @@
 }
 /* Full page: a conversation rail, the main column and (on demand) a side panel fill the height of the window.
    The rail and the main column scroll on their own. */
-.page.ra-page { flex-direction: row; gap: 0; padding: 0; height: 100dvh; min-height: 0; overflow: hidden; }
+.page.ra-page { flex-direction: row; gap: 0; padding: 0; height: calc(100dvh - var(--workspace-height)); min-height: 0; overflow: hidden; }
 .ra-rail { flex: 0 0 248px; width: 248px; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 12px 10px;
   background: var(--sidebar); border-right: 1px solid var(--rule); }
 .ra-rail-toggle { margin-left: auto; flex: none; }
@@ -28,8 +34,10 @@
 .ra-rail.collapsed .ra-head { padding: 0; }
 .ra-rail.collapsed .ra-rail-foot { border-top: 0; padding-top: 0; }
 .ra-rail.collapsed .ra-rail-foot a { width: var(--control-md); padding: 0; justify-content: center; }
+/* The Conversations button and the bare conversation head exist for the narrow layout below; wide windows hide them. */
 .ra-open-rail { display: none; }
 .ra-convo-head.bare { display: none; }
+/* Rail head (figure, title, service status), conversation search, and day groups of conversation links. */
 .ra-head { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 2px 2px 4px; }
 .ra-title { display: flex; flex-direction: column; min-width: 0; }
 .ra-title h1 { margin: 0; font-size: 16px; line-height: 20px; font-weight: 600; white-space: nowrap; }
@@ -57,6 +65,8 @@
 .ra-session .failed, .ra-session .interrupted { color: var(--danger); }
 .ra-session .stopped { color: var(--warn); }
 .ra-empty-note { color: var(--faint); font-size: 13px; padding: 4px 8px; margin: 0; }
+/* Main column: a fixed 52 px conversation head, then the conversation, whose transcript scrolls above a composer
+   that stays at the bottom. Settings scroll as one document instead. */
 .ra-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .ra-main.ra-settings { display: block; overflow: auto; padding: 24px 32px 96px; }
 .ra-main > .banner { margin: 12px 24px 0; }
@@ -74,7 +84,7 @@
 .ra-conversation.new .ra-scroll { flex: none; overflow: visible; padding: 0 0 20px; }
 .ra-conversation.new > .ra-composer, .ra-conversation.new > .banner { width: 100%; }
 .ra-welcome { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
-.ra-welcome h2 { margin: 0; font-size: 24px; line-height: 34px; font-weight: 600; letter-spacing: -.01em; }
+.ra-welcome h2 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; }
 .ra-ideas { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .ra-idea { border: 1px solid var(--stroke); border-radius: 999px; background: none; color: var(--muted); padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
 .ra-idea:hover { color: var(--text); border-color: var(--accent); }
@@ -223,7 +233,7 @@
 .ra-activity.ok > summary > svg:first-child { color: var(--success); }
 .ra-activity.bad > summary > svg:first-child { color: var(--danger); }
 .ra-activity.warn > summary > svg:first-child { color: var(--warn); }
-.ra-activity-caret { color: var(--faint); transition: transform .15s; }
+.ra-activity-caret { color: var(--faint); transition: transform var(--dur-fast) var(--ease); }
 .ra-activity[open] .ra-activity-caret { transform: rotate(180deg); }
 .ra-spin { width: 13px; height: 13px; margin: 1px; flex: none; border-radius: 999px; border: 1.5px solid var(--accent); border-right-color: transparent; animation: ra-spin .8s linear infinite; }
 @keyframes ra-spin { to { transform: rotate(360deg); } }
@@ -242,75 +252,154 @@
 .ra-tool.warn svg { color: var(--warn); } .ra-tool.muted svg { color: var(--faint); }
 .ra-tool.bad .ra-tool-out { color: var(--danger); }
 
-/* Composer */
-.ra-composer { border: 1px solid var(--stroke); border-radius: var(--radius-container); background: var(--surface); padding: 12px 10px 8px 16px; display: flex; flex-direction: column; gap: 6px; }
-.ra-composer:focus-within { border-color: var(--accent); }
-.ra-composer textarea { border: 0; background: none; resize: none; color: var(--text); font: inherit; font-size: 14px; line-height: 22px; outline: none; min-height: 44px; max-height: 220px; padding: 0; }
-.ra-composer-row { display: flex; align-items: center; gap: 8px; }
-/* The model button and its menu. */
-.ra-model-wrap { position: relative; display: inline-flex; min-width: 0; }
-.ra-model { display: inline-flex; align-items: center; gap: 7px; height: var(--control-md); max-width: 280px; padding: 0 10px; border: 0; border-radius: 8px; background: none;
-  color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
-.ra-model > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ra-model > svg { flex: none; }
-.ra-model:hover, .ra-model[aria-expanded="true"] { background: var(--surface-raised); color: var(--text); }
-.ra-model.warn { color: var(--warn); }
-.ra-model-menu { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 30; width: min(360px, calc(100vw - 32px)); display: flex; flex-direction: column;
-  border: 1px solid var(--stroke); border-radius: 12px; background: var(--popover); box-shadow: var(--shadow-pop); overflow: hidden; text-align: left; }
-.ra-model-menu.below { bottom: auto; top: calc(100% + 8px); }
-.ra-model-search { display: flex; align-items: center; gap: 8px; height: 40px; flex: none; padding: 0 12px; border-bottom: 1px solid var(--rule); color: var(--faint); }
-.ra-model-search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; outline: none; }
-.ra-model-list { flex: 1; container-type: inline-size; min-height: 0; overflow: auto; padding: 4px 6px 6px; }
-.ra-model-group { display: flex; flex-direction: column; }
-.ra-model-group-head { padding: 8px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
-.ra-model-under { padding: 4px 8px 2px; font-size: 12px; color: var(--faint); font-family: var(--mono); }
-.ra-model-row { display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 4px 8px; border-radius: 8px; color: var(--text); font-size: 13px; cursor: pointer; }
-.ra-model-row.active { background: var(--surface-raised); }
-.ra-model-row[aria-disabled="true"] { color: var(--disabled); cursor: not-allowed; }
-.ra-model-row > svg { flex: none; color: var(--muted); }
-.ra-model-row[aria-selected="true"] > svg:last-child { color: var(--accent); }
-.ra-model-name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow: hidden; white-space: nowrap; }
-.ra-model-name small { color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
-.ra-model-off { display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 4px 8px; font-size: 13px; color: var(--disabled); }
-.ra-model-off > svg { flex: none; }
-.ra-model-off b { font-weight: 400; white-space: nowrap; }
-.ra-model-off span { flex: 1; min-width: 0; text-align: right; font-size: 12px; color: var(--faint); }
-.ra-model-off a, .ra-model-notice a { color: var(--accent); font-size: 12px; white-space: nowrap; }
-@container (max-width: 300px) {
-  .ra-model-off { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 3px 8px; }
-  .ra-model-off b { white-space: normal; }
-  .ra-model-off span { grid-area: 2 / 2 / 3 / -1; text-align: left; overflow-wrap: anywhere; }
-  .ra-model-off a { grid-area: 1 / 3; }
+/* Model controls stay in the conversation flow, outside the message field. */
+.ra-composer { container: composer / inline-size; min-width: 0; }
+.ra-message-field {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 12px 10px 9px 14px;
+  border: 1px solid var(--stroke); border-radius: var(--radius-container);
+  background: var(--surface);
 }
-.ra-model-pending { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 8px; font-size: 13px; color: var(--faint); }
-.ra-model-foot { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 10px; border-top: 1px solid var(--rule); }
-.ra-model-foot small { color: var(--faint); font-size: 12px; }
-.ra-model-effort { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.ra-model-effort > span { margin-right: 6px; font-size: 12px; color: var(--faint); }
-.ra-model-effort button { height: 26px; padding: 0 9px; border: 1px solid var(--rule); border-radius: 999px; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
-.ra-model-effort button:hover { color: var(--text); }
-.ra-model-effort button[aria-checked="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.ra-message-field > textarea { width: 100%; min-width: 0; }
+.ra-composer-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+.ra-composer-actions .ra-send { flex: none; }
+.ra-message-field:focus-within { border-color: var(--accent); }
+.ra-composer textarea { border: 0; background: none; resize: none; color: var(--text); font: inherit; font-size: 14px; line-height: 22px; outline: none; min-height: 44px; max-height: 220px; padding: 0; }
+.ra-model, .ra-context-trigger {
+  display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; padding: 4px 7px;
+  min-height: var(--control-md); border: 0; border-radius: 8px; background: none;
+  color: var(--muted); font: inherit; font-size: 13px; cursor: pointer;
+}
+.ra-context-trigger { flex: none; gap: 5px; padding: 0 6px; }
+.ra-context-ring { width: 18px; height: 18px; flex: none; }
+.ra-context-share { font-size: 12px; font-variant-numeric: tabular-nums; }
+.ra-model > svg { flex: none; }
+.ra-model > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ra-current-provider { flex: none; max-width: 28%; }
+.ra-current-provider::after { content: "/"; margin-left: 7px; color: var(--faint); }
+.ra-current-model { color: var(--text); font-weight: 550; min-width: 0; }
+.ra-current-effort { flex: none; max-width: 30%; padding: 2px 6px; background: var(--surface-raised); border-radius: var(--radius-small); font-size: 12px; }
+:is(.ra-model,.ra-context-trigger):is(:hover,[aria-expanded=true]) { color: var(--text); background: var(--surface-raised); }
+.ra-model[aria-expanded=true] > svg:last-child { color: var(--accent); }
+.ra-model.warn, .ra-model.warn .ra-current-model { color: var(--warn); }
+@container composer (max-width: 420px) {
+  .ra-message-field { padding-inline: 9px; }
+  .ra-composer-actions { gap: 3px; }
+  .ra-model { gap: 4px; font-size: 12px; padding-inline: 3px; }
+  .ra-current-provider::after { margin-left: 4px; }
+  .ra-current-effort { padding-inline: 4px; }
+}
+@container composer (max-width: 325px) {
+  .ra-context-share { display: none; }
+  .ra-model:not(.warn) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0 5px; line-height: 17px; text-align: left; }
+  .ra-model:not(.warn) > svg:first-child { grid-area: 1 / 1 / 3; }
+  .ra-model:not(.warn) > svg:last-child { grid-area: 1 / 4 / 3; }
+  .ra-current-model { grid-area: 1 / 2 / 2 / 4; }
+  .ra-current-provider { grid-area: 2 / 2; max-width: none; font-size: 11px; }
+  .ra-current-provider::after { content: none; }
+  .ra-current-effort { grid-area: 2 / 3; max-width: none; font-size: 11px; padding: 0 3px; }
+}
+.ra-composer-popover {
+  position: fixed; inset: auto; margin: 0; padding: 0;
+  color: var(--text); background: var(--surface-raised); border: 1px solid var(--stroke);
+  border-radius: 12px; box-shadow: var(--shadow-pop); overflow: auto; overscroll-behavior: contain;
+  outline: none; text-align: left;
+}
+.ra-composer-popover:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ra-context-panel { width: 318px; padding: 16px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ra-context-panel header { display: flex; align-items: center; gap: 9px; font-size: 14px; }
+.ra-context-panel header b { margin-left: auto; }
+.ra-context-panel p { margin: 12px 0 6px; }
+.ra-context-panel :is(p span, dt, small) { color: var(--muted); }
+.ra-context-panel dl { border-block: 1px solid var(--rule); padding: 8px 0; margin: 10px 0; }
+.ra-context-panel dl div { display: flex; justify-content: space-between; padding-block: 2px; }
+.ra-context-panel dt::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--stroke); margin-right: 8px; }
+.ra-context-panel dl div:first-child dt::before { background: var(--accent); }
+.ra-context-panel dl div:nth-child(2) dt::before { background: var(--series-2); }
+.ra-context-panel small { display: block; font-size: 12px; line-height: 1.5; }
+.ra-context-panel .ra-link { margin-top: 12px; }
+/* One list: recent choices, then one group per provider. Effort and context apply to the current model below it. */
+.ra-model-menu { width: 400px; container: model-panel / inline-size; }
+.ra-model-menu:popover-open { display: flex; flex-direction: column; }
+.ra-model-search { display: flex; align-items: center; gap: 8px; flex: none; padding: 7px 8px 7px 14px; border-bottom: 1px solid var(--rule); color: var(--muted); }
+.ra-model-search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; outline: none; }
+.ra-model-search input::placeholder { color: var(--faint); }
+.ra-model-search:focus-within > svg { color: var(--accent); }
+.ra-model-pending { display: flex; align-items: center; gap: 10px; padding: 12px 16px; font-size: 13px; color: var(--muted); }
+.ra-model-list { flex: 0 1 auto; min-height: 112px; max-height: 300px; overflow: auto; overscroll-behavior: contain; padding: 4px 6px 6px; }
+.ra-model-group + .ra-model-group { margin-top: 2px; padding-top: 2px; border-top: 1px solid var(--rule); }
+.ra-model-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+.ra-model-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 10px;
+  font: inherit; font-size: 14px; line-height: 1.35; text-align: left; color: var(--muted);
+  border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+}
+.ra-model-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ra-model-row small { display: block; margin-top: 2px; color: var(--faint); font-size: 11px; }
+.ra-model-row > svg { flex: none; color: var(--accent); }
+.ra-model-row:hover, .ra-model-row[aria-selected=true] { background: var(--popover); color: var(--text); }
+.ra-model-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ra-model-row[aria-disabled="true"] { color: var(--faint); cursor: default; }
+.ra-model-why { color: var(--warn); }
+/* Providers that cannot be chosen, folded under the list; open when nothing can be chosen. */
+.ra-model-off { margin: 0; padding: 0 6px 4px; font-size: 12px; color: var(--muted); }
+.ra-model-off > summary { cursor: pointer; padding: 6px 10px; border-radius: var(--radius-inner); }
+.ra-model-off > summary:hover { color: var(--text); }
+.ra-model-off ul { list-style: none; margin: 0; padding: 2px 10px 8px; display: grid; gap: 8px; }
+.ra-model-off li { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.ra-model-off li > span { display: grid; min-width: 0; }
+.ra-model-off b { font-weight: 500; color: var(--text); }
+.ra-model-off small { color: var(--muted); font-size: 12px; }
+.ra-model-off a { margin-left: auto; flex: none; }
+.ra-only-model { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; padding: 10px 14px; font-size: 12px; color: var(--muted); }
+.ra-model-notice a, .ra-only-model a { color: var(--accent); font-size: 12px; white-space: nowrap; }
+.ra-model-foot { flex: none; display: grid; gap: 4px; padding: 8px 10px 10px; border-top: 1px solid var(--rule); }
+.ra-model-foot small { font-size: 12px; color: var(--muted); padding-inline: 4px; }
+.ra-model-foot .ra-model-next { color: var(--accent); }
+/* Effort is a stepped track: one segment per level, the current one lit. */
+.ra-efforts, .ra-budgets { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
+.ra-efforts > span, .ra-budgets > span { width: 56px; flex: none; color: var(--faint); font-size: 12px; padding-left: 4px; }
+.ra-efforts button, .ra-budgets label {
+  position: relative; color: var(--muted); font: inherit; font-size: 12px; line-height: 28px; padding: 0 7px;
+  border: 0; border-radius: var(--radius-inner); background: none; white-space: nowrap; cursor: pointer;
+}
+.ra-budgets input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ra-efforts button:hover, .ra-budgets label:hover { background: var(--popover); color: var(--text); }
+.ra-efforts button[aria-checked=true], .ra-budgets label:has(:checked) { background: var(--accent-soft); color: var(--accent); }
+.ra-efforts button:focus-visible, .ra-budgets label:has(:focus-visible) { outline: 2px solid var(--accent); }
+.ra-budgets label:has(:disabled) { opacity: .55; }
+.ra-context-window { display: inline-flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; min-width: 0; color: var(--muted); font-size: 13px; }
+.ra-context-window .dozo-select { width: auto; min-width: 114px; max-width: 100%; min-height: 32px; font-size: 13px; font-variant-numeric: tabular-nums; }
+@container model-panel (max-width: 380px) {
+  .ra-model-search { padding: 5px 6px 5px 10px; gap: 6px; }
+  .ra-model-search input { font-size: 16px; }
+  .ra-model-list { max-height: min(235px, 34dvh); }
+  .ra-model-row { min-height: 42px; }
+  .ra-efforts > span, .ra-budgets > span { width: 100%; padding-top: 2px; }
+  .ra-budgets { max-height: 104px; overflow-y: auto; }
+  .ra-efforts button, .ra-budgets label { line-height: 34px; padding-inline: 6px; }
+}
 .ra-model-notice { display: flex; align-items: center; gap: 7px; margin: -8px auto 14px; width: calc(100% - 48px); max-width: 760px; padding: 0 4px; font-size: 12px; color: var(--warn); }
 .ra-conversation.new .ra-model-notice { width: 100%; }
 .ra-conversation.compact .ra-model-notice { margin: -4px 12px 10px; width: auto; }
 .ra-send { width: var(--control-md); height: var(--control-md); border: 0; border-radius: 12px; background: var(--primary); color: var(--on-primary); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
-.ra-send:disabled { opacity: .35; cursor: default; }
+.ra-send:is(:disabled,[aria-disabled=true]) { opacity: .35; cursor: default; }
+.ra-send-why { margin: 6px 4px 0; font-size: 12px; color: var(--muted); }
 .ra-send.stop { background: var(--surface-raised); color: var(--text); border: 1px solid var(--stroke); }
 
 /* Launcher, selection and window */
-/* The floating launcher covers the bottom-right corner; let every page scroll its last control above it. */
-body:has(.ra-fab) .page { padding-bottom: 96px; }
-.ra-fab { position: fixed; right: 24px; bottom: 24px; z-index: 60; width: 52px; height: 52px; border: 0; border-radius: 999px; background: linear-gradient(135deg, var(--accent), var(--accent-deep));
-  color: var(--on-primary); box-shadow: var(--shadow-pop); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
-.ra-fab:hover, .ra-fab:focus-visible { box-shadow: 0 0 0 4px var(--accent-dim), var(--shadow-pop); }
-.ra-fab.working::after { content: ""; position: absolute; inset: -6px; border-radius: 999px; border: 3px solid var(--accent-dim); border-top-color: var(--accent); animation: ra-spin 1.1s linear infinite; }
-@keyframes ra-spin { to { transform: rotate(360deg); } }
+/* The assistant shares the toolbar with search, leaving all page actions reachable. */
+.ra-fab { position: relative; height: var(--control-md); gap: 6px; padding: 0 8px; border-radius: var(--radius-inner);
+  color: var(--muted); font-size: 13px; font-weight: 500; --ra-cube: var(--accent); }
+.ra-fab:hover, .ra-fab:focus-visible { color: var(--text); background: var(--surface-raised); }
+.ra-fab.working { color: var(--accent); }
+@media (max-width: 1020px) { .ra-launcher-label { display: none; } }
 .ra-fab-badge { position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--warn); color: var(--on-primary);
   border: 2px solid var(--bg); font: 700 11px/16px var(--mono); }
 .ra-pill { position: fixed; z-index: 61; display: inline-flex; align-items: center; gap: 8px; height: var(--control-md); padding: 0 12px 0 6px; border-radius: 999px; background: var(--popover);
   border: 1px solid var(--accent); box-shadow: var(--shadow-pop); color: var(--text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
 .ra-pill-mark { display: inline-flex; width: 24px; height: 24px; border-radius: 999px; align-items: center; justify-content: center; background: linear-gradient(135deg, var(--accent), var(--accent-deep)); color: var(--on-primary); }
-.ra-window { position: fixed; bottom: 24px; z-index: 62; width: min(420px, calc(100vw - 32px)); height: min(720px, calc(100vh - 48px)); border-radius: 16px; background: var(--surface);
+.ra-window { position: fixed; bottom: 24px; z-index: 62; width: min(420px, calc(100vw - 32px)); height: min(720px, calc(100vh - 48px)); border-radius: var(--radius-container); background: var(--surface);
   border: 1px solid var(--stroke); box-shadow: var(--shadow-pop); display: flex; flex-direction: column; overflow: hidden; }
 .ra-window.right { right: 24px; } .ra-window.left { left: 24px; }
 .ra-window[hidden] { display: none; }
@@ -319,6 +408,8 @@ body:has(.ra-fab) .page { padding-bottom: 96px; }
 .ra-window-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ra-window-head b { font-size: 14px; line-height: 18px; }
 .ra-window-head small { font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The floating window's page-context strip: what the assistant can read on this page, the switch and the
+   "What is sent" preview, on the accent tint. */
 .ra-context { margin: 10px 12px 0; padding: 9px 10px; border-radius: 12px; background: var(--accent-soft); border: 1px solid var(--accent-dim); display: flex; flex-direction: column; gap: 7px; }
 .ra-context-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .ra-context-row svg { color: var(--accent); }
@@ -330,22 +421,21 @@ body:has(.ra-fab) .page { padding-bottom: 96px; }
 .ra-chip button { border: 0; background: none; color: inherit; display: inline-flex; cursor: pointer; padding: 0; }
 .ra-sent { margin: 0; padding: 6px 0 0 18px; font-size: 12px; color: var(--muted); max-height: 140px; overflow: auto; }
 .ra-switch { width: 36px; height: 20px; border: 0; border-radius: 999px; background: var(--stroke); display: inline-flex; align-items: center; justify-content: flex-start; padding: 2px; cursor: pointer; flex: none; }
-.ra-switch i { flex: none; width: 16px; height: 16px; border-radius: 999px; background: var(--muted); transition: transform .15s; }
+.ra-switch i { flex: none; width: 16px; height: 16px; border-radius: 999px; background: var(--muted); transition: transform var(--dur-fast) var(--ease); }
 .ra-switch.on { background: var(--accent); } .ra-switch.on i { transform: translateX(16px); background: var(--on-primary); }
 .ra-switch:disabled { opacity: .5; cursor: default; }
 .ra-window .ra-conversation { flex: 1; min-height: 0; }
 .ra-window .ra-scroll { flex: 1; overflow: auto; padding: 14px; }
-.ra-window .ra-composer { margin: 0 12px 12px; border-radius: 12px; box-shadow: none; background: var(--bg); }
-.ra-window .ra-composer { position: relative; }
-.ra-window .ra-model-wrap { position: static; }
-.ra-window .ra-model-menu { left: 0; right: 0; width: auto; }
-.ra-window .ra-composer textarea { min-height: 24px; font-size: 14px; }
+.ra-window .ra-composer { margin: 0 12px 12px; }
+.ra-window .ra-message-field { border-radius: 12px; background: var(--bg); }
+.ra-window .ra-composer textarea { min-height: 30px; font-size: 14px; }
 .ra-window > .ra-conversation > .banner { margin: 0 12px 8px; }
 .ra-window-empty { display: flex; flex-direction: column; gap: 10px; color: var(--muted); font-size: 13px; }
 .ra-window-empty p { margin: 0; }
 .ra-window-empty .ra-ideas { justify-content: flex-start; }
 
-/* Settings */
+/* Settings: a 210 px sticky section index beside the stacked setting cards; each row is a label column and a
+   value column, and the save bar floats centered at the bottom of the window. */
 .ras { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 24px; padding: 18px 0 96px; align-items: start; }
 .ras-nav { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 2px; }
 .ras-nav a { height: 36px; border-radius: 8px; padding: 0 12px; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; font-weight: 500; text-decoration: none; }
@@ -372,7 +462,7 @@ body:has(.ra-fab) .page { padding-bottom: 96px; }
 .ras-provider.on { border-color: var(--rule); }
 .ras-provider header { display: flex; align-items: center; gap: 10px; }
 .ras-provider header > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.ras-provider header small, .ras-provider-note { font-size: 12px; color: var(--faint); }
+.ras-provider header small, .ras-provider-note { overflow-wrap: anywhere; font-size: 12px; color: var(--faint); }
 .ras-logo { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--surface-raised); color: var(--text); }
 .ras-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ras-key > span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; min-width: 90px; }
@@ -403,9 +493,10 @@ body:has(.ra-fab) .page { padding-bottom: 96px; }
   .ra-rail, .ra-rail.collapsed { position: fixed; inset: 0; z-index: 70; width: auto; min-width: 0; padding: 14px 12px 10px; align-items: stretch; gap: 10px; border-right: 0; visibility: hidden; }
   .ra-rail.open { visibility: visible; }
   .ra-panel { position: fixed; inset: 0; z-index: 70; }
-  .ra-open-rail { display: inline-flex; }
-  /* The model menu spans the composer, as in the window. */
-  .ra-composer { position: relative; } .ra-model-wrap { position: static; } .ra-model-menu { left: 0; right: 0; width: auto; }
+  .ra-open-rail.icon-btn { display: inline-flex; width: 44px; height: 44px; }
+  .ra-open-rail span { display: none; }
+  .ra-convo-head.bare .ra-open-rail { width: auto; padding: 0 8px; }
+  .ra-convo-head.bare .ra-open-rail span { display: inline; }
   .ra-convo-head, .ra-convo-head.bare { display: flex; padding: 0 8px; }
   .ra-main.ra-settings > .ra-convo-head { margin: -16px -16px 12px; }
   .ra-conversation:not(.compact) .ra-scroll { padding: 16px; }
@@ -422,10 +513,10 @@ body:has(.ra-fab) .page { padding-bottom: 96px; }
     background: transparent; color: var(--accent); box-shadow: none;
   }
   .phone-bar .ra-fab:hover, .phone-bar .ra-fab:focus-visible { background: var(--surface-raised); }
-  .phone-bar .ra-fab.working::after { inset: 2px; }
   .phone-bar .ra-fab-badge { top: 0; right: 0; }
 }
 
+/* A provider's model or account checklist: a scrolling list capped at 11rem with IDs in monospace. */
 .ras-catalog { display: grid; gap: 6px; min-width: 0; border-top: 1px solid var(--rule-soft); padding-top: 10px; }
 .ras-catalog-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; font-size: 13px; }
 .ras-catalog-list { max-height: 11rem; overflow-y: auto; }

@@ -5,6 +5,7 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import URDFLoader from "urdf-loader";
 import { Icon } from "../ui";
+import { SceneStage } from "./SceneStage";
 import { disposeModel } from "./modelGeometry";
 import { appearanceNotice, loadAppearance, setupModelLighting } from "./modelAppearance";
 import type { Asset, SceneObject, Vec3 } from "./sceneApi";
@@ -26,6 +27,39 @@ type Props = {
   ) => void;
 };
 const floor = new T.Plane(new T.Vector3(0, 0, 1), 0);
+
+/** Draw 10 cm lines in floor coordinates. Long line segments crossing the near plane
+ * can disappear on software WebGL, so filter the grid in screen pixels on one plane. */
+function floorGrid() {
+  const grid = new T.Mesh(new T.PlaneGeometry(12, 12), new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+    uniforms: { lineColor: { value: new T.Color(0x8da1c3) } },
+    vertexShader: `
+      varying vec2 cell;
+      void main() {
+        cell = position.xy * 10.0;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      varying vec2 cell;
+      uniform vec3 lineColor;
+      void main() {
+        vec2 width = max(fwidth(cell), vec2(0.00001));
+        vec2 distancePx = abs(fract(cell + 0.5) - 0.5) / width;
+        vec2 lines = (1.0 - smoothstep(0.0, 0.85, distancePx))
+          * (1.0 - smoothstep(0.1, 0.5, width));
+        float fade = 1.0 - smoothstep(43.0, 60.0, max(abs(cell.x), abs(cell.y)));
+        gl_FragColor = vec4(lineColor, 0.15 * fade * max(lines.x, lines.y));
+        #include <colorspace_fragment>
+      }`,
+  }));
+  grid.position.z = -0.001;
+  grid.renderOrder = -1;
+  return grid;
+}
+
 function loadGeometry(
   asset: Asset,
   done: (model: T.Object3D) => void,
@@ -112,7 +146,10 @@ export function SceneViewport(props: Props) {
   latest.current = props;
   const sync = useRef<() => void>(() => {}),
     fit = useRef<() => void>(() => {}),
-    top = useRef<() => void>(() => {});
+    top = useRef<() => void>(() => {}),
+    zoom = useRef<(inward: boolean) => void>(() => {}),
+    toggleGrid = useRef<() => void>(() => {});
+  const [showGrid, setShowGrid] = useState(true);
   const [error, setError] = useState("");
   const [issues, setIssues] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -131,6 +168,8 @@ export function SceneViewport(props: Props) {
     const canvas = renderer.domElement;
     canvas.setAttribute("aria-label", "3D scene viewport");
     canvas.setAttribute("role", "img");
+    canvas.tabIndex = 0;
+    canvas.title = "Arrow keys to orbit · Shift and arrows to pan · +/− to zoom · Home to fit";
     el.appendChild(canvas);
     const world = new T.Scene(),
       camera = new T.PerspectiveCamera(37, 1, 0.005, 1000);
@@ -141,21 +180,55 @@ export function SceneViewport(props: Props) {
     orbit.maxPolarAngle = Math.PI * 0.49;
     const controls = new TransformControls(camera, canvas);
     controls.setSize(0.75);
+    const palette = getComputedStyle(el);
+    const axisColors = [1, 2, 3].map(n => palette.getPropertyValue("--series-" + n).trim());
+    const [xColor, yColor, zColor] = axisColors;
+    controls.setColors(xColor, yColor, zColor, palette.getPropertyValue("--text").trim());
     const helper = controls.getHelper();
     world.add(helper);
-    const grid = new T.GridHelper(6, 60, 0x747783, 0x494955);
-    grid.rotation.x = Math.PI / 2;
-    grid.position.z = -0.001;
-    const gm = grid.material as T.LineBasicMaterial;
-    gm.transparent = true;
-    gm.opacity = 0.46;
+    const grid = floorGrid();
     world.add(grid);
     const lighting = setupModelLighting(renderer, world, true);
+    // This receiver is only part of the editor rendering. Picking and placement use the original meshes.
+    const ground = new T.Mesh(new T.PlaneGeometry(24, 24),
+      new T.ShadowMaterial({ color: 0x080f1d, opacity: 0.58, depthWrite: false }));
+    ground.receiveShadow = true;
+    ground.renderOrder = 1;
+    world.add(ground);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false;
+    const light = lighting.key;
+    light.castShadow = true;
+    light.shadow.mapSize.set(1024, 1024);
+    light.shadow.bias = -0.0004;
+    light.shadow.normalBias = 0.0008;
+    light.shadow.radius = 3;
+    world.add(light.target);
+    const lightDirection = light.position.clone().normalize();
     const axes = new T.AxesHelper(0.16);
+    axes.setColors(xColor, yColor, zColor);
     axes.position.z = 0.002;
     world.add(axes);
     type Instance = { root: T.Group; key: string; release?: () => void };
     const instances = new Map<string, Instance>();
+    function sceneBounds() {
+      const bounds = new T.Box3();
+      instances.forEach(({ root }) => bounds.expandByObject(root));
+      return bounds;
+    }
+    function updateShadows() {
+      // Frame the shadow map in world units. Reuse it when only the viewing camera moves.
+      const bounds = sceneBounds();
+      ground.visible = !bounds.isEmpty();
+      if (!ground.visible) return;
+      const center = bounds.getCenter(light.target.position);
+      const radius = Math.max(0.3, bounds.getSize(new T.Vector3()).length() * 0.75);
+      light.parent!.worldToLocal(light.position.copy(center)).addScaledVector(lightDirection, radius * 3);
+      const shadow = light.shadow.camera;
+      Object.assign(shadow, { left: -radius, right: radius, top: radius, bottom: -radius, far: radius * 6 });
+      shadow.updateProjectionMatrix();
+      renderer.shadowMap.needsUpdate = true;
+    }
     // Multiple placements share material textures and GPU buffers. Each keeps its own transform.
     const materialModels = new Map<string, {
       controller: AbortController; readers: number; load: Promise<T.Object3D>; model?: T.Object3D;
@@ -195,7 +268,8 @@ export function SceneViewport(props: Props) {
         return next;
       });
     }
-    let autoFrame = true;
+    let autoFrame = true, frameModel = false, shadowsDirty = true;
+    let lastObjects: SceneObject[] | undefined;
     orbit.addEventListener("start", () => { autoFrame = false; });
     let closed = false,
       frame = 0;
@@ -203,23 +277,26 @@ export function SceneViewport(props: Props) {
     const render = () => {
       if (!closed && !frame)
         frame = requestAnimationFrame(() => {
+          // Synchronous box geometry and asynchronous meshes both use their final placed transforms.
+          if (frameModel && autoFrame) cameraView();
+          if (shadowsDirty) updateShadows();
+          frameModel = shadowsDirty = false;
           frame = 0;
           renderer.render(world, camera);
         });
     };
     function cameraView(overhead = false) {
-      const bounds = new T.Box3();
-      instances.forEach(({ root }) => bounds.expandByObject(root));
+      const bounds = sceneBounds();
       const center = bounds.isEmpty()
         ? new T.Vector3(0, 0, 0.07)
         : bounds.getCenter(new T.Vector3());
       const size = bounds.isEmpty()
         ? 0.85
-        : Math.max(0.65, bounds.getSize(new T.Vector3()).length());
+        : Math.max(0.32, bounds.getSize(new T.Vector3()).length());
       const direction = overhead
         ? new T.Vector3(0.0001, 0, 1)
-        : new T.Vector3(0.8, -1, 0.7).normalize();
-      camera.position.copy(center).addScaledVector(direction, size * 1.8);
+        : new T.Vector3(-0.47, -1.19, 0.7).normalize();
+      camera.position.copy(center).addScaledVector(direction, size * 1.7 / Math.min(camera.aspect, 1));
       orbit.target.copy(center);
       orbit.update();
       render();
@@ -231,8 +308,34 @@ export function SceneViewport(props: Props) {
     }
     fit.current = () => setCameraView();
     top.current = () => setCameraView(true);
+    zoom.current = (inward) => {
+      autoFrame = false;
+      if (inward) orbit.dollyIn(0.82); else orbit.dollyOut(0.82);
+    };
+    toggleGrid.current = () => {
+      grid.visible = !grid.visible;
+      setShowGrid(grid.visible);
+      render();
+    };
+    function navigate(e: KeyboardEvent) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      switch (e.key) {
+        case "ArrowLeft": e.shiftKey ? orbit.pan(25, 0) : orbit.rotateLeft(.15); break;
+        case "ArrowRight": e.shiftKey ? orbit.pan(-25, 0) : orbit.rotateLeft(-.15); break;
+        case "ArrowUp": e.shiftKey ? orbit.pan(0, 25) : orbit.rotateUp(.15); break;
+        case "ArrowDown": e.shiftKey ? orbit.pan(0, -25) : orbit.rotateUp(-.15); break;
+        case "=": case "+": zoom.current(true); break;
+        case "-": zoom.current(false); break;
+        case "Home": fit.current(); break;
+        default: return;
+      }
+      autoFrame = false;
+      e.preventDefault();
+    }
+    canvas.addEventListener("keydown", navigate);
     orbit.addEventListener("change", render);
     controls.addEventListener("change", render);
+    controls.addEventListener("objectChange", () => { shadowsDirty = true; });
     controls.addEventListener("dragging-changed", (e) => {
       orbit.enabled = !e.value;
     });
@@ -358,12 +461,19 @@ export function SceneViewport(props: Props) {
           world.add(root);
           const isCurrent = () => !closed && instances.get(object.id)?.root === root;
           const failed = () => { if (isCurrent()) issue(root.name, "Preview unavailable"); };
+          function place(model: T.Object3D) {
+            model.traverse(node => {
+              if (node instanceof T.Mesh) node.castShadow = true;
+            });
+            root.add(model);
+            frameModel = shadowsDirty = true;
+            render();
+          }
           function addLegacy(fallbackMessage = "") {
             loadGeometry(asset!, model => {
               if (!isCurrent()) { disposeModel(model); return; }
-              root.add(model);
+              place(model);
               issue(root.name, fallbackMessage);
-              render();
             }, failed);
           }
           if (asset.kind === "usd" && asset.material_url) {
@@ -373,14 +483,12 @@ export function SceneViewport(props: Props) {
             held.load.then(model => {
               if (!isCurrent()) return;
               const placed = model.clone(true);
-              // glTF is Y-up, in metres, bottom-centred by the USD exporter. The editor is Z-up.
+              // glTF is Y-up, in meters, bottom-centered by the USD exporter. The editor is Z-up.
               placed.rotation.x = Math.PI / 2;
               lighting.enableReflections();
-              root.add(placed);
+              place(placed);
               const notice = appearanceNotice(model);
               issue(root.name, notice ? notice.label + " · " + notice.detail : "");
-              if (autoFrame) cameraView();
-              render();
             }).catch(() => {
               if (!isCurrent()) return;
               held.release();
@@ -403,6 +511,8 @@ export function SceneViewport(props: Props) {
         if (controls.object !== target) controls.attach(target);
       } else if (controls.object) controls.detach();
       canvas.dataset.objects = String(instances.size);
+      if (lastObjects !== objects) shadowsDirty = true;
+      lastObjects = objects;
       render();
     };
     cameraView();
@@ -411,6 +521,7 @@ export function SceneViewport(props: Props) {
       closed = true;
       cancelAnimationFrame(frame);
       resize.disconnect();
+      canvas.removeEventListener("keydown", navigate);
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointerup", up);
       el.removeEventListener("dragover", dragOver);
@@ -434,40 +545,25 @@ export function SceneViewport(props: Props) {
   }, [props.objects, props.assets, props.selected, props.mode, props.disabled, props.reconstructed]);
   const warnings = props.objects.filter(o => issues[o.id]).map(o => o.id + ": " + issues[o.id]);
   return (
-    <div className="studio-stage">
+    <SceneStage error={error} view={{
+      showGrid,
+      toggleGrid: () => toggleGrid.current(),
+      top: () => top.current(),
+      zoom: inward => zoom.current(inward),
+      fit: () => fit.current(),
+    }}>
       <div ref={host} className="studio-canvas" />
-      <div className="studio-viewtools">
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="Fit scene"
-          title="Fit scene"
-          onClick={() => fit.current()}
-        >
-          <Icon name="expand" />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="Top view"
-          title="Top view"
-          onClick={() => top.current()}
-        >
-          <Icon name="grid" />
-        </button>
-      </div>
       {!props.objects.length && !error && (
         <p className="studio-dropnote">
           <Icon name="plus" size={17} />
-          Drop an asset onto the grid
+          {showGrid ? "Drop an asset onto the grid" : "Drop an asset into the scene"}
         </p>
       )}
-      <span className="studio-axis">Z up · meters</span>
       {(error || warnings.length > 0) && (
         <span className="studio-viewerror" role="status">
           {error || warnings.join(" · ")}
         </span>
       )}
-    </div>
+    </SceneStage>
   );
 }

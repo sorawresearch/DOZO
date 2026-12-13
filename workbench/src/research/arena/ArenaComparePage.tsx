@@ -1,9 +1,14 @@
-// Two to four models side by side on published benchmark results, hardware fit and specifications.
+// Model arena → Compare: two to four models side by side on one benchmark's published results, hardware fit and
+// specifications. It reads nothing itself: ArenaPage passes the /api/arena snapshot, requested with ?models= so the
+// named models are present even in the tracked model list. The operator picks the benchmark and the models, switches
+// the suite chart between points and a heatmap, narrows the specification table to differences and copies a link
+// that reproduces the view. Nothing here writes to the server; the selection is also kept for this browser tab
+// (setComparePicks) so the Compare tab and the Overview tray show the same models.
 // Source: design/prototype/ArenaCompare.dc.html.
 import { navigateInApp } from "../../appNavigation";
+import { routeHref } from "../../routes";
 import { useEffect, useState, type ReactNode } from "react";
-import { EmptyState, Icon, Segmented, useToast } from "../../ui";
-import { ResearchPlot } from "../../ui/ResearchPlot";
+import { EmptyState, Icon, ResearchPlot, Segmented, Time, useToast } from "../../ui";
 import { Select } from "../../ui/Select";
 import type { ArenaProps } from "./ArenaPage";
 import ArenaNav, { comparePicks, setComparePicks, useUrlState } from "./ArenaNav";
@@ -12,16 +17,42 @@ import {
   aggregateSuite, budgetLabel, sourceScore, suiteUnit, eligible, needsReview, comparisonFor, arenaHref, arenaParams, familyById, fit, fitLabel, memoryText, parameterSummary, paramsText, setArenaParams, sourceById, type Fit,
 } from "./arenaModel";
 import { FamilyMark, FitChip, InputIcons, Prov, RankBadge, SourceId, StateChip } from "./parts";
-import { HW_ROWS, armsText, inputsText, monthText, referenceRanks, when } from "./ArenaModelPage";
+import { HW_ROWS, armsText, inputsText, monthText, referenceRanks } from "./ArenaModelPage";
+import { selectionColor } from "../eval/evalData";
 import "./pages.css";
 
+/** The most models one comparison holds. The server also includes at most four ?models= IDs beyond the tracked list. */
 const MAX = 4;
-// When two selected models share a family colour, later ones take the next unused series colour.
-const SPARE = ["#6FB1D6", "#6FC2B2", "#E090A8", "#A5B1FF", "#D8C07E", "#E39A72"];
+/**
+ * A tint of a series color for card backgrounds, pick borders and gradients: `percent` (0–100) of `color` mixed
+ * with transparent. `color` is any CSS color, here the `var(--series-n)` that selectionColor returns.
+ */
+const tint = (color: string, percent: number) => `color-mix(in srgb, ${color} ${percent}%, transparent)`;
 
+/**
+ * One selected model as compared.
+ * `model` is the registry entry the operator picked; it supplies the name, specifications and hardware rows.
+ * `checkpoint` is the entry whose published scores are shown: the model itself when it has a value on the
+ * benchmark's aggregate suite, otherwise (unless ?exact=1) its best-scoring variant (comparisonFor in arenaModel).
+ * `color` is the series color of its position in the selection, `lib` the checkpoint's primary citation per suite ID
+ * on this benchmark (undefined when it has none) and `summary` its aggregate-suite value.
+ */
 type Entry = { model: Model; checkpoint: Model; color: string; lib: Map<string, Published> | undefined; summary?: Published };
+/**
+ * The outcome of one suite: the sentence shown beside its row, the single leader's checkpoint name (null on a tie
+ * or with fewer than two rankable scores), and the names behind the best value and tied at it.
+ */
 type Verdict = { text: string; leader: string | null; behind: string[]; tied: string[] };
 
+/**
+ * Name the leader of one suite among the selected models' rankable scores. Higher is always better: referenceScore
+ * admits only percent or point values within 0–100.
+ * @param vals Checkpoint name and value of every selected model with a rankable score on the suite.
+ * @param unit The suite's metric unit, used to format the best value ("%" by default, or "points").
+ * @returns "No verified reference scores" for none and "Only X has a rankable score" for one, both without a
+ *   leader. Otherwise the holders of the highest value "lead" (one) or are "tied" (several), followed by that value;
+ *   `leader` is set only when exactly one model holds it.
+ */
 export function verdict(vals: { name: string; value: number }[], unit = "%"): Verdict {
   if (!vals.length) return {text:"No verified reference scores", leader:null, behind:[], tied:[]};
   if (vals.length === 1) return {text:"Only " + vals[0].name + " has a rankable score", leader:null, behind:[], tied:[]};
@@ -31,8 +62,15 @@ export function verdict(vals: { name: string; value: number }[], unit = "%"): Ve
     leader:leaders.length === 1 ? leaders[0] : null, behind:vals.filter(v => v.value < best).map(v => v.name), tied:leaders.length > 1 ? leaders : []};
 }
 
+/** Names as prose: "A", "A and B", "A, B and C". */
 const list = (names: string[]) => (names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
 
+/**
+ * The entry's published score on `suite` when it may be ranked against the others: reference protocol and confirmed
+ * or verified (eligible), reported in the suite's own unit, that unit being "%" or "points", and a finite value
+ * within 0–100. Anything else (another protocol, evidence still under review, a native unit) is undefined: the
+ * points chart draws it hollow, and the verdict, the heatmap and the reading notes leave it out.
+ */
 function referenceScore(entry: Entry, suite: Suite) {
   const score = entry.lib?.get(suite.id);
   const unit = suiteUnit(suite);
@@ -40,11 +78,24 @@ function referenceScore(entry: Entry, suite: Suite) {
     && Number.isFinite(score.value) && score.value >= 0 && score.value <= 100 ? score : undefined;
 }
 
+/**
+ * The suite-by-model heatmap: one ECharts heatmap per metric unit, models as lettered columns (A–D in selection
+ * order) and suites as rows. Only referenceScore values are colored, on the --scale-1..3 ramp from 0 to 100.
+ * A transparent grid of native links lies over the chart so every cell opens its evidence, or its source's page,
+ * and stays reachable by keyboard; the chart itself is `silent` and takes no pointer input.
+ * @param entries The selected models in selection order.
+ * @param suites The benchmark's suites, grouped here by suiteUnit.
+ * @param sources Registry sources by ID, for the link when a score has no evidence_url.
+ */
 function SuiteHeatmap({ entries, suites, sources }: {
   entries: Entry[]; suites: Suite[]; sources: ReturnType<typeof sourceById>;
 }) {
   const columns = entries.map((_, i) => "ABCD"[i]);
+  // Plot insets at scale 1, in px: the suite label gutter and the column letter band. The link overlay below uses
+  // the same values in rem (÷ 16), so both follow the root font size together.
   const left = 96, top = 32;
+  // A sequential ramp from the shared scale tokens rather than the series palette: here color encodes the score,
+  // while the column letter names the model.
   const palette = ["--scale-1", "--scale-2", "--scale-3"];
   return <>
     <span className="arc-legend label">
@@ -52,10 +103,13 @@ function SuiteHeatmap({ entries, suites, sources }: {
     </span>
     <span className="label">Verified reference scores only. A dash means no comparable score. Select a score to open its source.</span>
     {[...new Set(suites.map(suiteUnit))].map(unit => {
+      // Percent and point suites never share one color scale: each unit gets its own heatmap.
       const group = suites.filter(s => suiteUnit(s) === unit);
       const cells = group.flatMap((suite, y) => entries.map((entry, x) => ({
         x, y, suite, entry, score: referenceScore(entry, suite),
       })));
+      // ECharts points [model column, suite row, value]. A cell without a comparable score gets no point and shows
+      // only the overlay's dash. Each model column is at least 52 px wide, each suite row 44 px tall.
       const data = cells.flatMap(({ x, y, score }) => score ? [[x, y, score.value]] : []);
       if (!data.length) return <span className="label" key={unit}>No comparable scores in {unit}.</span>;
       return <div key={unit} role="group" aria-label={`Suite scores (${unit})`} style={{ overflowX: "auto" }}>
@@ -93,6 +147,16 @@ function SuiteHeatmap({ entries, suites, sources }: {
   </>;
 }
 
+/**
+ * The Compare view of the Model arena. Its state lives in the URL so Copy link reproduces it:
+ * ?view=compare&models=a,b&benchmark=<protocol>&exact=1&plot=heatmap.
+ * `models` comes from the link or, without one, from this tab's saved selection; `benchmark` falls back to the
+ * protocol with the most comparable, then reported, results (comparisonFor); `exact=1` compares the named
+ * checkpoints instead of letting a base model show its best variant's scores; `plot=heatmap` swaps the points chart
+ * for the heatmap. With fewer than two models the header stays usable above an empty state.
+ * @param arena The /api/arena snapshot from ArenaPage. IDs it does not list are dropped from the initial selection.
+ * @param refresh Asks ArenaPage to read the arena again; ArenaNav uses it after a pull or a model list change.
+ */
 export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
   const toast = useToast();
   const [onlyDiff, setOnlyDiff] = useState(false);
@@ -103,6 +167,8 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
     const picked = named == null ? comparePicks() : named.split(",");
     return [...new Set(picked.filter((id) => known.has(id)))].slice(0, MAX);
   });
+  // Every add or remove rewrites ?models= in place (history.replaceState), so a reload keeps the selection without
+  // adding a history entry per pick.
   const update = (next: string[]) => {
     setIds(next);
     setArenaParams({ models: next.join(",") });
@@ -114,27 +180,29 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
   const selected = ids.flatMap(id => arena.models.find(m => m.id === id) ?? []);
   const requested = params.get("benchmark");
   const { benchmark, entries: resolved } = comparisonFor(arena, selected, requested, exact);
+  // Save the selection for this tab (the Compare badge, the Overview tray and the Compare tab's link). The benchmark
+  // is saved only when the link asked for one that exists, so an automatic fallback is never pinned.
   useEffect(() => setComparePicks(ids, requested === benchmark ? requested : null, exact), [ids, requested, benchmark, exact]);
+  // This comparison on benchmark `value`, keeping the models, `exact` and the chart choice.
   const compareHref = (value: string) => arenaHref("compare", { models: ids.join(","), benchmark: value, ...(exact ? { exact: "1" } : {}), ...(heatmap ? { plot: "heatmap" } : {}) });
   const protocol = arena.protocols[benchmark];
+  // The suite whose value stands for the whole benchmark: the card figure, ranks and the checkpoint choice.
   const aggregate = aggregateSuite(protocol);
-  const used = new Set<string>();
-  const entries: Entry[] = resolved.map(entry => {
-    let color = families.get(entry.model.family)?.color ?? SPARE[0];
-    if (used.has(color.toUpperCase())) color = SPARE.find((c) => !used.has(c.toUpperCase())) ?? color;
-    used.add(color.toUpperCase());
-    return { ...entry, color };
-  });
+  // Series colors follow the selection order, as in Compare checkpoints. The palette has more colors than MAX, so no
+  // two models share one.
+  const entries: Entry[] = resolved.map((entry, i) => ({ ...entry, color: selectionColor(i) }));
+  // Candidates for Add model: every model in the snapshot not already selected.
   const others = arena.models.filter((m) => !ids.includes(m.id));
 
+  // The arena header and the comparison tools render in every state, so models can be added from the empty state.
   const header = (
-    <><ArenaNav arena={arena} refresh={refresh} active="compare" compareHref={compareHref(benchmark)} description="Two to four models side by side on one benchmark." />
+    <><ArenaNav arena={arena} refresh={refresh} active="compare" compareHref={compareHref(benchmark)} description="Up to four published models side by side on one benchmark." />
     <div className="page-header arc-top">
-      <h2 className="arc-h">Compare</h2><Select value={benchmark} aria-label="Comparison benchmark" onValueChange={v => navigateInApp(compareHref(v))}>
+      <h2 className="arc-h">Compare models</h2><Select value={benchmark} aria-label="Comparison benchmark" onValueChange={v => navigateInApp(compareHref(v))}>
         {Object.entries(arena.protocols).map(([id, proto]) => <option key={id} value={id}>{proto.label}</option>)}
       </Select>
       {entries.map((e) => (
-        <span key={e.model.id} className="arc-pick" style={{ borderColor: e.color + "66", background: e.color + "14" }}>
+        <span key={e.model.id} className="arc-pick" style={{ borderColor: tint(e.color, 40), background: tint(e.color, 8) }}>
           <FamilyMark model={e.model} family={families.get(e.model.family)} size={20} />
           <a href={arenaHref("model", { model: e.model.id, benchmark })}>{e.model.name}</a>
           <button type="button" className="icon-btn" aria-label={"Remove " + e.model.name} title={"Remove " + e.model.name} onClick={() => update(ids.filter((x) => x !== e.model.id))}>
@@ -142,6 +210,7 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
           </button>
         </span>
       ))}
+      {/* A disabled Select shows no tooltip of its own, so the wrapper carries the reason at the four-model limit. */}
       <span title={ids.length >= MAX ? "Up to four models can be compared. Remove one to add another." : undefined}>
         <Select value="" onValueChange={(v) => v && update([...ids, v])} disabled={ids.length >= MAX} aria-label="Add model" className="arc-add">
           <option value="">Add model</option>
@@ -149,6 +218,8 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
         </Select>
       </span>
       <span className="spacer" />
+      <a className="btn ghost" href={routeHref("compare")} title="Your own checkpoints, scored on the Simulation Computer">Compare lab checkpoints</a>
+      {/* Copies this view's absolute URL. Without a Clipboard API (insecure origin) the call is skipped: no copy, no toast. */}
       <button type="button" className="btn" onClick={() => navigator.clipboard?.writeText(new URL(compareHref(benchmark), location.href).href).then(() => toast({ tone: "success", title: "Link copied" }), () => toast({ tone: "danger", title: "Could not copy the link" }))}>
         <Icon name="link" size={16} />Copy link
       </button>
@@ -166,18 +237,26 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
     );
 
   const suites: Suite[] = protocol?.suites ?? [];
+  // Arena ranks among every registry model with an eligible aggregate value, not only the selected ones.
   const { ranks, count } = referenceRanks(arena,benchmark);
   const sources = sourceById(arena);
 
   // Protocol banner, from the published values themselves.
+  // `shared`: aggregate results on the reference protocol with verified evidence; `third`: those run by someone
+  // other than the authors; `deviating`: results on another protocol, left out of every verdict; `missing`: models
+  // with no aggregate result on this benchmark.
   const shared = entries.filter(e => eligible(e.summary));
   const third = shared.filter(e => e.summary?.third_party);
   const deviating = entries.filter(e => e.summary?.protocol === "deviation");
   const missing = entries.filter(e => !e.summary);
+  // Every cited suite value of the selected checkpoints on this benchmark, for the review count and source health.
   const scores = entries.flatMap(e => [...(e.lib?.values() ?? [])]);
   const toCheck = scores.filter(needsReview).length;
+  // Sources whose last pull failed or found a change, limited to those behind a value shown here. The page keeps
+  // showing the saved values and links to the source on Sources.
   const problems = arena.sources.filter(s => (s.state === "unreachable" || s.state === "changed") && scores.some(p => p.source === s.id));
 
+  // One verdict per suite, from rankable scores only.
   const rows = suites.map((s) => {
     const vals = entries.flatMap((e) => {
       const p = referenceScore(e, s);
@@ -185,13 +264,16 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
     });
     return { suite: s, verdict: verdict(vals,suiteUnit(s)) };
   });
+  // A verdict names its leader by checkpoint name; its text takes that model's series color.
   const color = (name: string) => entries.find((e) => e.checkpoint.name === name)?.color;
 
+  // Reading notes: each model that alone holds the best rankable score on one or more suites.
   const notes = entries.flatMap(e => {
     const wins = rows.filter(r => r.verdict.leader === e.checkpoint.name).map(r => r.suite.label);
     return wins.length ? [{c:e.color, h:e.checkpoint.name, t:"Highest reported score on " + list(wins) + "."}] : [];
   });
-  // Specifications
+  // Specifications. `k` is the row head, `v` renders a model's cell and `text` is the plain value that
+  // Only differences compares across models.
   const spec: { k: string; v: (e: Entry) => ReactNode; text: (e: Entry) => string }[] = [
     { k: "Parameters", v: (e) => <><span>{paramsText(e.model.params.value)}</span><Prov {...e.model.params} /></>, text: (e) => paramsText(e.model.params.value) },
     { k: "Inputs", v: (e) => <><InputIcons inputs={e.model.inputs} /><span className="label">{inputsText(e.model.inputs)}</span></>, text: (e) => inputsText(e.model.inputs) },
@@ -210,9 +292,13 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
     },
     { k: "Lab checkpoints", v: (e) => String(arena.checkpoints.filter((c) => c.base_model === e.model.id).length), text: (e) => String(arena.checkpoints.filter((c) => c.base_model === e.model.id).length) },
   ];
+  // With Only differences on, a row stays when the models' plain values are not all equal.
   const specRows = spec.filter((r) => !onlyDiff || new Set(entries.map(r.text)).size > 1);
+  // Both grids: a 140 px row head and at least 110 px per model; below that width they scroll in .table-scroll.
   const cols = { gridTemplateColumns: `minmax(140px, 1fr) repeat(${entries.length}, minmax(110px, 1fr))`, minWidth: 140 + entries.length * 110 };
 
+  // A lower bound stated by the authors is uncertain above half the budget (fit() in arenaModel), so the footnote
+  // says whose numbers they are.
   const memNotes = entries.flatMap((e) => {
     const stated = Object.values(e.model.memory).filter((m) => m?.kind === "stated" && m.bound === "min");
     return stated.length ? [`${e.model.name}: lower bounds stated by its authors (source ${stated[0]!.source}), so a fit near the limit is marked Unclear.`] : [];
@@ -244,15 +330,18 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
         </div>
       </section>
 
+      {/* One card per model. Four cards narrow to 220 px so they still share a row on a wide window. */}
       <section className="arc-cards" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(${entries.length > 3 ? 220 : 260}px, 1fr))` }}>
         {entries.map((e) => {
           const p = e.summary;
+          // The badge prefers the publisher's own rank on the aggregate value, then the arena rank (ties marked "=").
           const r = ranks.get(e.checkpoint.id);
 
+          // The card shows the Simulation Computer modes only; the Hardware fit table below adds the Onboard Computer.
           const sim = HW_ROWS.filter((h) => h.computer === "simulation");
           return (
-            <div key={e.model.id} className="card arc-card" style={{ background: `radial-gradient(420px 160px at 0% 0%, ${e.color}29, transparent 70%), var(--surface)` }}>
-              <span className="arc-stripe" style={{ background: `linear-gradient(90deg, ${e.color}, ${e.color}00)` }} />
+            <div key={e.model.id} className="card arc-card" style={{ background: `radial-gradient(420px 160px at 0% 0%, ${tint(e.color, 16)}, transparent 70%), var(--surface)` }}>
+              <span className="arc-stripe" style={{ background: `linear-gradient(90deg, ${e.color}, transparent)` }} />
               <div className="arc-card-head">
                 <FamilyMark model={e.model} family={families.get(e.model.family)} size={36} />
                 <span className="arc-name"><a href={arenaHref("model", { model: e.model.id, benchmark })}>{e.model.name}</a><span className="label">{families.get(e.model.family)?.name} · {parameterSummary(e.model.params)}</span></span>
@@ -262,7 +351,7 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
               <div className="arc-nums">
                 <span><span className="label">{aggregate?.label ?? "Reported score"}</span>
                   <span className="mono arc-big" style={{ color: e.color }}>{p ? sourceScore(p.value,p.metric_unit ?? suiteUnit(aggregate)) : "—"}</span>
-                  {p && (p.edition || p.checked_at) && <span className="label">{p.edition ? "Edition " + p.edition.slice(0, 10) : "Evidence checked " + when(p.checked_at)}</span>}
+                  {p && (p.edition || p.checked_at) && <span className="label">{p.edition ? "Edition " + p.edition.slice(0, 10) : <>Evidence checked <Time at={p.checked_at || null} ago /></>}</span>}
                   {p && needsReview(p) && <span className="arp-warn label">Review source</span>}
                 </span>
                 <span><span className="label">Memory to run</span>
@@ -273,6 +362,7 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
               <span className="label">{budgetLabel(arena.computers.simulation)}</span>
               <div className="arp-chips">
                 {sim.map((h) => {
+                  // The chip names the mode briefly ("Inference", "LoRA", "Full"); its title has the budget and memory.
                   const f: Fit = fit(e.model.memory[h.key], arena.computers.simulation.gb);
                   return <span key={h.key} className={"ar-chip fit-" + f} title={budgetLabel(arena.computers.simulation) + " · " + h.label + " · " + memoryText(e.model.memory[h.key])}>{h.label.split(" ·")[0].replace(" fine-tune", "")}: {fitLabel[f]}</span>;
                 })}
@@ -300,6 +390,8 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
                 <span className="arp-suite"><span>{s.label}</span><span className="label">{suiteUnit(s)} · {protocol?.label}</span></span>
                 <span className="arp-track tall" style={{ height: entries.length * 24 }}>
                   {entries.map((e, i) => {
+                    // Every cited value is plotted at its position on the 0–100 axis, one 24 px lane per model; only
+                    // rankable values are filled, so another protocol or unverified evidence shows as a ring.
                     const p = e.lib?.get(s.id);
                     if (!p) return null;
                     const tip = `${e.checkpoint.name} · ${sourceScore(p.value,p.metric_unit ?? suiteUnit(s))}${p.deviation ? " · other protocol" : ""}${needsReview(p) ? " · review source" : ""}`;
@@ -320,6 +412,7 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
         </>}
       </section>
 
+      {/* Hardware fit: every reference budget mode (HW_ROWS) against registry memory figures, not live GPU availability. */}
       <section className="arp-two">
         <div className="card arp-table-card">
           <div className="arp-head pad"><h2 className="h2">Hardware fit</h2><span className="label">Memory needed for each reference budget</span></div>
@@ -371,6 +464,10 @@ export default function ArenaComparePage({ arena, refresh }: ArenaProps) {
   );
 }
 
+/**
+ * One row of the Hardware fit and Specifications grids: the row head `k` with an optional detail line `d` (the
+ * budget), then the model cells passed as `children`. A fragment, so every cell is a direct item of the parent grid.
+ */
 function Cells({ k, d, children }: { k: string; d?: string; children: ReactNode }) {
   return (
     <>

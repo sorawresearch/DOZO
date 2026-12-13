@@ -58,7 +58,6 @@ export async function checkAssetViewport(page, url, meshRequests, releaseDelayed
   const choice = name => dialog.getByRole("button",{name,exact:true});
   const ready = dialog.locator('.online-photo[data-preview-state="ready"]');
   const canvas = dialog.locator("canvas");
-  await choice("Preview in 3D").click();
   await ready.waitFor();
   assert.deepEqual(meshRequests,["box"], "only the selected package loads geometry");
   const first = await canvas.elementHandle();

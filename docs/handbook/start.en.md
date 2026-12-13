@@ -4,11 +4,11 @@ DOZO: An Open Platform for Physical AI Research. This browser workbench is its o
 
 ## Home
 
-DOZO does not prescribe one path. Start wherever your work starts and open any page from the sidebar.
+DOZO does not prescribe one path. Start wherever your work starts and open any page from the sidebar. Under the Home title, **Build a scene**, **Prepare data**, **Train a policy** and **Evaluate** open those pages, and **Inspect workcell** appears with workcell access. They are Home's only shortcuts; **Getting started** at the bottom of the sidebar explains each area.
 
 Home is a dashboard of widgets grouped into sections. The widgets read the workspace you have selected. The arrangement belongs to your account. It is stored on the Simulation Computer, so it follows you to another browser or machine. Every signed-in account, viewer or editor, arranges its own Home, and nobody sees or changes another account's arrangement.
 
-Each section shows its title and how many widgets it holds. Inside a section the widgets fill a grid in order, and a small widget moves up to fill a gap beside a larger one. A widget that is still loading shows a placeholder. One whose read fails says **Could not be read**, and the rest of Home keeps working. A widget with nothing to show yet says so in one line and offers one action, for example **Run a scene**. Most widgets open their page from **View all** in their header.
+Each section shows its title and how many widgets it holds. Inside a section the widgets fill a grid in order, and a small widget moves up to fill a gap beside a larger one. A widget that is still loading shows a placeholder. One whose read fails says **Could not be read**, and the rest of Home keeps working. A widget with nothing to show yet says so in one line and offers one action, for example **Run a scene**. Such a widget, or one whose list has a single row, takes one grid row instead of two. Most widgets open their page from **View all** in their header.
 
 ### The default layout
 
@@ -16,10 +16,10 @@ Until you save a layout, Home shows the default for your role. The administrator
 
 | Section | Member | Administrator |
 | --- | --- | --- |
-| **Activity** | Running work L, Recent runs M, Activity M | Running work L, Activity M, Recent runs M |
+| **Activity** | Running work L, Recent runs M, Notifications M | Running work L, Notifications M, Recent runs M |
 | **Compute** | Not shown | GPU M, Machines M |
-| **Results** | Checkpoints M, Benchmark results M, Datasets S, GPU S | Checkpoints M, Benchmark results M, Datasets S |
-| **Get started** | Next step M, Start from M | Next step M, Start from M, Closed-loop tools M |
+| **Results** | Checkpoints M, Benchmark results M, Datasets M, GPU M | Checkpoints M, Benchmark results M, Datasets L |
+| **Get started** | Next step L | Next step L |
 
 While you use the default, **Get started** moves first when the workspace has no run, scene recording, dataset version or checkpoint yet, and moves last once it has one. While those reads are loading or cannot be read, the sections keep their place, so the page does not jump. A layout you saved is always shown as saved. If your layout cannot be read, Home shows the default under **Your Home layout could not be read. Showing the default.** An installation without accounts shows the administrator default and offers no **Customize**.
 
@@ -31,44 +31,32 @@ Each widget comes in three sizes, and its content changes with the size. **S** t
 | --- | --- | --- | --- |
 | **Running work** | Jobs of this workspace that run or wait, with the GPU in use | Up to four jobs with their state and progress | Job, kind, state, progress, machine and start |
 | **Recent runs** | Run count and the time of the latest | The latest four runs with their state and time | The latest runs with simulator, state, outcome and update time |
-| **Activity** | Unread notifications | The latest five events | The latest ten events with their detail |
+| **Notifications** | Unread notifications | The latest five events | The latest ten events with their detail |
 | **Datasets** | Version count and the newest version | The newest four versions with their runs and samples | Name, version, runs, samples, train and validation split, creation time |
 | **Checkpoints** | Checkpoints not in Trash and the newest label | The newest four, each with its newest benchmark result as suite and score | Label, kind, dataset, newest result and save time |
 | **Benchmark results** | The newest result with its score, suite and checkpoint | The top four checkpoints by score in the suite of the newest result | The latest results with checkpoint, suite, score, episodes and save time, and the best score so far in the newest result's suite |
 | **Next step** | The suggested step's button | Why, and the button | The four stages with their state, then why and the button |
 | **This workspace** | Total records | Four counts | Four tiles with their detail line |
-| **Start from** | One link per way in | One row per way in with its buttons | The cards |
-| **Closed-loop tools** | Tool names | One row per tool with the stages it spans | The cards |
-| **GPU** | Utilisation and memory of the busiest Simulation Computer GPU | Utilisation and memory of each GPU, and utilisation over the last hour | Each GPU, and a chart of utilisation and memory over the last hour |
+| **GPU** | Utilization and memory of the busiest Simulation Computer GPU | Utilization and memory of each GPU, and utilization over the last hour | Each GPU, and a chart of utilization and memory over the last hour |
 | **Machines** | Machines online out of the total | Each machine with its status and busiest GPU | Machine, kind, status, GPUs, jobs and last report |
 
-**Running work** lists the jobs of this workspace that are running, starting or queued. Jobs of other workspaces are never listed. At size S they are only counted, for example **2 more in other workspaces**, because they hold the GPU.
+**Running work** lists the jobs of this workspace that are running, starting or queued. Jobs of other workspaces are never listed. At size S they are only counted, for example **2 more in other workspaces**, because they hold the GPU. With nothing running or queued, the widget says so in one line, and **Open Jobs** opens the list of every job.
 
-**Recent runs** needs the MuJoCo Studio component. Without it the widget says so, and **Not installed · Components** opens **Settings → Components**. A workspace with scene recordings and no simulation run yet shows how many scene recordings it has.
+**Recent runs** needs the MuJoCo Studio component. Without it the widget says so, and **Open Components** opens **Settings → Components**. A workspace with scene recordings and no simulation run yet shows how many scene recordings it has.
 
-**Activity** reads your notifications. Opening an event follows its link and does not mark it read.
+**Notifications** reads your notifications. Opening an event follows its link and does not mark it read.
 
 **Checkpoints** and **Benchmark results** exclude checkpoints in Trash. Home compares results with the same suite, protocol revision and headline metric. For π0.5 on held-out LIBERO actions, lower translation RMSE in native controller units is better. For token accuracy on offline tasks and success rate on completed episodes, higher is better. Missing scores show **—** and stay out of the ranking.
 
 **This workspace** counts what already exists: runs and scene recordings, dataset versions, checkpoints that are not in Trash, and checkpoints with a benchmark result. Each tile opens its page. A count that cannot be read says **Could not be read**. No default layout includes it, so add it with **Add widget**.
 
-**Closed-loop tools** lists World transfer, Studies and RSI. Each runs several stages as one experiment. A tool whose component is not installed reads **Not installed** and opens **Settings → Components**. That tab lists every research component, what it provides and the command that turns it on during a deployment.
-
 **GPU** shows the GPUs of the Simulation Computer. **Machines** lists every machine registered on Compute. Pause or register machines there.
 
-### Start from and Next step
-
-**Start from** offers ways in:
-
-| Card | For | Opens |
-| --- | --- | --- |
-| **Fine-tune a model** | You bring a dataset and train a published foundation model on it. | Foundation models, and Integrations → Hub imports to download from Hugging Face |
-| **Build a simulation scene** | Save a scene with a robot, preview its physics and record demonstrations for training. Shown only with the MuJoCo Studio component. | Scene editor, Run history |
-| **Start from the workcell** | You capture the live workcell and generate simulation worlds from it. Shown only with workcell access. | Spatial, World transfer |
+### Next step
 
 **Next step** uses the records in this workspace. A completed physics preview counts as a scene recording. If you only have previews, **Record demonstrations** reopens the most recently completed scene so you can record training episodes. Once a **Demonstrations** run finishes with a SHA-256 digest for its manifest, **Start a training run** opens the scene training form. If you already have a numerical dataset version, the training suggestion opens the newest version.
 
-After training, Home suggests **Training → Metrics** for state-dynamics models and **Benchmarks** for fine-tuned policies. The **Compare** page needs two fine-tuned policies. Viewers see **Open** followed by the page name because an editor starts the step. While a count is loading or cannot be read, the widget explains why there is no suggestion.
+After training, Home suggests **Training → Metrics** for state-dynamics models and **Benchmarks** for fine-tuned policies. The **Compare checkpoints** page needs two fine-tuned policies. Viewers see **Open** followed by the page name because an editor starts the step. While a count is loading or cannot be read, the widget explains why there is no suggestion.
 
 - **Compare training curves.** Select a numerical job in **Manage runs** and click **Compare in Metrics**. Home also offers this link under **Benchmark results** if you have only state-dynamics models. The **Compare** selector appears when another run uses the same recipe and dataset version. To create one, choose **New numerical job** in **Manage runs** and reuse both settings.
 - **Test a prediction.** In [Checkpoints](/workbench/#checkpoints), click **Test predictions** under a completed dynamics model that supports inference. Choose a recorded source and transition index, then click **Predict next state**. Compare **Predicted** with **Measured next** in the units shown. You can also open the same dialog with **Manage → Run inference**.
@@ -98,7 +86,13 @@ If your layout was saved from another window or browser after this page read it,
 
 ### The sidebar
 
-The sidebar groups pages by area: **Simulation**, **Data**, **Training**, **Evaluation**, then **Workcell**, **Loops** and **Platform**. The order is not a sequence. Every page is listed directly under its group; nothing is folded away. Text, controls and the sidebar keep one size: a larger window gives its extra room to the page, and a small desktop window steps down once. **Loops** lists World transfer, Studies and RSI when they are installed. **World transfer** opens the scene editor with its dialog. The Workcell group appears only for accounts with workcell access. On an installation without an Onboard Computer it is named **Monitoring**, and its first page monitors the research host. Other accounts never see the camera and arm pages.
+The sidebar groups pages by area. Open any page directly under **Simulation**, **Data**, **Training**, **Evaluation**, **Workcell**, **Loops** or **Platform**. **Platform → Jobs** lists the simulation runs, scene recordings, training runs and evaluations of the workspace in one table. On a phone, open **Menu** for the same list. You can also use **Search** to go straight to a page.
+
+Under **Simulation**, choose **Simulation** to launch a task, [Scene editor](/workbench/?studio=scene#simulation) to build a scene or **Run history** to review results. Switch pages in **Data**, **Training** and **Evaluation** the same way. Within a page, use its tabs for specific views, such as **Leaderboards** in **Model arena**.
+
+Larger windows give extra room to the page. On small desktop windows, text, controls and the sidebar scale down one step.
+
+**Loops** lists World transfer, Studies and RSI when they are installed. **World transfer** is its own page with step progress over the current scene draft; **Back to scene editor** returns to the draft. The Workcell group appears only for accounts with workcell access. On an installation without an Onboard Computer it is named **Monitoring** and lists Monitoring and Hardware. Monitoring charts the Simulation Computer. Other accounts never see the camera and arm pages.
 
 ## How the lab fits together
 
@@ -116,7 +110,7 @@ The Simulation Computer serves the workbench and records research jobs. An Onboa
 
 ## Finish the basic setup
 
-Open **Getting started** at the bottom of the sidebar to check your account and optional features. Administrators who have yet to enable two-step verification see **1 setup step left** on Home and Monitoring. A solo workspace can run CPU jobs without a local GPU, an assistant provider or another member.
+Open **Getting started** at the bottom of the sidebar. **What each area is for** describes each sidebar group with links to its pages. **Common paths** links the pages for evaluating a checkpoint, comparing models, building a dataset, training a policy, running a study and using the assistant. Platform administrators, and the operator of an installation without accounts, also see **Finish the basic setup**, which checks the account and optional features. Administrators who have yet to enable two-step verification see **1 setup step left** on Home. A solo workspace can run CPU jobs without a local GPU, an assistant provider or another member.
 
 | Step | Done when | Where |
 | --- | --- | --- |
@@ -130,7 +124,7 @@ A step reads **Unavailable** when its check cannot answer, for example while a s
 
 ## Monitoring without an Onboard Computer
 
-An installation can run without an Onboard Computer. The sidebar then lists **Monitoring** and **Hardware** under one **Monitoring** group. Monitoring opens on Simulation Computer charts: CPU, GPU utilisation and memory, network and disk. The device list and the Health panel show only the Simulation Computer and configured devices, so no camera or arm appears as **Unknown**. Device participation explains how to connect an Onboard Computer, and the workbench sends no request to one. To connect a workcell, set `STATION_IPV4` to its IPv4 address and run the setup command shown in the checklist from the source checkout. Add the camera and arm bindings you need. Install the updated private `configs/project/site.local.json` on each affected host, validate it and restart the affected services. A release upgrade preserves the installed profile.
+An installation can run without an Onboard Computer. The sidebar then lists **Monitoring** and **Hardware** under one **Monitoring** group. Monitoring opens on Simulation Computer charts: utilization of CPU, GPU and memory, GPU memory, network and disk. A Spatial or depth camera bookmark opens Monitoring. The device list shows only the Simulation Computer and configured devices, so no camera or arm appears as **Unknown**. **Hardware → Status** explains how to connect an Onboard Computer, and the workbench sends no request to one. To connect a workcell, set `STATION_IPV4` to its IPv4 address and run the setup command shown in the checklist from the source checkout. Add the camera and arm bindings you need. Install the updated private `configs/project/site.local.json` on each affected host, validate it and restart the affected services. A release upgrade preserves the installed profile.
 
 ## Turn on an assistant provider
 
@@ -154,11 +148,11 @@ flowchart LR
     Review --> Station[Optional supervised station trial]
 ```
 
-1. Open [Scene Studio](/workbench/?studio=scene#simulation), place a robot and objects, and save the scene revision. Under **Scene simulation**, choose **Preview** and click **Run simulation** to check the layout. You can preview scenes and record demonstrations even if a built-in example in [Simulation](/workbench/#simulation) says **No vision model configured**. See [Build and run a scene](../scene-studio.en.md).
+1. Open [Scene editor](/workbench/?studio=scene#simulation), place a robot and objects, and save the scene revision. Under **Scene simulation**, choose **Preview** and click **Run simulation** to check the layout. You can preview scenes and record demonstrations even if a built-in example in [Simulation](/workbench/#simulation) says **This method needs a vision model**. **Run simulation** stays disabled, with the reason beside it, while the Simulation Computer has no usable CUDA GPU. See [Build and run a scene](../scene-studio.en.md).
 2. Choose **Demonstrations**, select the robot and task, then click **Run simulation**. Check the replay and confirm the recording has frames in both the training and validation splits.
-3. Open [Training → Manage runs](/workbench/?view=runs&launch=scene#training) or use **Train from demonstrations** in Scene Studio. Choose the recording, a compatible recipe and the GPU allocation. Submit the job and keep its ID, metrics and output checkpoint.
-4. In [Benchmarks](/workbench/#benchmarks) or Scene Studio, select the checkpoint and compatible evaluation protocol. Compare measured outcomes across the same scene revision and protocol. A rendered video alone cannot establish a successful grasp.
-5. Reopen [Run history](/workbench/#runs) and the originating training job. Keep the configuration, attempts, measured outcomes and links to artifacts together. [Experiment records](../experiment-records.en.md) explains how to interpret missing or partial evidence.
+3. Open [Training → Manage runs](/workbench/?view=runs&launch=scene#training) or use **Train from demonstrations** in the scene editor. Choose the recording, a compatible recipe and the GPU allocation. Submit the job and keep its ID, metrics and output checkpoint.
+4. In [Benchmarks](/workbench/#benchmarks) or the scene editor, select the checkpoint and compatible evaluation protocol. Compare measured outcomes across the same scene revision and protocol. A rendered video alone cannot establish a successful grasp.
+5. Reopen [Run history](/workbench/#runs) and the originating training run. Keep the configuration, attempts, measured outcomes and links to artifacts together. [Experiment records](../experiment-records.en.md) explains how to interpret missing or partial evidence.
 
 To compare the same policy across a family of layouts and collect its physical evidence, follow [World transfer](../world-transfer.en.md).
 
@@ -168,9 +162,9 @@ To compare the same policy across a family of layouts and collect its physical e
 | --- | --- |
 | Scene policy | Use a completed **Demonstrations** recording directly. **Preview** checks physics and produces no training episodes. |
 | Numerical state prediction | In [Datasets](/workbench/#data), select eligible runs from one data channel and build a version. Check the split before starting [numerical training](../data-training.en.md). |
-| Published foundation model | Import a compatible dataset through [Hub imports](/workbench/?tab=hub&import=dataset#integrations). In [Foundation models](/workbench/?view=foundation#training), select the stage and model, then [register the dataset](../foundation-training.en.md). |
+| Published foundation model | Import a compatible dataset through [Hugging Face imports](/workbench/?tab=hub&import=dataset#integrations). In [Foundation models](/workbench/?view=foundation#training), select the stage and model, then [register the dataset](../foundation-training.en.md). |
 
-If a built-in example says **No vision model configured**, open **Datasets → Create dataset** to check for eligible recordings in your workspace. Scene Studio demonstrations go directly to scene policy training. To record new numerical trajectories, ask the site administrator to set a vision model in the [agentic policy profile](../site-setup.en.md) (`policy.local.json`) and restart the research service. Then run **Yellow cube grasp** in MuJoCo or Isaac Sim and choose **Create dataset from run** once the recording is finalized.
+If a built-in example says **This method needs a vision model**, open **Datasets → Create dataset** to check for eligible recordings in your workspace. Every built-in example, Open-jaw control included, uses the vision model to find the cube. Scene editor demonstrations and its own Open-jaw runs need no model and go directly to scene policy training. To record new numerical trajectories, ask the site administrator to set a vision model in the [agentic policy profile](../site-setup.en.md) (`policy.local.json`) and restart the research service. Then run **Yellow cube grasp** in MuJoCo or Isaac Sim and choose **Create dataset from run** once the recording is finalized.
 
 ## Find a result you can cite
 

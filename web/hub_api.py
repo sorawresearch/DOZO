@@ -1,4 +1,20 @@
-"""Authenticated workspace imports of immutable Hugging Face model and dataset artifacts."""
+"""Authenticated workspace imports of immutable Hugging Face model and dataset artifacts.
+
+``web/access_gateway.allow`` sends ``/api/hub/imports`` requests on the Simulation Computer here
+after verifying the session; the gateway has already required the workbench origin for writes.
+Routes, all scoped to the caller's active workspace:
+
+- ``GET /api/hub/imports``: the workspace's imports and whether the caller may manage them.
+- ``POST /api/hub/imports``: submit a pinned import (202) and wake the download worker.
+- ``GET /api/hub/imports/<id>``: one import with a page of its manifest (``limit``, ``offset``, ``q``).
+- ``GET /api/hub/imports/<id>/file?path=<manifest path>``: download one verified file, with ranges.
+- ``POST /api/hub/imports/<id>/cancel`` and ``.../delete`` with an empty JSON body.
+
+Reads need viewer access and writes editor access to the active workspace (platform administrators
+have both), rechecked against the current session row so a revoked session or a switched workspace
+fails. Writes also need ``X-Workcell-Action: hub`` and are audited as ``hub_import``, ``hub_cancel``
+or ``hub_delete``. The store is ``dozo.hub.imports.Imports`` under the launch root.
+"""
 
 from pathlib import Path
 import re
@@ -20,6 +36,7 @@ WORKER_LOCK = threading.Lock()
 
 
 def ensure_worker(server):
+    """Start the server's background download worker if it is not running, then wake it."""
     with WORKER_LOCK:
         worker = getattr(server, "hub_worker", None)
         if worker is None or not worker.is_alive():
@@ -29,6 +46,13 @@ def ensure_worker(server):
 
 
 def page_options(url, max_files):
+    """Parse the optional manifest page options of a detail request URL.
+
+    Returns ``{}`` without a query, so the store lists the whole manifest. Otherwise returns
+    ``limit`` (1 to 200, default 30), ``offset`` (at most ``max_files``, default 0) and ``search``
+    (``q``, at most 1024 characters). Raises ValueError for another parameter, a repeated one or an
+    out-of-range value.
+    """
     query = parse_qs(urlsplit(url).query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
     if set(query) - {"limit", "offset", "q"} or any(len(values) != 1 for values in query.values()):
         raise ValueError("Invalid manifest page options.")
@@ -48,18 +72,25 @@ def page_options(url, max_files):
 
 
 def serve_hub(h, path, actor):
+    """Serve one Hugging Face import request for ``actor``, the verified session principal.
+
+    Replies 404 for an unknown route or an import outside the active workspace, 405 for an
+    unsupported method, 403 without the hub action header or the required workspace role, 409 when
+    the active workspace changed or the store reports a conflict, 400 for invalid input and 503
+    when import storage is unavailable.
+    """
     match = ROUTE.fullmatch(path)
     if path != BASE and not match:
-        return h.json_reply(404, {"error": "Unknown Hub import operation."})
+        return h.json_reply(404, {"error": "Unknown Hugging Face import operation."})
     identity, action = match.groups() if match else (None, None)
     read = h.command in ("GET", "HEAD")
     if not (
         (read and action in (None, "file"))
         or (h.command == "POST" and (not identity or action in ("cancel", "delete")))
     ):
-        return h.json_reply(405, {"error": "Unsupported Hub import operation."})
+        return h.json_reply(405, {"error": "Unsupported Hugging Face import operation."})
     if not read and h.headers.get("X-Workcell-Action") != "hub":
-        return h.json_reply(403, {"error": "Use the workbench Hub import action."})
+        return h.json_reply(403, {"error": "Use the workbench Hugging Face import action."})
     workspace = actor.get("workspace")
     authority = h.server.accounts
     try:
@@ -68,10 +99,12 @@ def serve_hub(h, path, actor):
         if not read and identity and body:
             raise ValueError("Send an empty JSON object.")
 
+        # Reread the session inside the given accounts transaction, so the check and the change
+        # it guards commit together.
         def authorize(db):
             current = authority._principal(db, session_token(h), touch=False)
             if not current or current["user"] != actor["user"]:
-                raise PermissionError("Sign in again to access Hub imports.")
+                raise PermissionError("Sign in again to access Hugging Face imports.")
             if current.get("workspace") != workspace:
                 raise ImportConflict("The active workspace changed. Refresh and try again.")
             access = effective_access(current)
@@ -83,6 +116,8 @@ def serve_hub(h, path, actor):
 
         # Both a pinned resubmission and a file read can hash an entire snapshot.
         # Even a read transaction on the accounts database can stall other writers at commit.
+        # Authorize in a short transaction, do the slow work outside it, then authorize again
+        # where the result is committed or sent.
         if action == "file" or (not read and not identity):
             with authority.transaction(write=False) as db:
                 authorize(db)
@@ -90,6 +125,8 @@ def serve_hub(h, path, actor):
                 query = parse_qs(urlsplit(h.path).query, strict_parsing=True, max_num_fields=1)
                 if list(query) != ["path"]:
                     raise ValueError("Select an exact manifest path.")
+                # Verify the file's bytes first, then recheck the grant and that the snapshot was
+                # not replaced before streaming.
                 stream, entry, row = store.open_file(workspace, identity, query["path"][0])
                 with stream:
                     with authority.transaction(write=False) as db:
@@ -122,8 +159,10 @@ def serve_hub(h, path, actor):
                 authority._audit(
                     db, actor["user"], "hub_" + (action or "import"), identity or result["import"]["id"]
                 )
+        # A detail page has no body when If-None-Match already matches; json_reply answers 304.
         if read:
             return h.json_reply(200, result, etag=tag)
+        # Wake the worker only after the new submission is committed.
         if not identity:
             ensure_worker(h.server)
         return h.json_reply(202 if not read and not identity else 200, result)
@@ -136,4 +175,4 @@ def serve_hub(h, path, actor):
     except (ValueError, TypeError, RecursionError) as error:
         return h.json_reply(400, {"error": str(error)})
     except (OSError, sqlite3.Error):
-        return h.json_reply(503, {"error": "Hub import storage is unavailable."})
+        return h.json_reply(503, {"error": "Hugging Face import storage is unavailable."})

@@ -75,12 +75,11 @@ def build(store, card, directory, output, abandoned=None, materials=False):
         check_reader(abandoned)
         size, identity = specs[name]
         if not manifest:
-            if materials and reuse_source_blob(blobs, name, (size, identity), package):
+            if reuse_source_blob(blobs, name, (size, identity), package):
                 return
             fetch_blob(source, name, (size, identity), package, limits['network_timeout_s'],
                        check_active=(lambda: check_reader(abandoned)) if abandoned else None)
-            if materials:
-                cache_source_blob(blobs, package / name, (size, identity), limits['max_preview_source_cache_bytes'])
+            cache_source_blob(blobs, package / name, (size, identity), limits['max_preview_source_cache_bytes'])
             return
         # Legacy installs have only an OBJ derivative but retain verified native USD and images.
         original = installed / 'package' / name
@@ -93,10 +92,10 @@ def build(store, card, directory, output, abandoned=None, materials=False):
             raise ValueError("Installed preview source failed verification.")
 
     def acquire_files(names, workers):
-        if manifest or not materials:
+        if manifest:
             list(workers.map(acquire, names))
             return
-        # A publisher may bind identical pixels by several paths. Materialize the
+        # A publisher may use identical layers or images at several paths. Materialize the
         # alternate paths after verifying one transfer per distinct source blob.
         groups = {}
         for name in names:
@@ -129,13 +128,32 @@ def build(store, card, directory, output, abandoned=None, materials=False):
         # Resolve actual material bindings before allocating texture bandwidth. The
         # plan is intersected with the pinned provider file list, never arbitrary URLs.
         inspect('--material-plan')
-        textures = sorted({relative(name) for name in json.loads(metadata.read_text())['textures']})
+        plan = json.loads(metadata.read_text())
+        if not isinstance(plan, dict) or not isinstance(plan.get('textures'), list):
+            raise ValueError("Invalid material texture plan.")
+        textures = dict.fromkeys(relative(name) for name in plan['textures'])
         if any(name not in specs or name in layers for name in textures):
             raise ValueError("A required material image is absent from the verified package.")
-        if sum(specs[name][0] for name in textures) > limits['max_preview_texture_bytes']:
-            raise ValueError("Material images exceed the preview texture transfer limit.")
-        acquire_files(textures, workers)
-    inspect('--materials', '--max-texture-edge', str(limits['max_preview_texture_edge']))
+        # The inspector orders maps by shader channel. Skip oversized files and
+        # keep looking for maps that fit, even when the first one is too large.
+        remaining = limits['max_preview_texture_bytes']
+        selected, omitted = [], []
+        for name in textures:
+            size = specs[name][0]
+            if size > remaining:
+                omitted.append(name)
+            else:
+                selected.append(name)
+                remaining -= size
+        acquire_files(selected, workers)
+    flags = ['--materials', '--max-texture-edge', str(limits['max_preview_texture_edge'])]
+    if omitted:
+        # Do not infer omissions from missing files. Unplanned failures must
+        # still abort the build, and the publisher cannot supply this sidecar.
+        omissions = directory / 'omitted-textures.json'
+        omissions.write_text(json.dumps(omitted))
+        flags.extend(['--omitted-textures', str(omissions)])
+    inspect(*flags)
 
 
 def _identity(stream):
@@ -183,6 +201,17 @@ def cached_stream(path):
     return None
 
 
+def _mesh_path(store, source, variant):
+    key = digest([variant, package_key(source)])
+    return store.base / 'discovery' / 'meshes' / (key + '.glb')
+
+
+def material_cached(store, source):
+    """Scheduling hint only. Leave digest verification and LRU updates to open_mesh."""
+    path = _mesh_path(store, source, material_variant(store.limits))
+    return path.is_file() and path.with_suffix('.sha256').is_file()
+
+
 def mesh_file(store, card, abandoned=None, *, materials=False, variant=None):
     """Return the pinned path and an open GLB for non-HTTP callers."""
     path, stream, _ = open_mesh(store, card, abandoned, materials=materials, variant=variant)
@@ -191,13 +220,11 @@ def mesh_file(store, card, abandoned=None, *, materials=False, variant=None):
 
 def open_mesh(store, card, abandoned=None, *, materials=False, variant=None):
     """Return an open GLB and the content validator for those exact bytes."""
-    source = card['source']
-    cache = store.base / 'discovery' / 'meshes'
     # This version is the output representation, independent of the USD source revision.
     current = material_variant(store.limits) if materials else 'glb-yup-1'
     variant = variant or current
-    key = digest([variant, package_key(source)])
-    path = cache / (key + '.glb')
+    path = _mesh_path(store, card['source'], variant)
+    cache = path.parent
     cached = cached_stream(path)
     if cached:
         return cached

@@ -1,5 +1,7 @@
 // Use an isolated authority and ordinary operator actions on the research gateway.
 import assert from "node:assert/strict";
+import { decideDraft } from "./draft-decisions.mjs";
+import { openAccountItem } from "./account-menu.mjs";
 import { chromium } from "playwright-core";
 import { randomBytes, createHmac } from "node:crypto";
 
@@ -68,23 +70,49 @@ try {
       capTop: baseline - ctx.measureText("Z").actualBoundingBoxAscent, baseline };
   });
   assert.ok(Math.abs(ink.top - ink.capTop) <= 1 && Math.abs(ink.bottom - ink.baseline) <= 1, JSON.stringify(ink));
-  // The card is centred in the right half of a wide window, beside the copy rather than against the edge.
-  const cardCentre = await form().evaluate((el) => { const r = el.getBoundingClientRect(); return r.x + r.width / 2; });
-  assert.ok(Math.abs(cardCentre - 1440 * 0.75) <= 24, `sign-in card centre at ${cardCentre}px, expected about ${1440 * 0.75}px`);
+  // The form is centered in its own column. On phones the live scene sits above it.
+  const intro = await page.locator(".login-intro").boundingBox(), panel = await form().boundingBox();
+  assert.ok(Math.abs(intro.width - 1440 * 1.35 / 2.35) <= 1);
+  assert.ok(Math.abs(panel.x + panel.width / 2 - (intro.width + 1440) / 2) <= 1);
+  for (const [width, height] of [[320, 568], [375, 667], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const canvas = await page.locator(".login-scene canvas").boundingBox();
+    const fields = await form().boundingBox();
+    assert.ok(canvas.height > 0 && canvas.y + canvas.height <= fields.y);
+    assert.ok(fields.x >= 0 && fields.x + fields.width <= width && fields.y + fields.height <= height);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    assert.ok(await page.getByRole("img", { name: "DOZO by CyPhAI Labs" }).isVisible());
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   assert.equal(await page.getByRole("link", { name: /register|sign up/i }).count(), 0);
   await button("Show password").click();
   assert.equal(await page.getByLabel("Password", { exact: true }).getAttribute("type"), "text");
   await button("Hide password").click();
+  // Messages sit under their field and the form keeps its top edge; focus goes to the field to fix.
+  assert.equal(await page.title(), "Sign in · DOZO");
+  await page.getByText("Keep me signed in on this device", { exact: true }).waitFor();
+  const formTop = (await form().boundingBox()).y;
+  await button("Sign in").click();
+  await form().locator("#signin-user-error").getByText("Enter your account ID.").waitFor();
+  assert.equal(await page.getByLabel("Account ID").evaluate(el => el === document.activeElement && el.getAttribute("aria-invalid")), "true");
   await fill("admin", "incorrect");
-  await page.getByRole("alert").waitFor();
+  await form().locator("#signin-password-error[role=alert]").waitFor();
+  const passwordInput = page.getByLabel("Password", { exact: true });
+  await page.waitForFunction(() => document.activeElement?.getAttribute("name") === "password");
+  assert.equal(await passwordInput.getAttribute("aria-describedby"), "signin-password-error");
+  assert.equal(await page.getByLabel("Account ID").getAttribute("aria-invalid"), "true");
+  assert.equal((await form().boundingBox()).y, formTop, "An error leaves the form in place");
   await fill("admin", password);
   await button("My permissions").click();
   const permissions = page.getByRole("dialog", { name: "My permissions" });
   await permissions.getByRole("cell", { name:"Manage", exact:true }).waitFor();
   await page.keyboard.press("Escape");
-  await button("Settings").click();
+  await openAccountItem(page, "Settings");
   const securitySettings = page.getByRole("dialog",{name:"Settings",exact:true});
-  await securitySettings.getByRole("button",{name:"Security",exact:true}).click();
+  // Personal security lives on Account & access; Settings only links there.
+  await securitySettings.getByRole("link",{name:"Account & access",exact:true}).waitFor();
+  assert.equal(await securitySettings.getByRole("button",{name:"Security",exact:true}).count(),0);
+  await securitySettings.getByRole("button",{name:"Sign-in policy",exact:true}).click();
   await select("Allowed sign-in", "Operator device or enrolled authenticator", securitySettings);
   await securitySettings.getByRole("button",{name:"Save changes"}).click();
   await securitySettings.getByText("All changes saved").waitFor();
@@ -93,9 +121,7 @@ try {
   await securitySettings.getByRole("button",{name:"Close",exact:true}).last().click();
   await page.getByRole("button",{name:"Discard changes",exact:true}).click();
   assert.equal((await (await context.request.get(hosts.research+"/api/auth/factory-policy")).json()).mode,"operator_or_authenticator");
-  await button("Settings").click();
-  await securitySettings.getByRole("button",{name:"Security",exact:true}).click();
-  await securitySettings.getByRole("button",{name:"Change password",exact:true}).click();
+  await button("Change password").click();
   const changeDialog = page.getByRole("dialog",{name:"Change password",exact:true});
   await changeDialog.getByLabel("Current password",{exact:true}).fill(password);
   await changeDialog.getByLabel("New password",{exact:true}).fill("temporary UI credential for fixture");
@@ -109,7 +135,6 @@ try {
   await changeDialog.getByRole("button",{name:"Confirm change"}).waitFor();
   assert.equal((await context.request.get(hosts.research+"/api/auth/session")).status(),200);
   await changeDialog.getByRole("button",{name:"Cancel",exact:true}).click();
-  await securitySettings.getByRole("button",{name:"Close",exact:true}).last().click();
   const builtIn = page.getByRole("table", {name: "Accounts"}).getByRole("row").filter({hasText: "admin"});
   const manage = builtIn.getByRole("button", {name: "Manage"});
   const desktop = page.viewportSize();
@@ -124,7 +149,7 @@ try {
   await page.setViewportSize(desktop);
   await manage.click();
   const managed = page.getByRole("dialog", {name: "Manage admin", exact: true});
-  assert.ok(await managed.getByRole("checkbox", {name: "Account enabled"}).isDisabled());
+  assert.ok(await managed.getByRole("checkbox", {name: "Account active"}).isDisabled());
   assert.ok(await managed.getByRole("checkbox", {name: "Administrator privileges"}).isDisabled());
   assert.equal(await managed.getByRole("button", {name: "Retire account"}).count(), 0);
   await managed.getByRole("button", {name: "Cancel"}).click();
@@ -155,12 +180,39 @@ try {
     await page.evaluate(() => localStorage.getItem("dozo.session") || sessionStorage.getItem("dozo.session")),
     null,
   );
-  await dialog().getByLabel("Account ID").fill("scientist");
+  // Rejected values are explained beside their fields, by the browser check and by the server.
+  const accountId = dialog().getByLabel("Account ID");
+  await dialog().getByRole("button", { name: "Create account" }).click();
+  await dialog().getByText("Fill in this field.").first().waitFor();
+  assert.equal(await accountId.getAttribute("aria-invalid"), "true");
+  assert.ok(await accountId.evaluate(input => input === document.activeElement));
+  await accountId.fill("admin");
   await dialog().getByLabel("Initial password", {exact:true}).fill(memberPassword);
   await dialog().getByRole("button", { name: "Create account" }).click();
-  await page.getByRole("row").filter({ hasText: "scientist" }).waitFor();
+  const taken = dialog().getByText("That ID is already used or reserved.", { exact: true });
+  await taken.waitFor();
+  assert.equal(await accountId.getAttribute("aria-describedby"), await taken.getAttribute("id"));
+  await accountId.fill("scientist");
+  await taken.waitFor({ state: "detached" });
+  await dialog().getByRole("button", { name: "Create account" }).click();
+  await page.locator(".toast").filter({ hasText: "Created account scientist" }).waitFor();
+  const scientistRow = page.getByRole("row").filter({ hasText: "scientist" });
+  await scientistRow.getByRole("cell", { name: "Never", exact: true }).waitFor();
+  assert.doesNotMatch(await builtIn.innerText(), /Never/, "The signed-in administrator has a last sign-in");
+  // A deactivated account leaves the list until Show deactivated, where it can be reactivated.
+  await scientistRow.getByRole("button", { name: "Manage" }).click();
+  await dialog().getByRole("checkbox", { name: "Account active" }).uncheck();
+  await dialog().getByRole("button", { name: "Save changes" }).click();
+  await page.locator(".toast").filter({ hasText: "Deactivated scientist" }).waitFor();
+  await scientistRow.waitFor({ state: "detached" });
+  await page.getByRole("checkbox", { name: "Show deactivated (1)" }).check();
+  await scientistRow.getByRole("cell", { name: "Deactivated", exact: true }).waitFor();
+  await scientistRow.getByRole("button", { name: "Reactivate" }).click();
+  await scientistRow.getByRole("cell", { name: "Active", exact: true }).waitFor();
+  await page.locator(".toast").filter({ hasText: "Reactivated scientist" }).waitFor();
 
   await button("Teams").click();
+  assert.equal(new URL(page.url()).searchParams.get("tab"), "teams");
   await button("Create team").click();
   await dialog().getByLabel("Name", { exact: true }).fill("Robotics team");
   await dialog().getByLabel("ID", { exact: true }).fill("researchers");
@@ -185,22 +237,23 @@ try {
   const scopePicker = studio.getByRole("combobox", { name: "Active workspace" });
   const initialWorkspace = await scopePicker.innerText();
   await card("Trial lab").getByRole("button", { name: "Grant access", exact: true }).click();
-  await select("Principal type", "Team", dialog());
+  await select("Grant to", "Team", dialog());
   await dialog().getByRole("button", { name: "Save access" }).click();
-  await dialog().getByText("Select an account or team.").waitFor();
-  await select("Principal", "researchers", dialog());
+  await dialog().getByText("Choose a team.", { exact: true }).waitFor();
+  await select("Team", "researchers", dialog());
   await select("Permission", "Editor · read and write", dialog());
   const checkedDirectory = studio.waitForResponse(r => r.url().endsWith("/api/auth/session") && r.ok());
   await dialog().getByRole("button", { name: "Save access" }).click();
   await button("Edit researchers access").waitFor();
+  await page.locator(".toast").filter({ hasText: "Granted editor on Trial lab to researchers (team)" }).waitFor();
+  // Each grant has its own Revoke, which asks first.
+  await button("Revoke researchers access").click();
+  await page.getByRole("dialog", { name: "Revoke access to Trial lab for researchers?" }).getByRole("button", { name: "Cancel" }).click();
   await checkedDirectory;
   assert.equal(await draftName.inputValue(), "Keep this draft");
   async function preserveDraft(action) {
-    const decision = studio.waitForEvent("dialog").then(async (d) => {
-      assert.match(d.message(), /unsaved scene changes/i);
-      await d.dismiss();
-    });
-    await Promise.all([decision, action()]);
+    await action();
+    await decideDraft(studio, "Discard unsaved scene changes?");
     assert.equal(await draftName.inputValue(), "Keep this draft");
   }
   await preserveDraft(async () => {
@@ -208,14 +261,36 @@ try {
     await studio.getByRole("option", {name:"Trial lab", exact:true}).click();
   });
   assert.equal(await scopePicker.innerText(), initialWorkspace);
-  await preserveDraft(() => studio.getByRole("button", {name:/^Sign out/}).click());
+  await preserveDraft(() => openAccountItem(studio, "Sign out"));
+  await preserveDraft(async () => {
+    await studio.getByRole("button", { name: "Search pages" }).click();
+    const query = studio.getByRole("combobox", { name: "Find a page" });
+    await query.fill("run history");
+    await query.press("Enter");
+  });
+  await studio.getByRole("button", {name:/^User menu/}).click();
+  const guide = studio.locator("#user-menu").getByRole("link", {name:"User guide", exact:true});
+  await preserveDraft(() => guide.click());
+  await studio.getByRole("button", {name:/^User menu/}).click();
+  const guideUrl = await guide.evaluate(link => link.href);
+  await studio.route(guideUrl, route => route.fulfill({ contentType: "text/html", body: "<p>Guide fixture</p>" }));
+  const browserQuestions = [];
+  studio.on("dialog", async question => { browserQuestions.push(question.type()); await question.dismiss(); });
+  await guide.click();
+  await decideDraft(studio, "Discard unsaved scene changes?", "Discard changes");
+  await studio.waitForURL(guideUrl);
+  assert.deepEqual(browserQuestions, [], "A reviewed guide link must not ask twice");
   await studio.close();
 
   // A seeded recipe belongs to the old workspace. Declining the real workspace picker
   // must preserve both the unsaved recipe and the current server-side session scope.
   const recipeTab = await context.newPage();
-  const fixtureVersion = {id:"recipe-draft-test", name:"Draft exercise", version:1};
+  const fixtureVersion = {id:"recipe-draft-test", name:"Draft exercise", version:1, channel:"grasp-telemetry-v1", created_at:0,
+    digest:"0".repeat(64), run_count:0, sample_count:0, splits:{train:0, validation:0}, features:[]};
   await recipeTab.route("**/api/data/versions", route => route.fulfill({json:{operator:true, versions:[fixtureVersion]}}));
+  // Augmentation is a tab of the version view, which reads the version's manifest first.
+  await recipeTab.route("**/api/data/versions/recipe-draft-test/manifest", route => route.fulfill({json:{...fixtureVersion,
+    sources:[], schema:{}}}));
   await recipeTab.route("**/api/data/versions/recipe-draft-test/augmentation", route => route.fulfill({json:{
     saved:null, operator:true, unavailable:{}, max_paraphrases:3, training:{reason:"Fixture"}, save_as_version:{reason:"Fixture"},
   }}));
@@ -229,11 +304,8 @@ try {
   const currentWorkspace = async () => (await (await recipeTab.request.get(hosts.research+"/api/auth/session")).json()).workspace;
   const previousWorkspace = await currentWorkspace();
   await recipeWorkspace.click();
-  const cancelChange = recipeTab.waitForEvent("dialog").then(async d => {
-    assert.match(d.message(), /unsaved recipe changes/i);
-    await d.dismiss();
-  });
-  await Promise.all([cancelChange,recipeTab.getByRole("option",{name:"Trial lab",exact:true}).click()]);
+  await recipeTab.getByRole("option", { name: "Trial lab", exact: true }).click();
+  await decideDraft(recipeTab, "Discard unsaved recipe changes?");
   assert.equal(await recipeWorkspace.innerText(),active);
   assert.equal(await currentWorkspace(),previousWorkspace);
   assert.equal(await noise.getAttribute("aria-checked"),"true");
@@ -288,7 +360,7 @@ try {
   await button("Refresh").click();
   await unchanged;
 
-  await page.getByRole("button", { name: /^Sign out/ }).click();
+  await openAccountItem(page, "Sign out");
   await form().waitFor();
   await page.goto(hosts.research + "/workbench/#access");
   await form().waitFor();
@@ -299,7 +371,8 @@ try {
   await permissions.getByRole("cell", { name:"View and edit", exact:true }).waitFor();
   await permissions.getByRole("cell", { name:"Workcell access required", exact:true }).first().waitFor();
   await page.keyboard.press("Escape");
-  assert.equal(await page.getByRole("combobox", { name: "Active workspace" }).innerText(), "Trial lab");
+  assert.equal(await page.getByRole("combobox", { name: "Active workspace" }).count(), 0, "One workspace needs no switcher");
+  await page.locator("main").getByText(/Trial lab ·/).first().waitFor();
   assert.equal(await (await page.request.get(hosts.research + "/api/admin/directory")).status(), 403);
   const file = page.getByRole("link", { name: "trial.txt" });
   assert.equal(
@@ -323,18 +396,29 @@ try {
 
   // Without workcell access the sidebar has no workcell pages, and a direct address still explains why.
   assert.equal(await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Spatial", exact: true }).count(), 0);
+  await page.getByRole("button", {name: "Search pages and records"}).click();
+  const finder = page.getByRole("dialog", { name: "Search pages and records" });
+  await finder.getByRole("combobox").waitFor();
+  assert.equal(await finder.getByRole("option", { name: /Spatial|Depth camera|Hardware/ }).count(), 0);
+  // Without workcell access neither the page nor its device records are searched.
+  await finder.getByRole("combobox").fill("my devices");
+  await finder.getByText("No matching pages or records").waitFor();
+  assert.equal(await finder.locator("[data-record]").count(), 0);
+  await page.keyboard.press("Escape");
   await page.goto(page.url().split("#")[0] + "#spatial");
   await page.getByRole("heading", { name: "Workcell access required" }).waitFor();
   assert.equal((await context.request.get(hosts.research + "/api/rgb.jpg")).status(), 403);
-  await page.getByRole("link", { name: "Account & access" }).first().click();
+  await openAccountItem(page, "Account & access");
   await button("Authenticator · Off").waitFor();
-  await button("Settings").click();
+  await openAccountItem(page, "Settings");
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   await settings.getByRole("button", { name: "Devices & access", exact: true }).click();
   assert.equal(await settings.getByLabel("Listen address", { exact: true }).count(), 0);
+  // A member sees no site administration group.
+  assert.equal(await settings.getByRole("group", { name: "Site administration" }).count(), 0);
   assert.equal((await context.request.get(hosts.research + "/api/admin/listener")).status(), 403);
-  await settings.getByRole("button", { name: "Security", exact: true }).click();
-  await settings.getByRole("button", { name: "Set up authenticator", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await button("Authenticator · Off").click();
   const enrollment = page.getByRole("dialog", { name: "Set up authenticator", exact: true });
   await enrollment.getByLabel("Current password", {exact:true}).fill(memberPassword);
   await enrollment.getByRole("button", { name: "Continue", exact: true }).click();
@@ -398,7 +482,7 @@ try {
   await button("Authenticator · Off").waitFor();
   const other = await context.newPage();
   await other.goto(hosts.research + "/workbench/#access");
-  await other.getByRole("button", { name: /^Sign out/ }).click();
+  await openAccountItem(other, "Sign out");
   await form().waitFor();
   await fill("admin", password);
   await button("Resources").click();
@@ -409,8 +493,73 @@ try {
   await commitResource("purge", "Delete permanently");
   await adminRow.waitFor({ state: "hidden" });
   await button("Audit log").click();
-  await page.getByRole("table", { name: "Audit log" }).getByText("purge", { exact: true }).first().waitFor();
-  await page.getByRole("button", { name: /^Sign out/ }).click();
+  assert.equal(new URL(page.url()).searchParams.get("tab"), "audit");
+  const audit = page.getByRole("table", { name: "Audit log" });
+  await audit.getByText("Deleted file permanently", { exact: true }).first().waitFor();
+  await audit.getByText("researchers (team) as editor in Trial lab", { exact: true }).waitFor();
+  await select("Action", "Deleted file permanently", page);
+  await audit.locator("tbody tr").filter({ hasText: "Signed in" }).first().waitFor({ state: "detached" });
+  // The filter change clears the table first, so wait for the filtered page before refreshing it.
+  await audit.getByText("Deleted file permanently", { exact: true }).first().waitFor();
+  // A failed refresh keeps the verified events under the error, and Retry clears the warning.
+  const auditRead = (url) => url.pathname === "/api/access/audit";
+  await page.route(auditRead, (route) => route.fulfill({ status: 503, json: { error: "Audit store offline" } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("dozo:directory-changed")));
+  const auditWarning = page.locator(".banner").filter({ hasText: "Showing the last verified events." });
+  await auditWarning.waitFor();
+  assert.ok(await audit.getByText("Deleted file permanently", { exact: true }).first().isVisible());
+  await page.unroute(auditRead);
+  await auditWarning.getByRole("button", { name: "Retry" }).click();
+  await auditWarning.waitFor({ state: "detached" });
+  await audit.getByText("Deleted file permanently", { exact: true }).first().waitFor();
+  assert.match(await page.getByRole("link", { name: "Export CSV" }).getAttribute("href"), /format=csv/);
+  assert.match(await page.getByRole("link", { name: "Export CSV" }).getAttribute("href"), /action=purge/);
+  // A late page must not replace a discarded list, even after changing its filters back.
+  const older = page.getByRole("button", { name: "Load older events" });
+  const auditEvent = label => ({ source: "account", id: label, at: 100, actor: "admin", action: "purge", label });
+  let releaseOlder, failFirst = false, denyOlder = false;
+  const pendingOlder = new Promise(resolve => { releaseOlder = resolve; });
+  await page.route(auditRead, async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has("before")) {
+      if (denyOlder) return route.fulfill({ status: 403, json: { error: "Audit access revoked" } });
+      await pendingOlder;
+      return route.fulfill({ json: { events: [auditEvent("Obsolete audit page")], next: null } });
+    }
+    if (failFirst && params.has("action"))
+      return route.fulfill({ status: 503, json: { error: "First page unavailable" } });
+    return route.fulfill({ json: { events: [auditEvent(params.has("action") ? "Filtered event" : "All events")],
+      actions: [{ id: "purge", label: "Deleted file permanently" }], next: "cursor" } });
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("dozo:directory-changed")));
+  await audit.getByText("Filtered event").waitFor();
+  const requestedOlder = page.waitForRequest(r => r.url().includes("before=cursor"));
+  await older.click();
+  await requestedOlder;
+  await select("Action", "All actions", page);
+  await audit.getByText("All events").waitFor();
+  failFirst = true;
+  await select("Action", "Deleted file permanently", page);
+  const missing = page.locator(".banner").filter({ hasText: "Audit log unavailable." });
+  await missing.waitFor();
+  const obsolete = page.waitForResponse(r => r.url().includes("before=cursor"));
+  releaseOlder();
+  await (await obsolete).finished();
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await audit.getByText("Obsolete audit page").count(), 0);
+  failFirst = false;
+  await missing.getByRole("button", { name: "Retry" }).click();
+  await audit.getByText("Filtered event").waitFor();
+  denyOlder = true;
+  await older.click();
+  await missing.waitFor();
+  assert.equal(await older.count(), 0);
+  assert.equal(await audit.getByText("Filtered event").count(), 0);
+  await page.unroute(auditRead);
+  // The tab is part of the address, so a reload opens it again.
+  await page.reload();
+  await page.getByRole("table", { name: "Audit log" }).waitFor();
+  await openAccountItem(page, "Sign out");
   await form().waitFor();
   await page.setViewportSize({ width: 390, height: 800 });
   const box = await form().boundingBox();

@@ -10,7 +10,7 @@ import re
 import sys
 
 
-# (major, minor, patch). Pi 1.7.0 does not run on older Node 22 releases.
+# (major, minor, patch). The Pi SDKs require this minimum Node 22 release.
 PI_NODE_FLOOR = (22, 19, 0)
 
 

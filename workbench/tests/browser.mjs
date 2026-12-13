@@ -1,3 +1,16 @@
+// Live end-to-end check of the signed-in workbench against a running gateway with a connected
+// Onboard Computer. Operator flows: Spatial (camera feed, point cloud, arm models, scene navigation,
+// panel layout and detached windows), the Depth camera page and frame inspection, Simulation and Run
+// history (archived replays, task catalog, side-by-side views), the phone layout, direct links and
+// dataset version links.
+//
+// Setup: none of its own. It opens WORKBENCH_URL (default https://localhost:8765/workbench/) with the
+// signed-in browser state saved in WORKBENCH_STORAGE_STATE and reads the live /api/monitor, /api/tasks,
+// /api/runs, /api/sim/catalog and /api/data/versions. The gateway needs at least two simulators, an
+// archived Isaac grasp replay, a task run with paired images and a paired workcell simulation run.
+//
+// Run with `npm test` in workbench/ (node tests/browser.mjs); it is not part of make test-browser.
+// --refit also refits the table. CAMERA_SCREENSHOT and WORKBENCH_SCREENSHOT save screenshots to those paths.
 import { choices, choose, selectedValue } from "./controls.mjs";
 // Read-only by default. With a configured model and a free GPU, --launch runs a MuJoCo grasp and --grasp runs an Isaac grasp.
 import assert from "node:assert/strict";
@@ -20,6 +33,10 @@ page.on("pageerror", (e) => {
   console.error(e.message);
 });
 page.setDefaultTimeout(35000);
+/**
+ * Assert that the Spatial status bar controls are clickable and that toasts, the world and the flight
+ * instruments all end above the status bar, at desktop or phone width.
+ */
 async function assertSceneControlsAccessible() {
   const controls = page.locator(".spatial-statusbar .walk-hint button:visible");
   assert.ok(await controls.count() >= 2);
@@ -36,6 +53,7 @@ async function assertSceneControlsAccessible() {
   assert.ok(overlay.y + overlay.height <= bounds.y + 1);
 }
 try {
+  // A signed-in operator lands on Spatial with the camera feed and a nonempty point cloud.
   await page.goto(entry.href, { waitUntil: "domcontentloaded" });
   const url = page.url();
   const spatial = page.getByRole("heading", { name: "Spatial", exact: true });
@@ -48,6 +66,7 @@ try {
       .querySelector(".scene-foot")
       ?.textContent.match(/[1-9][0-9,]* points/),
   );
+  // The sidebar marks Spatial as current; the Hardware status popover lists the camera and Escape closes it.
   const nav = page.getByRole("navigation", { name: "Workspace" });
   assert.equal(
     await nav
@@ -55,9 +74,9 @@ try {
       .getAttribute("aria-current"),
     "page",
   );
-  await page.getByRole("button", { name: /^Device connections/ }).click();
+  await page.getByRole("button", { name: /^Hardware status/ }).click();
   await page
-    .getByRole("region", { name: "Devices" })
+    .getByRole("region", { name: "Hardware status" })
     .getByText("Depth camera")
     .waitFor();
   await page.keyboard.press("Escape");
@@ -65,6 +84,8 @@ try {
   await page.getByRole("button", { name: "Panels", exact: true }).click();
   await page.getByRole("heading", { name: "System telemetry" }).waitFor();
   await page.getByRole("button", { name: "Close panel menu" }).click();
+  // Network and disk charts label both directions. A utilization legend button hides its series from
+  // the tooltip and brings it back.
   const rootColor = await page
     .locator("html")
     .evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -99,6 +120,7 @@ try {
   let world = await canvas.boundingBox();
   assert.deepEqual(world, await page.locator(".spatial-world").boundingBox());
   assert.equal(await page.locator(".react-grid-item .canvas").count(), 0);
+  // Hiding the instruments and leaving fullscreen keep the world the same size.
   await page.getByLabel("Hide instruments").click();
   assert.equal(await page.locator(".flight-instruments").count(), 0);
   await page.getByLabel("Show instruments").click();
@@ -108,6 +130,7 @@ try {
   await page.getByLabel("Exit fullscreen").click();
   await page.waitForFunction(() => !document.fullscreenElement);
   await assertSceneControlsAccessible();
+  // Mouse look turns the view without moving the eye.
   await page.getByRole("button", { name: "Mouse look", exact: true }).click();
   await page.waitForFunction(
     () => document.pointerLockElement?.tagName === "CANVAS",
@@ -121,6 +144,7 @@ try {
   );
   assert.equal(await canvas.getAttribute("data-eye"), lockedEye);
   await page.evaluate(() => document.exitPointerLock());
+  // A drag turns the view in place and holding W walks the eye forward.
   await page.getByTitle("Reset first-person view").click();
   const initialEye = await canvas.getAttribute("data-eye");
   const initialLook = await canvas.getAttribute("data-look");
@@ -145,6 +169,8 @@ try {
   } finally {
     await page.keyboard.up("w");
   }
+  // Preset views move the eye, the layer toggle hides and restores the arm models, and Reset
+  // first-person view returns to the starting eye.
   await page.getByTitle("Top down").click();
   const top = await canvas.getAttribute("data-eye");
   await page.getByTitle("Depth camera optical view").click();
@@ -162,6 +188,7 @@ try {
   assert.notEqual(await canvas.getAttribute("data-eye"), initialEye);
   await page.getByTitle("Reset first-person view").click();
   assert.equal(await canvas.getAttribute("data-eye"), initialEye);
+  // A panel expands into a dialog, can be dragged by its title bar and closed.
   await page.locator(".plot .u-over").first().hover();
   await page.getByTitle("Expand Camera feed").click();
   await page.getByRole("dialog").waitFor();
@@ -178,6 +205,8 @@ try {
   assert.ok(Math.abs(before.x - after.x) + Math.abs(before.y - after.y) > 40);
   await page.getByTitle("Close Camera feed").click();
   assert.equal(await page.getByTitle("Close Camera feed").count(), 0);
+  // A closed panel stays closed after a reload, Reset layout restores it, and the feed switches
+  // between color and aligned depth.
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Panels", exact: true }).click();
   assert.equal(await page.getByTitle("Close Camera feed").count(), 0);
@@ -192,6 +221,7 @@ try {
   await page.getByRole("img", { name: "Depth camera depth feed" }).waitFor();
   await page.getByRole("button", { name: "Color", exact: true }).click();
   await page.getByRole("img", { name: "Depth camera rgb feed" }).waitFor();
+  // An instrument trend detaches into a window, opens in a separate browser window and docks back.
   await page.getByRole("tab", { name: "Trends", exact: true }).click();
   await choose(page.getByLabel("Instrument metric"), "feedback");
   await page.getByTitle("Detach selected tab").click();
@@ -203,6 +233,8 @@ try {
   await separate.getByLabel("Close window").click();
   await page.getByTitle("Dock selected tab").click();
   assert.equal(await page.getByTitle("Close Joint feedback rate").count(), 0);
+  // Instruments show base registration, and a task run with paired images compares the simulation
+  // and hardware observations.
   await page.getByRole("tab", { name: "Status", exact: true }).click();
   await page.getByText("Base registration", { exact: true }).waitFor();
   await page.getByRole("tab", { name: "Task", exact: true }).click();
@@ -221,6 +253,8 @@ try {
     await image.evaluate((i) => i.decode());
   }
 
+  // The Depth camera page: Preview quality switches the decoded frame from 424 to 848 px wide, the
+  // theme matches Spatial, and Inspect a frame holds a depth reading steady until Resume live.
   await page.getByRole("tab", { name: "Arms", exact: true }).click();
   await nav.getByRole("link", { name: "Depth camera", exact: true }).click();
   await page.getByRole("img", { name: "Depth camera depth feed" }).waitFor();
@@ -262,6 +296,7 @@ try {
   await page.getByRole("img", { name: "Depth camera depth feed" }).waitFor();
   if (process.env.CAMERA_SCREENSHOT)
     await page.screenshot({ path: process.env.CAMERA_SCREENSHOT });
+  // Turning off Spatial view removes the 3D canvas.
   await nav.getByRole("link", { name: "Spatial", exact: true }).click();
   await page.getByRole("button", { name: "Panels", exact: true }).click();
   await page
@@ -312,6 +347,12 @@ try {
   await selector.waitFor();
   const ids = (await choices(selector)).map((option) => option.value);
   const simUrl = new URL(page.url());
+  /**
+   * Find a listed web run of one preset whose /api/runs/<id>/status satisfies a predicate.
+   * @param {string} preset Run preset in the ID, as in web-<preset>-...
+   * @param {(status: object) => boolean} fits Test applied to the run status JSON.
+   * @returns {Promise<string | undefined>} The first matching run ID, or undefined when none fits.
+   */
   async function findArchive(preset, fits) {
     for (const id of ids.filter((id) => id.startsWith("web-" + preset + "-"))) {
       const response = await ctx.request.get(new URL("/api/runs/" + id + "/status", simUrl).href);
@@ -330,6 +371,11 @@ try {
   await sim.locator("#launch-title").click();
   const engine = sim.getByLabel("Simulator", { exact: true });
   const task = sim.getByLabel("Experimental task", { exact: true });
+  /**
+   * Pick the simulator, task, method and, when the method has no default, the first model offering a
+   * preset in the New run form. Fails the check when the catalog has no task with that preset.
+   * @param {string} preset Method preset from /api/sim/catalog, such as "mujoco" or "isaac-grasp".
+   */
   const selectPreset = async (preset) => {
     for (const simulator of simulators) {
       const item = simulator.tasks.find((t) =>
@@ -354,7 +400,11 @@ try {
     );
   }
   assert.ok(simulators.length >= 2);
-  await sim.getByRole("link", { name: "Run history", exact: true }).click();
+  await nav.getByRole("link", { name: "Run history", exact: true }).click();
+  /**
+   * Search Run history for a run, open it and wait for its detail page (#simulation?run=<id>).
+   * @param {string} id Run ID.
+   */
   async function openHistoricalRun(id) {
     await sim.getByRole("heading", { name: "Run history", exact: true }).waitFor();
     await sim.getByRole("searchbox", { name: "Search runs" }).fill(id);
@@ -363,6 +413,7 @@ try {
     await page.waitForURL((location) => location.hash === "#simulation" && location.searchParams.get("run") === id);
     await sim.getByRole("heading", { name: "Outcome" }).waitFor();
   }
+  // A run recorded from the command line opens from Run history with its method and a CLI label.
   if (cli) {
     await openHistoricalRun(cli.id);
     const header = sim.locator(".run-detail .page-header");
@@ -370,6 +421,8 @@ try {
     assert.match(await header.innerText(), /\bCLI\b/);
     await sim.getByRole("link", { name: "Back to Run history" }).click();
   }
+  // An archived Isaac grasp shows its metrics, stage history and replay download; the replay plays,
+  // pauses, seeks and changes rate.
   await openHistoricalRun(archived);
   await sim.getByText("Minimum hold (mm)", { exact: true }).waitFor();
   await sim.getByRole("heading", { name: "Stage history" }).waitFor();
@@ -406,6 +459,7 @@ try {
   assert.equal(await video.evaluate(v => v.paused), true);
   await transport.locator("media-playback-rate-button").click();
   assert.notEqual(await video.evaluate(v => v.playbackRate), 1);
+  // The selected run stays selected while another preset is chosen and across a page change.
   await sim.getByRole("link", { name: "Back to Run history" }).click();
   await sim.getByRole("link", { name: "New run", exact: true }).click();
   await choose(selector, archived);
@@ -415,6 +469,8 @@ try {
   await nav.getByRole("link", { name: "Simulation", exact: true }).click();
   await video.waitFor();
   assert.equal(await selectedValue(selector), archived);
+  // An agentic run with a right wrist camera shows that frame, and a paired workcell run shows the
+  // simulation and D455 frames side by side.
   const dojo = await findArchive("agentic", (run) => run.views.includes("right-wrist"));
   if (dojo) {
     await choose(selector, dojo);
@@ -439,6 +495,7 @@ try {
     await img.evaluate((node) => node.decode());
     assert.ok((await img.getAttribute("src")).includes(pair));
   }
+  // Optional: --launch or --grasp submits a run and waits for its replay (and a passed grasp).
   const grasp = process.argv.includes("--grasp");
   if (process.argv.includes("--launch") || grasp) {
     await selectPreset(grasp ? "isaac-grasp" : "mujoco");
@@ -465,7 +522,8 @@ try {
   await page.route("**/api/monitor", (r) =>
     r.fulfill({ status: 503, body: "offline" }),
   );
-  // Losing the camera/arm monitor does not stop independently recorded Jetson host counters.
+  // Losing the camera and arm monitor keeps the Onboard Computer online in the sidebar, because its
+  // counters are recorded independently; the live joints and arm models go away.
   await page.waitForFunction(() => document.querySelector(".app-sidebar .device-card")?.getAttribute("aria-label")?.includes("Onboard Computer Online"));
   await page.getByText("Live joints", { exact: true }).waitFor({ state: "detached" });
   await page.locator('canvas[data-visible-arms=""]').waitFor();
@@ -494,6 +552,7 @@ try {
   // The header actions stay reachable at phone width.
   for (const name of ["Layers", "Panels", "Hide instruments", "Enter fullscreen"])
     assert.ok(await page.getByRole("button", { name, exact: true }).isVisible(), name);
+  // The phone menu reaches Simulation without horizontal scrolling.
   await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("dialog", { name: "All pages" }).getByRole("link", { name: "Simulation", exact: true }).click();
   await sim.getByLabel("Selected run").waitFor();
@@ -502,6 +561,8 @@ try {
       .locator("html")
       .evaluate((html) => html.scrollWidth <= html.clientWidth + 1),
   );
+  // A direct link opens Simulation with the same theme, the bare address opens Home and #spatial
+  // opens Spatial, all on the same origin.
   const direct = await ctx.newPage();
   await direct.goto(simUrl.href);
   assert.equal(
@@ -541,6 +602,7 @@ try {
   await direct.locator(".spatial-world canvas").waitFor();
   await direct.getByTitle("Close Device status").waitFor();
   assert.equal(await direct.getByTitle("Close Camera feed").count(), 0);
+  // Turning off Spatial view persists across a reload.
   await direct.getByRole("button", { name: "Panels", exact: true }).click();
   await direct
     .getByRole("button", { name: "Spatial view", exact: true, pressed: true })
@@ -549,18 +611,19 @@ try {
   await direct.getByRole("button", { name: "Open spatial view" }).waitFor();
   assert.equal(await direct.locator(".spatial-world canvas").count(), 0);
   await direct.close();
-  // Dataset selections remain in the gateway address bar after a reload.
+  // Dataset selections remain in the gateway address bar after a reload. Old Annotation and
+  // Augmentation links open that tab of the version, which keeps its tab across versions.
   const versions = await (await ctx.request.get(new URL("/api/data/versions", simUrl).href)).json();
   for (const route of ["annotation", "augmentation"]) {
-    if (versions.versions.length < 2) break;
-    const [first, second] = versions.versions;
+    const [first, second] = versions.versions.filter((v, _, all) => v.name === all[0]?.name);
+    if (!second) break;
     const address = new URL(url);
     address.hash = route;
     address.searchParams.set("version", first.id);
     await page.goto(address.href);
-    const picker = page.getByRole("combobox", {name:"Dataset version"});
+    const picker = page.getByRole("combobox", {name:"Version", exact:true});
     await choose(picker, second.id);
-    await page.waitForURL(u => u.hash === "#" + route && u.searchParams.get("version") === second.id);
+    await page.waitForURL(u => u.hash === "#data" && u.searchParams.get("version") === second.id && u.searchParams.get("tab") === route);
     await page.reload();
     await picker.waitFor();
     await page.locator('[role="combobox"][value="' + second.id + '"]').waitFor();

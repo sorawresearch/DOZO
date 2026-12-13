@@ -1,4 +1,17 @@
-/* Ink, Ivory & Iris. Source: design/prototype/Main.dc.html */
+/* Design tokens and document defaults for the single dark Graphite theme: graphite surfaces and one accent, the
+   periwinkle of the logo's block, for the current place and focus. Status colors sit on separate hues so a warning
+   never reads as the accent, and data series sit on hues apart from both.
+   main.tsx (signed-in workbench), AuthEntry.tsx (public sign-in) and errors/HttpError.tsx (static error pages) import
+   this file first, so every surface shares these tokens. ui/ui.css builds the shared controls on them; page CSS reuses
+   a token before adding its own value.
+   Lengths are written in px at the base scale. The build (vite.config.ts) serves every length above 1px in rem, so
+   they follow the root font size set below; hairlines of 1px stay in px and remain crisp.
+   Several TypeScript readers take colors from getComputedStyle (Charts.tsx, research plots, camera/Camera.tsx,
+   studio/SceneViewport.tsx). Camera.tsx parses --bg and --scale-1..5 as six-digit hex, so keep color tokens literal
+   hex values; an alias such as --series-base: var(--faint) is fine because the computed value is the resolved hex. */
+/* Font files, bundled from @fontsource so the workbench never fetches a font from another origin. Only the Latin
+   subset ships; Chinese text falls back to PingFang SC or Noto Sans SC through --sans. The variable weight ranges cover
+   every weight the CSS uses, and swap shows the fallback face until the file arrives instead of hiding text. */
 @font-face {
   font-family: Figtree;
   src: url("@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2")
@@ -14,63 +27,120 @@
   font-display: swap;
 }
 :root {
-  /* Ink: four steps of warm near-black. */
-  --bg: #100f0e;
-  --surface: #181716;
-  --surface-raised: #201f1d;
-  --popover: #292826;
-  --sidebar: #141312;
-  --rule: #ede9e017;
-  --rule-soft: #ede9e010;
-  --stroke: #ede9e02e;
-  /* Ivory text. The primary button is ivory too. */
-  --text: #ede9e0;
-  --muted: #b3aea4;
-  --faint: #8e8980;
-  --disabled: #5f5b55;
-  --primary: #ede9e0;
-  --primary-hover: #ffffff;
-  --on-primary: #151412;
-  /* Iris marks what is happening now: selection, focus, running. */
-  --accent: #a5b1ff;
-  --accent-hover: #bac3ff;
-  --accent-dim: #a5b1ff24;
-  --accent-soft: #a5b1ff14;
-  --accent-deep: #4a5187;
-  /* Status. Each pairs with a 16% wash. */
-  --success: #86c9a4;
-  --success-dim: #86c9a429;
-  --warn: #e0b865;
-  --warn-dim: #e0b86524;
-  --danger: #ec8079;
-  --danger-dim: #ec807929;
-  --info: #8db9e8;
-  --info-dim: #8db9e824;
-  /* Series, assigned in order to runs and checkpoints. */
-  --series-1: #e39a72;
-  --series-2: #6fb1d6;
-  --series-3: #6fc2b2;
-  --series-4: #c99bd0;
-  --series-5: #d8c07e;
-  --series-6: #e090a8;
-  --series-base: #8e8980;
-  /* Success-rate scale for benchmark matrices. */
-  --scale-1: #1c1d28;
-  --scale-2: #2d3050;
-  --scale-3: #4a5187;
-  --scale-4: #7480c4;
-  --scale-5: #a5b1ff;
-  --chart-grid: #ede9e012;
-  --overlay: #0a0a09cc;
-  --shadow-pop: 0 2px 2px rgb(0 0 0 / 0.2), 0 24px 64px rgb(0 0 0 / 0.6);
-  --radius-inner: 8px;
-  --radius-element: 12px;
-  --radius-container: 16px;
+  /* Surfaces: a surface that sits higher is lighter, so depth reads without shadows.
+     --bg is the page behind everything and the fill of inputs and segmented tracks; --surface is a card, table or
+     panel; --surface-raised is a hovered row, a button, a dialog or a table header; --popover is a menu, a toast or the
+     selected segment; --sidebar is the sidebar, workspace bar and phone tabs, between --bg and --surface so the frame
+     recedes behind the page. */
+  --bg: #111318;
+  --surface: #171a20;
+  --surface-raised: #20242c;
+  --popover: #242933;
+  --sidebar: #13161b;
+  /* Lines, all 1px. --rule divides cards, headers and sections; --rule-soft separates rows inside a table and fills a
+     hovered ghost control; --stroke outlines an interactive control (button, input, popover), so a control's edge is
+     always a step brighter than the dividers around it. */
+  --rule: #2c313a;
+  --rule-soft: #242932;
+  --stroke: #414854;
+  /* Text, by emphasis. --text is body copy and values; --muted is secondary copy such as descriptions and table
+     headers; --faint is captions, labels and units. All three keep at least 4.5:1 against every surface above.
+     --disabled is only for controls that cannot be used now (about 3.4:1 to 4.4:1, which unavailable controls may
+     have); pair it with a reason in a title or beside the control. */
+  --text: #eceef2;
+  --muted: #aab2bf;
+  --faint: #8b94a3;
+  --disabled: #707c8d;
+  /* The primary action: a near-white fill (.btn.primary, a checked .check-box) with --on-primary for the text and
+     icon on it. --on-primary is also the text on the filled .btn.danger and on the notification count. */
+  --primary: #eef2f7;
+  --primary-hover: #fff;
+  --on-primary: #12151a;
+  /* The accent marks the current place and focus: the focus ring, links, the current sidebar row's edge, the
+     underline of the current tab, checked inputs and progress fills. It never means a state.
+     --accent-hover lightens a link or accent control under the pointer. The two alpha tints (8-digit hex) put the
+     accent behind content: --accent-dim (about 13%) for a pressed chip, an accent badge, an input's focus halo, the
+     dialog glyph and the highlighted search result; --accent-soft (about 6%) for a selected table row and the accent
+     banner. --accent-deep is an opaque dark step of the accent for the far end of accent gradients (the assistant's
+     mark, a pending bar), an active switch track and a quiet accent border. */
+  --accent: #9ea9ff;
+  --accent-hover: #b9c1ff;
+  --accent-dim: #9ea9ff22;
+  --accent-soft: #9ea9ff10;
+  --accent-deep: #4b5288;
+  /* Status colors mean a state: success (done, online), warn (needs attention), danger (failed, no signal, a
+     destructive action) and info (neutral news). Each always comes with a label or an icon, as in StatusBadge, Banner
+     and the toasts, so a state never depends on hue alone; never use one for a data series. Each -dim variant is the
+     same hue at about 12% to 14% alpha, the background of a badge, glyph or icon tile behind text in the full color. */
+  --success: #52c79b;
+  --success-dim: #52c79b20;
+  --warn: #e4b759;
+  --warn-dim: #e4b75922;
+  --danger: #ef6c7b;
+  --danger-dim: #ef6c7b24;
+  --info: #62c0e0;
+  --info-dim: #62c0e024;
+  /* Data colors, apart from the status colors above: no green, amber or red, so a series never reads as a state.
+     The order is fixed and passes the adjacent color-vision checks on --surface (blue, orange, aqua, violet, magenta, olive). */
+  /* Use them in this order: the first series takes --series-1, the second --series-2, and so on. Neighbors in the
+     order stay apart for the common color-vision deficiencies, and each keeps at least 3:1 against every surface, the
+     minimum for a graphical mark. A chart with fixed meanings maps each to one token (Charts.tsx: GPU --series-2,
+     memory --series-3, VRAM --series-4; LossPlot: training --series-1, validation --series-2); compared items take
+     their creation order (research/eval/evalData.ts selectionColor). The Scene editor's axis gizmo takes 1 to 3 for
+     x, y and z. A new palette must pass the same checks before it replaces this one. */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #9887ef;
+  --series-5: #e24d8b;
+  --series-6: #8f9d2c;
+  /* The reference series (a base model, a total) in a neutral gray, so it recedes behind the colored series it is
+     compared with. It is not one of the six and does not take a place in their order. */
+  --series-base: var(--faint);
+  /* Keep the sequential success scale distinct from the selection color. */
+  /* A five-step sequential ramp from dark (--scale-1, low) to light (--scale-5, high) in one blue hue, so a larger
+     value reads as more without passing through a status hue. It fills success-rate cells (research/eval/eval.css
+     .lv-1 to .lv-5, where steps 4 and 5 take dark text), the reference-score heatmap (research/arena/ArenaComparePage
+     uses steps 1 to 3) and the depth image (camera/Camera.tsx, brightest at the near limit). */
+  --scale-1: #1e2633;
+  --scale-2: #263f61;
+  --scale-3: #355e94;
+  --scale-4: #678fcc;
+  --scale-5: #99bfff;
+  /* Chart grid lines (uPlot in Charts.tsx, ECharts split lines in the research plots): a step above --rule so the grid
+     stays legible on a card without competing with the series. */
+  --chart-grid: #303744;
+  /* The scrim behind a modal surface (dialog backdrop, expanded window, page search), 80% opaque so the page behind
+     stays recognizable but cannot be read as active. */
+  --overlay: #080a0dcc;
+  /* The one shadow: a tight contact shadow plus a wide soft one. Only floating surfaces carry it (dialogs, menus,
+     popovers, toasts, an expanded window); cards and panels sit flat on the page. */
+  --shadow-pop: 0 2px 4px rgb(0 0 0 / 0.2), 0 18px 54px rgb(0 0 0 / 0.44);
+  /* Corner radii by nesting: --radius-container (12px) for cards, dialogs and popovers; --radius-element (8px) for
+     inputs, banners, toasts and the segmented track; --radius-inner (6px) for buttons and menu rows that sit inside
+     them, so an inner corner follows its container's curve. --radius-small (4px, below) is for small tags. */
+  --radius-inner: 6px;
+  --radius-element: 8px;
+  --radius-container: 12px;
+  /* Motion: two durations and one easing. Feedback on a control is fast; a surface or a value settling is slow. */
+  /* Every transition takes one of the two durations with --ease, a fast start that settles gently. Both durations drop
+     to 0ms under prefers-reduced-motion (below), so a transition written with them needs no reduced-motion rule of its
+     own; a keyframe animation does, because it does not use them. chartTail.ts repeats 150ms and this curve as
+     literals for the Web Animations API and checks reduced motion itself; keep it in step with these values. */
+  --dur-fast: 150ms;
+  --dur-slow: 300ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  /* Control heights. Buttons are 32px (--control-md, the default) or 28px (--control-sm, .sm) in dense rows and
+     cards; on a phone a page's main action (.btn.lg) takes 40px (--control-lg), the height of a full-size .input, so
+     it stays a comfortable touch target. Icon buttons are square at the same sizes. */
   --control-sm: 28px;
   --control-md: 32px;
   --control-lg: 40px;
   --radius-small: 4px;
-  /* Type scale: captions 11-12, body 13-14, section 16, page 20, figures 24; one display size for the login, error and handbook titles. */
+  /* Text sizes come only from this scale: 11, 12, 13, 14, 16, 20 and 28px for interface text. 24px is for figures
+     (large stat values) and the page title on a phone; --fs-display grows with the viewport from 28px to 40px for the
+     error and handbook titles that stand alone on a page, and --fs-hero sizes the signed-out hero line. Body text is
+     14px (body, below); dense tables and controls use 13px. */
   --fs-11: 11px;
   --fs-12: 12px;
   --fs-13: 13px;
@@ -78,30 +148,53 @@
   --fs-16: 16px;
   --fs-20: 20px;
   --fs-24: 24px;
+  --fs-page: 28px;
+  /* The page title's line box: tools and back buttons center on it. */
+  /* PageHeader offsets the back button by (--title-line - --control-md) / 2 and gives the tools row this min-height,
+     so both line up with the first line of the title. A phone header sets it to 30px for its 24px title. */
+  --title-line: 36px;
   --fs-display: clamp(28px, 2.8vw, 40px);
+  /* The signed-out hero line only: it grows with the window between 37 and 60 px, so the brand statement
+     fills the left half of a wide login screen without crowding a small laptop. */
+  --fs-hero: clamp(37px, 3.6vw, 60px);
+  /* The height of a .data-table row: room for a 28px control with even padding, and a comfortable touch row. */
   --row-h: 44px;
+  /* --sans is the text face for everything that reads as words, including headers and counts (with .tabular for
+     aligned figures). --mono is for IDs, numbers, units in readouts and code. Both fall back to system faces. */
   --sans: Figtree, "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
-  --world-toolbar-offset: 72px;
+  /* The height of the spatial page's header bar. The world below it, the panels menu and the fullscreen note are
+     placed from it (ui/shell.css, style.css, spatial/scene.css). */
   --bar-height: 64px;
   color-scheme: dark;
   color: var(--text);
   background: var(--bg);
   /* The root size is the interface scale (16px = 1); body text is 14px at that scale. */
+  /* 16px is served as 1rem, so the scale also follows the browser's own font-size preference. */
   font: 16px/1.43 var(--sans);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
-  scrollbar-color: #3a3835 var(--bg);
+  scrollbar-color: var(--stroke) var(--bg);
 }
 * {
   box-sizing: border-box;
 }
-/* Type, controls and the sidebar keep one size on every desktop window: a larger window gives its room to the page.
-   Every px length in this source is served in rem (vite.config.ts), so the root size is the one scale. A small desktop
-   window steps down once; phones and touch screens keep the base scale. */
+/* Vite serves lengths in rem. Scale text, icons, controls and plots together.
+   Discrete steps avoid rebuilding live plots on every resize. Keep touch targets at full size. */
+/* The steps: 15px for a compact window with a mouse (720px to 1179px wide, or under 700px tall), 17px from 1680 x 960
+   and 18px from 2200 x 1200. Phones (under 720px) and touch screens in the compact range keep 16px, so a touch target
+   never shrinks. Icons are sized in rem (ui/Icon.tsx) and follow on their own; canvas charts read the resulting root
+   size through ui/useUiScale.ts. */
 @media (min-width: 720px) and (max-width: 1179px) and (pointer: fine), (min-width: 720px) and (max-height: 699px) and (pointer: fine) {
   :root { font-size: 93.75%; }
 }
+@media (min-width: 1680px) and (min-height: 960px) {
+  :root { font-size: 106.25%; }
+}
+@media (min-width: 2200px) and (min-height: 1200px) {
+  :root { font-size: 112.5%; }
+}
+/* Body text is 14px; every page inherits the theme's text color and background. */
 body {
   margin: 0;
   font-size: 14px;
@@ -109,6 +202,8 @@ body {
   /* boot.css paints the first frame dark; once the theme loads, text follows it. */
   color: var(--text);
 }
+/* Form controls take the surrounding type instead of the browser's own font, and a bare button has no chrome:
+   .btn, .icon-btn, .text-btn and the segmented control add the look they need. */
 button,
 input,
 textarea {
@@ -124,21 +219,47 @@ button {
   border: 0;
   background: transparent;
 }
+/* Touch browsers flash a gray box on tap; the hover and pressed styles already give feedback. */
 button,
 a {
   -webkit-tap-highlight-color: transparent;
 }
+/* One focus ring for everything focusable by keyboard: 2px of accent, 2px out. :where keeps the selector's
+   specificity at zero, so a component can move the offset inward (sidebar rows) or replace the ring with a border
+   (inputs) without !important. It follows :focus-visible, so clicking a button does not draw it. */
 :where(a, button, input, textarea, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* The fallback for an unstyled disabled button. .btn, .icon-btn and the segmented control override the fade with
+   --disabled text, so their disabled state reads as unavailable rather than faint. */
 button:disabled {
   cursor: not-allowed;
   opacity: 0.45;
 }
+/* Reduced motion: every transition on the two motion tokens ends at once. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-slow: 0ms;
+  }
+}
+/* A disclosure shows the interface's chevron, not the browser's triangle. Summaries styled as rows or menus hide it. */
+/* The chevron points right when closed and down when open. A data URI cannot read a custom property, so its stroke
+   repeats --faint (#8b94a3) literally; change both together. */
+summary {
+  list-style-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238b94a3' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E");
+}
+details[open] > summary {
+  list-style-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238b94a3' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+}
 small {
   color: var(--muted);
+  /* A size from the scale, not "smaller" than whatever holds it. */
+  font-size: var(--fs-12);
 }
+/* Links are the accent; monospace elements take the mono face; native checkboxes, radios and sliders fill with the
+   accent instead of the browser's blue. */
 a {
   color: var(--accent);
 }
@@ -152,6 +273,8 @@ input[type="radio"],
 input[type="range"] {
   accent-color: var(--accent);
 }
+/* Removed from sight but still read by screen readers: a label for an icon-only control or a heading that the visual
+   layout makes obvious. The 1px box with clip-path keeps it in the accessibility tree, unlike display: none. */
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -161,9 +284,4 @@ input[type="range"] {
   clip-path: inset(50%);
   overflow: hidden;
   white-space: nowrap;
-}
-@media (max-width: 719px) {
-  :root {
-    --world-toolbar-offset: 99px;
-  }
 }

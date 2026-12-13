@@ -1,134 +1,239 @@
-/* Compute. Source: design/prototype/ComputeMachines, ComputeQueue, ComputeMachine and ComputeAdd boards. */
+/* Compute page (ComputePage.tsx): registered machines and their GPUs, the job queue with a 12-hour timeline,
+   GPU-hours by workspace, placement rules, one machine's detail and the Add a machine dialog. Reads
+   /api/compute/state (machines and jobs), /api/compute/machines/<id>/history and /api/compute/usage through
+   computeApi.ts. Source: design/prototype/ComputeMachines, ComputeQueue, ComputeMachine and ComputeAdd boards. */
+/* A slightly tighter section gap than .page's 20px: the page stacks many cards. */
 .cp-page { gap: 18px; }
-.cp-head .page-title .label { font-size: 13px; }
+/* The machine glyph at the start of a machine card. Cards use the quiet .sm variant: a muted icon on a raised,
+   outlined square, so the accent stays free for the current place and focus. */
 .cp-mark { display: inline-flex; width: 40px; height: 40px; border-radius: 12px; align-items: center; justify-content: center; color: var(--accent);
-  background: linear-gradient(135deg, #2a2e4e, #1e2038); box-shadow: inset 0 0 0 1px #a5b1ff33; flex: none; }
+  background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent); flex: none; }
 .cp-mark.sm { width: 36px; height: 36px; border-radius: 8px; color: var(--muted); background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--rule); }
+/* A horizontal run of items that may shrink; the base for chip rows, headings and chart captions. */
 .cp-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* A section heading: the title (16px) followed by its count or caption and optional controls. */
 .cp-sec-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .cp-sec-head b { font-size: 16px; }
+/* The summary tiles over the machine list: GPUs busy, GPU memory, Running, Waiting, Machines. The figure is 20px
+   monospace beside its unit; a tone colors only the figure, and the tile's label and caption say what it means
+   (warn: every GPU busy, accent: running jobs, danger: a machine not answering, success: all reporting). */
 .cp-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 .cp-stat { padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.cp-stat-v { display: flex; align-items: baseline; gap: 8px; color: var(--muted); font-size: 13px; }
-.cp-stat-v .mono { font-size: 24px; line-height: 30px; color: var(--text); }
+.cp-stat-v { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; color: var(--muted); font-size: 13px; }
+.cp-stat-v .mono { font-size: 20px; line-height: 28px; color: var(--text); }
 .cp-stat-v.tone-warn .mono { color: var(--warn); } .cp-stat-v.tone-accent .mono { color: var(--accent); }
 .cp-stat-v.tone-danger .mono { color: var(--danger); } .cp-stat-v.tone-success .mono { color: var(--success); }
-.cp-now { padding: 16px 18px 8px; display: flex; flex-direction: column; }
+/* "Compare GPUs": a disclosure listing every online GPU across machines, shown only with more than one machine. */
+.cp-now { padding: 0 16px; }
+.cp-now summary { padding: 12px 0; cursor: pointer; font-weight: 550; }
+/* The chevron at a machine card's top right; it takes the accent when the card is hovered or focused. */
+.cp-detail-link { margin: 4px 0 0 auto; color: var(--muted); flex-shrink: 0; }
+.cp-machine:is(:hover, :focus-visible) .cp-detail-link { color: var(--accent); }
+/* One GPU row: name, what it is doing with its memory meter, utilization, then temperature and power. The fixed
+   170px, 64px and 70px columns keep the figures aligned across rows and machines; .compact is the narrower variant
+   inside a machine card, where the machine name is already in the card header. */
 .cp-gpu { display: grid; grid-template-columns: 170px minmax(0, 1fr) 64px 70px; gap: 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--rule-soft); }
 .cp-gpu.compact { grid-template-columns: 96px minmax(0, 1fr) 52px 60px; gap: 12px; }
 .cp-gpu-name { display: flex; flex-direction: column; min-width: 0; font-size: 13px; }
 .cp-gpu-use { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* The activity chip (job title, process names, Active, Idle) truncates to one line; its title holds the full text.
+   A busy GPU's chip takes the accent and a running icon. */
 .cp-gpu-use .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; justify-self: start; align-self: flex-start; }
 .cp-gpu-use .chip.busy { color: var(--accent); background: var(--accent-dim); }
+/* A right-aligned figure with its caption below. */
 .cp-num { display: flex; flex-direction: column; align-items: flex-end; font-size: 14px; }
-.cp-meter { display: block; height: 6px; border-radius: 999px; background: #ede9e014; overflow: hidden; }
+/* A usage bar: the fill width is the percentage, set inline. Accent by default; .tone-neutral (muted) for memory held
+   on an idle GPU. .thin is the 4px variant under the CPU, memory and disk facts. */
+.cp-meter { display: block; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--text) 8%, transparent); overflow: hidden; }
 .cp-meter.thin { height: 4px; }
 .cp-meter i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
 .cp-meter.tone-neutral i { background: var(--muted); }
-.cp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.cp-machine { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; color: inherit; text-decoration: none; min-width: 0; }
+/* Machine cards wrap from a 468px basis, so a wide window shows two or three side by side and a phone one. */
+.cp-grid { display: flex; flex-wrap: wrap; gap: 14px; }
+.cp-machine { flex: 1 1 468px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; color: inherit; text-decoration: none; min-width: 0; }
+/* These panels are size containers: their GPU rows and facts adapt to the card's width (see the @container rules
+   below) rather than the window's. */
+.cp-machine, .cp-now, .cp-charts { container-type: inline-size; }
 .cp-machine:hover { border-color: var(--stroke); }
+/* A machine that stopped answering is dimmed; its badge and a danger banner in the card say so in words. */
 .cp-machine.offline { opacity: .78; }
 .cp-machine-head { display: flex; gap: 12px; align-items: flex-start; }
 .cp-machine-head > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cp-machine-head .cp-row, .cp-machine-actions, .cp-charts > .cp-row { flex-wrap: wrap; }
+/* "Last report 12 s ago": tabular figures so the line does not jitter as it counts. */
+.cp-report { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cp-machine-head b { font-size: 16px; }
+.cp-machine-head, .cp-stat, .cp-fact, .cp-gpu-name, .cp-proc { overflow-wrap: anywhere; }
 .cp-tags, .cp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.cp-page .fmt { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 4px; font: 500 11px/1 var(--mono); color: var(--muted); background: #ede9e00f; border: 1px solid var(--rule); white-space: nowrap; }
-.cp-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+/* Hardware tags on a machine card (GPU model, OS, driver, CUDA): 11px monospace on a faint fill. */
+.cp-page .fmt { display: inline-flex; align-items: center; min-height: 20px; padding: 2px 6px; border-radius: 4px; font: 500 11px/1.25 var(--mono); color: var(--muted); background: color-mix(in srgb, var(--text) 6%, transparent); border: 1px solid var(--rule); overflow-wrap: anywhere; }
+/* CPU, memory and disk in three equal columns, pushed to the bottom of a machine card so cards in a row align. */
+.cp-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.cp-machine .cp-facts { margin-top: auto; }
 .cp-fact { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 13px; }
+.cp-fact .cp-meter { margin-top: auto; }
+/* "For" and the kinds of work the machine accepts, under a soft rule at the foot of the card. */
 .cp-accepts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--rule-soft); }
-.cp-hint { display: flex; gap: 10px; align-items: flex-start; padding: 14px 16px; color: var(--muted); font-size: 13px; }
-.cp-add { display: flex; align-items: center; justify-content: flex-start; gap: 14px; padding: 16px 18px; border-style: dashed; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; grid-column: 1 / -1; }
-.cp-add > span:last-child { display: flex; flex-direction: column; gap: 2px; }
-.cp-add-mark { display: inline-flex; width: 40px; height: 40px; border-radius: 12px; align-items: center; justify-content: center; border: 1px dashed var(--accent); color: var(--accent); flex: none; }
 
+/* Queue: the last 12 hours, one lane per machine. A 200px name column, then a track where x is time (the five ticks
+   run from -12 h to now) and the shaded area is mean GPU utilization drawn in a 100x40 viewBox stretched to the
+   track. The outer ticks align to the track's edges instead of centering, so "-12 h" and "now" stay inside. */
 .cp-timeline { padding: 16px 18px 10px; display: flex; flex-direction: column; }
 .cp-ticks { display: grid; grid-template-columns: 200px 1fr; height: 22px; }
 .cp-ticks > div { position: relative; }
-.cp-ticks > div > span { position: absolute; transform: translateX(-50%); font: 11.5px var(--mono); color: var(--faint); white-space: nowrap; }
+.cp-ticks > div > span { position: absolute; transform: translateX(-50%); font: 11px var(--mono); color: var(--faint); white-space: nowrap; }
 .cp-ticks > div > span:first-child { transform: none; } .cp-ticks > div > span:last-child { transform: translateX(-100%); }
 .cp-lane { display: grid; grid-template-columns: 200px 1fr; border-top: 1px solid var(--rule-soft); }
 .cp-lane-name { display: flex; flex-direction: column; padding: 10px 0; font-size: 13px; }
 .cp-lane-track { position: relative; height: 56px; }
 .cp-lane-track svg { position: absolute; inset: 6px 0; width: 100%; height: calc(100% - 12px); }
-.cp-lane-track path { fill: #a5b1ff1a; stroke: #a5b1ff66; stroke-width: .3; vector-effect: non-scaling-stroke; }
+.cp-lane-track path { fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: color-mix(in srgb, var(--accent) 40%, transparent); stroke-width: .3; vector-effect: non-scaling-stroke; }
+/* A job's block on a lane, placed and sized inline from its start and end. The block always names its job; the kind
+   tints it from the data palette, never a status color, so a kind never reads as a state: training --series-1,
+   benchmark --series-2, simulation --series-3 and a study --series-4. A block without a kind keeps the accent. The
+   same kind classes color the kind chips in the job table and the selected-job panel. A queued job is a dashed outline. */
 .cp-block { position: absolute; top: 10px; bottom: 10px; border-radius: 8px; padding: 0 8px; display: flex; align-items: center; font-size: 12px; font-weight: 600;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #a5b1ff33; border: 1px solid #a5b1ffaa; color: var(--text); }
-.cp-block.k-training, .chip.k-training { background: #6fb1d633; border-color: #6fb1d6aa; color: #6fb1d6; }
-.cp-block.k-simulation, .chip.k-simulation { background: #e0b86533; border-color: #e0b865aa; color: var(--warn); }
-.cp-block.k-benchmark, .chip.k-benchmark { background: #6fc2b233; border-color: #6fc2b2aa; color: #6fc2b2; }
-.chip.k-study { background: var(--accent-dim); color: var(--accent); }
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: color-mix(in srgb, var(--accent) 20%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 67%, transparent); color: var(--text); }
+.cp-block.k-training, .chip.k-training { background: color-mix(in srgb, var(--series-1) 20%, transparent); border-color: color-mix(in srgb, var(--series-1) 67%, transparent); color: var(--series-1); }
+.cp-block.k-simulation, .chip.k-simulation { background: color-mix(in srgb, var(--series-3) 20%, transparent); border-color: color-mix(in srgb, var(--series-3) 67%, transparent); color: var(--series-3); }
+.cp-block.k-benchmark, .chip.k-benchmark { background: color-mix(in srgb, var(--series-2) 20%, transparent); border-color: color-mix(in srgb, var(--series-2) 67%, transparent); color: var(--series-2); }
+.cp-block.k-study, .chip.k-study { background: color-mix(in srgb, var(--series-4) 20%, transparent); border-color: color-mix(in srgb, var(--series-4) 67%, transparent); color: var(--series-4); }
 .cp-block.k-training, .cp-block.k-simulation, .cp-block.k-benchmark { color: var(--text); }
 .cp-block.waiting { border-style: dashed; background: transparent; }
+/* The job table and the selected job's panel (340px) side by side; below 1100px the panel moves under the table. */
 .cp-queue { display: flex; gap: 16px; align-items: flex-start; }
 .cp-jobs { flex: 1 1 0; min-width: 0; padding: 14px 6px 6px; display: flex; flex-direction: column; gap: 8px; }
 .cp-jobs > .cp-sec-head { padding: 0 12px; }
 .cp-table { display: flex; flex-direction: column; }
+/* The job table is an ARIA table of grid rows: Job, Needs, Runs on, State, Time. Rows are buttons that select the
+   job for the side panel; .sel marks the selected one with a faint accent wash. The State and Time columns are fixed
+   (150px, 110px) so badges and durations line up. */
 .cp-tr { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, .9fr) minmax(0, 1fr) 150px 110px; gap: 12px; padding: 10px 12px; align-items: center;
   border: 0; border-bottom: 1px solid var(--rule-soft); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .cp-tr.head { cursor: default; font-size: 12px; color: var(--faint); border-bottom-color: var(--rule); }
 .cp-tr-pending { padding: 0 12px; }
-.cp-tr.sel { background: #a5b1ff0d; }
-.cp-tr:not(.head):hover { background: #ede9e008; }
+.cp-tr.sel { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.cp-tr:not(.head):hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
 .cp-job { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .cp-job b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-small { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font-size: 13px; min-width: 0; }
+/* The selected job: kind and state, title, progress, a term list (needs, machine, GPU memory held, start) and the
+   processes it owns. */
 .cp-panel { flex: 0 0 340px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
 .cp-panel-title { font-size: 16px; }
 .cp-progress { display: flex; flex-direction: column; gap: 6px; }
 .cp-progress .cp-row { justify-content: space-between; }
+/* Term and value rows, the value right-aligned; pre-line keeps one network interface per line on the Hardware card. */
 .cp-dl { display: grid; gap: 0; margin: 0; }
 .cp-dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--rule-soft); font-size: 13px; }
 .cp-dl dt { color: var(--faint); } .cp-dl dd { margin: 0; text-align: right; overflow-wrap: anywhere; white-space: pre-line; }
 .cp-procs { display: flex; flex-direction: column; gap: 2px; }
+/* Four short statements of how the queues place work, under the job table: icon in the accent, title, explanation. */
 .cp-rules { padding: 16px 18px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
 .cp-rules > div { display: flex; flex-direction: column; gap: 6px; color: var(--accent); }
 .cp-rules b { color: var(--text); font-size: 14px; } .cp-rules .label { font-size: 13px; line-height: 18px; }
 
+/* Machine detail: actions on top, then readings, charts and processes on the left (1.6 shares) and the Hardware,
+   Health, rules and Registration cards on the right. */
 .cp-detail { display: flex; flex-direction: column; gap: 16px; }
 .cp-detail-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .cp-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+/* Readings: two charts per row (GPU utilization, GPU memory, temperature, CPU); .cp-wide rows span both. */
 .cp-charts { padding: 16px 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .cp-wide { grid-column: 1 / -1; }
+/* A kind of work the machine's rules accept and the scheduler currently places there. */
+.chip.is-scheduled { background: var(--accent-dim); color: var(--accent); }
 .cp-chart { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.cp-chart svg { width: 100%; height: 110px; display: block; background: linear-gradient(#ede9e008 1px, transparent 1px) 0 0 / 100% 50%; }
+/* A 110px sparkline in a stretched viewBox, over faint gridlines at the top and the middle. Strokes keep 1.6px at any stretch. Each GPU
+   is a series, and the latest value above the chart takes the same color: s0 to s5 take --series-1 to --series-6 in
+   order, repeating for a seventh GPU. Each value is labeled with its GPU, so color is not the only key. */
+.cp-chart svg { width: 100%; height: 110px; display: block; background: linear-gradient(color-mix(in srgb, var(--text) 3%, transparent) 1px, transparent 1px) 0 0 / 100% 50%; }
 .cp-chart path { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
-.cp-chart path.s0 { stroke: var(--accent); } .cp-chart path.s1 { stroke: #6fc2b2; } .cp-chart path.s2 { stroke: var(--warn); }
+.cp-chart path.s0 { stroke: var(--series-1); } .cp-chart path.s1 { stroke: var(--series-2); } .cp-chart path.s2 { stroke: var(--series-3); } .cp-chart path.s3 { stroke: var(--series-4); } .cp-chart path.s4 { stroke: var(--series-5); } .cp-chart path.s5 { stroke: var(--series-6); }
 .cp-chart-empty { height: 110px; display: flex; align-items: center; margin: 0; }
 .cp-chart-values { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 14px; }
-.cp-chart-values > .s0 { color: var(--accent); } .cp-chart-values > .s1 { color: #6fc2b2; } .cp-chart-values > .s2 { color: var(--warn); }
+.cp-chart-values > .s0 { color: var(--series-1); } .cp-chart-values > .s1 { color: var(--series-2); } .cp-chart-values > .s2 { color: var(--series-3); } .cp-chart-values > .s3 { color: var(--series-4); } .cp-chart-values > .s4 { color: var(--series-5); } .cp-chart-values > .s5 { color: var(--series-6); }
 .cp-chart-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; }
+/* The 0 to max scale at the left of a chart, the same 110px tall as the plot. */
 .cp-scale { display: flex; flex-direction: column; justify-content: space-between; height: 110px; text-align: right; font-size: 11px; }
 .cp-procs-card, .cp-side { padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; }
+/* A GPU process: PID, GPU, job or process name, memory. Names only; the agent never reports command lines. */
 .cp-proc { display: grid; grid-template-columns: 70px 60px minmax(0, 1fr) 80px; gap: 10px; font-size: 13px; padding: 7px 0; border-top: 1px solid var(--rule-soft); }
 .cp-proc > :last-child { text-align: right; }
 
-.cp-add-form { display: flex; flex-direction: column; gap: 14px; }
-.cp-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.cp-steps { display: flex; align-items: center; gap: 8px; color: var(--faint); }
-.cp-steps .chip.ok { color: var(--success); background: #86c9a424; }
+/* Add a machine: name, the kinds of work, then a disclosure with the label and limits; after Create, the two-step
+   progress (command created, machine reporting) and the join command. */
+.cp-add-form { display: flex; flex-direction: column; gap: 14px; overflow-wrap: anywhere; }
+.cp-add-form summary { cursor: pointer; color: var(--text); font-weight: 500; }
+.cp-add-form .cp-row { flex-wrap: wrap; }
+/* Limits wrap from 180px columns; the machine label takes the first row on its own. */
+.cp-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; margin-top: 12px; }
+.cp-limits > :first-child { grid-column: 1 / -1; }
+.cp-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--faint); }
+/* Step chips: done in --success with a check icon, waiting in the accent with a running icon. */
+.cp-steps .chip.ok { color: var(--success); background: color-mix(in srgb, var(--success) 14%, transparent); }
 .cp-steps .chip.busy { color: var(--accent); background: var(--accent-dim); }
+/* A command to copy: selected whole in one click and broken anywhere so a long URL never overflows the dialog. */
 .cp-code { display: block; padding: 12px 14px; border-radius: 12px; background: var(--bg); border: 1px solid var(--rule); font-size: 13px; line-height: 19px; word-break: break-all; user-select: all; }
 
+/* Below 1100px: tighter tiles, one-column detail and charts, the job panel under the table, two rule statements a row. */
 @media (max-width: 1100px) {
-  .cp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cp-grid, .cp-detail-grid, .cp-charts { grid-template-columns: minmax(0, 1fr); }
+  .cp-stats { gap: 8px; }
+  .cp-stats .cp-stat { padding: 12px; }
+  .cp-detail-grid, .cp-charts { grid-template-columns: minmax(0, 1fr); }
   .cp-queue { flex-direction: column; } .cp-panel { flex: none; width: 100%; }
   .cp-rules { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* Tablets: the five tiles on a six-column grid, GPUs busy and GPU memory wide on the first row (3 + 3), the three job
+   and machine tiles on the second (2 + 2 + 2). */
+@media (480px < width <= 960px) {
+  .cp-stats { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .cp-stats .cp-stat { grid-column: span 2; }
+  .cp-stats .cp-stat:nth-child(-n+2) { grid-column: span 3; }
+}
+/* Phones: two tiles a row at 16px figures; the first two drop their captions, and Machines spans the last row. */
+@media (max-width: 480px) {
+  .cp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cp-stats .cp-stat { padding: 8px 10px; gap: 2px; }
+  .cp-stats .cp-stat-v .mono { font-size: 16px; line-height: 22px; }
+  .cp-stats .cp-stat:is(:first-child, :nth-child(2)) > .label:last-child { display: none; }
+  .cp-stats .cp-stat:last-child { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+}
+/* A narrow card: the GPU name takes its own line above activity and figures; the chip wraps instead of truncating. */
+@container (max-width: 520px) {
+  .cp-gpu, .cp-gpu.compact { grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; }
+  .cp-gpu-name { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; gap: 4px 8px; }
+  .cp-gpu-use .chip { height: auto; min-height: 22px; white-space: normal; overflow-wrap: anywhere; }
+}
+/* A very narrow card: one fact per row, its value beside the label and the meter underneath. */
+@container (max-width: 400px) {
+  .cp-facts { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .cp-fact { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 8px; }
+  .cp-fact .cp-meter { grid-column: 1 / -1; }
+}
+/* Phones: step chips wrap; a process row puts its name on a second line; the job table keeps Job and State; timeline
+   names shrink to 110px. */
 @media (max-width: 720px) {
-  .cp-gpu { grid-template-columns: minmax(0, 1fr) 56px; } .cp-gpu-name { grid-column: 1 / -1; } .cp-gpu .cp-num:last-child { display: none; }
-  .cp-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cp-steps .chip { height: auto; min-height: 22px; white-space: normal; overflow-wrap: anywhere; }
+  .cp-proc { grid-template-columns: auto 1fr auto; }
+  .cp-proc > :nth-child(3) { grid-column: 1 / -1; grid-row: 2; }
+  .cp-proc > :last-child { grid-column: 3; grid-row: 1; }
   .cp-tr { grid-template-columns: minmax(0, 1fr) 110px; } .cp-tr > :nth-child(2), .cp-tr > :nth-child(3), .cp-tr > :nth-child(5) { display: none; }
   .cp-lane, .cp-ticks { grid-template-columns: 110px 1fr; }
 }
+/* Health checks (reporting, agent, Python, disk): a check in --success or a warning icon in --warn, each with its
+   name and a sentence, so the color is never the only signal. */
 .cp-health { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .cp-health li { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
 .cp-health li > span { display: flex; flex-direction: column; gap: 2px; }
-.cp-health .ok { color: var(--success); flex: none; margin-top: 3px; } .cp-health .warn { color: var(--warning); flex: none; margin-top: 3px; }
-.cp-placed { margin-left: 6px; font: 500 10.5px var(--mono); color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }
+.cp-health .ok { color: var(--success); flex: none; margin-top: 3px; } .cp-health .warn { color: var(--warn); flex: none; margin-top: 3px; }
+/* "PLACED" after a kind of work that DOZO schedules itself, inside the machine's work chip. */
+.cp-placed { margin-left: 6px; font: 500 11px var(--mono); color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }
 
 /* Usage and placement rules. Source: the ComputeUsage board and the homepage Compute walkthrough. */
+/* Usage: a stacked bar per day (one segment per workspace) beside four summary tiles in a 250px column. Workspaces
+   take --series-1 to --series-6 in the order the usage report lists them (wsColor in ComputePage.tsx), and no
+   workspace takes --series-base; the legend and the table's swatches repeat the same mapping with names. */
 .cp-page .chip.ok { color: var(--success); background: var(--success-dim); }
 .cp-page .tone-accent { color: var(--accent); }
 .cp-usage { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 16px; align-items: stretch; }
@@ -137,6 +242,7 @@
 .cp-usage-tiles .cp-stat { padding: 10px 14px; gap: 1px; }
 .cp-usage-tiles .cp-stat-v .mono { font-size: 20px; line-height: 26px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-usage-chart { width: 100%; height: auto; display: block; }
+/* Chart gridlines and axis labels; weekends sit on a raised band behind the bars, named in the legend. */
 .cp-usage-chart line { stroke: var(--chart-grid); }
 .cp-usage-chart text { fill: var(--faint); font: 11px var(--mono); }
 .cp-usage-chart text.wd { font-size: 11px; }
@@ -148,25 +254,36 @@
 .cp-legend i.weekend { background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--rule); }
 .cp-usage-table, .cp-rules-table { padding: 14px 0 10px; display: flex; flex-direction: column; gap: 8px; }
 .cp-usage-table > .cp-sec-head, .cp-rules-table > .cp-sec-head, .cp-usage-table > .label, .cp-fit { padding: 0 18px; }
+/* The "All workspaces" total row of the usage table. */
 .cp-total td { background: var(--accent-soft); }
 .cp-page .data-table th.num { font-family: inherit; }
+/* The busiest machine tile holds a name, not a number, so it uses the text face. */
 .cp-usage-tiles .cp-stat:last-child .cp-stat-v .mono { font-family: inherit; font-size: 16px; font-weight: 600; }
+/* Placement rules: the night window beside a 320px Reporting card, then the per-machine rules table. */
 .cp-rules-top { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: stretch; }
 .cp-night { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .cp-night-fields { gap: 18px; flex-wrap: wrap; align-items: flex-end; }
 .cp-night-fields .field { min-width: 110px; }
+/* The night window as a week grid: one row per weekday, 24 hour slots sharing the row's columns through subgrid, and
+   an hour scale every 4 hours below. Hours inside the window are a 35% accent; the current hour is solid accent with
+   a text-colored ring. Each row is a ChartInspector, so the keyboard reads "inside" or "outside" per hour. */
 .cp-week { display: flex; flex-direction: column; gap: 3px; }
 .cp-week-row { display: grid; grid-template-columns: 36px repeat(24, minmax(0, 1fr)); gap: 3px; align-items: center; }
 .cp-week-row .label { font-size: 11px; line-height: 12px; }
+.cp-week-slots { grid-column: 2 / -1; display: grid; grid-template-columns: subgrid; }
 .cp-week-row i { height: 9px; border-radius: 4px; background: var(--rule-soft); }
 .cp-week-row i.on { background: var(--accent); opacity: .35; }
 .cp-week-row i.now { background: var(--accent); opacity: 1; box-shadow: 0 0 0 1px var(--text); }
 .cp-week-row.hours .label { font-size: 11px; }
+/* "Scheduled by DOZO": the kinds of work DOZO places itself, as toggle chips for a manager. */
 .cp-scheduled { flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--rule-soft); }
 .cp-reporting .cp-sec-head { margin-bottom: 4px; }
+/* The keep-free-per-GPU input in a table row, at the 28px dense control height. */
 .cp-keep { width: 84px; height: var(--control-sm); }
+/* The worked example under the rules table: the largest GPU run the focused machine can take now. */
 .cp-fit { gap: 10px; padding-top: 10px; padding-bottom: 2px; border-top: 1px solid var(--rule); flex-wrap: wrap; color: var(--muted); }
 .cp-fit b { color: var(--text); }
+/* Below 1100px: chart and tiles stack, and the tiles form a two-by-two grid. */
 @media (max-width: 1100px) {
   .cp-usage, .cp-rules-top { grid-template-columns: minmax(0, 1fr); }
   .cp-usage-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }

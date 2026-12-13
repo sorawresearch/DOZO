@@ -1,5 +1,7 @@
 /* Manage runs, run inspectors and the launch page. Source: design/prototype/Job.dc.html,
    Launch.dc.html and Feedback.dc.html. */
+/* Compute status line above the run panels: active runs, the CPU queue and workers and GPU runner readiness, each
+   with its icon, wrapping on narrow widths. */
 .tl-status {
   display: flex;
   flex-wrap: wrap;
@@ -13,7 +15,10 @@
   align-items: center;
   gap: 6px;
 }
+/* Manage runs layout: the run library (300–380 px, sticky so it stays beside a long inspector) and the inspector
+   (.tl-main, growing to fill the rest) in a wrapping flex row. The row is the "run-panels" size container. */
 .tl-columns {
+  container: run-panels / inline-size;
   display: flex;
   flex-wrap: wrap;
   gap: 16px;
@@ -30,6 +35,8 @@
   top: 16px;
   max-height: calc(100vh - 32px);
 }
+/* Library: heading, search on the page background, filters and the scrolling run list. A run is a button row; the
+   open run (aria-pressed) takes --accent-soft with an --accent edge. */
 .tl-library-head {
   display: flex;
   align-items: baseline;
@@ -102,6 +109,7 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+/* The inspector column; it takes the full width when the page shows a single run without the library. */
 .tl-main {
   flex: 999 1 520px;
   min-width: 0;
@@ -110,7 +118,26 @@
   flex-basis: 100%;
 }
 
-/* Inspector */
+/* Below the combined panel widths and gap, the library sits on its own row. */
+@container run-panels (width < 836px) {
+  .tl-library {
+    position: static;
+    flex-basis: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+  .tl-list {
+    max-height: 50vh;
+  }
+  .tl-main {
+    /* Keep the scroll destination in reach while the selected report loads. */
+    min-height: calc(100dvh - 32px);
+    scroll-margin-top: 16px;
+  }
+}
+
+/* Inspector: the head card with the run name (20 px mono), progress and a four-column fact grid, then the panels
+   below it. .tl-inline is a quiet inline button inside text. */
 .tl-inspector {
   display: flex;
   flex-direction: column;
@@ -176,15 +203,18 @@
   font-size: 20px;
   overflow-wrap: anywhere;
 }
+/* Phone: the run facts take two columns. */
 @media (max-width: 719px) {
   .tl-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* A fact whose value is a word (a state or a recipe) rather than a number uses the text face at 16 px. */
 .tl-fact-text {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font: 600 15px/28px var(--sans);
+  font: 600 16px/28px var(--sans);
 }
+/* Placeholder rows of the inspector skeleton while the first read is pending. */
 .tl-skeleton-row {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -195,6 +225,8 @@
   flex-direction: column;
   gap: 10px;
 }
+/* Inspector panels: padded cards with an icon, title and tools in the head; .tl-empty and .tl-foot are the
+   quiet empty and footnote lines. Two panels pair side by side down to 380 px each. */
 .tl-panel {
   padding: 16px 20px;
   display: flex;
@@ -230,18 +262,21 @@
   gap: 12px;
   align-items: start;
 }
+/* Rows of the action-evaluation baseline table: the baseline row reads --muted and the run's own row is bold. The
+   baseline row has its own class because .tl-dim is the per-dimension grid row further down. */
 .tl-dim .tl-faint {
   color: var(--faint);
 }
-tr.tl-dim td,
-tr.tl-dim th {
+tr.tl-baseline td,
+tr.tl-baseline th {
   color: var(--muted);
 }
 tr.tl-strong th {
   font-weight: 600;
 }
 
-/* Lineage chain */
+/* Lineage chain: parent checkpoint, this run and its benchmark child as equal tiles that wrap; the current run's
+   tile has an --accent border and linked tiles show --stroke on hover. */
 .tl-lineage {
   list-style: none;
   margin: 0;
@@ -290,12 +325,13 @@ tr.tl-strong th {
 .tl-lineage-name {
   font-size: 13px;
   font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-/* Chart grid in the inspector */
+/* Chart grid in the inspector: charts auto-fill at 280 px or more. A chart being moved is dimmed; its title is the
+   drag handle and its actions are small icon buttons. */
 .tl-chart-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
@@ -310,15 +346,22 @@ tr.tl-strong th {
 }
 .tl-drag {
   cursor: grab;
+  user-select: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
+.tl-drag .icon { margin-right: 4px; color: var(--faint); }
 .tl-chart-actions {
   display: inline-flex;
+  gap: 4px;
   margin: -6px -8px 0 -4px;
 }
 .tl-chart-actions .icon-btn {
-  width: 26px;
-  height: 26px;
+  width: var(--control-sm);
+  height: var(--control-sm);
 }
+/* Chart order list: one row per chart with its checkbox and move buttons. .tl-checks is the column of panel
+   checkboxes in the Visible panels dialog. */
 .tl-order {
   list-style: none;
   margin: 12px 0 0;
@@ -355,12 +398,14 @@ tr.tl-strong th {
   gap: 10px;
   color: var(--text);
 }
+/* Every checkbox and radio on a page that loads this sheet takes --accent. */
 input[type="checkbox"],
 input[type="radio"] {
   accent-color: var(--accent);
 }
 
-/* Action error by dimension */
+/* Action error by dimension: one grid row per action dimension with its name, two bars (base model in
+   --series-base, fine-tuned in --series-1, set inline) and both values right-aligned in mono, under a key. */
 .tl-dims {
   display: flex;
   flex-direction: column;
@@ -402,7 +447,8 @@ input[type="radio"] {
   min-width: 1px;
 }
 
-/* Task benchmarks */
+/* Task benchmarks: the suite heading with its score at the end, an evidence line, the selected episode on
+   --accent-soft and the rollout camera or replay, which letterboxes on a dark ground. */
 .tl-bench {
   display: flex;
   flex-direction: column;
@@ -492,6 +538,8 @@ input[type="radio"] {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* Task trial table: 40 px rows with inline state icons and a replay button per trial; .tl-task is the task
+   detail view with its video. */
 .tl-trials td .icon {
   vertical-align: -2px;
 }
@@ -523,7 +571,8 @@ input[type="radio"] {
   background: #000;
 }
 
-/* Key-value rows (Run details) */
+/* Key-value rows (Run details): a 132 px --faint label column and values that wrap anywhere, divided by
+   --rule-soft. */
 .tl-kv {
   margin: 4px 0 16px;
 }
@@ -551,6 +600,7 @@ input[type="radio"] {
 .tl-kv dd a {
   color: var(--text);
 }
+/* Copy buttons beside values, and the run's files as a grid of download links truncated to one line. */
 .tl-copy {
   width: 22px;
   height: 22px;
@@ -583,7 +633,8 @@ input[type="radio"] {
   white-space: nowrap;
 }
 
-/* Log */
+/* Log: the panel head over a scrolling 320 px pre on the page background; a keyboard-focused log shows an
+   --accent outline. */
 .tl-log {
   overflow: hidden;
 }
@@ -610,7 +661,8 @@ input[type="radio"] {
   padding: 14px 20px;
 }
 
-/* Recipe catalog and benchmark dialog */
+/* Recipe catalog and benchmark dialog: recipes as auto-fill cards (an unavailable one reads --faint) and the
+   dialog form. */
 .tl-catalog {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -653,7 +705,8 @@ input[type="radio"] {
   color: var(--text);
 }
 
-/* Launch page */
+/* Launch page: the stepped form (numbered steps; done steps filled with --primary, the current one outlined in
+   --accent) beside the summary. */
 .tl-launch-page {
   display: flex;
   flex-direction: column;
@@ -722,11 +775,15 @@ input[type="radio"] {
   gap: 8px;
   color: var(--muted);
 }
+/* Field errors in the launch forms keep their icon on the message's line. This rule is not scoped, so it applies
+   to every .field-error on a page that loads this sheet. */
 .field-error {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
+/* Recipe and checkpoint choices: card-like radio options whose native input is visually hidden; the chosen option
+   takes the accent (and the focused one a ring), an unavailable one reads --faint. */
 .tl-recipes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -761,6 +818,8 @@ input[type="radio"] {
 .tl-recipe .label {
   line-height: 18px;
 }
+/* Mode radios, the checkpoint list (40 px rows, the chosen one on --accent-dim), parameter fields and the
+   benchmark suites list. */
 .tl-radios {
   display: flex;
   flex-wrap: wrap;
@@ -855,8 +914,10 @@ input[type="radio"] {
 .tl-suites .label {
   display: block;
 }
+/* Launch summary: a sticky column beside the form with the chosen settings as right-aligned rows. */
 .tl-summary {
-  flex: 1 0 300px;
+  flex: 1 1 300px;
+  min-width: 0;
   max-width: 380px;
   padding: 20px;
   display: flex;
@@ -884,11 +945,9 @@ input[type="radio"] {
   text-align: right;
   overflow-wrap: anywhere;
 }
-.tl-summary .btn.primary:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
 
+/* Phone: the library and summary stop sticking and take the full width, panels pad 16 px, the head buttons share
+   a 44 px row, and the dimension grid and key-value labels narrow. */
 @media (max-width: 719px) {
   .tl-library,
   .tl-summary {
@@ -929,6 +988,7 @@ input[type="radio"] {
     gap: 8px 16px;
   }
 }
+/* Task statistics: three columns, two on a phone. Tables in panels keep their cells on one line and scroll. */
 .tl-task .stat-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -942,6 +1002,7 @@ input[type="radio"] {
   white-space: nowrap;
 }
 
+/* Phone: the baseline table wraps its cells, and the log wraps long lines and separates entries with a hairline. */
 @media (max-width: 719px) {
   .tl-panel .tl-baseline :is(th, td) {
     padding: 8px 4px;

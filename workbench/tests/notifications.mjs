@@ -43,6 +43,18 @@ try {
   const deadline = Date.now()+20000;
   while (!reads && Date.now()<deadline) await wait(70);
   assert.ok(reads);
+  // The info tone colors a status badge and a toast's icon like the other tones; neutral keeps its own look.
+  assert.deepEqual(await page.evaluate(() => {
+    const host = document.createElement("div");
+    host.innerHTML = '<span class="badge tone-info"></span><span class="badge tone-neutral"></span>'
+      + '<div class="toast tone-info"><i class="icon"></i></div><div class="toast tone-neutral"><i class="icon"></i></div>'
+      + '<b style="color:var(--info)"></b>';
+    document.body.append(host);
+    const info = getComputedStyle(host.querySelector("b")).color;
+    const tinted = [...host.querySelectorAll(".badge, .icon")].map(el => getComputedStyle(el).color === info);
+    host.remove();
+    return tinted;
+  }), [true, false, true, false]);
   const falseArmAlert = page.getByRole("status").filter({hasText:/Arm channel [AB] (lost signal|is back)/});
   const armAlerts = [];
   await page.exposeFunction("recordArmAlert", text => armAlerts.push(text));
@@ -88,7 +100,8 @@ try {
   const loss = page.getByRole("status").filter({hasText:"Workcell monitor lost signal"});
   const clickRoute = async (label, hash) => {
     await page.locator("a.nav-link").filter({hasText:label}).first().click();
-    await page.waitForURL("**/#"+hash);
+    // Checkpoints stores its default scope and sort in the query on mount.
+    await page.waitForURL(url => url.pathname === "/workbench/" && url.hash === "#" + hash);
   };
   // Keep the publisher clock precision realistic. Shorten only the test read intervals.
   await page.route(hosts.research + "/workbench/site.js", async route => {

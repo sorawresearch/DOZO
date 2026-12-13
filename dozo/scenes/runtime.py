@@ -320,7 +320,7 @@ def _launch(root,body,gpu_status,on_create,sealed_store,world_binding,capture_ca
             stack.enter_context(vla_guard(parent))
             plan['checkpoint'] = pin(root,body['checkpoint_id'],body['checkpoint_digest'])
             if plan['checkpoint']['task_id'] != plan['settings']['task_id']:
-                raise ValueError('The checkpoint was trained for a different Scene Studio task.')
+                raise ValueError('The checkpoint was trained for a different scene editor task.')
             profile = vla_runs.catalog()[0]
             plan['policy_runtime'] = {'python':profile['python'],'gpu_index':profile['gpu_index']}
         if sealed_store is not None:

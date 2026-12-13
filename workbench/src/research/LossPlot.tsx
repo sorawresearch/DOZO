@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { ECharts } from "echarts/core";
 import { displayMetric, type Metrics } from "./api";
-import { CurvePlot, traceColor, type Trace } from "./SignalPlot";
-import { valueLabel } from "./trainingMetricSeries";
+import { CurvePlot, type Trace } from "./SignalPlot";
+import { traceColor, valueLabel } from "./trainingMetricSeries";
 import "./trainingMetricBrowser.css";
 
 function readings({ points }: Trace) {
@@ -149,6 +149,7 @@ export function TrainingChart({
             const { byX, first, last } = data[i];
             const points = hover != null ? byX.get(hover) : undefined;
             const value = hover == null ? valueLabel(last, unit) : points?.map(p => valueLabel(p.shown, unit)).join(" · ") ?? "—";
+            const reading = value === "—" ? "No measurement" : value + (unit && unit !== "%" ? " " + unit : "");
             const change = hover == null && last != null && first != null ? last - first : null;
             return (
               <button
@@ -156,6 +157,7 @@ export function TrainingChart({
                 key={s.label}
                 className="tc-value"
                 aria-label={s.label}
+                aria-description={(hover == null ? "Latest" : xLabel + " " + displayMetric(hover)) + " · " + reading}
                 aria-pressed={!hidden.has(s.label)}
                 title={(hidden.has(s.label) ? "Show " : "Hide ") + s.label}
                 onClick={() => toggle(s.label)}
@@ -178,14 +180,14 @@ export function TrainingChart({
             );
           })}
         </div>
-        {!hidePlot && (bare || baseHeight >= 160) && (
+        {!hidePlot && (bare || namedLegend) && (
           <button type="button" className="text-btn" onClick={saveChart} disabled={series.every(s => hidden.has(s.label))}
             aria-label={"Download SVG of " + description}>SVG</button>
         )}
         {actions}
       </header>
       {!hidePlot && <CurvePlot series={series} hidden={hidden} description={description} height={baseHeight}
-        wholeTicks={wholeTicks} logY={logY} onInspect={setHover} chartRef={plot} />}
+        shadePrimary={!hasIntervals} wholeTicks={wholeTicks} logY={logY} onInspect={setHover} chartRef={plot} />}
       {hasIntervals && <span className="tc-note">Shading shows the intervals reported by the study.</span>}
       {children}
     </article>
@@ -196,7 +198,7 @@ const losses = [
   { label: "Training loss", color: "--series-1" },
   { label: "Validation loss", color: "--series-2" },
 ];
-/** Epoch loss curves of a numerical job. */
+/** Epoch loss curves of a numerical training run: training and validation loss per completed epoch. */
 export function LossPlot({
   history,
   caption,

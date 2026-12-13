@@ -37,4 +37,4 @@ python -m dozo.scenes.reconstruct_cli fit temple.json temple-result
 
 离线处理视频时，安装 `examples/reconstruction/requirements.txt` 中的 OpenCV 以及 NumPy、Pillow，再运行 `python -m dozo.scenes.reconstruct_cli prepare settings.json capture.json clip.mp4 --video-stride 20 --holdout-every 4`。把输出 JSON 上传至重建工具，并自行保存原始视频。
 
-单次上传上限为 16 MiB。大文件可离线取样或缩小分辨率，同时调整相机内参。重建版本保存拟合和验证图像、来源摘要、证据及表面网格。直接上传视频时，平台另存原始媒体及其 SHA-256。原始文件与网格均受工作区权限管理。隐藏的凹面、不可见材质、质量和摩擦仍需补充测量。
+单次上传上限为 16 MiB。大文件可离线取样或缩小分辨率，同时调整相机内参。重建版本保存拟合和验证图像、来源摘要、证据及表面网格。直接上传视频时，平台另存原始媒体及其 SHA-256。原始文件与网格均受工作区权限管理。光学表面只保留标定轮廓和可选的可见深度所约束的形状。隐藏的凹面、不可见材质、质量和摩擦仍需补充测量。

@@ -1,6 +1,6 @@
 # 登记并测试推理适配器
 
-工作区登记的适配器可以运行离线数值推理，也可以按输入输出约定接入 MuJoCo 场景。编辑者分别登记控制器和评分器，在 Scene Studio 中为每项任务选择两个版本。每个版本记录输入输出定义、运行时版本、创建人、创建时间和清单 SHA-256。[可运行的清单](../configs/integrations/cartesian-gain.json)
+工作区登记的适配器可以运行离线数值推理，也可以按输入输出约定接入 MuJoCo 场景。编辑者分别登记控制器和评分器，在 Scene editor 中为每项任务选择两个版本。每个版本记录输入输出定义、运行时版本、创建人、创建时间和清单 SHA-256。[可运行的清单](../configs/integrations/cartesian-gain.json)
 
 ## 登记第一个版本
 
@@ -12,11 +12,11 @@
 {"inputs":{"state":[0.04,-0.02]}}
 ```
 
-从 Hub 接入时，可把推理清单放入模型仓库，将该 JSON 文件导入同一工作区。下载完成后打开导入详情，选择清单文件并登记。系统核验文件哈希，保存来源仓库、精确提交以及文件 SHA-256，并独立保存已验证的清单。以后删除本地下载副本也可以用已登记版本复现这次数值推理。普通的 Hugging Face 模型配置或分词器配置需要相应的模型运行时才能执行预测。
+从 Hugging Face 接入时，可把推理清单放入模型仓库，将该 JSON 文件导入同一工作区。下载完成后打开导入详情，选择清单文件并登记。系统核验文件哈希，保存来源仓库、精确提交以及文件 SHA-256，并独立保存已验证的清单。以后删除本地下载副本也可以用已登记版本复现这次数值推理。普通的 Hugging Face 模型配置或分词器配置需要相应的模型运行时才能执行预测。
 
 ### Transformer 和 OpenVLA 权重
 
-Hub 导入可以按精确提交保存受支持格式的模型分片及配置文件。内置向量适配器接受数值向量和 JSON 表达的全连接权重。单个 safetensors 分片、图像、文本指令或任意 Transformer 权重不能直接作为该接口的输入。现有 OpenVLA 方向使用固定的模型实现、图像处理器、权重与归一化统计，其专用路径会处理 RGB 图像和指令并解码动作 token。接入其他 VLA 时，应把审查过的加载器装入适合的计算工作进程，明确图像约定、词元编码、动作缩放，用留出样本与原实现核对预测，再接入选定的训练配方或场景运行器。[OpenVLA 推理实现](../dozo/robot_learning/policies/vla/openvla/openvla_inference.py) · [OpenVLA 训练与评测](../dozo/robot_learning/policies/vla/openvla/openvla-finetune.zh-CN.md)
+Hugging Face 导入可以按精确提交保存受支持格式的模型分片及配置文件。内置向量适配器接受数值向量和 JSON 表达的全连接权重。单个 safetensors 分片、图像、文本指令或任意 Transformer 权重不能直接作为该接口的输入。现有 OpenVLA 方向使用固定的模型实现、图像处理器、权重与归一化统计，其专用路径会处理 RGB 图像和指令并解码动作 token。接入其他 VLA 时，应把审查过的加载器装入适合的计算工作进程，明确图像约定、词元编码、动作缩放，用留出样本与原实现核对预测，再接入选定的训练配方或场景运行器。[OpenVLA 推理实现](../dozo/robot_learning/policies/vla/openvla/openvla_inference.py) · [OpenVLA 训练与评测](../dozo/robot_learning/policies/vla/openvla/openvla-finetune.zh-CN.md)
 
 ### 清单字段
 
@@ -34,7 +34,7 @@ Hub 导入可以按精确提交保存受支持格式的模型分片及配置文�
 
 ## 导入自己训练的 PyTorch 模型
 
-在 DOZO 检出仓库内，从训练进程将已拟合的内存模型交给[导出函数](../examples/adapters/export_torch_dense.py)。支持 float32 的单层 Linear，或由 Linear 构成的平铺 Sequential 多层感知器，每层后可选 ReLU 或 Tanh。无偏置层会导出全零偏置。导出的清单包含训练得到的权重，研究主机端使用 NumPy 推理，PyTorch 只在导出端使用。导出器会拒绝带前向 hook 或含不支持变换的模型。
+在 DOZO 检出仓库内，从训练进程将已拟合的内存模型交给[导出函数](../examples/adapters/export_torch_dense.py)。支持 float32 的单层 Linear，或由 Linear 构成的平铺 Sequential 多层感知器，每层后可选 ReLU 或 Tanh。无偏置层会导出全零偏置。导出的清单包含训练得到的权重，Simulation Computer 端使用 NumPy 推理，PyTorch 只在导出端使用。导出器会拒绝带前向 hook 或含不支持变换的模型。
 
 下例假设模型输入和输出各有两个分量。导出前请按训练约定修改模板中的形状、特征顺序、单位和坐标系。对于需要归一化的输入，请先执行训练时相同的预处理，或将相应变换合并到全连接参数中。
 
@@ -50,13 +50,13 @@ manifest = export_dense(trained_model.eval(), contract)
 Path("adapter.json").write_text(json.dumps(manifest, separators=(",", ":"), allow_nan=False))
 ```
 
-可以在工作区登记生成的 JSON，也可以把文件放入 Hub 模型仓库再导入。[参考测试](../tests/test_torch_dense_export.py)用 SGD 拟合一个 2 → 4 → 2 的神经网络，按输出维、输入维的次序导出权重，再在 32 条留出向量上对比 DOZO 与原生 PyTorch 输出，绝对和相对容差均为 1e−6。每次接入新模型时应使用各自的代表性数据复核。
+可以在工作区登记生成的 JSON，也可以把文件放入 Hugging Face 模型仓库再导入。[参考测试](../tests/test_torch_dense_export.py)用 SGD 拟合一个 2 → 4 → 2 的神经网络，按输出维、输入维的次序导出权重，再在 32 条留出向量上对比 DOZO 与原生 PyTorch 输出，绝对和相对容差均为 1e−6。每次接入新模型时应使用各自的代表性数据复核。
 
 ## 编写新的算法
 
 仓库附有可审查和独立安装的[死区控制器示例包](../examples/adapters/band-controller)。其中每个分量按死区、比例增益和最大步长计算。使用[示例清单](../examples/adapters/band-controller/manifest.json)时，0.004 米和 −0.3 米的输入误差得到 0 米和约 −0.01 米的输出。
 
-1. 实现 `label`、`validate(parameters, input_width, output_width, limits)` 和 `predict(parameters, state)`。校验函数应拒绝未知或格式有误的参数、数量过大的参数和不兼容的输入输出宽度。预测函数读入形状为 `[I]` 的有限 NumPy float32 向量，返回形状为 `[O]` 的有限 NumPy float32 向量。插件直接在研究主机的服务进程运行，计算量应有明确上限，并避免文件、网络或设备副作用。[参考实现](../examples/adapters/band-controller/dozo_band_controller.py)
+1. 实现 `label`、`validate(parameters, input_width, output_width, limits)` 和 `predict(parameters, state)`。校验函数应拒绝未知或格式有误的参数、数量过大的参数和不兼容的输入输出宽度。预测函数读入形状为 `[I]` 的有限 NumPy float32 向量，返回形状为 `[O]` 的有限 NumPy float32 向量。插件直接在研究服务进程中运行，计算量应有明确上限，并避免文件、网络或设备副作用。[参考实现](../examples/adapters/band-controller/dozo_band_controller.py)
 2. 在 Python 包的 `dozo.inference.v1` 入口组声明运行时 ID。完成代码和依赖审查后，在检出仓库的构建机上生成 wheel。下面的命令假设构建环境已经装好 setuptools、wheel 和 NumPy。[包声明](../examples/adapters/band-controller/pyproject.toml)
 
 ```bash
@@ -89,7 +89,7 @@ python -m pip wheel --no-deps --no-build-isolation \
 | `max_dense_parameters` | 65,536 | 一份清单所有权重和偏置元素的总数上限。 |
 | `enabled_plugins` | `dozo-radial-step==1.0.0` | 站点管理员批准的扩展包列表，每项固定运行时 ID、包名及精确版本号。 |
 
-工作区 Viewer 可以查看版本及清单。Editor 和平台管理员可以登记、预测、归档和恢复。永久删除要求平台管理员先归档，并用该版本的完整 SHA-256 确认。管理其他工作区的数据时先切换到所属工作区。停用工作区前清除其适配器版本及 Hub 导入。持久化登记表位于研究主机部署根目录的 `var/dozo/integrations/adapters.sqlite3`。
+工作区 Viewer 可以查看版本及清单。Editor 和平台管理员可以登记、预测、归档和恢复。永久删除要求平台管理员先归档，并用该版本的完整 SHA-256 确认。管理其他工作区的数据时先切换到所属工作区。停用工作区前清除其适配器版本及 Hugging Face 导入。持久化登记表位于研究主机部署根目录的 `var/dozo/integrations/adapters.sqlite3`。
 
 ### HTTP 接口
 
@@ -107,7 +107,7 @@ python -m pip wheel --no-deps --no-build-isolation \
 ## 在工作区组合 MuJoCo 任务
 
 1. 在 **Integrations → Registered adapters → Register adapter** 分别登记 **Affine base-joint servo** 和 **TCP height score**。两者都使用内置的 NumPy 运行时。修改清单里的 ID、名称和参数即可登记自己的版本。新工作区的已登记列表为空。[控制器清单](../configs/integrations/servo-affine.json) · [评分器清单](../configs/integrations/tcp-height-score.json)
-2. 打开 **Simulation → Scene editor**，放置一台 RoArm-M3 并保存场景。在 **Scene simulation** 选 **MuJoCo → Adapters**，分别选择受控机器人、控制器和终态评分器。使用物体位置输入时，再选一个已放置的动态方块。
+2. 打开 **Scene editor**，放置一台 RoArm-M3 并保存场景。在 **Scene simulation** 选 **MuJoCo → Adapters**，分别选择受控机器人、控制器和终态评分器。使用物体位置输入时，再选一个已放置的动态方块。
 3. 设置 **Control intervals**（1–256）和 **Passing score**。点击 **Run simulation** 立即执行，或通过 **Save as a workspace task template** 固定本次组合。可从 **Simulation** 打开或运行保存的版本。运行详情显示终态得分，可下载物理报告、计划和轨迹。
 
 `mujoco-vector-v1` 约定每个适配器读取一个具名的有限 float32 向量。首个控制输入来自原生仿真稳定后的状态，此后每个控制周期使用上个周期结束时的实测状态。终态评分器在最后一个周期结束后调用一次。每个周期执行 `physics_hz / fps` 个物理步。控制器和评分器可分别选用不同的观测。

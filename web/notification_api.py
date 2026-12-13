@@ -1,9 +1,12 @@
 """Notifications of the signed-in account, and the watcher for transitions that have no single writer.
 
-GET  /api/notifications[?filter=all|runs|compute|reviews&after=<id>|cursor=<page>&limit=<n>]
+GET  /api/notifications[?filter=all|runs|compute|reviews&after=<id>|cursor=<page>&limit=<n>&dismissed=1]
                                        events this account may read, newest first, with counts, unread counts,
-                                       the latest event ID and the account's preferences
-POST /api/notifications/read           {"ids": [...]} or {"filter": "all" | "runs" | "compute" | "reviews"}
+                                       the latest event ID and the account's preferences. Each item says whether
+                                       its record still exists (`available`); dismissed=1 lists dismissed events.
+POST /api/notifications/read           {"ids": [...]} or {"filter": "all" | "runs" | "compute" | "reviews"};
+                                       {"ids": [...], "read": false} marks them unread again
+POST /api/notifications/dismiss        {"ids": [...], "dismissed": true | false}
 GET  /api/notifications/preferences    {"preferences", "revision"}
 POST /api/notifications/preferences    {"preferences", "revision"}; 409 when another window saved first
 Every POST needs a same-origin request and X-Workcell-Action: notifications.
@@ -54,11 +57,17 @@ def serve(h, path, actor):
                 after, limit = number("after"), number("limit")
                 if after is None or limit is None:
                     raise ValueError("after and limit are whole numbers.")
+                dismissed = query.get("dismissed", ["0"])[0]
+                if dismissed not in ("0", "1"):
+                    raise ValueError("dismissed is 0 or 1.")
                 data = store.listing(user, workspaces, admin, query.get("filter", ["all"])[0],
-                                     after if "after" in query else None, limit or None, query.get("cursor", [None])[0])
+                                     after if "after" in query else None, limit or None, query.get("cursor", [None])[0],
+                                     dismissed == "1")
                 names = {w["id"]: w["name"] for w in actor.get("workspaces") or []}
                 for item in data["items"]:
                     item["workspace_name"] = names.get(item["workspace"]) if item["workspace"] else "Platform"
+                    # The listing only holds events of workspaces this account reads, so this reveals nothing new.
+                    item["available"] = _available(h.server, item["resource"])
                 return h.json_reply(200, {**data, **store.preferences(user)})
             if path == "/api/notifications/preferences":
                 return h.json_reply(200, store.preferences(user))
@@ -68,10 +77,16 @@ def serve(h, path, actor):
         if h.headers.get("X-Workcell-Action") != ACTION:
             return h.json_reply(403, {"error": "Use the Notifications page to change notifications."})
         body = request_body(h, 65536)
-        if path == "/api/notifications/read":
-            if set(body) not in ({"ids"}, {"filter"}):
-                raise ValueError("Send the notification IDs or a filter.")
-            marked = store.mark_read(user, workspaces, admin, ids=body.get("ids"), filter_=body.get("filter"))
+        if path in ("/api/notifications/read", "/api/notifications/dismiss"):
+            if path.endswith("/read"):
+                if set(body) not in ({"ids"}, {"filter"}, {"ids", "read"}):
+                    raise ValueError("Send the notification IDs or a filter.")
+                marked = store.mark_read(user, workspaces, admin, ids=body.get("ids"), filter_=body.get("filter"),
+                                         read=body.get("read", True))
+            else:
+                if set(body) != {"ids", "dismissed"}:
+                    raise ValueError("Send the notification IDs and dismissed true or false.")
+                marked = store.dismiss(user, workspaces, admin, body["ids"], body["dismissed"])
             return h.json_reply(200, {"marked": marked, **{k: v for k, v in store.listing(user, workspaces, admin, limit=1).items()
                                                             if k in ("unread", "counts", "latest")}})
         if path == "/api/notifications/preferences":
@@ -85,6 +100,34 @@ def serve(h, path, actor):
         return h.json_reply(400, {"error": str(error)})
     except (OSError, sqlite3.Error):
         return h.json_reply(503, {"error": "Notifications are unavailable."})
+
+
+def _available(server, resource):
+    """False only when the record a notification links to is known to be gone. Review requests link to the review
+    list, which always exists; unknown types also keep their link."""
+    root = Path(server.launch_root)
+    kind, identity = resource.get("type"), resource.get("id")
+    try:
+        if kind == "study-run":
+            from dozo.robot_learning.evaluation.study_runs import run_folder
+            return (run_folder(root, identity) / "job.json").is_file()
+        if kind == "study-sweep":
+            from dozo.robot_learning.evaluation.study_runs import _sweep_path
+            return _sweep_path(root, identity).is_file()
+        if kind == "vla":
+            return isinstance(identity, str) and "/" not in identity and (root / "var/dozo/vla/runs" / identity / "job.json").is_file()
+        if kind == "training":
+            from dozo.training.queue import TrainingQueue
+            return TrainingQueue(root).get(identity) is not None
+        if kind == "machine":
+            from dozo.compute.registry import Registry
+            reg = getattr(server, "compute_registry", None) or Registry(root)  # A plain read; no sampler starts.
+            return any(m["id"] == identity for m in reg.machines())
+    except KeyError:
+        return False  # The ID cannot name a record.
+    except Exception as exc:  # A store that cannot answer now is not evidence of deletion.
+        _log.warning("Notification record check failed for %s (%s)", kind, type(exc).__name__)
+    return True
 
 
 # The watcher ---------------------------------------------------------------------------------------------

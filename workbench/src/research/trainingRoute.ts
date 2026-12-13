@@ -8,6 +8,8 @@ export type TrainingRoute = {
   model?: string;
   stage?: FoundationStage;
   job: string;
+  /** The run's own page: `run` in the URL, the run without the library beside it. */
+  focus?: boolean;
   compare: string;
   group: string;
   chart: string;
@@ -17,7 +19,8 @@ export type TrainingRoute = {
 
 export function parseTrainingRoute(search: string): TrainingRoute {
   const p = new URLSearchParams(search);
-  const job = p.get("job") || "",
+  const run = p.get("run") || "";
+  const job = p.get("job") || run,
     version = p.get("version") || "";
   const requested = p.get("view");
   const action = p.get("launch");
@@ -38,6 +41,7 @@ export function parseTrainingRoute(search: string): TrainingRoute {
   return {
     view,
     job,
+    ...(run && view === "runs" && !launch ? { focus: true } : {}),
     version,
     compare: p.get("compare") || "",
     group: p.get("group") || "",
@@ -66,7 +70,7 @@ export function routeSearch(route: TrainingRoute) {
     "version",
     "launch",
   ] as const)
-    if (route[key]) p.set(key, route[key]);
+    if (route[key]) p.set(key === "job" && route.focus && route.view === "runs" ? "run" : key, route[key]);
   return p.toString();
 }
 

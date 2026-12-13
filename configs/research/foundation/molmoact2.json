@@ -184,7 +184,7 @@
         "qwen-tokenizer"
       ],
       "inputs": "Local LeRobot v3.0 dataset under root/org/repo with metadata, feature names, normalization stats, video or image observations, language tasks, robot state and actions. Named vector features have 1–32 coordinates; the operator declares their control convention. Include finite q01 and q99 per coordinate for each action and state feature in meta/stats.json.",
-      "hardware": "Linux CUDA BF16. The actual native expert-only configuration has 21,962,209,216 bytes of FP32 master parameters and 620,677,664 trainable action-expert weights. The two FP32 AdamW moments add 4,965,421,312 bytes. Parameters plus moments alone total 25.08 GiB before gradients and activations. A single 24 GiB GPU cannot run the native recipe. DOZO supports single-host sharding.",
+      "hardware": "Linux CUDA BF16. The actual native expert-only configuration has 20.45 GiB of FP32 master parameters and 620,677,664 trainable action-expert weights. The two FP32 AdamW moments add 4.62 GiB. Parameters plus moments alone total 25.08 GiB before gradients and activations. A single 24 GiB GPU cannot run the native recipe. DOZO supports single-host sharding.",
       "min_gpus": 1,
       "checkpoint_globs": [
         "checkpoints/step*-unsharded/model.pt"

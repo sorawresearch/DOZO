@@ -1,10 +1,15 @@
 // RSI: the workspace's lines, one line (?line=<id>#rsi) and the new-line dialog.
+// The page polls GET /api/rsi/catalog for the profile, the editor flag and the revision writes must send, and,
+// on the list, GET /api/rsi/lines (faster while a line runs). The list shows the lines that wait for an editor
+// (with the pending decision read from the line detail), summary tiles, a filterable table with each line's
+// generation track, and what one generation does. An editor can start a line (NewLineDialog) and retry a failed
+// line from its card; everything else happens on the line page (RsiLineView). Viewers read only.
 import { useEffect, useMemo, useState } from "react";
 import { errorText } from "../../access/api";
 import { navigateInApp } from "../../appNavigation";
 import { usePoll } from "../../data";
 import { site } from "../../site";
-import { Banner, Icon, Segmented, StatusBadge } from "../../ui";
+import { Banner, Icon, Segmented, StatusBadge, Time, secondsFromIso, useTimeFormat } from "../../ui";
 import { LoadingTableRow } from "../../ui/LoadingState";
 import { formatNumber } from "../studies/api";
 import { act, catalogPath, kindLabel, lineHref, lineParam, linePath, linesPath, needsReload, short, stateLabel, stateTone, type RsiCatalog, type RsiLine, type RsiLineDetail, type RsiState } from "./api";
@@ -13,23 +18,16 @@ import { Decision, rowSlots, Track, TrackLegend } from "./parts";
 import { Change, reasonText, RsiLineView, ruleTable, useArtifact } from "./RsiLine";
 import "./rsi.css";
 
+/** The list filter: every line, running lines, lines that need an editor, or ended lines. */
 type Filter = "all" | "active" | "attention" | "ended";
+/** States that wait for an editor's answer before the next generation. */
 const ATTENTION: RsiState[] = ["awaiting_approval", "paused", "failed"];
+/** Final states: such a line runs no further generation. */
 const ENDED: RsiState[] = ["completed", "cancelled"];
+// An unreadable row (integrity_error) has a null state; it counts as needing attention so it is not hidden.
 const inFilter = (row: RsiLine, filter: Filter) =>
   filter === "all" || (filter === "active" ? row.state === "running"
     : filter === "attention" ? !!row.integrity_error || ATTENTION.includes(row.state!) : ENDED.includes(row.state!));
-
-/** "3 min ago", "2 h ago", then the date. */
-function ago(at: string | null) {
-  if (!at) return "—";
-  const time = new Date(at).getTime(), minutes = Math.round((Date.now() - time) / 60000);
-  if (Number.isNaN(time)) return at;
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return minutes + " min ago";
-  if (minutes < 60 * 24) return Math.round(minutes / 60) + " h ago";
-  return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
 
 /** What the state badge cannot say: which generation runs, what waits or why the line stopped. */
 function stateDetail(row: RsiLine) {
@@ -40,11 +38,17 @@ function stateDetail(row: RsiLine) {
   return "";
 }
 
+/** How the current revision was written and in which generation ("Promoted · g4"), or "" when it is not listed. */
 function currentKind(row: RsiLine) {
   const revision = row.revisions.find((r) => r.id === row.current);
   return revision ? `${kindLabel[revision.kind] ?? revision.kind} · g${revision.generation}` : "";
 }
 
+/**
+ * One row of the lines table: title link and plug-in, state and its detail, the generation track, the current
+ * revision, the last gate outcome and how long ago the line changed. `pluginTitle` maps a plug-in ID to the
+ * catalog's title. A row whose records cannot be read shows the server's integrity message and no link.
+ */
 function LineRow({ row, pluginTitle }: { row: RsiLine; pluginTitle: (id: string | null) => string }) {
   if (row.integrity_error)
     return (
@@ -66,23 +70,37 @@ function LineRow({ row, pluginTitle }: { row: RsiLine; pluginTitle: (id: string 
       <td>{row.current ? <span className="rsi-cell"><span className="mono">{short(row.current)}</span><span className="label">{currentKind(row)}</span></span>
         : <span className="label">None yet</span>}</td>
       <td>{row.last_decision ? <Decision outcome={row.last_decision.outcome} generation={row.last_decision.generation} /> : <span className="label">—</span>}</td>
-      <td className="num"><span className="label" title={row.updated_at ?? undefined}>{ago(row.updated_at)}</span></td>
+      <td className="num"><Time className="label" at={secondsFromIso(row.updated_at)} ago /></td>
     </tr>
   );
 }
 
-/** One line that waits for an editor, with what it waits for: the change and its evidence, or the reason it stopped. */
+/**
+ * One line that waits for an editor, with what it waits for: the change and its evidence, or the reason it stopped.
+ * `revision` is the catalog revision when the reader may write and the catalog is current, otherwise null, which
+ * hides Retry. `onChanged` asks the page to read the catalog and the list again. Review and every other action
+ * open the line page.
+ */
 function NeedsCard({ row, revision, onChanged }: { row: RsiLine; revision: string | null; onChanged: () => void }) {
   const awaiting = row.state === "awaiting_approval", failed = row.state === "failed";
   const tone = failed ? "danger" : "warn";
+  // Only an approval card needs the decision record. Keying the poll on the line's `n` rereads it after any write.
   const detail = usePoll<RsiLineDetail>(awaiting ? linePath(row.id) : null, site.ui.library_poll_ms, row.n ?? 0);
+  // The current artifact supplies the "before" value of each rule the candidate changes.
   const artifact = useArtifact(row.id, awaiting ? row.current : null);
   const rules = ruleTable(artifact.data);
   const decision = detail.data?.generations.find((g) => g.generation === row.pending?.generation)?.decision ?? null;
   const gate = decision?.gate;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const age = ago(row.updated_at);
+  const time = useTimeFormat();
+  // How long the line has waited, from its last change, in the shared recency format: "8 min ago" reads as
+  // "waiting 8 min" below, and a date (past a week) as "waiting since <date>".
+  const age = time.ago(secondsFromIso(row.updated_at));
+  /**
+   * Retry a failed line at the `n` this list read. After success, or when the catalog or line revision was stale
+   * (409/428), the page reads both again; any other error stays on the card.
+   */
   async function retry() {
     if (!revision || row.n == null || busy) return;
     setBusy(true);
@@ -125,6 +143,7 @@ function NeedsCard({ row, revision, onChanged }: { row: RsiLine; revision: strin
   );
 }
 
+/** A static explainer of the five steps of one generation, shown under the lines table. */
 function Loop() {
   const steps: [string, string][] = [
     ["Handle failures", "The current revision handles a panel of development failures."],
@@ -146,6 +165,10 @@ function Loop() {
   );
 }
 
+/**
+ * The RSI page. Without `?line=` it shows the workspace's lines; with it, the line view. The catalog is polled in
+ * both views because it authorizes every write; the list poll stops while a line is open.
+ */
 export default function RsiPage() {
   // Follow in-app navigation between the list and a line.
   const [href, setHref] = useState(location.href);
@@ -158,7 +181,9 @@ export default function RsiPage() {
       window.removeEventListener("hashchange", changed);
     };
   }, []);
+  // Read on every render; `href` above only triggers the render that picks up a new address.
   const lineId = lineParam();
+  // Bumping `refresh` makes both polls read again at once (after a write, Reload or a stale revision).
   const [refresh, bump] = useState(0);
   const [fast, setFast] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -166,6 +191,7 @@ export default function RsiPage() {
   const catalog = usePoll<RsiCatalog>(catalogPath, site.ui.catalog_poll_ms, refresh);
   const listing = usePoll<{ lines: RsiLine[] }>(lineId ? null : linesPath, fast ? site.ui.run_poll_ms : site.ui.library_poll_ms, refresh);
   const lines = listing.data?.lines;
+  // Poll at the run cadence while any line runs, so its track and state keep up; otherwise at the library cadence.
   const moving = !!lines?.some((row) => row.state === "running");
   useEffect(() => setFast(moving), [moving]);
   // A stale or failed catalog read cannot authorize a write.
@@ -176,6 +202,8 @@ export default function RsiPage() {
   // The dialog belongs to the address it opened on; its draft guard has already asked before a change.
   useEffect(() => setCreating(false), [href]);
 
+  // Filter counts and the summary tiles. `kept` counts promotion and approval revisions still on a line's
+  // history; a later rollback supersedes the ones it undid.
   const counts = useMemo(() => {
     const rows = lines ?? [];
     const count = (f: Filter) => rows.filter((row) => inFilter(row, f)).length;
@@ -187,15 +215,20 @@ export default function RsiPage() {
       approvals: rows.filter((row) => row.state === "awaiting_approval").length,
     };
   }, [lines]);
+  // Cards only for readable lines; an unreadable one stays in the table under the Needs an editor filter.
+  // At most three cards show; the rest are reached through that filter.
   const needs = (lines ?? []).filter((row) => !row.integrity_error && ATTENTION.includes(row.state!));
   const shown = (lines ?? []).filter((row) => inFilter(row, filter));
   const legendSlots = ["promote", "reject", "none", "rollback", "waiting", "running", "failed"] as const;
 
+  // The list opens with the shared page-header and page-title classes: the title, its description line and the
+  // page tools. The line view draws its own head with a breadcrumb back to the list. New line needs a fresh
+  // catalog: its button stays visible but disabled while the catalog is stale or the dialog is open, and the
+  // banner below says why. Reload re-reads the catalog and the list.
   return (
     <section className="page rsi-page">
       {!lineId && (
         <header className="page-header rsi-head">
-          <span className="rsi-mark" aria-hidden="true"><Icon name="improve" size={22} /></span>
           <div className="page-title"><h1>RSI</h1>
             <span className="label">Recursive self-improvement. A line improves one artifact over generations. Each generation runs as a study, and a gate decides which revision the line keeps.</span></div>
           <span className="spacer" />

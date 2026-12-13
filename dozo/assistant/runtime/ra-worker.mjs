@@ -10,6 +10,7 @@
 import { createInterface } from "node:readline";
 import { readFileSync } from "node:fs";
 import { Agent } from "@earendil-works/pi-agent-core";
+import { estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { createModels, createProvider, envApiKeyAuth, fauxProvider, fauxAssistantMessage, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
 
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
@@ -99,6 +100,39 @@ function fauxModel(path, prompt) {
   return faux.getModel();
 }
 
+// Apply a personal budget on every provider call, including continuations after tools.
+// Pi's estimator includes system text, tool schemas and images. A provider's tokenizer
+// can differ. Keep the transcript intact and take only complete, recent user turns.
+function fitContext(context, limit, maxTokens, inputLimit = limit) {
+  const { messages } = context;
+  const cost = message => estimateMessageTokens(message) + 4;
+  const systems = messages.filter(message => message.role === "system");
+  let remaining = limit - systems.reduce((sum, message) => sum + cost(message), 0);
+  const reserve = Math.min(maxTokens, Math.floor(limit / 4));
+  const outputOnly = Math.max(0, limit - inputLimit);
+  let first = messages.length, turnCost = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message.role === "system") continue;
+    turnCost += cost(message);
+    if (message.role !== "user") continue;
+    if (first === messages.length) {
+      if (turnCost + Math.max(outputOnly, Math.min(256, reserve)) > remaining)
+        throw new Error("This turn needs more context. Select a larger context window or shorten the message.");
+    } else if (turnCost + Math.max(outputOnly, reserve) > remaining) break;
+    first = i;
+    remaining -= turnCost;
+    turnCost = 0;
+  }
+  if (first === messages.length) throw new Error("The current turn has no user message.");
+  // Pi uses past usage to size replies. It describes the original prefix, not this fitted request.
+  const kept = messages.filter((message, i) => i >= first || message.role === "system")
+    .map(message => message.role === "assistant" ? { ...message, usage: {
+      ...message.usage, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+    } } : message);
+  return { context: { ...context, messages: kept }, maxTokens: Math.min(maxTokens, remaining) };
+}
+
 async function start(init) {
   const resolved = init.faux ? { model: fauxModel(init.faux, init.prompt), level: "off", priced: false }
     : resolveModel(init.model, init.maxTokens);
@@ -123,7 +157,14 @@ async function start(init) {
   }));
   agent = new Agent({
     initialState: { systemPrompt: init.system, model, thinkingLevel: resolved.level, tools, messages: init.messages },
-    streamFn: (m, context, options) => models.streamSimple(m, context, { ...options, maxTokens: Math.min(m.maxTokens, init.maxTokens) }),
+    streamFn: (m, context, options) => {
+      const maxTokens = Math.min(m.maxTokens, init.maxTokens);
+      if (!init.contextLimit) return models.streamSimple(m, context, { ...options, maxTokens });
+      const limit = Math.min(init.contextLimit, m.contextWindow || init.contextLimit);
+      const fitted = fitContext(context, limit, maxTokens, init.inputLimit);
+      // Some adapters add thinking tokens up to the model's output ceiling.
+      return models.streamSimple({ ...m, maxTokens: fitted.maxTokens }, fitted.context, { ...options, maxTokens: fitted.maxTokens });
+    },
     getApiKey: async () => init.apiKey || "faux",
     sessionId: init.sessionId,
     toolExecution: "sequential",

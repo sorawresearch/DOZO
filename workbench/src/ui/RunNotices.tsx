@@ -2,7 +2,8 @@ import { useDeviceParticipation, type WorkcellDevice } from "../hardware/DeviceP
 import { useAuth, useWorkcellAccess } from "../auth";
 import { navigateInApp } from "../appNavigation";
 // Toasts for the account's notifications (finished runs, silent machines, review requests), and for
-// checkpoint, benchmark and device changes the viewer turned on in Settings. Read-only: it polls the
+// checkpoint, benchmark and device changes the viewer turned on for this browser on the Notifications page
+// (ui/preferences.ts, `notices`). Read-only: it polls the
 // notification list, the run registries and the workcell monitor and never writes.
 import { useEffect, useRef } from "react";
 import { site, siteLabels } from "../site";

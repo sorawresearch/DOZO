@@ -15,7 +15,7 @@ P="$PWD/.openvla-venv/bin/python"
 
 准备命令会检查固定版本的权重及数据文件摘要。在[训练配置](../../../../../configs/robot_learning/policies/vla/openvla/finetune.json)中选择存储位置。已有文件与期望摘要一致时可以复用。[OpenVLA 权重](https://huggingface.co/openvla/openvla-7b) · [LIBERO 官方示范](https://huggingface.co/datasets/yifengzhu-hf/LIBERO-datasets)
 
-可在 Training 页面提交受管理的作业。独立调试时指定新输出目录。
+可在 Training 页面提交受管理的训练运行。独立调试时指定新输出目录。
 
 ```bash
 HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false "$P" -m dozo.robot_learning.policies.vla.openvla.openvla_finetune \

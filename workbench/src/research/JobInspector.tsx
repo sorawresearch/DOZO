@@ -1,7 +1,16 @@
-// A numerical training job in Manage runs. Source: design/prototype/Job.dc.html.
+// A numerical training run in Manage runs. Source: design/prototype/Job.dc.html.
+//
+// Reads GET /api/training/jobs/<id>: the run record with its per-epoch metric history and attempt events, polled
+// at the workspace's jobs cadence. Shows the run's state and progress, its lineage (dataset version, parent
+// checkpoint), loss curves, the comparison with the persistence baseline, a log and the run details.
+//
+// A workspace editor can cancel a queued or running run (POST .../cancel), queue a `failed` or `cancelled` run again
+// under the same ID (POST .../retry) and fine-tune a completed checkpoint (opens the New training run page).
+// Without editor access the page still offers the checkpoint download (GET .../checkpoint), the log download and
+// Run inference, which predicts one recorded transition when the recipe supports inference.
 import { useState, type ReactNode } from "react";
 import { usePoll } from "../data";
-import { Banner, Dialog, Icon, StatusBadge, useToast } from "../ui";
+import { Banner, Dialog, Icon, StatusBadge, Time, useTimeFormat, useToast } from "../ui";
 import {
   displayMetric,
   jobsPath,
@@ -20,7 +29,6 @@ import { LossPlot } from "./LossPlot";
 import { TrainingPanel, type useTrainingPanels } from "./TrainingPanel";
 import { BaselineComparison } from "./TrainingMetrics";
 import { numberLabel } from "./format";
-import { utcLabel } from "./trainingMetricSeries";
 import {
   CancelRunDialog,
   DetailRows,
@@ -29,16 +37,35 @@ import {
   LogCard,
   shortId,
 } from "./VlaInspector";
+import { plural } from "../ui/plural";
 
+/** One entry of the run's attempt history, as recorded by the training queue. */
 type JobEvent = {
+  /** Event code such as `failed`; underscores are shown as spaces. */
   event: string;
+  /** Attempt number; a retry starts a new attempt of the same run. */
   attempt: number;
+  /** Epoch reached when the event was recorded. */
   epoch: number;
+  /** Seconds since the epoch. */
   at: number;
+  /** The worker that handled the attempt, when one did. */
   worker: string | null;
   detail: string | null;
 };
 
+/**
+ * The inspector of one numerical training run.
+ *
+ * @param id Run ID (not prefixed with "vla-").
+ * @param versions Saved dataset versions, to name the run's version; the ID is shown when it is not listed.
+ * @param recipes Numerical recipes, for the label, loss caption and whether Run inference is offered.
+ * @param canRun Whether the caller is a workspace editor; hides Cancel, Retry and Fine-tune otherwise.
+ * @param fineTune Opens the New training run page with this run as the parent checkpoint.
+ * @param panels Visibility of the hideable panels, shared with Manage runs and saved in the browser.
+ * @param changed Called with the run ID after a cancel or retry, to reselect it and refresh the registries.
+ * @param select Opens another run, used by the parent checkpoint in the lineage; omitted makes it plain text.
+ */
 export function JobInspector({
   id,
   versions,
@@ -60,9 +87,12 @@ export function JobInspector({
 }) {
   const config = useResearchSettings();
   const toast = useToast();
+  const time = useTimeFormat();
   const [showDetails, setDetails] = useState(false);
   const [inspectPrediction, setPrediction] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  // `rev` forces an immediate read after an action; `failed` holds the last action error for the banner and the
+  // cancel dialog.
   const base = resource(jobsPath, id),
     [rev, refresh] = useState(0),
     [busy, setBusy] = useState(false),
@@ -72,9 +102,15 @@ export function JobInspector({
     config.ui.jobs_poll_ms,
     rev,
   );
+  // All hooks run above this line; the skeleton keeps the column's shape until the first record arrives.
   if (!j) return <InspectorSkeleton error={error} />;
   const version = versions.find((v) => v.id === j.version_id),
     recipe = recipes.find((r) => r.id === j.recipe);
+  /**
+   * Cancel or retry the run: POST /api/training/jobs/<id>/cancel or /retry with the settings revision. Both change
+   * the state of this same run. On success the cancel dialog closes, a toast confirms and the registries refresh;
+   * on failure the message stays in the inspector and the open dialog.
+   */
   async function action(op: "cancel" | "retry") {
     setBusy(true);
     fail("");
@@ -97,14 +133,18 @@ export function JobInspector({
   const active = j.state === "queued" || j.state === "running",
     epochs = j.history || [];
   const datasetName = version ? version.name + " · v" + version.version : j.version_id;
+  // Log lines from the record, newest first after the sort below: the error unless an event already carries it,
+  // the saved checkpoint, one line per recorded epoch and the attempt events (or the submission when the record
+  // has none). A line starts with its time in the shared format when one is recorded; the error line has none.
   const log: { at: number; text: string; tone?: "success" | "warn" | "danger" }[] = [];
   if (j.error && !j.events?.some((event) => event.detail === j.error)) log.push({ at: j.updated_at, text: j.error, tone: "danger" });
   if (j.has_checkpoint)
-    log.push({ at: j.updated_at, text: `${utcLabel(j.updated_at)}  checkpoint saved  epoch ${j.epoch}`, tone: "success" });
+    log.push({ at: j.updated_at, text: `${time(j.updated_at)}  checkpoint saved  epoch ${j.epoch}`, tone: "success" });
   for (const row of [...epochs].reverse())
     log.push({
+      // Epochs from records without `recorded_at` sort at the submission time and print no time.
       at: row.recorded_at ?? j.created_at,
-      text: `${row.recorded_at ? utcLabel(row.recorded_at) + " UTC  " : ""}epoch ${row.epoch}  train_loss ${displayMetric(row.train_loss)}  validation_loss ${displayMetric(row.validation_loss)}`,
+      text: `${row.recorded_at ? time(row.recorded_at) + "  " : ""}epoch ${row.epoch}  train_loss ${displayMetric(row.train_loss)}  validation_loss ${displayMetric(row.validation_loss)}`,
     });
   if (j.events?.length) {
     for (const event of [...j.events].reverse()) {
@@ -112,12 +152,12 @@ export function JobInspector({
       const detail = event.detail ? ` · ${event.detail}` : "";
       log.push({
         at: event.at,
-        text: `${utcLabel(event.at)} UTC  ${event.event.replace(/_/g, " ")} · attempt ${event.attempt} · epoch ${event.epoch}${worker}${detail}`,
+        text: `${time(event.at)}  ${event.event.replace(/_/g, " ")} · attempt ${event.attempt} · epoch ${event.epoch}${worker}${detail}`,
         tone: event.event === "failed" ? "danger" : undefined,
       });
     }
   } else {
-    log.push({ at: j.created_at, text: `${utcLabel(j.created_at)}  job submitted  ${j.recipe}` });
+    log.push({ at: j.created_at, text: `${time(j.created_at)}  job submitted  ${j.recipe}` });
   }
   log.sort((a, b) => b.at - a.at);
   return (
@@ -135,13 +175,15 @@ export function JobInspector({
               <StatusBadge status={j.state} />
             </div>
             <span className="mono label">
-              submitted {utcLabel(j.created_at)} UTC · {datasetName}
+              submitted <Time at={j.created_at} /> · {datasetName}
             </span>
           </div>
           <button type="button" className="btn" onClick={() => setDetails(true)}>
             <Icon name="file" size={14} />
             Run details
           </button>
+          {/* Actions appear only when they apply, so none needs a disabled reason. Cancel asks first; Retry is */}
+          {/* withheld once the run's checkpoint card is in the trash; Fine-tune needs a saved checkpoint. */}
           {recipe?.inference_available && j.state === "completed" && j.has_checkpoint && (
             <button type="button" className="btn" onClick={() => setPrediction(true)}>
               <Icon name="play" size={14} /> Run inference
@@ -204,6 +246,8 @@ export function JobInspector({
             </div>
           ))}
         </div>
+        {/* The defaults the run was submitted against and the values sent as overrides (see TrainingForm). */}
+        {/* A record without launch settings shows no line. */}
         {j.launch_settings && <p className="tl-text">
           Settings: {j.launch_settings.workspace_revision ? "workspace defaults " + j.launch_settings.workspace_revision.slice(0, 12) : "site defaults"}
           {Object.keys(j.launch_settings.overrides).length ? ", changed for this run: " + Object.entries(j.launch_settings.overrides)
@@ -242,7 +286,7 @@ export function JobInspector({
       {panels.visible("metrics") && (
         <TrainingPanel
           title="Training metrics"
-          caption={<span className="mono">{epochs.length} epochs logged</span>}
+          caption={<span className="mono">{plural(epochs.length, "epoch")} logged</span>}
           close={() => panels.toggle("metrics")}
         >
           {epochs.length ? (
@@ -349,7 +393,7 @@ export function JobInspector({
               ),
             ],
             ["Device", j.gpu_index != null ? "GPU " + j.gpu_index : j.compute_device || "CPU"],
-            ["Last epoch saved", j.metrics?.recorded_at ? utcLabel(j.metrics.recorded_at) + " UTC" : "Unrecorded"],
+            ["Last epoch saved", j.metrics?.recorded_at ? <Time at={j.metrics.recorded_at} /> : "Unrecorded"],
             ["Dataset fingerprint", j.dataset_digest, j.dataset_digest],
             [
               "Settings revision",
@@ -366,7 +410,7 @@ export function JobInspector({
               ),
               j.config_revision || undefined,
             ],
-            ["Submitted", utcLabel(j.created_at) + " UTC"],
+            ["Submitted", <Time at={j.created_at} />],
           ] as [string, ReactNode, string?][]}
         />
       </Dialog>

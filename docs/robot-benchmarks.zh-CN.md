@@ -1,6 +1,6 @@
 # 评测机器人策略检查点
 
-打开 **Training → Manage runs**，选中已完成的 OpenVLA 微调作业，点击 **Run benchmark** 并选择套件。系统加载该作业保存的基础模型、LoRA 适配器和归一化参数。每次评测生成独立编号，保留之前的成绩、轨迹和回放。
+打开 **Training → Manage runs**，选中已完成的 OpenVLA 微调，点击 **Run benchmark** 并选择套件。系统加载这次训练运行保存的基础模型、LoRA 适配器和归一化参数。每次评测生成独立编号，保留之前的成绩、轨迹和回放。
 
 原生 LIBERO 运行期间，**Task benchmarks** 面板在 **Live simulator camera** 中显示本次评测的 RGB 观测，同时显示任务、初始状态和步数。画面按 `progress_interval_steps` 采样，冒烟配置为每五条动作更新一次。结束后画面切换为 **Episode replay**，可以通过 **Recorded episode** 选择回合并拖动播放进度。离线动作评测使用已录制的示范帧。
 
@@ -30,7 +30,7 @@
 
 ## 仿真画面、动作与回放
 
-研究主机的模型进程加载经过校验的基础模型和微调权重。另一个本地进程使用原有的 LIBERO 环境运行 MuJoCo，从固定初始状态复位后先静置十步。每次决策时，仿真器将当前相机图像发给模型，模型输出原生 7 维动作。环境执行后返回新图像、原生目标判定和奖励。每回合的 H.264 回放含初始画面和后续每一帧。离线评测直接从示范读取图像，得分描述动作预测表现。
+Simulation Computer 上的模型进程加载经过校验的基础模型和微调权重。另一个本地进程使用原有的 LIBERO 环境运行 MuJoCo，从固定初始状态复位后先静置十步。每次决策时，仿真器将当前相机图像发给模型，模型输出原生 7 维动作。环境执行后返回新图像、原生目标判定和奖励。每回合的 H.264 回放含初始画面和后续每一帧。离线评测直接从示范读取图像，得分描述动作预测表现。
 
 
 ## 配置字段
@@ -49,7 +49,7 @@
 
 ## 重现实验
 
-从网页提交可预留 GPU，并绑定父检查点、配置和文件哈希。在评测详情可逐任务查看成绩、回放和动作。仿真侧写入 `benchmark.json`、`episodes.jsonl`、`actions.jsonl` 和 `replays/*.mp4`。离线套件的 `actions.jsonl` 含帧号、基础或微调标签、目标/预测动作及 token。若需在空闲的 GPU 上用脚本单独复现，将 `parent` 改为已完成的训练作业目录，输出选择一个新目录。
+从网页提交可预留 GPU，并绑定父检查点、配置和文件哈希。在评测详情可逐任务查看成绩、回放和动作。仿真侧写入 `benchmark.json`、`episodes.jsonl`、`actions.jsonl` 和 `replays/*.mp4`。离线套件的 `actions.jsonl` 含帧号、基础或微调标签、目标/预测动作及 token。若需在空闲的 GPU 上用脚本单独复现，将 `parent` 改为已完成的训练运行目录，输出选择一个新目录。
 
 ```bash
 cd /opt/dozo/current/runtime
@@ -64,11 +64,11 @@ out=$(mktemp -d)
 
 ## 模型榜如何核验本地成绩
 
-本地榜单会核对已完成任务的评测配置、原始报告和父检查点。OpenVLA 的基础模型和微调模型必须分别覆盖验证集中的每一帧，每帧仅出现一次。π0.5 的预测必须覆盖留出示范的全部指定帧。平台会根据保存的逐帧动作重新计算 token 准确率或平移 RMSE。闭环评测须覆盖每种计划的任务和初始状态组合，各一次。历史资料不完整的测量会保留并标为未排名；数据不一致的记录可在 **Runs without a scored result** 中查看。查看或取消任务都需要同时具备对该次评测和父检查点的工作区访问权限。
+本地榜单会核对每次已完成运行的评测配置、原始报告和父检查点。OpenVLA 的基础模型和微调模型必须分别覆盖验证集中的每一帧，每帧仅出现一次。π0.5 的预测必须覆盖留出示范的全部指定帧。平台会根据保存的逐帧动作重新计算 token 准确率或平移 RMSE。闭环评测须覆盖每种计划的任务和初始状态组合，各一次。历史资料不完整的测量会保留并标为未排名；数据不一致的记录可在 **Runs without a scored result** 中查看。查看或取消评测都需要同时具备对该次评测和父检查点的工作区访问权限。
 
 ## π0.5 留出轨迹的连续动作评测
 
-在 **Model arena → Lab · ours** 点击 **Run benchmark**，选择 π0.5 检查点和 **π0.5 · LIBERO held-out continuous actions**。**Training → Manage runs** 提供同一入口。工作区编辑者可选择一张 GPU 提交。OpenPI 公布的推理显存要求是大于 8 GB，平台按此下界检查所选卡。该套件已在一张 24 GiB RTX 3090 上验证，JAX 默认预留显存的 80%。评测使用父检查点对应的训练环境、代码版本和分词器。
+在 **Model arena → Lab · ours** 点击 **Run benchmark**，选择 π0.5 检查点和 **π0.5 · LIBERO held-out continuous actions**。**Training → Manage runs** 提供同一入口。工作区编辑者可选择一张 GPU 提交。OpenPI 公布的推理显存要求是大于 8 GB，平台按此下界检查所选卡。该套件已在一张 24 GiB RTX 3090 上验证，JAX 默认预留显存的 80%。在 Simulation Computer 上，评测使用父检查点固定的训练环境、代码版本和分词器。
 
 当前协议仅接收通过 DOZO 官方第 0 条示范子集微调的 π0.5 检查点。评测使用另一条 284 帧的官方示范，从第 1 条轨迹取第 0、141、283 帧。输入包括两张 RGB 图像、八维状态和任务指令。模型每次产生形状为 `[10,7]` 的动作序列，取第一个命令和该帧标注比较。平移与旋转 RMSE 均使用 LIBERO 控制器的原生坐标单位，越小表示误差越小。夹爪指标表示开闭符号一致的帧比例。单条留出轨迹测量本地模仿误差。闭环任务成功率及发布方预训练数据覆盖情况需要独立验证。
 
@@ -79,4 +79,4 @@ cd /opt/dozo/current/runtime
 .venv/bin/python -m dozo.robot_learning.evaluation.pi05_heldout --prepare --config ../configs/evaluation/pi05-libero-heldout-actions.json
 ```
 
-配置文件固定发布方版本和两个文件的摘要，数据保存在统一模型存储的 `datasets/pi05-libero-heldout` 子目录。每次运行都会核对输入、父检查点、发布方实现版本和训练时保存的归一化数据，噪声按帧固定。评测报告记录数据划分、帧编号及指标。动作记录包含实际预测和目标值。取消任务后可从历史查看记录，GPU 会释放。[官方数据版本](https://huggingface.co/datasets/physical-intelligence/libero/tree/a4336d589d589045d1c56423ffdf3b88a0e19b1f) · [评测套件配置](../configs/evaluation/pi05-libero-heldout-actions.json)
+配置文件固定发布方版本和两个文件的摘要，数据保存在统一模型存储的 `datasets/pi05-libero-heldout` 子目录。每次运行都会核对输入、父检查点、发布方实现版本和训练时保存的归一化数据，噪声按帧固定。评测报告记录数据划分、帧编号及指标。动作记录包含实际预测和目标值。取消的运行仍可在历史中查看，GPU 会释放。[官方数据版本](https://huggingface.co/datasets/physical-intelligence/libero/tree/a4336d589d589045d1c56423ffdf3b88a0e19b1f) · [评测套件配置](../configs/evaluation/pi05-libero-heldout-actions.json)

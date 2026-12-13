@@ -1,4 +1,10 @@
-"""Estimate effective length from independent, unforced, vertical pendulum releases."""
+"""Estimate effective length from independent, unforced, vertical pendulum releases.
+
+The Scene editor's physics measurements post angle traces to ``POST /api/scenes/worlds/pendulum-fit``;
+``web/world_transfer_api.py`` calls ``fit_pendulum`` with the ``pendulum_fit`` section of
+``configs/simulation/worlds.json`` and saves the result as a workspace physics calibration.
+Times are in seconds, angles in radians (a constant sensor offset is removed), lengths in meters.
+"""
 
 import math
 
@@ -11,6 +17,19 @@ def fit_pendulum(observations, settings):
     Each release has equal weight in fitting the single effective length. The API
     accepts a separately measured geometric length for comparison after fitting.
     A distributed bob or arm can have an effective length different from that distance.
+
+    ``observations`` holds ``origin`` ("measured" or "simulated"), a ``source`` provenance string,
+    and 2 to ``max_tracks`` ``trajectories``. Each trajectory is ``{"id", "split", "time_s",
+    "angle_rad"}`` with split "fit" or "holdout" and aligned samples whose times start at 0 and
+    increase strictly. Optional ``gravity_m_s2`` (9 to 10.5, default from ``settings``) and
+    ``reference_length_m`` (0 to 100 m) may be supplied. ``settings`` supplies the sample, excursion,
+    period and RMSE limits.
+
+    Returns a ``dozo.physics.pendulum_length.v1`` record: ``effective_length_m``, fit and held-out
+    period RMSE in seconds, per-release metrics, and ``accepted`` (every release's period RMSE within
+    ``max_period_rmse_s``), plus the reference difference when a reference length was given. Only fit
+    releases determine the length; held-out releases only score it. Raises ValueError for malformed,
+    duplicated or under-resolved releases, or when either split is missing.
     """
     import numpy as np
     from scipy.special import ellipk
@@ -25,9 +44,9 @@ def fit_pendulum(observations, settings):
     gravity = observations.get("gravity_m_s2", settings["gravity_m_s2"])
     reference = observations.get("reference_length_m")
     if type(gravity) not in (int, float) or not 9 <= gravity <= 10.5:
-        raise ValueError("Supply a terrestrial gravitational acceleration in metres/second squared.")
+        raise ValueError("Supply a terrestrial gravitational acceleration in meters/second squared.")
     if reference is not None and (type(reference) not in (int, float) or not 0 < reference <= 100):
-        raise ValueError("Supply a positive reference length in metres.")
+        raise ValueError("Supply a positive reference length in meters.")
     fingerprints, ids, trials = set(), set(), []
     for row in tracks:
         if not isinstance(row, dict) or set(row) != {"id", "split", "time_s", "angle_rad"}:
@@ -50,6 +69,7 @@ def fit_pendulum(observations, settings):
             raise ValueError("A repeated pendulum trajectory cannot validate a fit.")
         fingerprints.add(fingerprint)
         ids.add(name)
+        # Upward zero crossings, interpolated linearly between samples, delimit whole periods.
         crossing = np.flatnonzero((a[:-1] <= 0) & (a[1:] > 0))
         times = t[crossing] - a[crossing] * (t[crossing+1]-t[crossing]) / (a[crossing+1]-a[crossing])
         period, factors = [], []
@@ -58,6 +78,7 @@ def fit_pendulum(observations, settings):
                 raise ValueError("Resolve more samples per oscillation, or remove spurious crossings.")
             amplitude = float(np.ptp(a[i:j+1])) / 2
             if amplitude < settings["min_excursion_rad"]:
+                # Below the sensor noise floor; skipped rather than rejected so a decaying swing still counts.
                 continue
             period.append(float(duration))
             factors.append(float(4 * ellipk(math.sin(amplitude/2)**2)))
@@ -66,7 +87,8 @@ def fit_pendulum(observations, settings):
         trials.append((name, split, np.asarray(period), np.asarray(factors)))
     if {r[1] for r in trials} != {"fit", "holdout"}:
         raise ValueError("Reserve independent releases for both fitting and validation.")
-    # T = 4 K(sin²(A/2)) sqrt(L/g). Medians resist timing jitter in the rotary sensor.
+    # T = 4 K(sin²(A/2)) sqrt(L/g); SciPy's ellipk takes the parameter m = sin²(A/2), not the modulus.
+    # Medians resist timing jitter in the rotary sensor. timescale estimates sqrt(L/g).
     timescale = float(np.mean([np.median(period / factor) for _, split, period, factor in trials if split == "fit"]))
     length = gravity * timescale**2
     metrics = [dict(id=name, split=split, complete_periods=len(period), observed_period_s=float(np.mean(period)),

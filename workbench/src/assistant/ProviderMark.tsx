@@ -4,7 +4,7 @@
 // - Anthropic, Claude (Claude Code) and OpenRouter: Simple Icons, CC0-1.0, the anthropic, claude and openrouter
 //   icons at https://github.com/simple-icons/simple-icons/tree/develop/icons.
 // - OpenAI (OpenAI and Codex): the Blossom from https://openai.com/brand/ (Blossom_Light.svg), used only beside
-//   OpenAI's own API and Codex, uncoloured, as the brand page asks. Simple Icons withdrew its OpenAI icon in 2025.
+//   OpenAI's own API and Codex, uncolored, as the brand page asks. Simple Icons withdrew its OpenAI icon in 2025.
 // - Google Gemini: Google's sparkle with its official radial gradient,
 //   https://www.gstatic.com/lamda/images/gemini_sparkle_v002_d4735304ff6292a690345.svg (the same shape as Simple
 //   Icons' googlegemini).
@@ -29,7 +29,7 @@ const GEMINI = "M14 28C14 26.0633 13.6267 24.2433 12.88 22.54C12.1567 20.8367 11
 /** The brand mark of one assistant provider, sized for its card. */
 export function ProviderMark({ provider, size = 18 }: { provider: string; size?: number }) {
   const gradient = "gemini-" + useId().replace(/[^A-Za-z0-9_-]/g, "");
-  if (provider === "google") return <svg viewBox="0 0 28 28" width={size} height={size} aria-hidden="true">
+  if (provider === "google") return <svg viewBox="0 0 28 28" width={size / 16 + "rem"} height={size / 16 + "rem"} aria-hidden="true">
     <path d={GEMINI} fill={`url(#${gradient})`} />
     <defs><radialGradient id={gradient} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse"
       gradientTransform="translate(2.77876 11.3795) rotate(18.6832) scale(29.8025 238.737)">
@@ -39,7 +39,7 @@ export function ProviderMark({ provider, size = 18 }: { provider: string; size?:
   const mark = MONO[MARK[provider]];
   if (!mark) return <Icon name="chip" size={size} />;
   const [viewBox, ...paths] = mark;
-  // The Claude mark keeps its own colour (Simple Icons claude); every other mark takes the text colour.
-  return <svg viewBox={viewBox} width={size} height={size} fill="currentColor" style={MARK[provider] === "claude" ? { color: "#d97757" } : undefined} aria-hidden="true">
+  // The Claude mark keeps its own color (Simple Icons claude); every other mark takes the text color.
+  return <svg viewBox={viewBox} width={size / 16 + "rem"} height={size / 16 + "rem"} fill="currentColor" style={MARK[provider] === "claude" ? { color: "#d97757" } : undefined} aria-hidden="true">
     {paths.map(d => <path key={d} d={d} />)}</svg>;
 }

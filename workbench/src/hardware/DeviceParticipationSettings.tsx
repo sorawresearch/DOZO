@@ -1,12 +1,7 @@
-import { configuredDevices, siteLabels, workcellConfigured } from "../site";
+// The administrator's unsaved device participation draft. Hardware → Status renders its switches.
 import { useState, useEffect } from "react";
 import { useAuth } from "../auth";
-import { Banner, StatusBadge } from "../ui";
-import { type DeviceSelection, type WorkcellDevice, useDeviceParticipation, workcellDevices, useInstanceReadings, matchingReading, monitoredState } from "./DeviceParticipation";
-
-export const deviceLabels: Record<WorkcellDevice, string> = {
-  workcell:siteLabels.workcell, camera:siteLabels.camera, arm_A:siteLabels.arm_A, arm_B:siteLabels.arm_B,
-};
+import { type DeviceSelection, useDeviceParticipation } from "./DeviceParticipation";
 
 type Draft = {revision:number; original:DeviceSelection; values:DeviceSelection};
 export function useDeviceSelectionDraft() {
@@ -41,47 +36,4 @@ export function useDeviceSelectionDraft() {
     }
   }
   return {admission, admin, values:dirty ? draft.values : admission.devices, dirty, conflict, edit, reset, save};
-}
-
-export function DeviceParticipationSettings({state, busy, measured}: {
-  state: ReturnType<typeof useDeviceSelectionDraft>; busy:boolean; measured:(id: WorkcellDevice) => string;
-}) {
-  const { admission, values, admin, conflict } = state;
-  const readings = useInstanceReadings(admission.instances.length > 0);
-  const registered = new Map(admission.instances.map(instance => [instance.key, instance]));
-  const keys = [...workcellDevices, ...admission.instances.map(row => row.key).filter(key => !workcellDevices.some(slot => slot === key))];
-  if (!workcellConfigured) return <fieldset className="settings-fields">
-    <legend>Device participation</legend>
-    <p className="label">No Onboard Computer is configured for this installation. <a href="#start">Getting started</a> shows how to connect one.</p>
-  </fieldset>;
-  return <fieldset className="settings-fields">
-    <legend>Device participation</legend>
-    <p className="label">Choose which devices the platform monitors and uses for experiments. Hardware power is managed on site.</p>
-    {!admin && <p className="label">Platform administrators manage these shared settings.</p>}
-    {(admission.error || conflict) && <Banner tone="warn" action={<button className="btn sm" disabled={busy} onClick={state.reset}>
-      Reload device settings
-    </button>}>{conflict ? "Another session changed device participation. Reload the saved settings to replace this draft." : admission.error}</Banner>}
-    {!values && !admission.error && <p role="status">Loading device settings…</p>}
-    {values && <>{keys.map(id => {
-      const instance = registered.get(id);
-      const labelName = instance?.name ?? deviceLabels[id as WorkcellDevice];
-      const legacy = workcellDevices.find(slot => slot === id);
-      const row = instance && matchingReading(instance, readings.data?.instances.find(row => row.id === instance.id));
-      const observing = admission.included(id);
-      const older = !!readings.data && admission.revision !== null && readings.data.revision < admission.revision;
-      const observation = instance ? monitoredState(row,observing,older || readings.delayed || !!readings.error)
-        : legacy ? measured(legacy) : "Waiting for status";
-      const unconfigured = !!legacy && !configuredDevices[legacy];
-      const label = unconfigured ? "Not configured in the site profile"
-        : id !== "workcell" && values[id] && !values.workcell ? "Paused with " + siteLabels.workcell : values[id] ? "Included" : "Not monitored";
-      return <div className="settings-row" key={id}>
-        <div className="settings-key"><strong>{labelName}</strong>
-          <small className="label participation-state">{label}</small>
-        </div>
-        {observing && !unconfigured && <span title="Latest telemetry observation"><StatusBadge label={observation} status={observation === "No signal" ? "offline" : observation.toLowerCase()}/></span>}
-        <button type="button" role="switch" className="settings-switch" aria-label={"Include " + labelName}
-          disabled={unconfigured || !admin || busy || !admission.current || conflict} aria-checked={values[id] && !unconfigured} onClick={() => state.edit(id)}><span/></button>
-      </div>;
-    })}</>}
-  </fieldset>;
 }

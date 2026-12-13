@@ -1,5 +1,6 @@
 """The research administrator can stage, apply, and recover a real HTTP listener."""
 from concurrent.futures import ThreadPoolExecutor
+import errno
 from functools import partial
 import http.client
 import json
@@ -8,11 +9,14 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from accounts import Accounts
-from listener_settings import ListenerControl, configured_host
+import listener_settings
+from listener_settings import BindFailed, ListenerControl, configured_host
 from preview_server import Handler
 from site_config import FILE
 from workbench_http import WorkbenchHTTPServer
@@ -136,3 +140,32 @@ class ListenerSettingsTest(unittest.TestCase):
         status, state = self.request("POST", apply=True, body={}, revision=saved["revision"])
         self.assertEqual((status, state["active_listen_host"]), (200, "::"))
         self.assertEqual(self.request(host="::1")[1], state)
+
+    def test_switch_that_cannot_reopen_the_old_address_keeps_trying_it(self):
+        # The new address and the old one both refuse the port once the old socket has closed, as when another
+        # process takes the port in between. Apply must say so, and the loop must not resume over a closed socket.
+        real, attempts = listener_settings.WorkbenchHTTPServer, []
+        def contested(address, handler):
+            attempts.append(address[0])
+            if len(attempts) <= 4:
+                raise OSError(errno.EADDRINUSE, "Address already in use")
+            return real(address, handler)
+        control = self.server.listener_control
+        with patch.object(listener_settings, "WorkbenchHTTPServer", contested), \
+                patch.object(listener_settings, "REOPEN_RETRY_S", 0.05), \
+                self.assertLogs("listener_settings", "ERROR") as logged:
+            with self.assertRaises(BindFailed) as failure:
+                control.apply("127.0.0.1")
+            message = str(failure.exception)
+            self.assertIn("Cannot listen on 127.0.0.1 port", message)
+            self.assertIn("could not be reopened either", message)
+            # The loop retries the old address until it binds, then serves on it again.
+            deadline = time.monotonic() + 5
+            while control.reopen is not None and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertIsNone(control.reopen)
+            status, state = self.request()
+        self.assertEqual((status, state["active_listen_host"]), (200, "127.0.0.1"))
+        self.assertEqual(attempts, ["127.0.0.1"] * 5)
+        self.assertTrue(any("Retrying" in line for line in logged.output))
+        self.assertTrue(self.worker.is_alive())

@@ -1,11 +1,16 @@
+// Benchmarks: the task matrix of every saved policy checkpoint against the benchmark suites. Source:
+// design/prototype/Benchmarks.dc.html. Reads the VLA run registry (GET /api/training/vla?view=registry) and the
+// full report of the newest benchmark attempt per checkpoint and suite (GET /api/training/vla/runs/{id}), both
+// scoped to the active workspace. The operator picks a suite (or All suites), a metric and a task, hides
+// checkpoints, reads the summary cards, per-task metrics and per-trial outcomes, exports the matrix as CSV and
+// follows Run benchmark to Model arena's lab tab (or Manage runs for All suites). Suite, metric, task and hidden
+// checkpoints live in the query string.
 import { routeHref } from "../../routes";
 import { LoadingState } from "../../ui/LoadingState";
 import { Select } from "../../ui/Select";
-// Benchmark task matrix. Source: design/prototype/Benchmarks.dc.html.
 import { useEffect, useMemo, useState } from "react";
 import { site } from "../../site";
-import { Banner, Dialog, EmptyState, Icon, PageHeader, Segmented, Skeleton, PanelPending } from "../../ui";
-import { timestamp } from "../api";
+import { Banner, Dialog, EmptyState, Icon, PageHeader, Segmented, Skeleton, PanelPending, useTimeFormat } from "../../ui";
 import { useBenchmarkReports } from "../trainingReaderData";
 import { suitesForRun, type Benchmark, type BenchmarkTask, type VlaRun } from "../vlaApi";
 import { arenaHref } from "../arena/arenaModel";
@@ -30,21 +35,30 @@ import {
   type MetricSpec,
 } from "./evalData";
 import "./eval.css";
+import { plural } from "../../ui/plural";
 
+/** One matrix row: a checkpoint, or the pretrained base that an offline report scored on the same frames. */
 type Row = {
+  /** The checkpoint ID, or "base" for the pretrained base row. */
   id: string;
   name: string;
+  /** The second line under the name: when the checkpoint was saved, or what the base was scored on. */
   sub: string;
   color: string;
   /** The benchmark run behind the row; absent for the pretrained base. */
   run?: VlaRun;
+  /** The report of that run; absent until it is read or when the run has not written one yet. */
   result?: Benchmark;
   base?: boolean;
 };
+/** A matrix column: a task of the selected suite, or a whole suite under All suites (then `headline` is set). */
 type Column = { id: string; label: string; description?: string; headline?: MetricSpec };
 
+/** The suite value that selects All suites. */
 const ALL = "all";
 
+/** The unit a metric is reported in for a suite, as the matrix caption and CSV header state it. RMSE is in meters
+ * and radians on the scene held-out action suite and in native controller units elsewhere. */
 function metricUnit(metric: MetricSpec, suite: string) {
   if (metric.fraction) return "fraction";
   if (metric.key === "translation_rmse" || metric.key === "rotation_rmse") {
@@ -54,13 +68,22 @@ function metricUnit(metric: MetricSpec, suite: string) {
   return metric.unit ?? "steps";
 }
 
+/** A CSV column name for a metric: its key and unit, such as "success_rate (fraction)". */
 function csvMetric(metric: MetricSpec, suite: string) {
   return metric.key + " (" + metricUnit(metric, suite) + ")";
 }
 
+/**
+ * The Benchmarks page. Reads only; Run benchmark links to the forms that submit.
+ * Side effects: polls the registry at the library interval and each newest attempt's report while it runs, and
+ * keeps suite, metric, task and hidden checkpoints in the URL with `replaceState`.
+ */
 export default function BenchmarksPage() {
+  const time = useTimeFormat();
+  // Incremented by the Retry of a failed first registry read.
   const [revision, setRevision] = useState(0);
   const { data: index, error } = useCheckpointRegistry(revision);
+  // Include checkpoints in Trash that already have a completed benchmark, so their results stay in the matrix.
   const checkpoints = useMemo(() => vlaCheckpoints(index, true), [index]);
   const suites = index?.suites ?? [];
   const runs = index?.runs ?? [];
@@ -73,6 +96,7 @@ export default function BenchmarksPage() {
   const [suiteParam, setSuite] = useState(readParam("suite"));
   const [metricParam, setMetric] = useState(readParam("metric"));
   const [task, setTask] = useState(readParam("task"));
+  // Checkpoint IDs the operator hid with the Checkpoints filter.
   const [hidden, setHidden] = useState(() => new Set(readParam("hide").split(",").filter(Boolean)));
   const [filterOpen, setFilterOpen] = useState(false);
 
@@ -87,9 +111,12 @@ export default function BenchmarksPage() {
   // Rows: the pretrained base when a report scores it, then each checkpoint with a run in this suite.
   const inSuite = reports.filter((r) => r.run.suite === suite && !hidden.has(r.run.parent_id || ""));
   const visibleAttempts = attempts.filter((r) => !hidden.has(r.parent_id || "") && (suite === ALL || r.suite === suite));
+  // The newest attempt of a checkpoint on a suite, finished or not; `attempts` holds one per pair.
   const attemptFor = (id: string, suiteId: string) => visibleAttempts.find((r) => r.parent_id === id && r.suite === suiteId);
   const rows: Row[] = [];
   if (suite !== ALL) {
+    // Offline reports also score the pretrained base on the checkpoint's own held-out frames. One such report
+    // supplies the base row; the subtitle names the checkpoint whose frames it used.
     const withBase = inSuite.find((r) => r.result.tasks.some((t) => t.base_metrics));
     if (withBase)
       rows.push({
@@ -101,11 +128,12 @@ export default function BenchmarksPage() {
         result: withBase.result,
         base: true,
       });
+    // A checkpoint gets a row as soon as it has an attempt, before its report is read.
     for (const c of visible) {
       const entry = inSuite.find((r) => r.run.parent_id === c.id);
       const run = attemptFor(c.id, suite);
       if (run)
-        rows.push({ id: c.id, name: checkpointName(c) + (c.checkpoint_card?.trashed ? " · Trash" : ""), sub: "Saved " + timestamp(c.updated_at), color: seriesColor(c.id, checkpoints), run, result: entry?.result });
+        rows.push({ id: c.id, name: checkpointName(c) + (c.checkpoint_card?.trashed ? " · Trash" : ""), sub: "Saved " + time(c.updated_at), color: seriesColor(c.id, checkpoints), run, result: entry?.result });
     }
   } else {
     for (const c of visible)
@@ -113,6 +141,7 @@ export default function BenchmarksPage() {
         rows.push({ id: c.id, name: checkpointName(c) + (c.checkpoint_card?.trashed ? " · Trash" : ""), sub: c.label, color: seriesColor(c.id, checkpoints) });
   }
   const notRun = visible.filter((c) => !rows.some((r) => r.id === c.id));
+  // All suites: one column per suite showing its headline score. One suite: one column per task in its reports.
   const columns: Column[] =
     suite === ALL ? suites.map(s => ({ ...s, headline: specOf(headlineKey(s.kind, s.headline_metric)) })) : taskColumns(inSuite.map((r) => r.result));
 
@@ -121,12 +150,16 @@ export default function BenchmarksPage() {
     inSuite.some(({result}) => isNum(result.metrics?.[m.key]) || result.tasks.some(t => isNum(t.metrics[m.key]) || isNum(t.base_metrics?.[m.key]))),
   );
   const headline = specOf(headlineKey(suiteInfo?.kind, suiteInfo?.headline_metric));
+  // The requested metric if this suite records it, else the suite's headline, else any recorded metric. Before
+  // any report arrives the headline is used even though nothing records it yet.
   const metric: MetricSpec =
     available.find((m) => m.key === metricParam) ??
     available.find((m) => m.key === headline.key) ??
     available[0] ??
     headline;
+  // Only fractions are shaded, so the legend shows when at least one shaded column is on screen.
   const showScale = suite === ALL ? columns.some(c => c.headline?.fraction) : metric.fraction;
+  // The task whose detail panel shows: the linked one, else the first. All suites has no task detail.
   const selectedTask = columns.find((c) => c.id === task) ?? (suite === ALL ? undefined : columns[0]);
 
   useEffect(() => {
@@ -138,6 +171,12 @@ export default function BenchmarksPage() {
     });
   }, [suiteParam, metricParam, task, hidden, suite]);
 
+  /**
+   * The value and state of one matrix cell.
+   * For a suite column (All suites) it is the suite's headline score from the checkpoint's newest report there.
+   * For a task column it is the selected metric of that task, from the base metrics on the base row. A cell is
+   * running while its attempt is starting or running and the task has not reached its planned episodes.
+   */
   function cellValue(row: Row, col: Column): { value?: number; spec: MetricSpec; task?: BenchmarkTask; running: boolean; state?: string } {
     if (col.headline) {
       const entry = reports.find((r) => r.run.parent_id === row.id && r.run.suite === col.id);
@@ -151,11 +190,17 @@ export default function BenchmarksPage() {
     const running = !row.base && !!row.run && isActive(row.run) && (!t || t.episodes < t.planned_episodes);
     return { value: isNum(v) ? v : undefined, spec: metric, task: t, running, state: row.run?.state };
   }
+  /** The All tasks value: the report's overall metric (the base's on the base row), not an average of the cells. */
   function rowAggregate(row: Row) {
     const v = row.base ? row.result?.base_metrics?.[metric.key] : row.result?.metrics?.[metric.key];
     return isNum(v) ? v : undefined;
   }
 
+  /**
+   * Download the matrix as it is shown (visible rows, current suite and metric) as CSV. The first line is a "#"
+   * comment naming the suite and metric with its unit. Under All suites each suite contributes its headline
+   * score, run ID and state; under one suite each task contributes the selected metric. Missing values are empty.
+   */
   function exportCsv() {
     const head = suite === ALL
       ? ["Checkpoint", "Checkpoint ID", ...columns.flatMap(c => [c.label + " · " + csvMetric(c.headline!, c.id), c.label + " run ID", c.label + " state"])]
@@ -176,53 +221,51 @@ export default function BenchmarksPage() {
     );
   }
 
+  // A checkpoint can start a benchmark when its weights are stored outside Trash and the suite fits it.
   const compatible = (c: VlaRun) => c.has_checkpoint && (suite === ALL || suitesForRun(suites, c).some(s => s.id === suite));
+  // The newest compatible visible checkpoint, preselected by the header's Run benchmark link (not ranked by score).
   const bestCheckpoint = visible.find(compatible);
   const launchableMissing = notRun.find(compatible);
+  // One suite: Model arena's lab tab for that suite with the checkpoint chosen, where the operator reviews and
+  // submits. All suites: Manage runs with the checkpoint selected, where the Run benchmark form picks a suite.
   const launchHref = (checkpoint: string) => suite === ALL ? manageRunsHref(checkpoint) : arenaHref("board", { tab: "lab:" + suite, checkpoint });
   return (
     <div className="page ev-page">
       <PageHeader title="Benchmarks">
-        {checkpoints.length > 0 && suites.length > 0 && (
-          <Segmented
-            label="Suite"
-            value={suite}
-            onChange={(v) => {
-              setSuite(v);
-              setTask("");
-              setMetric("");
-            }}
-            options={[...suites.map((s) => [s.id, s.label] as const), [ALL, "All suites"] as const]}
-          />
-        )}
-        {checkpoints.length > 0 && <div className="ev-tools">
-          <button className="btn" onClick={() => setFilterOpen(true)}>
+        {(!index || checkpoints.length > 0) && <div className="ev-tools">
+          <button className="btn" disabled={!index} onClick={() => setFilterOpen(true)}>
             <Icon name="filter" size={14} />
-            {visible.length === checkpoints.length ? checkpoints.length + " checkpoints" : visible.length + " of " + checkpoints.length + " checkpoints"}
+            {!index ? "Checkpoints" : visible.length === checkpoints.length ? checkpoints.length + " checkpoints" : visible.length + " of " + checkpoints.length + " checkpoints"}
           </button>
           <button className="btn" onClick={exportCsv} disabled={!rows.length}>
             <Icon name="download" size={14} />
             Export CSV
           </button>
+          {/* While the registry loads, a disabled placeholder holds the place of the Run benchmark link. */}
+          {!index && <button className="btn lg primary" disabled><Icon name="play" size={14} stroke={2} />Run benchmark</button>}
           {bestCheckpoint && <a className="btn lg primary" href={launchHref(bestCheckpoint.id)} title="Review the checkpoint and GPU before submitting">
             <Icon name="play" size={14} stroke={2} />
             Run benchmark
           </a>}
         </div>}
       </PageHeader>
+      {checkpoints.length > 0 && suites.length > 0 && (
+        <Segmented
+          label="Suite"
+          value={suite}
+          onChange={(v) => {
+            setSuite(v);
+            setTask("");
+            setMetric("");
+          }}
+          options={[...suites.map((s) => [s.id, s.label] as const), [ALL, "All suites"] as const]}
+        />
+      )}
 
       {error && index && <Banner tone="danger">Could not load the benchmark registry. {error}</Banner>}
       {refreshing && <span className="label" role="status">Showing the last measured reports while newer results load.</span>}
       {reportError && <Banner tone="warn">Some reports could not be read. {reportError}</Banner>}
-      {!index ? (
-        // A failed first read keeps the frame and says so in the matrix it would fill.
-        <>
-          <LoadingCards />
-          <section className="card ev-card"><div className="card-head"><h2>Task matrix</h2></div>
-            <div className="ev-pad"><PanelPending label="Loading benchmark registry…" error={error && "Could not load the benchmark registry. " + error} retry={() => setRevision((n) => n + 1)} /></div>
-          </section>
-        </>
-      ) : !checkpoints.length ? (
+      {index && !checkpoints.length ? (
         <div className="card">
           <EmptyState icon="gauge" title="No compatible policy checkpoint" action={
             <div className="empty-actions">
@@ -231,22 +274,23 @@ export default function BenchmarksPage() {
             </div>
           }>
             Benchmarks score policies. Fine-tune one in <a href={routeHref("foundation")}>Foundation models</a> or{" "}
-            <a href={routeHref("jobs")}>Manage runs</a>. For state-dynamics models, compare training curves or test predictions.
+            <a href={routeHref("trainingRuns")}>Manage runs</a>. For state-dynamics models, compare training curves or test predictions.
           </EmptyState>
         </div>
       ) : (
         <>
-          {suite !== ALL && (pending && !rows.some((r) => r.result) ? <LoadingCards /> : <SummaryCards rows={rows} columns={columns} spec={headline} />)}
+          {/* Placeholder cards until the registry and at least one report have arrived. */}
+          {suite !== ALL && (!index || (pending && !rows.some((r) => r.result)) ? <LoadingCards /> : <SummaryCards rows={rows} columns={columns} spec={headline} />)}
 
-          <section className="card ev-card" aria-labelledby="matrix-title">
+          <section className="ev-card ev-matrix-panel" aria-labelledby="matrix-title">
             <div className="card-head">
               <h2 id="matrix-title">Task matrix</h2>
-              <span className="label">
+              {index && <span className="label">
                 {suite === ALL ? "Headline score per suite" : suiteDescription(inSuite.map((r) => r.result), suiteInfo?.kind)}
                 {suite !== ALL && !metric.fraction && " · " + metric.label + " (" + metricUnit(metric, suite) + ")"}
-              </span>
+              </span>}
               <span className="spacer" />
-              {showScale && <ScaleLegend />}
+              {index && showScale && <ScaleLegend />}
               {suite !== ALL && available.length > 1 && available.length <= 3 && (
                 <Segmented label="Matrix metric" value={metric.key} onChange={(v: MetricKey) => setMetric(v)} options={available.map((m) => [m.key, m.label] as const)} />
               )}
@@ -261,21 +305,22 @@ export default function BenchmarksPage() {
               )}
             </div>
             {pending && <div className="ev-pad"><LoadingState label="Reading evaluation reports…" completed={resolvedCount} total={attempts.length} /></div>}
-            {pending && !rows.length ? null : !rows.length ? (
+            {index && !pending && !rows.length ? (
               <EmptyState icon="grid" title={suite === ALL ? "No benchmark results yet" : "No results in this suite"}>
                 {suite === ALL ? "Run a benchmark on a saved checkpoint to fill the matrix." : "None of the selected checkpoints has been evaluated on " + (suiteInfo?.label ?? "this suite") + "."}
               </EmptyState>
             ) : (
-              <div className="table-scroll ev-pad">
-                <table className="ev-matrix" style={{ minWidth: 260 + columns.length * 76 + (suite === ALL ? 0 : 84), width: "min(100%, " + (260 + columns.length * 132 + (suite === ALL ? 0 : 84)) + "px)" }}>
-                  <caption className="visually-hidden">
+              <div className="table-scroll">
+                {/* Minimum width: the 236 px row header (its CSS width), about 104 px per column and the 100 px All tasks column. */}
+                <table className="ev-matrix" style={{ minWidth: (236 + columns.length * 104 + (suite === ALL ? 0 : 100)) / 16 + "rem" }}>
+                  {index && <caption className="visually-hidden">
                     {(suite === ALL ? "Headline score per suite" : metric.label + " per task") +
                       " for each checkpoint. Each cell states its value. " +
                       (showScale
                         ? "Only percentages are shaded, from darkest at 0% to brightest at 100% in five steps. "
                         : "This metric is not shaded. ") +
                       "Dashed cells are not evaluated or still running."}
-                  </caption>
+                  </caption>}
                   <thead>
                     <tr>
                       <th scope="col" className="ev-rowhead">Checkpoint · policy</th>
@@ -297,12 +342,16 @@ export default function BenchmarksPage() {
                     </tr>
                   </thead>
                   <tbody>
+                    {/* No columns exist before the registry loads: span the row header and, for one suite, All tasks. */}
+                    {!index && <tr><td colSpan={suite === ALL ? 1 : 2} className="loading-table-cell">
+                      <PanelPending label="Loading benchmark registry…" error={error && "Could not load the benchmark registry. " + error} retry={() => setRevision((n) => n + 1)} />
+                    </td></tr>}
                     {rows.map((row) => (
                       <tr key={row.id}>
                         <th scope="row" className="ev-rowhead">
                           <span className="dot" style={{ background: row.color }} />
                           <span className="ev-rowname">
-                            <span className="mono">{row.name}</span>
+                            <span className="ev-checkpoint-name" title={row.name}>{row.name}</span>
                             <span className="label">{row.sub}</span>
                             {row.run && !row.base && <a className="label" href={manageRunsHref(row.run.id)}>Benchmark · {row.run.state}</a>}
                           </span>
@@ -320,7 +369,7 @@ export default function BenchmarksPage() {
                             </td>
                           );
                         })}
-                        {suite !== ALL && <td className="num ev-avg">{formatMetric(rowAggregate(row), metric)}</td>}
+                        {suite !== ALL && <td className="num ev-avg"><Aggregate value={rowAggregate(row)} spec={metric} /></td>}
                       </tr>
                     ))}
                   </tbody>
@@ -388,8 +437,13 @@ export default function BenchmarksPage() {
   );
 }
 
+/** A benchmark attempt that may still add scores. */
 const isActive = (r: VlaRun) => r.state === "running" || r.state === "starting";
 
+/**
+ * The matrix subtitle: what the suite measures, then the planned episodes or initial states per cell and the
+ * step limit when every report agrees on them.
+ */
 function suiteDescription(results: Benchmark[], kind?: string) {
   const parts = [kind === "offline" ? "Offline action prediction on held-out frames" : "Closed-loop task success"];
   const planned = new Set(results.flatMap((b) => b.tasks.map((t) => t.planned_episodes)));
@@ -399,6 +453,12 @@ function suiteDescription(results: Benchmark[], kind?: string) {
   return parts.join(" · ");
 }
 
+/**
+ * One matrix cell as a button that selects its task (or, under All suites, its suite).
+ * Running cells show scored/planned episodes; unscored cells a dashed "—"; scored cells the value, shaded on the
+ * success scale when it is a fraction. The accessible name and title spell out the value, counts and errors, so
+ * the shading is never the only cue.
+ */
 function MatrixCell({
   value,
   spec,
@@ -428,7 +488,7 @@ function MatrixCell({
     cls = "none";
     desc = state ? "benchmark " + state + ", no score available" : "not evaluated";
   } else {
-    text = spec.fraction ? Math.round(value * 100).toString() : formatMetric(value, spec).replace(" ms", "");
+    text = formatMetric(value, spec);
     cls = spec.fraction ? "lv-" + scaleLevel(value) : "plain";
     desc = spec.label.toLowerCase() + " " + formatMetric(value, spec);
     if (task && spec.key === "success_rate" && isNum(task.successes)) desc += ", " + task.successes + " of " + task.episodes + " episodes";
@@ -441,6 +501,13 @@ function MatrixCell({
   );
 }
 
+/** The All tasks score, shaded on the same scale as the task cells. */
+function Aggregate({ value, spec }: { value?: number; spec: MetricSpec }) {
+  const cls = value === undefined ? "none" : spec.fraction ? "lv-" + scaleLevel(value) : "plain";
+  return <span className={"ev-cell ev-total mono " + cls}>{formatMetric(value, spec)}</span>;
+}
+
+/** The five shades of the success scale between 0% and 100%. Decorative: the cells state their values. */
 function ScaleLegend() {
   return (
     <div className="ev-scale" aria-hidden="true">
@@ -453,6 +520,13 @@ function ScaleLegend() {
   );
 }
 
+/**
+ * The four cards above the matrix for one suite: the latest complete report's headline score, its paired change
+ * from the pretrained base, its weakest task, and the episodes scored across the suite's newest attempts.
+ * @param rows Matrix rows; the base row is left out of every card except as the paired reference.
+ * @param columns The task columns, to state how many tasks the latest report scored.
+ * @param spec The suite's headline metric.
+ */
 function SummaryCards({ rows, columns, spec }: { rows: Row[]; columns: Column[]; spec: MetricSpec }) {
   const scored = rows.filter((r) => !r.base);
   const agg = (r: Row) => {
@@ -460,37 +534,39 @@ function SummaryCards({ rows, columns, spec }: { rows: Row[]; columns: Column[];
     return isNum(v) ? v : undefined;
   };
   // Offline suites evaluate each checkpoint on its own pinned frames. Use one complete
-  // report for the headline, its paired base, and its lowest-scoring task.
-  const latest = scored.filter(row => row.run?.state === "completed" && row.result?.status === "completed" &&
-    isNum(row.result.episodes) && row.result.episodes > 0 && row.result.episodes === row.result.planned_episodes && agg(row) !== undefined)
+  // report for the headline, its paired base, and its lowest-scoring task. Older reports
+  // record no status or planned count: a completed run with scored episodes is complete.
+  const latest = scored.filter(row => row.run?.state === "completed" && (row.result?.status ?? "completed") === "completed" &&
+    isNum(row.result?.episodes) && row.result.episodes > 0 &&
+    (!isNum(row.result.planned_episodes) || row.result.episodes === row.result.planned_episodes) && agg(row) !== undefined)
     .sort((a, b) => b.run!.created_at - a.run!.created_at)[0];
-  const taskCount = latest?.result?.tasks.filter(t => t.episodes > 0).length ?? 0;
+  const taskCount = latest?.result?.tasks?.filter(t => t.episodes > 0).length ?? 0;
   const baseValue = latest?.result?.base_metrics?.[spec.key];
   const gain = latest && isNum(baseValue) ? agg(latest)! - baseValue : undefined;
   const lowest = latest?.result?.tasks.filter(t => isNum(t.metrics[spec.key]))
     .sort((a, b) => (spec.higher ? 1 : -1) * (a.metrics[spec.key]! - b.metrics[spec.key]!))[0];
-  const counts = scored.flatMap(({result}) => result && isNum(result.episodes) && isNum(result.planned_episodes)
-    ? [{ episodes: result.episodes, planned: result.planned_episodes }] : []);
+  // Episode totals only count reports that state their episodes. The planned total needs every one of them to
+  // state a plan; otherwise the card says the plan is unreported.
+  const counts = scored.flatMap(({result}) => result && isNum(result.episodes)
+    ? [{ episodes: result.episodes, planned: isNum(result.planned_episodes) ? result.planned_episodes : null }] : []);
   const episodes = counts.reduce((n, r) => n + r.episodes, 0);
-  const planned = counts.reduce((n, r) => n + r.planned, 0);
+  const planned = counts.every(r => r.planned !== null) ? counts.reduce((n, r) => n + r.planned!, 0) : null;
   const running = scored.some((r) => r.run && isActive(r.run));
   return (
     <section className="ev-stats" aria-label="Suite summary">
-      <div className="card ev-stat">
+      <div className="ev-stat">
         <span className="label">Latest completed · {spec.label.toLowerCase()}</span>
         <span className="ev-stat-value">{formatMetric(latest && agg(latest), spec)}</span>
         <span className="ev-stat-sub">
           {latest ? (
             <>
               <span className="dot" style={{ background: latest.color }} />
-              {latest.name} · {taskCount} of {columns.length} tasks scored
+              {latest.name} · {columns.length ? `${taskCount} of ${columns.length} tasks scored` : plural(latest.result!.episodes, "episode")}
             </>
-          ) : (
-            "No complete report yet"
-          )}
+          ) : "No complete report yet"}
         </span>
       </div>
-      <div className="card ev-stat">
+      <div className="ev-stat">
         <span className="label">Paired change from base</span>
         {gain === undefined ? (
           <>
@@ -502,11 +578,11 @@ function SummaryCards({ rows, columns, spec }: { rows: Row[]; columns: Column[];
             <span className={"ev-stat-value " + (gain >= 0 === spec.higher ? "delta-up" : "delta-down")}>
               {(gain >= 0 ? "▲" : "▼") + (spec.fraction ? Math.abs(gain * 100).toFixed(1) : Math.abs(gain).toFixed(3))}
             </span>
-            <span className="ev-stat-sub">{spec.fraction ? "points" : spec.label}, on the same {latest!.result!.samples} frames</span>
+            <span className="ev-stat-sub">{spec.fraction ? "points" : spec.label}, on the same {plural(latest!.result!.samples, "frame")}</span>
           </>
         )}
       </div>
-      <div className="card ev-stat">
+      <div className="ev-stat">
         <span className="label">{spec.higher ? "Lowest-scoring task" : "Highest-error task"} · latest report</span>
         {lowest ? (
           <>
@@ -523,11 +599,12 @@ function SummaryCards({ rows, columns, spec }: { rows: Row[]; columns: Column[];
           </>
         )}
       </div>
-      <div className="card ev-stat">
+      <div className="ev-stat">
         <span className="label">Episodes scored in this suite</span>
         <span className="ev-stat-value">{counts.length ? episodes.toLocaleString() : "—"}</span>
         <span className={"ev-stat-sub" + (running ? " accent" : "")}>
-          {!counts.length ? "No episode counts yet" : planned > episodes ? (planned - episodes).toLocaleString() + " more planned" : "of " + planned.toLocaleString() + " planned"}
+          {!counts.length ? "No episode counts yet" : planned === null ? "Planned count unreported"
+            : planned > episodes ? (planned - episodes).toLocaleString() + " more planned" : "of " + planned.toLocaleString() + " planned"}
           {running && " · evaluating now"}
         </span>
       </div>
@@ -535,6 +612,7 @@ function SummaryCards({ rows, columns, spec }: { rows: Row[]; columns: Column[];
   );
 }
 
+/** The metric rows of the task detail table, in display order. Rows no checkpoint recorded are left out. */
 const taskMetricRows: { key: MetricKey; label: string }[] = [
   { key: "success_rate", label: "Task success" },
   { key: "mean_episode_steps", label: "Mean steps" },
@@ -546,6 +624,14 @@ const taskMetricRows: { key: MetricKey; label: string }[] = [
   { key: "gripper_accuracy", label: "Gripper accuracy" },
 ];
 
+/**
+ * The detail panel of the selected task: every metric across the matrix rows, the episode, sample and error
+ * counts, and a strip of trial outcomes per checkpoint by initial state.
+ * @param task The selected task column.
+ * @param number Its 1-based position, shown as "T<number>" as in the column header.
+ * @param rows The matrix rows; rows without a result for this task are left out.
+ * @param kind The suite kind; offline suites have no successful-episode row.
+ */
 function TaskDetail({ task, number, rows, kind }: { task: Column; number: number; rows: Row[]; kind?: string }) {
   const cols = rows
     .map((row) => ({ row, t: row.result?.tasks.find((x) => x.id === task.id) }))
@@ -554,6 +640,8 @@ function TaskDetail({ task, number, rows, kind }: { task: Column; number: number
   const metricRows = taskMetricRows.filter((m) => cols.some((c) => isNum(c.m?.[m.key])));
   const withTrials = cols.filter((c) => !c.row.base && c.t!.trials?.length);
   const states = Array.from(new Set(withTrials.flatMap((c) => c.t!.trials!.map((t) => t.initial_state)))).sort((a, b) => a - b);
+  // Replays live on the benchmark run's record in Manage runs: link the first checkpoint that recorded trials, else
+  // the first checkpoint row.
   const replayRun = withTrials[0]?.row.run ?? cols.find((c) => !c.row.base)?.row.run;
   return (
     <section className="card ev-card ev-detail" aria-labelledby="task-title">
@@ -631,7 +719,7 @@ function TaskDetail({ task, number, rows, kind }: { task: Column; number: number
             return (
               <div className="ev-trial-row" key={c.row.id}>
                 <span className="mono ev-trial-name">{c.row.name}</span>
-                <ol className="ev-trial-cells" style={{ gridTemplateColumns: "repeat(" + states.length + ", minmax(0, 28px))" }} aria-label={"Trials for " + c.row.name}>
+                <ol className="ev-trial-cells" aria-label={"Trials for " + c.row.name}>
                   {states.map((s) => {
                     const trial = trials.find((t) => t.initial_state === s);
                     const outcome = !trial ? "missing" : trial.status === "error" || trial.error ? "error" : trial.success ? "success" : "fail";
@@ -671,12 +759,13 @@ function TaskDetail({ task, number, rows, kind }: { task: Column; number: number
   );
 }
 
+/** Placeholders with the summary cards' titles while the first report loads. */
 function LoadingCards() {
   return (
     <div className="ev-stats" aria-busy="true">
-      {[0, 1, 2, 3].map((i) => (
-        <div className="card ev-stat" key={i}>
-          <Skeleton width="60%" />
+      {["Latest completed", "Paired change from base", "Latest report", "Episodes scored in this suite"].map((title) => (
+        <div className="ev-stat" key={title}>
+          <span className="label">{title}</span>
           <Skeleton width="40%" height={28} />
         </div>
       ))}

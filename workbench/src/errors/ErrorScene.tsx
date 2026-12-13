@@ -23,7 +23,8 @@ function loadArm(signal: AbortSignal) {
   });
 }
 
-export function ErrorScene({ kind }: { kind: SceneKind }) {
+/** The live scene for `kind`. `progress` is the updating scene's `[step, steps]`; other scenes ignore it. */
+export function ErrorScene({ kind, progress }: { kind: SceneKind; progress?: [number, number] }) {
   const host = useRef<HTMLDivElement>(null);
   const [live, setLive] = useState(false);
   useEffect(() => {
@@ -45,7 +46,7 @@ export function ErrorScene({ kind }: { kind: SceneKind }) {
     let io: IntersectionObserver | undefined, world: T.Scene | undefined;
     loadArm(controller.signal).then(arm => {
       if (closed) return;
-      const ctx = { ...stage(arm), arm };
+      const ctx = { ...stage(arm), arm, progress };
       world = ctx.scene;
       const rect = el.getBoundingClientRect();
       renderer.setSize(Math.max(1, rect.width), Math.max(1, rect.height), false);
@@ -91,7 +92,7 @@ export function ErrorScene({ kind }: { kind: SceneKind }) {
       renderer.forceContextLoss();
       canvas.remove();
     };
-  }, [kind]);
+  }, [kind, progress?.[0], progress?.[1]]);
   return (
     <div ref={host} className={"err-scene" + (live ? " live" : "")} data-scene={kind}>
       <img src={`/workbench/errors/${kind}.webp`} alt="" aria-hidden="true" />

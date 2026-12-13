@@ -182,7 +182,7 @@ def serve_scenes(handler, path, writing=False):
                     source = {key: value(key) for key in ('repository', 'revision', 'package', 'entrypoint')}
                     validate_identity(source)
                     variant = value('variant')
-                    if not re.fullmatch(r'pbr[0-9]{1,3}-[1-9][0-9]{0,4}', variant):
+                    if not re.fullmatch(r'(?:pbr1-[1-9][0-9]{0,4}|pbr2-[1-9][0-9]{0,4}-[1-9][0-9]{0,18})', variant):
                         raise ValueError("Unknown material representation.")
                     mesh, stream, tag = open_mesh(store, {'source': source}, lambda: preview_disconnected(handler.connection),
                                              materials=True, variant=variant)

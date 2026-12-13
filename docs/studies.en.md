@@ -1,6 +1,6 @@
 # Run a registered study
 
-A study is a Python recipe that the research host runs in ordered phases, for example a pilot, a development phase and a sealed phase. The **Studies** page starts a phase, follows its progress and shows the report the recipe wrote. Each run keeps its parameters, its parent runs, the code revision and a SHA-256 digest of every file it produced. The instructions below use DOZO's English navigation labels.
+A study is a Python recipe that the Simulation Computer runs in ordered phases, for example a pilot, a development phase and a sealed phase. The **Studies** page starts a phase, follows its progress and shows the report the recipe wrote. Each run keeps its parameters, its parent runs, the code revision and a SHA-256 digest of every file it produced. The instructions below use DOZO's English navigation labels.
 
 A launch with an unacknowledged response can be retried using the same `request_id` (16–96 letters, digits, underscores or hyphens). The gateway scopes it to the workspace, actor and operation. Repeating the same payload returns the reserved run ID. Changing a pinned request while reusing the key returns a conflict. The workbench keeps the key until a response arrives. After acknowledgement another launch creates a new experiment.
 
@@ -48,7 +48,7 @@ The first phase has no prerequisites. For each later phase, enter any required e
 
 With the RSI component installed, a study parameter can have the type `rsi_revision`. Its default is always `""` and it has no range, choices or unit. Choose a revision ID (`rsi-rev-` and 32 hex characters) of a line in the active workspace. An empty value is refused with "Choose a revision for <name>." At admission the platform copies the revision's artifact into the run folder as `rsi-revision-<name>.json` and pins its SHA-256 in the run record's `inputs_sha256`. The run record also gains `rsi_inputs`, which maps each parameter name to `{"revision", "sha256", "line"}`, while `params` keeps the revision ID. A recipe reads the artifact from that file. If the file changes before the run closes, the run fails with `input_changed`.
 
-A run that takes a revision runs on the research host only: any placement other than `local` is refused with "RSI inputs run on the research host." A revision of another workspace is refused. A sweep cannot take a revision, so start each run on its own. Studies that declare this type are listed and launchable only while RSI is installed, and a workspace cannot save such a study otherwise ("RSI is not installed."). The release registry still loads with RSI off. [Run RSI lines](rsi.en.md) describes the lines that hold revisions.
+A run that takes a revision runs on the Simulation Computer only: any placement other than `local` is refused with "RSI inputs run on the Simulation Computer." A revision of another workspace is refused. A sweep cannot take a revision, so start each run on its own. Studies that declare this type are listed and launchable only while RSI is installed, and a workspace cannot save such a study otherwise ("RSI is not installed."). The release registry still loads with RSI off. [Run RSI lines](rsi.en.md) describes the lines that hold revisions.
 
 ## Runs that RSI manages
 

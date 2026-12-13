@@ -60,14 +60,14 @@ Configure gateway and hardware bindings in the [private installation profile](si
 
 ## World transfer evidence and execution
 
-Scene Studio uses the workspace-owned world family as the link between an observation, an immutable scene revision and experiments. The family stores the original RGB-D files and geometry checks in SQLite. Its revisioned event ledger references existing scene runs, checkpoints, prospective evaluation reservations and physical results. The web boundary resolves resource ownership, native plan digests and the workcell calibration before accepting a result or issuing a handover. A browser tab can close at any stage. [Operator workflow](world-transfer.en.md)
+The Scene editor uses the workspace-owned world family as the link between an observation, an immutable scene revision and experiments. The family stores the original RGB-D files and geometry checks in SQLite. Its revisioned event ledger references existing scene runs, checkpoints, prospective evaluation reservations and physical results. The web boundary resolves resource ownership, native plan digests and the workcell calibration before accepting a result or issuing a handover. A browser tab can close at any stage. [Operator workflow](world-transfer.en.md)
 
 ```mermaid
 flowchart LR
     Camera[Archived observation] --> Family[World family and scene revisions]
     Family --> Engines[Native task and contact measurements]
     Engines --> Splits[World-split demonstrations]
-    Splits --> Registry[Training job and frozen checkpoint]
+    Splits --> Registry[Training run and frozen checkpoint]
     Registry --> Eval[Prospective native evaluation]
     Eval --> Package[Instance-bound handover]
     Package --> Station[Commissioned ROS station]

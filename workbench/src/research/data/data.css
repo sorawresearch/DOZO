@@ -1,13 +1,17 @@
 /* Datasets, inspector, builder, annotation and augmentation. Sources: design/prototype/Data,
-   DatasetInspector, DatasetBuilder, Annotate and Augment. Colours come from theme tokens only. */
+   DatasetInspector, DatasetBuilder, Annotate and Augment. Colors come from theme tokens only.
+   Every rule here is scoped by the ds- prefix, except the .sr-only utility. */
+/* Data pages: inline links take the accent color, while buttons, chips, card title links and tab links keep their
+   own look. Page tools take the free width and align right, and the title stack stays tight so a description line
+   sits close under the heading. */
 .ds-page {
   gap: 16px;
 }
-.ds-page a:not(.btn, .chip, .ds-stretch) {
+.ds-page a:not(.btn, .chip, .ds-stretch, .line-tabs > a) {
   color: var(--accent);
   text-decoration: none;
 }
-.ds-page a:not(.btn, .chip, .ds-stretch):hover {
+.ds-page a:not(.btn, .chip, .ds-stretch, .line-tabs > a):hover {
   text-decoration: underline;
 }
 .ds-page .page-tools,
@@ -18,6 +22,24 @@
 .ds-page .page-title {
   gap: 2px;
 }
+/* Annotation and Augmentation as tabs of a dataset version: a column of sections, then a tab bar whose leading
+   note takes the left and pushes the actions right. */
+.ds-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.ds-tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.ds-tab-bar > .label:first-child {
+  margin-right: auto;
+}
+/* Visually hidden text that screen readers still announce, such as the builder's Include column header. */
 .sr-only {
   position: absolute;
   width: 1px;
@@ -27,7 +49,8 @@
   white-space: nowrap;
 }
 
-/* Small layout helpers */
+/* Small layout helpers shared by every data view: flex rows and columns that may shrink (min-width: 0), padding
+   on the card grid, one-line truncation and a two-line clamp. Sizes stay on the shared type scale. */
 .ds-inline {
   display: inline-flex;
   align-items: center;
@@ -87,6 +110,8 @@
 .ds-wrapcell {
   overflow-wrap: anywhere;
 }
+/* Type and color shortcuts. Colors map to theme tokens; .ds-tone-* color an outcome's own text or pill, so the
+   status never relies on color alone. */
 .ds-small {
   font-size: 13px;
 }
@@ -124,10 +149,14 @@
 .ds-tone-neutral {
   color: var(--muted);
 }
+/* A unit written after a value, in the text face because it reads as a word. */
 .ds-unit {
   padding-left: 6px;
   font-family: var(--sans);
 }
+/* Toolbar controls: search fields shrink to a minimum before wrapping (.sm is the compact builder filter at the
+   32 px control height), selects never overflow their row, .ds-vselect is the short version select beside the
+   inspector's title, and the labeled episode picker caps its input width. */
 .ds-search {
   flex: 0 1 300px;
   min-width: 160px;
@@ -157,6 +186,7 @@
   padding: 0 8px;
   max-width: 320px;
 }
+/* A wrapping row of controls above a view; the row gap is smaller than the column gap so wrapped rows stay compact. */
 .ds-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -164,6 +194,8 @@
   gap: 10px 12px;
   min-width: 0;
 }
+/* Pagers: the range label takes the free width and pushes Previous and Next right. Inside a table card the pager
+   becomes a footer with a rule above it. */
 .ds-pager {
   display: flex;
   align-items: center;
@@ -177,6 +209,8 @@
 .ds-pager > span {
   flex: 1 1 0;
 }
+/* A card that holds a table edge to edge: the card's corners clip the table and the first column lines up with the
+   card's 20 px padding. */
 .ds-table-card {
   overflow: hidden;
 }
@@ -184,6 +218,7 @@
 .ds-table-card .data-table td:first-child {
   padding-left: 20px;
 }
+/* A two-line table cell (a title over a detail line) and a small inline link with an icon. */
 .ds-cell {
   display: flex;
   flex-direction: column;
@@ -196,6 +231,7 @@
   gap: 4px;
   font-size: 13px;
 }
+/* Definition rows: the term on the left and the value on the right, separated by soft rules. */
 .ds-rows {
   margin: 0;
 }
@@ -215,6 +251,8 @@
   text-align: right;
   min-width: 0;
 }
+/* Chip states: .ds-chip-on fills a selected chip with the primary color; .ds-chip-accent tints a value chip, such as
+   the augmentation copy count, with the accent. */
 .ds-chip-on {
   background: var(--primary);
   border-color: var(--primary);
@@ -227,41 +265,125 @@
   margin-bottom: 6px;
 }
 
-/* Library */
+/* Library: the Datasets page's filter row, the reviewed physical episodes disclosure, the summary stats and the
+   dataset cards. */
+.ds-library-filter .ds-search {
+  flex: 1 1 240px;
+  margin-left: auto;
+  max-width: 420px;
+}
+.ds-library-filter h2 {
+  margin-right: auto;
+}
+/* A focused search field shows the accent focus ring that inputs use. */
+.ds-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-dim);
+}
+/* The disclosure of reviewed physical development episodes; its summary brightens on hover. */
+.ds-reviewed {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.ds-reviewed summary {
+  cursor: pointer;
+  padding-block: 10px;
+}
+.ds-reviewed summary:hover {
+  color: var(--text);
+}
+/* Summary stats: four equal columns split by vertical rules (two columns below 960 px, see the media query below).
+   Values use tabular figures so counts line up. */
 .ds-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--rule);
+  padding-block: 4px 18px;
+  row-gap: 16px;
 }
-.ds-stats > .card {
-  padding: 14px 18px;
+.ds-stats > div {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  padding-inline: 18px;
+  overflow-wrap: anywhere;
+}
+.ds-stats > div + div {
+  border-left: 1px solid var(--rule);
+}
+.ds-stats > div:first-child {
+  padding-left: 0;
+}
+.ds-stats .text-btn {
+  align-self: flex-start;
+  color: var(--accent);
+  min-height: 32px;
 }
 .ds-stats .stat-value {
-  font-size: 24px;
-  line-height: 32px;
+  font: 600 var(--fs-24)/32px var(--sans);
+  font-variant-numeric: tabular-nums;
 }
+/* The card list is a size container, so each card switches to a row layout by the list's own width rather than the
+   window's. An empty list takes no space. */
 .ds-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  container-type: inline-size;
   gap: 12px;
 }
 .ds-cards:empty {
   display: none;
 }
+/* A dataset card: stacked head, facts, split bar and version chips. Hovering or focusing inside it raises the
+   background, and the faint chevron turns accent to show the card opens. */
 .ds-dcard {
   position: relative;
-  padding: 18px 20px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  transition: border-color 175ms;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.ds-dcard:hover {
+.ds-dcard:is(:hover, :focus-within) {
+  background: var(--surface-raised);
   border-color: var(--stroke);
 }
+.ds-dcard:is(:hover, :focus-within) .ds-faint {
+  color: var(--accent);
+}
+/* A wide list turns each card into one row of four columns (title, facts, split, versions) separated by rules
+   instead of boxes; the chevron hides and the facts and version chips align right. */
+@container (min-width: 984px) {
+  .ds-dcard:not(.ds-loading) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(290px, 1fr) minmax(210px, 0.85fr) minmax(170px, 0.7fr);
+    align-items: center;
+    gap: 18px;
+    padding: 14px;
+    border: 0;
+    border-bottom: 1px solid var(--rule);
+    border-radius: 0;
+  }
+  .ds-dcard:not(:hover, :focus-within, .ds-loading) { background: transparent; }
+  .ds-dcard .ds-dcard-head > .ds-faint { display: none; }
+  .ds-dcard .ds-dcard-foot { justify-content: flex-end; }
+  .ds-dcard-foot .spacer { display: none; }
+  .ds-dcard-foot .label { flex-basis: 100%; justify-content: flex-end; }
+  .ds-dcard .ds-dcard-facts div { text-align: right; }
+  .ds-dcard .ds-dcard-facts dd { font-size: 13px; }
+}
+/* Below 960 px the stats fold into two columns; the first column of each row drops its rule and inner padding. */
+@media (max-width: 959px) {
+  .ds-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ds-stats > div:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .ds-stats > div:nth-child(even) { padding-right: 0; }
+}
+/* Phone width: the library filter's heading takes its own line above a search field that may shrink freely. */
+@media (max-width: 719px) {
+  .ds-library-filter h2 { width: 100%; }
+  .ds-library-filter .ds-search { flex-basis: 150px; min-width: 0; max-width: none; }
+}
+/* Card head: a 40 px glyph tile, the title stack (name link, version chip, channel and save time) and the chevron. */
 .ds-dcard-head {
   display: flex;
   align-items: flex-start;
@@ -296,6 +418,8 @@
   align-items: center;
   gap: 8px;
 }
+/* The title link stretches its click target over the whole card through ::after, and shows its focus ring on the
+   card's outline. Version chips (.ds-raise) sit above that overlay so they stay clickable. */
 .ds-page .ds-stretch,
 .ds-page .ds-stretch:hover {
   color: var(--text);
@@ -318,6 +442,7 @@
   position: relative;
   z-index: 1;
 }
+/* Card facts: transitions, source runs and annotated episodes in three columns. */
 .ds-dcard-facts {
   margin: 0;
   display: grid;
@@ -331,7 +456,13 @@
 }
 .ds-dcard-facts dd {
   margin: 0;
-  font-size: 16px;
+  font-size: 14px;
+}
+/* In a card the latest version's chip uses the softer accent tint, and the footer chips are 22 px high. */
+.ds-dcard .ds-chip-on {
+  background: var(--accent-dim);
+  color: var(--accent-hover);
+  border-color: transparent;
 }
 .ds-dcard-foot {
   display: flex;
@@ -344,6 +475,8 @@
   padding: 0 8px;
   font-size: 11px;
 }
+/* SplitBar: a 6 px two-part bar with a 2 px gap between training (accent) and validation (info), and the two
+   labels in matching colors under its ends. */
 .ds-split {
   display: flex;
   flex-direction: column;
@@ -358,13 +491,21 @@
 }
 .ds-splitbar > span {
   flex-basis: 0;
-  background: var(--text);
+  background: var(--accent);
 }
 .ds-splitbar > span + span {
-  background: var(--accent);
+  background: var(--info);
+}
+.ds-splitlabels > :first-child {
+  color: var(--accent);
+}
+.ds-splitlabels .ds-accent {
+  color: var(--info);
 }
 .ds-splitlabels {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
   justify-content: space-between;
 }
 
@@ -885,7 +1026,17 @@
   gap: 10px;
   align-items: center;
 }
-.ds-track > svg {
+.ds-signal {
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.ds-probe {
+  position: absolute;
+  inset-block: 0;
+  border-left: 1px dashed var(--accent);
+  pointer-events: none;
+}
+.ds-signal > svg {
   width: 100%;
   height: 24px;
   display: block;
@@ -939,6 +1090,7 @@
   opacity: 0.4;
 }
 .ds-diamond {
+  padding: 0;
   position: absolute;
   top: 3px;
   width: 10px;
@@ -992,6 +1144,10 @@
   background: transparent;
   width: 80px;
   font-size: 12px;
+}
+.ds-addtag:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-dim);
 }
 .ds-object,
 .ds-segrow {
@@ -1126,7 +1282,7 @@
   height: 14px;
   border-radius: 999px;
   background: var(--muted);
-  transition: transform 150ms;
+  transition: transform var(--dur-fast) var(--ease);
 }
 .ds-switch[aria-checked="true"] {
   background: var(--accent);

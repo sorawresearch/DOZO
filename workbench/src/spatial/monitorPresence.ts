@@ -1,4 +1,4 @@
-// Device and monitor timestamps come from the Jetson. Browser wall time can differ,
+// Device and monitor timestamps come from the Onboard Computer. Browser wall time can differ,
 // even when a request over the lab network succeeds.
 import { site } from "../site";
 import type { Arm, Monitor } from "../data";

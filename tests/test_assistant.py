@@ -104,9 +104,12 @@ class SettingsTest(unittest.TestCase):
         first = store.settings(self.root, "alex", "lab")
         self.assertEqual(first["workspace"]["revision"], 0)
         values = first["personal"]["values"]
-        values["models"]["chat"] = {**values["models"]["chat"], "effort": "high"}
+        values["models"]["chat"] = {**values["models"]["chat"], "effort": "high", "context_window": 32_000}
         saved = store.save_batch(self.root, "alex", "lab", {"account": {"values": values, "revision": 0}})
         self.assertEqual(saved["personal"]["values"]["models"]["chat"]["effort"], "high")
+        self.assertEqual(saved["personal"]["values"]["models"]["chat"]["context_window"], 32_000)
+        self.assertNotIn("context_window", saved["personal"]["values"]["models"]["window"])
+        self.assertNotIn("context_window", store.settings(self.root, "ana", "lab")["personal"]["values"]["models"]["chat"])
         self.assertNotIn("effort", store.settings(self.root, "ana", "lab")["personal"]["values"]["models"]["chat"])
         with self.assertRaises(RuntimeError):
             store.save_batch(self.root, "alex", "lab", {"account": {"values": values, "revision": 0}})
@@ -117,6 +120,8 @@ class SettingsTest(unittest.TestCase):
         chat = values["models"]["chat"]
         for bad in ({"thinking": "high"}, {"surprise": 1}, {"models": {"chat": {"provider": "nobody", "model": "x"}}},
                     {"models": {**values["models"], "chat": {**chat, "effort": "turbo"}}},
+                    *({"models": {**values["models"], "chat": {**chat, "context_window": bad_limit}}}
+                      for bad_limit in (True, 0, 2.5, -32, "128K", 999_000_000)),
                     {"models": {**values["models"], "chat": {**chat, "endpoint": "http://127.0.0.1:8000/v1"}}},
                     {"models": {**values["models"], "chat": {"provider": "local", "model": "m", "endpoint": "file:///etc"}}},
                     {"launcher": {"visible": "yes", "side": "right", "selection": True}}):
@@ -125,6 +130,20 @@ class SettingsTest(unittest.TestCase):
         team["providers"]["local"] = {"enabled": True, "base_url": "file:///etc"}
         with self.assertRaises(ValueError):
             store.save_batch(self.root, "ana", "lab", {"workspace": {"values": team, "revision": 1}})
+
+    def test_effort_edit_keeps_preference_if_model_window_shrinks(self):
+        values = store.settings(self.root, "alex", "lab")["personal"]["values"]
+        chat = values["models"]["chat"]
+        chat["context_window"] = 32_000
+        store.save_batch(self.root, "alex", "lab", {"account": {"values": values, "revision": 0}})
+        original = registry.options
+        with patch.object(registry, "options", side_effect=lambda *args: {**original(*args), "window": 16_000}):
+            chat["effort"] = "high"
+            saved = store.save_batch(self.root, "alex", "lab", {"account": {"values": values, "revision": 1}})
+            self.assertEqual(saved["personal"]["values"]["models"]["chat"], chat)
+            chat["context_window"] = 24_000
+            with self.assertRaisesRegex(ValueError, "exceeds the model limit"):
+                store.save_batch(self.root, "alex", "lab", {"account": {"values": values, "revision": 2}})
 
     def test_settings_saved_before_efforts_are_upgraded_when_read(self):
         start_with_providers_on(self)
@@ -445,6 +464,8 @@ class TurnTest(unittest.TestCase):
         with patch("dozo.model_arena.leaderboards.start_pull", return_value={"id": "pull-1", "state": "running"}) as pull:
             events = self.turn("Please refresh the arena", answer="deny")
             self.assertEqual([e["state"] for e in events if e["type"] == "approval"], ["waiting", "denied"])
+            # The browser picks a safe default button from the kind: a change defaults to Deny.
+            self.assertEqual({e["kind"] for e in events if e["type"] == "approval"}, {"act"})
             pull.assert_not_called()
             events = self.turn("Please refresh the arena", answer="approve")
             self.assertEqual([e["state"] for e in events if e["type"] == "approval"], ["waiting", "approved"])

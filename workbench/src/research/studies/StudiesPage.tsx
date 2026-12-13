@@ -1,15 +1,21 @@
 // Registered studies: choose a study, run its phases in order and read each saved report.
 // Design: design/prototype/Studies.dc.html and StudyRun.dc.html.
+// The page polls GET /api/studies/catalog (studies, limits, machines, interpreter, editor flag and the revision
+// every write sends) and GET /api/studies/runs (the workspace's runs, newest first, faster while one is pending).
+// Two views under the header: Phases, where an editor launches a phase as one run or a sweep (LaunchForm) on the
+// Simulation Computer or a registered machine, and reads a run (StudyRun), compares up to six runs (CompareRuns)
+// and follows sweeps (SweepPanel); and Registry (StudyRegistry), where editors register workspace studies.
+// The address carries ?study=, ?run=, ?compare= and ?view=, so a link or reload reopens the same panel.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorText } from "../../access/api";
 import { navigateInApp } from "../../appNavigation";
 import { usePoll } from "../../data";
 import { site } from "../../site";
-import { Banner, PanelPending, EmptyState, Icon, Segmented, StatusBadge } from "../../ui";
+import { Banner, PanelPending, EmptyState, Icon, PageTabs, Segmented, StatusBadge, Time } from "../../ui";
 import { LoadingTableRow } from "../../ui/LoadingState";
 import { Select } from "../../ui/Select";
+import { askToDiscard } from "../../navigationDecision";
 import { useDraftNavigationGuard } from "../../ui/useDraftNavigationGuard";
-import { timestamp } from "../api";
 import { linesPath, type RsiLine } from "../rsi/api";
 import { CompareRuns } from "./CompareRuns";
 import { StudyRegistry } from "./StudyRegistry";
@@ -39,14 +45,22 @@ import {
   type Sweep,
 } from "./api";
 import "./studies.css";
+import { plural } from "../../ui/plural";
 
+/** Discard prompt for a launch form whose parameters, parents, placement or mode the operator changed. */
 const DISCARD = "Discard the parameters you entered for this run?";
+/** Discard prompt for an unsaved note or tag edit in the open run (StudyRun reports it through `setNoteDirty`). */
 const DISCARD_NOTES = "Discard your unsaved run note and tags?";
+/** The last eight characters of a run ID, its random part. */
 const short = (id: string) => id.slice(-8);
 
+/** Launch one run, or a sweep that starts one run per combination of the listed values. */
 type Mode = "one" | "sweep";
 
-/** Promoted revisions of the workspace's readable RSI lines, each line's current revision first. */
+/**
+ * Options for an `rsi_revision` parameter: the revisions still on each readable RSI line (superseded ones are
+ * dropped), each line's current revision first, labeled with the line, kind, generation and part of the ID.
+ */
 function revisionOptions(lines: RsiLine[]) {
   return lines.filter((line) => !line.integrity_error).flatMap((line) => {
     const mine = line.revisions.filter((r) => !r.superseded)
@@ -58,7 +72,10 @@ function revisionOptions(lines: RsiLine[]) {
   });
 }
 
-/** Split a sweep field into values; each one is checked like a single field. */
+/**
+ * Split a sweep field into values; each one is checked like a single field. Returns the values parsed so far and
+ * the first problem (an empty list, an invalid value, or a value listed twice), or `problem: undefined`.
+ */
 function parseList(spec: Parameter, text: string) {
   const parts = text.split(",").map((t) => t.trim()).filter((t) => t !== "");
   if (!parts.length) return { values: [] as (number | string)[], problem: "Enter at least one value." };
@@ -72,6 +89,29 @@ function parseList(spec: Parameter, text: string) {
   return { values, problem: undefined };
 }
 
+/**
+ * The form that starts one phase of a study, as a single run or as a sweep.
+ *
+ * - `study`, `phase`: the registered study and the phase to run. Its parameters come from `phaseParameters`, so a
+ *   parameter limited to other phases is not shown.
+ * - `runs`: this study's runs in the workspace. Completed runs of each required phase are the parent choices.
+ * - `selected`: the run open beside the form; it is preselected as a parent when it qualifies.
+ * - `initial`: a run of this phase to repeat. Its parameters and parents prefill the form, which is not a draft
+ *   until the operator changes something.
+ * - `revision`: the catalog revision every write sends (`X-Dozo-Study-Config`); the server refuses a launch made
+ *   against an older registry.
+ * - `writable`: the operator is an editor, the catalog read is current and the interpreter is installed.
+ * - `busyStudy`: a run of this study started one at a time is active. A single run then needs "Queue this run".
+ * - `machines`: registered machines, with whether each can take this study now and why not.
+ * - `maxSweepRuns`: the server's limit of runs in one sweep (the catalog's `limits.max_sweep_runs`).
+ * - `setDirty`: reports whether the form holds unsaved input, for the page's navigation guard.
+ * - `close`, `launched`, `sweepStarted`: close the form; report the run (POST /api/studies/runs) or sweep
+ *   (POST /api/studies/sweeps) the server created.
+ *
+ * Both writes go through `submitRun`, which reuses one request ID for an identical submission until the server
+ * confirms a run or sweep ID, so a retried submit cannot start a second one. Validation errors sit under their
+ * field and keep Start disabled; a refused write shows in a Banner and re-enables the form.
+ */
 function LaunchForm({
   study,
   phase,
@@ -116,7 +156,7 @@ function LaunchForm({
   const [chosen, setParents] = useState(initialParents);
   const [mode, setMode] = useState<Mode>("one");
   const [placement, setPlacement] = useState("local");
-  // An RSI revision is a file on the research host, so such a study runs there.
+  // An RSI revision is a file on the Simulation Computer, so such a study runs there.
   const rsiInput = parameters.some((p) => p.type === "rsi_revision");
   const rsiLines = usePoll<{ lines: RsiLine[] }>(rsiInput ? linesPath : null, site.ui.library_poll_ms);
   const rsiOptions = revisionOptions(rsiLines.data?.lines ?? []);
@@ -178,9 +218,12 @@ function LaunchForm({
       setBusy(false);
     }
   }
+  // Where the run goes. A sweep spreads over free machines by default; "Any free machine" is offered only for a
+  // single run and is disabled when no registered machine can take this study now. A named machine is disabled with
+  // the server's reason (its `studies[study.id].reason`) shown as the note.
   const placements = [
-    ...(sweep && machines.length ? [{ id: "spread", title: "Spread over free machines", note: "Registered machines that can take a run, then this host. The rest wait in the queue.", ok: true }] : []),
-    { id: "local", title: "Simulation Computer", note: study.needs_gpu ? "This host's GPU, one study at a time" : "This host, with the GPU hidden", ok: true },
+    ...(sweep && machines.length ? [{ id: "spread", title: "Spread over free machines", note: "Registered machines that can take a run, then the Simulation Computer. The rest wait in the queue.", ok: true }] : []),
+    { id: "local", title: "Simulation Computer", note: study.needs_gpu ? "Its GPU, one study at a time" : "Its CPU, with the GPU hidden", ok: true },
     ...(!sweep ? [{ id: "auto", title: "Any free machine", note: anyFree ? "The least busy registered machine that accepts studies" : "No registered machine can take it now", ok: anyFree }] : []),
     ...machines.map((m) => ({ id: m.id, title: m.name, ok: fit(m).available,
       note: fit(m).reason ?? [study.needs_gpu ? memory(m) : `${m.gpus} GPU${m.gpus === 1 ? "" : "s"}`,
@@ -214,7 +257,7 @@ function LaunchForm({
                       onChange={() => setParents((current) => ({ ...current, [needed]: r.id }))} />
                     <span><span>{title(needed)} · <span className="mono">{short(r.id)}</span></span>
                       <span className="study-parent-params mono">{Object.entries(r.params).map(([name, value]) => name + "=" + value).join(" · ")}</span>
-                      <span className="label">completed {timestamp(r.finished_at)}{index === 0 ? " · latest" : ""}</span></span>
+                      <span className="label">completed <Time at={r.finished_at} />{index === 0 ? " · latest" : ""}</span></span>
                   </label>
                 ))}
               </div>
@@ -222,7 +265,7 @@ function LaunchForm({
           </fieldset>
         );
       })}
-      {rsiInput && <p className="label">RSI inputs run on the research host.</p>}
+      {rsiInput && <p className="label">RSI inputs run on the Simulation Computer.</p>}
       {!rsiInput && (machines.length > 0 || sweep) && (
         <fieldset className="study-parents">
           <legend className="study-sec">Run on</legend>
@@ -285,7 +328,7 @@ function LaunchForm({
             <span className="label">0 never stops early</span></label>
         </div>
         {sweepProblem ? <span className="field-error">{sweepProblem}</span>
-          : <Banner tone="info"><b>{count} runs</b> · {varied.map((l) => `${l.values.length} × ${l.spec.name}`).join(" · ")}</Banner>}
+          : <Banner tone="info"><b>{plural(count, "run")}</b> · {varied.map((l) => `${l.values.length} × ${l.spec.name}`).join(" · ")}</Banner>}
       </>}
       {!sweep && busyStudy && (
         <label className="study-queue">
@@ -295,7 +338,7 @@ function LaunchForm({
       )}
       {problem && <Banner tone="danger">{problem}</Banner>}
       <div className="study-actions end">
-        <button className="btn" type="button" disabled={busy} onClick={() => { if (!dirty || window.confirm(DISCARD)) close(); }}>Close</button>
+        <button className="btn" type="button" disabled={busy} onClick={async () => { if (!dirty || await askToDiscard(DISCARD)) close(); }}>Close</button>
         <button className="btn primary" type="submit" disabled={busy || invalid || !writable || blockedByActive}>
           <Icon name="play" size={15} />{busy ? "Submitting…" : sweep ? count > 1 ? `Start ${count} runs` : "Start sweep" : queue && busyStudy ? "Queue run" : "Start run"}
         </button>
@@ -304,13 +347,28 @@ function LaunchForm({
   );
 }
 
-/** A phase card reads its latest run's detail for the headline or live progress. */
-function PhaseCard({ phase, index, latest, blocked, phaseTitle, canEdit, canStart, formOpen, open, start }: {
+/**
+ * One step of the phase pipeline: its state, latest run and the Run phase action.
+ *
+ * - `latest`: the newest run of this phase in the workspace (the run list is newest first), or none.
+ * - `blocked`: required phases without a completed run here. The card then reads Locked and Run phase is disabled
+ *   with a title naming those phases.
+ * - `canEdit`: the operator is an editor; viewers get no Run phase button.
+ * - `startBlocked`: why the page cannot start a run (the page's `startReason`: editor access, a catalog read that is
+ *   not current, or no interpreter), or null. Run phase is disabled with this reason as its title.
+ * - `formOpen`: the launch form for this phase is already open.
+ * - `open(id)`: opens a run in the work panel; `start()` opens the launch form for this phase.
+ *
+ * The card polls GET /api/studies/runs/{id} for its latest run, at the run cadence while it is waiting, queued or
+ * running and at the library cadence otherwise, to show live progress or the report's headline.
+ */
+function PhaseCard({ phase, index, latest, blocked, phaseTitle, canEdit, startBlocked, formOpen, open, start }: {
   phase: Phase; index: number; latest?: Run; blocked: string[]; phaseTitle: (id: string) => string;
-  canEdit: boolean; canStart: boolean; formOpen: boolean; open: (id: string) => void; start: () => void;
+  canEdit: boolean; startBlocked: string | null; formOpen: boolean; open: (id: string) => void; start: () => void;
 }) {
   const live = !!latest && pending(latest);
   const detail = usePoll<RunDetail>(latest ? runPath(latest.id) : null, live ? site.ui.run_poll_ms : site.ui.library_poll_ms).data;
+  // A newer run replaces `latest` before its detail arrives; never show the previous run's report under it.
   const shown = detail && latest && detail.id === latest.id ? detail : null;
   const state = latest?.state;
   const progress = shown?.progress && shown.progress.total > 0 ? shown.progress : null;
@@ -326,7 +384,7 @@ function PhaseCard({ phase, index, latest, blocked, phaseTitle, canEdit, canStar
       <p className="study-phase-desc">{phase.description}</p>
       <div className="study-latest">
         {latest ? <>
-          <span className="mono label">Latest · {short(latest.id)} · {timestamp(latest.created_at)} · {duration(latest)}</span>
+          <span className="mono label">Latest · {short(latest.id)} · <Time at={latest.created_at} /> · {duration(latest)}</span>
           {live ? <>
             <span>{progress ? <>{progress.stage} · <b className="mono">{progress.done} / {progress.total}</b></> : latest.state === "waiting" ? (latest.message ?? "Waiting to start") : latest.state === "queued" ? "Waiting for the supervisor" : "Running"}</span>
             {progress && <span className="study-meter"><i style={{ width: (100 * progress.done / progress.total) + "%" }} /></span>}
@@ -338,8 +396,9 @@ function PhaseCard({ phase, index, latest, blocked, phaseTitle, canEdit, canStar
       <div className="study-actions">
         {latest && <button className="btn sm" onClick={() => open(latest.id)}>{live ? "Follow run" : "Open latest run"}</button>}
         {canEdit && (
-          <button className="btn sm primary" disabled={!canStart || blocked.length > 0 || formOpen}
-            title={blocked.length > 0 ? "Complete " + blocked.map(phaseTitle).join(", ") + " first." : !canStart ? "A run of this study is active in the workspace." : undefined}
+          <button className="btn sm primary" disabled={!!startBlocked || blocked.length > 0 || formOpen}
+            title={blocked.length > 0 ? "Complete " + blocked.map(phaseTitle).join(", ") + " first."
+              : startBlocked ?? (formOpen ? "The launch form for this phase is open." : undefined)}
             onClick={start}>Run phase</button>
         )}
       </div>
@@ -347,18 +406,35 @@ function PhaseCard({ phase, index, latest, blocked, phaseTitle, canEdit, canStar
   );
 }
 
+/** The page's two tabs: the phase pipeline with its runs, and the study registry. */
 type View = "phases" | "registry";
+/** Header of the workspace run table, shared by the pending frame and the loaded table so the columns never shift. */
 const runColumns = <thead>
   <tr><th aria-label="Compare" /><th>Run</th><th>Phase</th><th>State</th><th>Submitted</th><th>Run time</th><th>Operator</th><th>Parents</th><th>Tags</th><th>Outcome</th></tr>
 </thead>;
 
+/** The most runs Compare runs overlays; picking another drops the oldest pick. */
 const MAX_COMPARE = 6;
 
+/**
+ * The run IDs in the address's ?compare= list, or null unless it names 2 to MAX_COMPARE distinct runs. The page
+ * still checks that every ID is a run of the open study in this workspace before reading any of them.
+ */
 function linkedComparison() {
   const ids = readParam("compare").split(",", MAX_COMPARE + 1);
   return ids.length >= 2 && ids.length <= MAX_COMPARE && new Set(ids).size === ids.length ? ids : null;
 }
 
+/**
+ * The Studies page (#studies), with the flask icon of its route.
+ *
+ * Polls the catalog (GET /api/studies/catalog) and the workspace's runs (GET /api/studies/runs, at the run cadence
+ * while any run is pending). The address's ?study=, ?run=, ?compare= and ?view= choose the open study, run,
+ * comparison and tab; the page writes them back with history.replaceState so a reload reopens the same panel, and
+ * changes of study or tab go through navigateInApp so the shared navigation guard can ask first. An unsaved launch
+ * form or run note holds navigation behind a discard prompt. Writes are enabled only from a current catalog read
+ * that says the operator can edit.
+ */
 export default function StudiesPage() {
   const [refresh, bump] = useState(0);
   const [fast, setFast] = useState(false);
@@ -368,6 +444,7 @@ export default function StudiesPage() {
   const [runParam, setRunParam] = useState(readParam("run"));
   const [initialView] = useState(() => readParam("view"));
   const view: View = initialView === "registry" || initialView === "register" ? "registry" : "phases";
+  // `formKey` remounts LaunchForm on each open, so reopening a phase starts from fresh defaults.
   const [launchForm, setForm] = useState<{ phase: string; initial?: Run; formKey: number }>({ phase: "", formKey: 0 });
   const { phase: form, initial, formKey } = launchForm;
   const closeForm = () => setForm({ phase: "", formKey: 0 });
@@ -378,6 +455,8 @@ export default function StudiesPage() {
   // A launch can finish after the user switches runs, replaces the form or starts a note.
   const latest = useRef({ launchForm, runParam, comparison, noteDirty });
   useLayoutEffect(() => { latest.current = { launchForm, runParam, comparison, noteDirty }; });
+  // After a launch: read again, close the form, and open the new run unless the operator has moved on to another
+  // run, a comparison or a note. A sweep passes no run, so the page stays where it is.
   function launched(run?: Run) {
     bump((n) => n + 1);
     const current = latest.current;
@@ -389,7 +468,6 @@ export default function StudiesPage() {
   }
   const discardMessage = dirty && noteDirty ? "Discard the run parameters and unsaved note?" : noteDirty ? DISCARD_NOTES : DISCARD;
   useDraftNavigationGuard(dirty || noteDirty, discardMessage);
-  const canLeave = () => (!dirty && !noteDirty) || window.confirm(discardMessage);
   const runs = listing.data?.runs;
   const busyRuns = !!runs?.some(pending);
   useEffect(() => setFast(busyRuns), [busyRuns]);
@@ -438,7 +516,14 @@ export default function StudiesPage() {
   }, [formKey, comparing, runParam, study?.id, orphan, view]);
   // A stale or failed catalog read cannot authorize a launch.
   const writable = !!catalog.data?.can_edit && !catalog.error && !catalog.delayed && !catalog.accessDenied;
-  const ready = writable && !!catalog.data?.interpreter.available;
+  // Why no run can start now, first cause first; null when the catalog authorizes a launch. Run buttons use it as
+  // their disabled title.
+  const startReason = !catalog.data?.can_edit ? "Starting a run needs editor access in this workspace."
+    : catalog.accessDenied ? "Select a workspace you can read to start a run."
+    : !writable ? "The study catalog could not be read again. Starting a run waits until it is current."
+    : !catalog.data.interpreter.available ? "The study interpreter is not installed on the Simulation Computer."
+    : null;
+  const ready = !startReason;
   useEffect(() => {
     if (view === "registry") return;
     // Preserve a direct link until we can resolve it against the workspace catalog.
@@ -451,17 +536,18 @@ export default function StudiesPage() {
     const url = studyUrl({ study: study.id, run: selected, view: "", compare: comparing?.join(",") ?? "" });
     if (url.href !== location.href) history.replaceState(history.state, "", url);
   }, [study?.id, studyParam, selected, runParam, !!runs, view, comparison, comparing]);
-  function openRun(id: string) {
-    if (id !== selected && noteDirty && !window.confirm(DISCARD_NOTES)) return;
+  // Opening another run drops an unsaved note only after the operator agrees.
+  async function openRun(id: string) {
+    if (id !== selected && noteDirty && !await askToDiscard(DISCARD_NOTES)) return;
     setComparing(null);
     setRunParam(id);
   }
+  // The registry remembers the chosen study in history state, so Back returns to the same record.
   function choose(next: string) {
     if (view === "phases" && next === study?.id) return;
-    const previous = history.state;
-    if (view === "registry") history.replaceState({ ...previous, registryStudy: next }, "");
-    const opened = navigateInApp(studyUrl({ study: next, run: "", view: "", compare: "", hasRuns: "" }));
-    if (!opened && view === "registry") history.replaceState(previous, "");
+    navigateInApp(studyUrl({ study: next, run: "", view: "", compare: "", hasRuns: "" }), () => {
+      if (view === "registry") history.replaceState({ ...history.state, registryStudy: next }, "");
+    });
   }
   function switchView(next: View, register = false) {
     if (next === view) return;
@@ -476,8 +562,8 @@ export default function StudiesPage() {
   const managed = !!study?.managed_by;
   const nextPhase = managed ? undefined : study?.phases.find((p) => !blockedBy(p).length && !mine.some((r) => r.phase === p.id && r.state === "completed"))
     ?? study?.phases.find((p) => !blockedBy(p).length);
-  const openForm = (id: string, source?: Run) => {
-    if (dirty && !window.confirm(DISCARD)) return;
+  const openForm = async (id: string, source?: Run) => {
+    if (dirty && !await askToDiscard(DISCARD)) return;
     // A column can repeat this phase or supply a parent to a different phase.
     if (source && source.phase !== id) {
       setRunParam(source.id);
@@ -485,26 +571,27 @@ export default function StudiesPage() {
     }
     setForm({ phase: id, initial: source?.phase === id ? source : undefined, formKey: formKey + 1 });
   };
+  // Keep at most MAX_COMPARE picks, dropping the oldest.
   const togglePick = (id: string) => setPicked((current) => current.includes(id) ? current.filter((x) => x !== id) : [...current, id].slice(-MAX_COMPARE));
   const limits = catalog.data?.limits;
   return (
     <section className="page study-page">
       <header className="page-header study-head">
-        <span className="study-mark" aria-hidden="true"><Icon name="flow" size={22} /></span>
         <div className="page-title"><h1 ref={heading} tabIndex={-1}>Studies</h1>
           <span className="label">Recipes run in ordered phases. Each run keeps its parameters, parents, code revision and file digests.</span></div>
         <span className="spacer" />
-        <Segmented label="Studies view" value={view} onChange={switchView} options={[["phases", "Phases"], ["registry", "Registry"]] as const} />
         {view === "phases" && studies.length > 1 && study && (
           <Select aria-label="Study" value={study.id} onValueChange={choose}>
             {studies.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
           </Select>
         )}
         {view === "phases" && catalog.data?.can_edit && nextPhase && (
-          <button type="button" className="btn primary" disabled={!ready || !!form} onClick={() => openForm(nextPhase.id)}>
+          <button type="button" className="btn primary" disabled={!ready || !!form}
+            title={startReason ?? (form ? "Close the open launch form first." : undefined)} onClick={() => openForm(nextPhase.id)}>
             <Icon name="play" size={15} />Run {nextPhase.title}</button>
         )}
       </header>
+      <PageTabs label="Studies view" value={view} onChange={switchView} options={[["phases", "Phases"], ["registry", "Registry"]] as const} />
       {catalog.accessDenied && <Banner tone="warn">Select a workspace you can read to open its studies.</Banner>}
       {!catalog.accessDenied && catalog.data && (catalog.error || catalog.delayed) && (
         <Banner tone="warn">Showing the last verified study catalog. Changes are disabled until it is read again.</Banner>
@@ -533,7 +620,7 @@ export default function StudiesPage() {
       )}
       {catalog.data && view === "phases" && !study && !orphan && (runParam || studyParam) && (
         runParam && !runs ? <PanelPending label="Opening the study run…" error={listing.error} retry={() => bump((n) => n + 1)} /> :
-        <EmptyState icon="flow" title={studyParam ? "Study unavailable" : "Run unavailable"}
+        <EmptyState icon="flask" title={studyParam ? "Study unavailable" : "Run unavailable"}
           action={<button className="btn" onClick={() => switchView("registry")}>Open registry</button>}>
           {mismatch ? "The linked run belongs to a different study." :
             studyParam ? <>The study <bdi>{studyParam}</bdi> is not listed in this workspace.</> : "This run is not listed in this workspace."}
@@ -550,10 +637,9 @@ export default function StudiesPage() {
         </div>
       )}
       {catalog.data && view === "phases" && !studyParam && !runParam && studies.length === 0 && (
-        <EmptyState icon="flow" title="No study is registered">
-          A study runs a Python recipe in one or more phases. {catalog.data.can_edit
-            ? <button className="btn sm primary" onClick={() => switchView("registry", true)}>Register a study</button>
-            : "Ask an editor of this workspace to register one."}
+        <EmptyState icon="flask" title="No study is registered"
+          action={catalog.data.can_edit && <button className="btn primary" onClick={() => switchView("registry", true)}>Register a study</button>}>
+          A study runs a Python recipe in one or more phases.{catalog.data.can_edit ? "" : " Ask an editor of this workspace to register one."}
         </EmptyState>
       )}
       {showHistory && !runs && !runParam && view === "phases" && (
@@ -572,7 +658,7 @@ export default function StudiesPage() {
                   <td><a className="btn sm mono" href={studyUrl({ study: r.study_id, run: r.id, view: "", compare: "", hasRuns: "" }).href}>
                     {short(r.id)}</a></td>
                   <td>{r.title || r.study_id}</td><td>{r.phase}</td>
-                  <td><StatusBadge status={r.state} /></td><td>{timestamp(r.created_at)}</td>
+                  <td><StatusBadge status={r.state} /></td><td><Time at={r.created_at} /></td>
                 </tr>
               ))}</tbody>
             </table>
@@ -586,7 +672,7 @@ export default function StudiesPage() {
               <div className="study-row wrap"><h2>{study.title}</h2>
                 <span className="chip"><Icon name="chip" size={12} />{study.needs_gpu ? `GPU study${study.gpu_memory_gb ? ` · needs ${study.gpu_memory_gb} GB free` : ""}` : "CPU study · GPU hidden"}</span>
                 <span className="chip">{study.source === "workspace" ? `Workspace study · r${study.revision}` : "Release study"}</span>
-                <span className="chip">{limits?.max_active_runs_per_study ?? 1} active run per workspace · sweeps queue</span>
+                <span className="chip">{plural(limits?.max_active_runs_per_study ?? 1, "active run")} per workspace · sweeps queue</span>
                 {runs && <button className="btn sm" onClick={() => {
                   runHeading.current?.focus({ preventScroll: true });
                   runHeading.current?.scrollIntoView({ block: "center" });
@@ -614,7 +700,7 @@ export default function StudiesPage() {
           {!managed && <ol className="study-pipeline" aria-label="Study phases">
             {study.phases.map((phase, index) => (
               <PhaseCard key={phase.id} phase={phase} index={index} latest={mine.find((r) => r.phase === phase.id)}
-                blocked={blockedBy(phase)} phaseTitle={phaseTitle} canEdit={!!catalog.data!.can_edit} canStart={ready}
+                blocked={blockedBy(phase)} phaseTitle={phaseTitle} canEdit={!!catalog.data!.can_edit} startBlocked={startReason}
                 formOpen={form === phase.id} open={openRun} start={() => openForm(phase.id)} />
             ))}
           </ol>}
@@ -652,7 +738,11 @@ export default function StudiesPage() {
               {runs && <span className="mono label">{mine.length}</span>}
               <span className="spacer" />
               {picked.length > 0 && <span className="label">{picked.length} selected</span>}
-              <button className="btn sm" disabled={picked.length < 2} onClick={() => { if (canLeave()) { closeForm(); setComparing([...picked]); } }}>
+              <button className="btn sm" disabled={picked.length < 2} onClick={async () => {
+                if ((dirty || noteDirty) && !await askToDiscard(discardMessage)) return;
+                closeForm();
+                setComparing([...picked]);
+              }}>
                 <Icon name="compare" size={14} />Compare{picked.length >= 2 ? " " + picked.length : ""}</button>
               {picked.length > 0 && <button className="btn sm" onClick={() => setPicked([])}>Clear</button>}
             </header>
@@ -674,7 +764,7 @@ export default function StudiesPage() {
                         {run.owner?.kind === "rsi" && <span className="chip">RSI</span>}</td>
                       <td>{phaseTitle(run.phase)}{run.sweep && <span className="label"> · sweep #{run.position}</span>}</td>
                       <td><StatusBadge status={run.state} /></td>
-                      <td>{timestamp(run.created_at)}</td>
+                      <td><Time at={run.created_at} /></td>
                       <td className="mono">{duration(run)}</td>
                       <td>{run.actor}</td>
                       <td className="label">{Object.keys(run.parents).map(phaseTitle).join(", ") || "—"}</td>

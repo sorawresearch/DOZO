@@ -192,8 +192,10 @@ try {
     await page.getByRole("button", {name:"Layers", exact:true}).click();
     await page.locator(".scene-facts").getByText(armA ? "1 / 1 calibrated" : "No arms configured", {exact:true}).waitFor();
     assert.equal(await page.getByRole("checkbox", {name:"Show estimated bases"}).count(), 0);
-    await page.getByRole("button", {name:"Device participation", exact:true}).click();
+    // The calibration count is also in Settings → Devices & access, which a standalone panel opens by its link.
+    await page.goto(research + "/workbench/#settings");
     const settings = page.getByRole("dialog", {name:"Settings"});
+    await settings.getByRole("button", {name:"Devices & access", exact:true}).click();
     await settings.getByText(armA ? "1 of 1 base calibrated" : "No arms configured", {exact:true}).waitFor();
     await page.keyboard.press("Escape");
     await settings.waitFor({state:"hidden"});

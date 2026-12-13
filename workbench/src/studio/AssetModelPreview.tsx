@@ -6,17 +6,18 @@ import type { createPreviewRenderer } from "./previewRenderer";
 import type { AppearanceNotice } from "./modelAppearance";
 
 type Renderer = ReturnType<typeof createPreviewRenderer>;
-type Result = { url: string; error?: string; notice?: AppearanceNotice };
+type Result = { url: string; error?: string; notice?: AppearanceNotice; loadingMaterials?: boolean };
 
-export function AssetModelPreview({ meshUrl, materialUrl, thumbnail, poster, label, selectionDelay, cacheBudget, onRequest3D }: {
+export function AssetModelPreview({ meshUrl, materialUrl, geometryFirst, thumbnail, poster, pending, label, selectionDelay, cacheBudget }: {
   meshUrl?: string | null;
   materialUrl?: string | null;
+  geometryFirst?: boolean;
   thumbnail?: string | null;
   poster?: string | null;
+  pending: boolean;
   label: string;
   selectionDelay: number;
   cacheBudget: number;
-  onRequest3D?: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const renderer = useRef<Renderer | null>(null);
@@ -81,15 +82,38 @@ export function AssetModelPreview({ meshUrl, materialUrl, thumbnail, poster, lab
             throw new Error("WebGL is unavailable in this browser.");
           }
         }
+        const staged = geometryFirst && materialUrl && meshUrl && meshUrl !== materialUrl;
+        const accessDenied = (error: unknown) => {
+          const status = (error as {httpStatus?:number})?.httpStatus;
+          return status === 401 || status === 403;
+        };
+        // A cold material conversion can take much longer than the mesh. The two
+        // representations share an origin, so preserve the user's view on upgrade.
+        if (staged && renderedUrl.current !== url) {
+          try {
+            const shape = await loadAppearance(meshUrl, controller.signal, cacheBudget);
+            if (controller.signal.aborted) { disposeModel(shape); return; }
+            renderer.current.show(shape);
+            renderedUrl.current = url;
+            setResult({ url, loadingMaterials: true });
+          } catch (error) {
+            if (accessDenied(error) || controller.signal.aborted) throw error;
+            // A separately cached material can still be usable.
+          }
+        }
         let model, notice: AppearanceNotice | undefined;
         try {
           model = await loadAppearance(url, controller.signal, cacheBudget);
           notice = appearanceNotice(model);
         } catch (error) {
-          const status = (error as {httpStatus?:number})?.httpStatus;
-          if (status === 401 || status === 403 || controller.signal.aborted || !materialUrl || !meshUrl || materialUrl === meshUrl) throw error;
-          model = await loadAppearance(meshUrl, controller.signal, cacheBudget);
+          if (accessDenied(error) || controller.signal.aborted || !materialUrl || !meshUrl || materialUrl === meshUrl) throw error;
           notice = { label: "Geometry only", detail: error instanceof Error ? error.message : "Materials unavailable.", retry: true };
+          if (renderedUrl.current === url) {
+            setResult({ url, notice });
+            return;
+          }
+          if (staged) throw error;
+          model = await loadAppearance(meshUrl, controller.signal, cacheBudget);
         }
         if (controller.signal.aborted) { disposeModel(model); return; }
         renderer.current!.show(model, renderedUrl.current === url);
@@ -110,26 +134,26 @@ export function AssetModelPreview({ meshUrl, materialUrl, thumbnail, poster, lab
     }
     // Context loss does not bubble. Capture also covers a canvas created after import().
     slot.addEventListener("webglcontextlost", lost, true);
-    // Browsing past an asset should not start a cold USD conversion on the host.
+    // Browsing past an asset should not start a cold USD conversion on the Simulation Computer.
     const settle = window.setTimeout(() => void load(), selectionDelay);
     return () => {
       window.clearTimeout(settle);
       slot.removeEventListener("webglcontextlost", lost, true);
       controller.abort();
     };
-  }, [selectedUrl, meshUrl, materialUrl, attempt, selectionDelay, cacheBudget]);
+  }, [selectedUrl, meshUrl, materialUrl, geometryFirst, attempt, selectionDelay, cacheBudget]);
 
   const interactive = status === "ready" && !photo;
   return <div className="online-photo" data-preview-state={status} data-mesh-url={selectedUrl || undefined}>
     <div className="asset-orbit" aria-hidden={!interactive} inert={!interactive} ref={host} />
-    {!interactive && image && <img src={image} alt={"Publisher preview of " + label}
+    {!interactive && image && <img src={image} alt={(pending ? "Package thumbnail of " : "Publisher preview of ") + label}
       onError={() => { if (photo && image === thumbnail) { setFailedOriginal(image); showOriginal(""); } else setFailedPoster(image); }} />}
-    {!interactive && !image && status === "image" && label &&
+    {pending && <div className="asset-view-guide" role="status">
+      <Icon name="running" size={14} /> Loading package preview…
+    </div>}
+    {!pending && !interactive && !image && status === "image" && label &&
       <span><Icon name="image" /> Publisher preview unavailable</span>}
     <div className="asset-view-tools">
-      {onRequest3D && <button className="btn sm" type="button" onClick={() => { showOriginal(""); onRequest3D(); }}>
-        <Icon size={14} name="spatial" /> Preview in 3D
-      </button>}
       {thumbnail && thumbnail !== failedOriginal && !photo && <button className="btn sm" type="button" onClick={() => showOriginal(thumbnail)}>
         <Icon size={14} name="image" />Publisher image
       </button>}
@@ -139,6 +163,9 @@ export function AssetModelPreview({ meshUrl, materialUrl, thumbnail, poster, lab
       {interactive && <button className="icon-btn" aria-label="Reset preview view" title="Reset preview view"
         onClick={() => renderer.current?.fit()}><Icon size={15} name="expand" /></button>}
     </div>
+    {interactive && current?.loadingMaterials && <div className="asset-material-note" role="status">
+      <Icon name="running" size={14} /> Loading materials…
+    </div>}
     {interactive && current?.notice && <div className="asset-material-note" role="status">
       <span title={current.notice.detail}>{current.notice.label}</span>
       {current.notice.retry && <button className="btn sm" onClick={() => retry(n => n + 1)}>Retry materials</button>}

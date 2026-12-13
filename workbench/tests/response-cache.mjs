@@ -128,6 +128,27 @@ try {
   }
 
   clearResponseCache();
+  // The browser exposes decoded text with the compressed wire length.
+  const gzip = value => jsonResponse(value, { "Content-Encoding": "gzip", "Content-Length": "4" });
+  await store("/api/arena", gzip("small"), undefined);
+  assert.equal(previewCatalog("/api/arena").data, "small");
+  await store("/api/arena", gzip("small"), '"v1"');
+  await store("/api/studies/catalog", gzip("é".repeat(8)), undefined);
+  assert.equal(previewCatalog("/api/studies/catalog"), null, "decoded UTF-8 exceeds the byte limit");
+  clearResponseCache();
+  const manifest = "/api/data/versions/v1/manifest";
+  const versions = "/api/data/versions";
+  window.dozoSite.ui.response_cache_item_bytes = window.dozoSite.ui.response_cache_bytes = 128;
+  await store(manifest, jsonResponse(1), undefined);
+  assert.equal(previewCatalog(manifest), null, "a bookmark alone cannot authorize the preview");
+  await store(versions, jsonResponse({versions: [{id:"v1"}]}), undefined);
+  assert.equal(previewCatalog(manifest).data, 1);
+  assert.equal(previewCatalog("/api/data/versions/v1/annotations"), null);
+  await store(versions, jsonResponse({versions: []}), '"v1"');
+  assert.equal(previewCatalog(manifest), null, "a removed version loses its preview");
+  window.dozoSite.ui.response_cache_item_bytes = 15;
+  window.dozoSite.ui.response_cache_bytes = 20;
+  clearResponseCache();
   const keys = ["a", "b", "c"].map(id => path + "?id=" + id);
   const sample = "12345678"; // 10 bytes of JSON.
   await store(keys[0], jsonResponse(sample), undefined);

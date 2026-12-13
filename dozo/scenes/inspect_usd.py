@@ -80,7 +80,7 @@ def write_glb(path, coords, polygons):
 
 
 def inspect(root, entrypoint, preview, max_vertices, preview_triangles=None,
-            material_plan=False, materials=False, max_texture_edge=1024):
+            material_plan=False, materials=False, max_texture_edge=1024, omitted_textures=()):
     if (material_plan or materials) and (not preview_triangles or max_texture_edge < 1):
         raise ValueError("Material preview requires a triangle budget and texture edge.")
     root = Path(root).resolve()
@@ -166,6 +166,8 @@ def inspect(root, entrypoint, preview, max_vertices, preview_triangles=None,
             from .material_glb import MaterialGlb
         else:
             from material_glb import MaterialGlb
+        if omitted_textures:
+            library.omit_textures(omitted_textures)
         appearance['appearance'] = MaterialGlb(library, max_texture_edge).write(preview, material_meshes, base, up)
     elif preview_triangles is not None:
         write_glb(preview, coords - base, polygons)
@@ -197,7 +199,9 @@ if __name__ == '__main__':
     mode.add_argument('--material-plan', action='store_true')
     mode.add_argument('--materials', action='store_true')
     parser.add_argument('--max-texture-edge', type=int, default=1024)
+    parser.add_argument('--omitted-textures', type=Path)
     args = parser.parse_args()
     geometry = inspect(args.package, args.entrypoint, args.preview, args.max_vertices, args.preview_triangles,
-                       args.material_plan, args.materials, args.max_texture_edge)
+                       args.material_plan, args.materials, args.max_texture_edge,
+                       json.loads(args.omitted_textures.read_text()) if args.omitted_textures else ())
     Path(args.metadata).write_text(json.dumps(geometry, allow_nan=False))

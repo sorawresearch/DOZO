@@ -1,14 +1,19 @@
 // Studies a workspace registers: list, edit as numbered revisions, check the recipe module, archive.
 // Release studies are listed read-only. Design: design/prototype/StudyRegister.dc.html.
+// The Registry tab of the Studies page. It polls GET /api/studies/registry (the workspace's records with their
+// revision history, and the IDs of release studies) and takes the catalog and run list the page already polls.
+// Editors register a study, save a new revision, check the recipe module on the Simulation Computer and
+// archive or restore a record; each is a POST /api/studies/registry carrying the catalog revision, and a save also
+// carries the record revision it was edited from, so the server refuses a save over a newer revision.
 import { useEffect, useRef, useState } from "react";
 import { errorText } from "../../access/api";
 import { usePoll } from "../../data";
 import { site } from "../../site";
-import { Banner, Icon } from "../../ui";
+import { Banner, Icon, Time } from "../../ui";
 import { LoadingTableRow } from "../../ui/LoadingState";
 import { Select } from "../../ui/Select";
+import { askToDiscard, reviewDrafts } from "../../navigationDecision";
 import { useDraftNavigationGuard } from "../../ui/useDraftNavigationGuard";
-import { timestamp } from "../api";
 import {
   archiveStudy,
   checkModule,
@@ -25,19 +30,29 @@ import {
   type Study,
 } from "./api";
 
+/** Discard prompt for an edited registration form. */
 const DISCARD = "Discard the study you are editing?";
+/** Parameter types the form offers, in menu order. `rsi_revision` is offered only when the RSI component is installed. */
 const TYPES: Parameter["type"][] = ["int", "float", "string", "choice", "rsi_revision"];
 
+/** A phase as typed: `requires` is a comma-separated list of earlier phase IDs. */
 type PhaseDraft = { id: string; title: string; description: string; requires: string };
+/**
+ * A parameter as typed. Every value is the field's text; `choices` and `phases` are comma-separated lists, and
+ * `min` and `max` apply to `int` and `float` only. toStudy converts and checks the numbers.
+ */
 type ParamDraft = { name: string; type: Parameter["type"]; default: string; min: string; max: string; choices: string;
   unit: string; doc: string; phases: string };
+/** The whole registration form as text, so every keystroke survives until save. `gpu_memory_gb` is GB, optional. */
 type Draft = { id: string; title: string; description: string; module: string; needs_gpu: boolean; gpu_memory_gb: string;
   phases: PhaseDraft[]; parameters: ParamDraft[] };
 
+/** The non-empty, trimmed items of a comma-separated field. */
 const list = (text: string) => text.split(",").map((t) => t.trim()).filter(Boolean);
 const blankPhase = (): PhaseDraft => ({ id: "", title: "", description: "", requires: "" });
 const blankParam = (): ParamDraft => ({ name: "", type: "int", default: "", min: "", max: "", choices: "", unit: "", doc: "", phases: "" });
 
+/** The form's text for a saved study, or a blank form with one empty phase when `study` is absent. */
 function toDraft(study?: Study): Draft {
   if (!study) return { id: "", title: "", description: "", module: "", needs_gpu: false, gpu_memory_gb: "",
     phases: [blankPhase()], parameters: [] };
@@ -50,6 +65,10 @@ function toDraft(study?: Study): Draft {
   };
 }
 
+/**
+ * Check a comma-separated list of phase IDs against `allowed`. Returns "" when every ID is allowed and listed once,
+ * otherwise the field error. `earlier` words the error for a Requires field, where only earlier phases count.
+ */
 function phaseReferences(text: string, allowed: Set<string>, earlier = false) {
   const ids = list(text);
   const unknown = ids.filter(id => !allowed.has(id));
@@ -72,6 +91,11 @@ function phaseProblems(phases: PhaseDraft[]) {
   });
 }
 
+/**
+ * The study a save sends. Trims every text field, converts numeric defaults and bounds, and drops empty units,
+ * choices and phase scopes. Throws an Error with a field-specific message when a number does not parse; the editor
+ * shows that message instead of sending the save.
+ */
 function toStudy(d: Draft): Study {
   const number = (text: string, what: string) => {
     const value = Number(text);
@@ -98,6 +122,11 @@ function toStudy(d: Draft): Study {
 
 // Compare the file with what the editor could actually save, ignoring JSON key order.
 // This catches unsupported fields and e.g. a single choice containing a comma.
+/**
+ * Read a study JSON file: one study, or a registry document `{ schema_version: 1, studies: [...] }`. Studies a
+ * component manages (`managed_by`) are skipped. Throws on a non-finite or unsafe integer, an unknown schema version,
+ * a missing required field, a value the form cannot round-trip, or a repeated study ID.
+ */
 function studyDrafts(text: string) {
   const document = JSON.parse(text, (_, value) => {
     if (typeof value === "number" && (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))) {
@@ -120,6 +149,10 @@ function studyDrafts(text: string) {
 }
 
 // Mounted only on a pristine new form. Finishing a file read never writes to the editor.
+/**
+ * "Load study JSON": reads a local file (at most 4 MiB) in the browser and lists its studies; "Use draft" passes the
+ * chosen one to `apply`, which fills the form. Nothing is uploaded until the operator saves.
+ */
 function StudyImport({ apply }: { apply: (draft: Draft) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -167,6 +200,19 @@ function StudyImport({ apply }: { apply: (draft: Draft) => void }) {
   </>;
 }
 
+/**
+ * The registration form for a new study (`record` null) or the next revision of a workspace study.
+ *
+ * - `catalog`: supplies the revision every write sends and whether the RSI component is installed (a study that
+ *   component manages is listed). Without it an `rsi_revision` parameter blocks the save with a warning.
+ * - `writable`: the operator can edit and the catalog read is current; Check module and Save need it.
+ * - `close()`: leaves the form, after a discard prompt when it was edited.
+ * - `saved(id)`: called after a successful save, unless the form was unmounted while the save was in flight.
+ *
+ * Check module sends `{ action: "check", module }` and lists the server's import checks. Save sends the study with
+ * the record revision it was loaded from (null for a new study). The form is inert while either request runs, and
+ * the navigation guard is released only once the save succeeded.
+ */
 function Editor({ record, catalog, writable, close, saved }: {
   record: RegistryRecord | null; catalog: Catalog; writable: boolean; close: () => void; saved: (id: string) => void;
 }) {
@@ -183,7 +229,8 @@ function Editor({ record, catalog, writable, close, saved }: {
   const missingRsi = !rsiInstalled && draft.parameters.some(p => p.type === "rsi_revision");
   const canSave = writable && !busy && !missingRsi && !issues.some(issue => issue.id || issue.requires) && !scopes.some(Boolean);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
-  useDraftNavigationGuard(dirty && operation !== "save", DISCARD);
+  // While saving, the guard holds navigation; `committed()` releases it once the server accepted the revision.
+  const committed = useDraftNavigationGuard(dirty, DISCARD, undefined, operation === "save");
   const editor = useRef<HTMLFormElement>(null);
   useEffect(() => {
     editor.current?.focus({ preventScroll: true });
@@ -195,12 +242,16 @@ function Editor({ record, catalog, writable, close, saved }: {
   async function run(kind: "check" | "save", action: () => Promise<void>) {
     setOperation(kind);
     setProblem("");
+    // A local Error (from toStudy) carries its own message; a server refusal has a status and goes through errorText.
     try { await action(); } catch (e) { setProblem(e instanceof Error && !("status" in e) ? e.message : errorText(e)); } finally { setOperation(null); }
   }
   const verify = () => run("check", async () => setCheck(await checkModule(catalog.revision, draft.module.trim())));
   const save = () => run("save", async () => {
     const study = toStudy(draft);
     await saveStudy(catalog.revision, study, record?.revision ?? null);
+    // The operator may have left the registry while the save was in flight; do not navigate them back.
+    if (!editor.current?.isConnected) return;
+    committed();
     saved(study.id);
   });
   return (
@@ -215,7 +266,7 @@ function Editor({ record, catalog, writable, close, saved }: {
         setProblem("");
         editor.current?.querySelector<HTMLInputElement>('input[aria-label="Study ID"]')?.focus();
       }} />}
-      <p className="label">Install your Python package on the research host before checking its module. Use the phase IDs and parameter names your recipe accepts.</p>
+      <p className="label">Install your Python package on the Simulation Computer before checking its module. Use the phase IDs and parameter names your recipe accepts.</p>
       <div className="study-two">
         <label className="field"><span>Study ID</span>
           <input className="input mono" required aria-label="Study ID" value={draft.id} disabled={!!record} placeholder="my-study" onChange={(e) => set({ id: e.target.value })} /></label>
@@ -311,15 +362,31 @@ function Editor({ record, catalog, writable, close, saved }: {
       <Banner tone="info">Saving creates revision {record ? record.revision + 1 : 1}. Every run pins the revision it used, so earlier runs keep theirs and stay reproducible.</Banner>
       {problem && <Banner tone="danger">{problem}</Banner>}
       <div className="study-actions end">
-        <button type="button" className="btn" disabled={busy} onClick={() => { if (!dirty || window.confirm(DISCARD)) close(); }}>Cancel</button>
+        <button type="button" className="btn" disabled={busy} onClick={async () => { if (!dirty || await askToDiscard(DISCARD)) close(); }}>Cancel</button>
         <button type="submit" className="btn primary" disabled={!canSave || !dirty}>{operation === "save" ? "Saving…" : `Save revision ${record ? record.revision + 1 : 1}`}</button>
       </div>
     </form>
   );
 }
 
+/**
+ * The Registry tab: release studies (read-only) and the workspace's registered studies, with run counts, the editor
+ * beside the table and the revision history of the record being edited.
+ *
+ * - `catalog`: null until GET /api/studies/catalog answers. The table and the workspace's own rows do not wait for it;
+ *   the release rows come from it.
+ * - `writable`: the operator can edit and the catalog read is current. Register, Edit, Archive and Restore need it.
+ * - `refresh`: bumps re-read the registry; `changed()` asks the page to read the catalog and runs again after a write.
+ * - `openStudy(id)`: opens a study's Phases view.
+ *
+ * The "Only studies with runs" filter is kept in the address (?hasRuns=1). The study row the operator scrolled to is
+ * kept in history state, so Back from a study returns focus to its Open button.
+ */
 export function StudyRegistry({ catalog, runs, runsStale, writable, refresh, changed, openStudy, register = false }: {
-  /** Null until the catalog answers: the table and the workspace's own rows do not wait for it. */
+  /**
+   * The workspace's runs, undefined until GET /api/studies/runs answers: only the run counts and the "Only studies
+   * with runs" filter wait for them. `runsStale` marks a list kept from the last successful read.
+   */
   runs?: Run[]; runsStale: boolean;
   catalog: Catalog | null; writable: boolean; refresh: number; changed: () => void; openStudy: (id: string) => void;
   /** Open the registration form at once, when the reader came here to register a study. */
@@ -345,6 +412,8 @@ export function StudyRegistry({ catalog, runs, runsStale, writable, refresh, cha
     document.addEventListener("scrollend", rememberRow);
     return () => document.removeEventListener("scrollend", rememberRow);
   }, [editing]);
+  // Return focus to the remembered row's Open button once the rows it depends on are listed, then forget it. Only
+  // move focus when the page heading still holds it, so a reader who already moved on keeps their place.
   useEffect(() => {
     if (!returnId || !catalog || (hasRuns && !runs)) return;
     const button = returnButton.current;
@@ -372,7 +441,16 @@ export function StudyRegistry({ catalog, runs, runsStale, writable, refresh, cha
     const n = counts.get(id) ?? 0;
     return <span className="label"> · {n} {n === 1 ? "run" : "runs"}</span>;
   }
+  // Losing edit access or the registry closes the editor.
   useEffect(() => { if (catalog?.can_edit === false || registry.unavailable) setEditing(null); }, [catalog?.can_edit, registry.unavailable]);
+  // Switching records asks about the open draft first through the shared draft review.
+  async function edit(record: RegistryRecord) {
+    if (editing !== "new" && editing?.id === record.id) return;
+    const review = editing && reviewDrafts();
+    if (review && !await review) return;
+    setEditing(record);
+  }
+  // Archive or restore, sending the record revision shown as `base_revision`, as a save does.
   async function toggle(record: RegistryRecord) {
     if (!catalog) return;
     setProblem("");
@@ -418,10 +496,10 @@ export function StudyRegistry({ catalog, runs, runsStale, writable, refresh, cha
                   <td><b>{r.entry.title}</b>{runCount(r.id)}<br /><span className="mono label">{r.entry.module}</span></td>
                   <td><span className="chip tone-accent">Workspace · r{r.revision}</span>{r.archived && <span className="chip">Archived</span>}</td>
                   <td><span className="chip">{r.entry.needs_gpu ? `GPU${r.entry.gpu_memory_gb ? ` · ${r.entry.gpu_memory_gb} GB` : ""}` : "CPU"}</span></td>
-                  <td className="label">{r.revisions.at(-1)!.author} · {timestamp(r.revisions.at(-1)!.at)}</td>
+                  <td className="label">{r.revisions.at(-1)!.author} · <Time at={r.revisions.at(-1)!.at} /></td>
                   <td><div className="study-cmp-actions">
                     {!r.archived && openButton(r.id, r.entry.title)}
-                    {writable && !r.archived && <button className="btn sm" onClick={() => setEditing(r)}>Edit</button>}
+                    {writable && !r.archived && <button className="btn sm" onClick={() => void edit(r)}>Edit</button>}
                     {writable && <button className="btn sm" onClick={() => void toggle(r)}>{r.archived ? "Restore" : "Archive"}</button>}
                   </div></td>
                 </tr>
@@ -437,7 +515,7 @@ export function StudyRegistry({ catalog, runs, runsStale, writable, refresh, cha
         {catalog?.can_edit && !registry.unavailable && editing && editing !== "new" && (
           <details className="study-block"><summary>Revisions of {editing.entry.title}</summary>
             <ul className="study-files">{[...editing.revisions].reverse().map((v) => (
-              <li key={v.n}><span className="mono">r{v.n}</span><span className="label">{v.author} · {timestamp(v.at)}</span></li>))}</ul>
+              <li key={v.n}><span className="mono">r{v.n}</span><span className="label">{v.author} · <Time at={v.at} /></span></li>))}</ul>
           </details>
         )}
       </section>

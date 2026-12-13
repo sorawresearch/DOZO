@@ -1,49 +1,94 @@
-/* Notifications page. Source: the workspace walkthrough and design/prototype/Notifications.dc.html. */
+/* Notifications page (NotificationsPage.tsx): the list of the account's notifications from /api/notifications on the
+   left, and the delivery preferences, quiet hours and this browser's notices on the right. The page also imports
+   settings.css for its switches. Source: the workspace walkthrough and design/prototype/Notifications.dc.html. */
+/* The list takes the free width; the 330px preference column keeps its size until the window is narrower than
+   1100px, where it moves under the list. */
 .nt-layout { display: flex; align-items: flex-start; gap: 16px; }
 .nt-list { flex: 1 1 0; min-width: 0; }
 .nt-head { border-bottom: 1px solid var(--rule); }
+/* The card heading names the account's workspaces, which can be a long list: let it wrap. */
+.nt-head .page-title .label { white-space: normal; overflow-wrap: anywhere; }
 .nt-head h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; }
-.nt-body { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px; }
+/* The list body is a size container so the filter row can adapt to the card's width rather than the window's. */
+.nt-body { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px; container-type: inline-size; }
 .nt-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-bottom: 4px; }
+/* The count after each filter label is quieter than the label. */
 .nt-filters .seg .mono { color: var(--faint); margin-left: 2px; }
+/* A narrow list card: the four filters become a two-by-two grid instead of overflowing. */
+@container (max-width: 360px) {
+  .nt-filters .seg { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nt-filters .seg > button { padding-inline: 4px; }
+}
 .nt-group { display: flex; flex-direction: column; gap: 6px; }
+/* Today, Yesterday and Earlier: day captions in the 11px uppercase label style. */
 .nt-day { margin: 0; padding: 8px 4px 0; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
+/* One notification: kind icon, title and detail, the open action, read and dismiss tools, the time, and the unread
+   dot. Rows are at least 60px so a title and a detail line fit without the row height changing between items.
+   An unread item sits on the raised surface; its dot is backed by visually hidden "Unread" text. */
 .nt-item { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 12px; border: 1px solid var(--rule); border-radius: var(--radius-element); background: var(--bg); }
 .nt-item.unread { background: var(--surface-raised); }
+/* The kind icon on a tint of the notification's tone. The tone colors (--success, --danger, --warn, --info and the
+   accent) repeat what the title already says, so color is never the only signal. */
 .nt-icon { width: 30px; height: 30px; flex: none; border-radius: var(--radius-inner); display: grid; place-items: center; background: var(--rule-soft); color: var(--muted); }
 .nt-icon.tone-success { background: var(--success-dim); color: var(--success); }
 .nt-icon.tone-danger { background: var(--danger-dim); color: var(--danger); }
 .nt-icon.tone-warn { background: var(--warn-dim); color: var(--warn); }
 .nt-icon.tone-accent { background: var(--accent-dim); color: var(--accent); }
 .nt-icon.tone-info { background: var(--info-dim); color: var(--info); }
+/* Title and detail truncate to one line each on a wide row; the article's accessible name carries the full title. */
 .nt-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .nt-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .nt-title b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nt-detail { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nt-item time { width: 52px; flex: none; text-align: right; }
+/* A fixed 10ch column keeps times right-aligned in one column whether they show a clock time or a date. */
+.nt-item time { width: 10ch; flex: none; text-align: right; }
+.nt-tools { display: flex; flex: none; gap: 2px; }
+/* "Deleted" in place of the open action when the record no longer exists. */
+.nt-gone { flex: none; padding: 0 8px; }
+/* A chip naming another workspace: opening the notification switches to it. */
+.nt-workspace { color: var(--accent); border-color: var(--accent-dim); }
+.nt-dismissed { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
+.nt-dismissed input { accent-color: var(--accent); }
+.nt-browser-row { display: flex; align-items: center; gap: 10px; }
+.nt-browser-row .settings-switch { margin-left: auto; }
 .nt-dot { width: 7px; height: 7px; flex: none; border-radius: 999px; }
 .nt-item.unread .nt-dot { background: var(--accent); }
+/* The preference column: Preferences, Quiet hours and This browser cards. */
 .nt-side { width: 330px; flex: none; display: flex; flex-direction: column; gap: 14px; }
 .nt-side .card-head { border-bottom: 1px solid var(--rule); }
+.nt-side .settings-switch { margin-left: auto; }
+/* Event-by-channel table: the event name on the left and an "In app" and a "Browser" checkbox column, each 64px
+   wide. The whole cell is the label, at least 40px tall, so the small checkbox is easy to hit. */
 .nt-prefs { padding: 4px 20px 14px; }
 .nt-prefs table { width: 100%; border-collapse: collapse; }
 .nt-prefs th { font-weight: 400; color: var(--faint); text-align: center; padding: 10px 0 6px; font-size: 13px; }
 .nt-prefs td { padding: 8px 0; border-top: 1px solid var(--rule); text-align: center; }
 .nt-prefs :is(th, td):first-child { text-align: left; }
 .nt-prefs :is(th, td):not(:first-child) { width: 64px; }
+.nt-prefs td:not(:first-child) { padding: 0; }
+.nt-prefs label { display: grid; place-items: center; min-height: 40px; cursor: pointer; }
 .nt-prefs input { accent-color: var(--accent); width: 15px; height: 15px; }
 .nt-prefs p { margin: 10px 0 0; }
+/* Quiet hours start and end (time inputs capped at 156px each), and the This browser switches. */
 .nt-quiet { padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; }
 .nt-quiet-row { display: flex; align-items: center; gap: 10px; }
-.nt-quiet-row .input { width: 96px; }
-.nt-quiet-row .label:last-child { margin-left: auto; }
+.nt-quiet-row .input { min-width: 0; flex: 1; max-width: 156px; padding-inline: 6px; }
 .nt-quiet p { margin: 0; }
+/* Save status and the Save preferences button, aligned right under the cards. */
 .nt-save { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
 @media (max-width: 1100px) {
   .nt-layout { flex-direction: column; align-items: stretch; }
   .nt-side { width: auto; }
 }
+/* Phones: an item wraps, the text takes the first line beside the icon, and titles and details wrap in full. */
 @media (max-width: 719px) {
   .nt-item { flex-wrap: wrap; }
   .nt-text { flex-basis: calc(100% - 60px); }
+  .nt-title { flex-wrap: wrap; gap: 4px 8px; }
+  .nt-title b, .nt-detail { white-space: normal; overflow-wrap: anywhere; }
+}
+/* Touch: checkbox cells, filters, item buttons, row tools and the dismissed toggle reach 44px. */
+@media (pointer: coarse) {
+  .nt-prefs label, .nt-filters .seg > button, .nt-item .btn, .nt-tools .icon-btn, .nt-dismissed { min-height: 44px; }
+  .nt-tools .icon-btn { min-width: 44px; }
 }

@@ -6,7 +6,7 @@ RSI（递归自我改进）在一代又一代中改进同一个 artifact，例�
 
 ## 启用组件
 
-RSI 是需要显式启用的研究组件。它不包含在 `full` 中，只有在 `--research-components` 中写出 `rsi` 时才会安装，见[构建、测试和发布](project-operations.zh-CN.md#构建测试和发布)。**Settings → Devices & access** 显示 RSI 为 Enabled 或 Disabled。配置文件 `configs/robot_learning/rsi.json` 保存限制、line 默认值、plug-in 条目和 gate 默认值，各字段见 [RSI 配置](research-config.zh-CN.md#rsi)。
+RSI 是需要显式启用的研究组件。它不包含在 `full` 中，只有在 `--research-components` 中写出 `rsi` 时才会安装，见[构建、测试和发布](project-operations.zh-CN.md#构建测试和发布)。**Settings → Components** 显示 RSI 为 Installed 或 Not installed。配置文件 `configs/robot_learning/rsi.json` 保存限制、line 默认值、plug-in 条目和 gate 默认值，各字段见 [RSI 配置](research-config.zh-CN.md#rsi)。
 
 组件关闭时：
 
@@ -21,7 +21,7 @@ RSI 是需要显式启用的研究组件。它不包含在 `full` 中，只有�
 
 1. 选择工作区，打开 [RSI](/workbench/#rsi)。**Lines in this workspace** 列出所有 line，包括已结束的 line。
 2. 选择 **New line**。在 **What to improve** 中选择插件后才会显示相应设置，默认不预选插件。填写最多 120 个字符的 **Title**。
-3. 检查 **Plug-in parameters**。每个参数都显示范围或选项、单位、默认值和说明。内置的 **Example rule table** 只有一个参数 `difficulty`。
+3. 检查 **What to improve** 中该 plug-in 的参数。每个参数都显示范围或选项、单位、默认值和说明。内置的 **Example rule table** 只有一个参数 `difficulty`。
 4. 在 **How each generation improves it** 中，从 plug-in 提供的卡片里选择 **Credit rule**、**Proposer** 和 **Gate**。每个 gate 值都标出默认值，或标为 **Required: no default**。
    - Credit 规则。`outcome` 把一个案例中查询过的每条规则都记一次，部署的纠正未成功时记为一次失败。`forecast_miss` 在某个读数落在查询过该规则的决策所承诺的预测区间之外时记该规则一次。`random` 随机选择一条可修改的规则。分数相同时按 artifact 的审查优先级决定。
    - Proposer。`single_rule` 修改 credit 选出的那条规则。在 `paired_sequential` 下，它选择 plug-in 的 predictor 在已存案例上评分最高的选项；否则随机抽取选项。`search` 用 predictor 为语法能到达的每个 artifact 评分，当最佳候选的预测增益达到 `min_predicted_gain` 时提交它。搜索最多允许 65,535 种组合。每条规则都有保持不变的选项，全部不变的组合不计入上限。超出上限会在评分前停止，请缩小语法范围或改用 `single_rule`。只对排名前 `shortlist` 的候选做全库评分，同分时优先保留先枚举的修改。
@@ -127,7 +127,7 @@ PYTHONPATH="$ROOT/runtime" "$ROOT/runtime/.venv/bin/python" -P -m dozo.robot_lea
 
 ## Studies 中的代运行
 
-每一代都是随版本发布的研究 `rsi-generation` 在阶段 `generation` 的一次运行，参数为 `line`、`generation` 和 `input_sha256`。驱动程序在研究主机上接纳它，其 `owner` 指明所属 line，并在运行开始前把输入写入运行文件夹，在那里固定：
+每一代都是随版本发布的研究 `rsi-generation` 在阶段 `generation` 的一次运行，参数为 `line`、`generation` 和 `input_sha256`。驱动程序在 Simulation Computer 上接纳它，其 `owner` 指明所属 line，并在运行开始前把输入写入运行文件夹，在那里固定：
 
 - `input.json`（`dozo.rsi.input.v1`）：line、工作区、代数、种子、stream key、plug-in 条目及其摘要、循环设置，以及下列文件的摘要；
 - `incumbent.json`：当前 artifact，从第二代开始提供；
@@ -154,7 +154,7 @@ PYTHONPATH="$ROOT/runtime" "$ROOT/runtime/.venv/bin/python" -P -m dozo.robot_lea
 
 ## 将修订版本用作研究输入
 
-研究运行可以固定其工作区中任意 line 的修订版本。声明一个类型为 `rsi_revision` 的参数后，Studies 启动表单会提供一个选择器，按每条可读取的 line 列出其历史上的修订版本，当前修订版本排在最前；被取代的修订版本不会出现。平台把 artifact 复制到运行文件夹并固定其摘要，因此对某个修订版本的密封评测可以作为普通研究运行。文件名、仅在研究主机上运行、参数扫描以及各种拒绝情况见[将 RSI 修订版本用作输入](studies.zh-CN.md#将-rsi-修订版本用作输入)。若要在 DOZO 之外保存某个修订版本，可从 line 的 **Revisions** 列表下载；文件在发送前会按其 SHA-256 校验。
+研究运行可以固定其工作区中任意 line 的修订版本。声明一个类型为 `rsi_revision` 的参数后，Studies 启动表单会提供一个选择器，按每条可读取的 line 列出其历史上的修订版本，当前修订版本排在最前；被取代的修订版本不会出现。平台把 artifact 复制到运行文件夹并固定其摘要，因此对某个修订版本的密封评测可以作为普通研究运行。文件名、仅在 Simulation Computer 上运行、参数扫描以及各种拒绝情况见[将 RSI 修订版本用作输入](studies.zh-CN.md#将-rsi-修订版本用作输入)。若要在 DOZO 之外保存某个修订版本，可从 line 的 **Lineage** 列表下载；文件在发送前会按其 SHA-256 校验。
 
 ## HTTP 接口
 
@@ -272,7 +272,7 @@ plug-in 让 RSI 支持一种新的 artifact。站点插件目录中的条目指�
 
 - RSI 只在仿真中、在 plug-in 自己的目标上运行。修订版本只能通过受监督的部署流程到达实体控制站。
 - 循环只依据开发检查做决定。若要在密封数据上评测某个修订版本，请把它作为 `rsi_revision` 输入，单独运行一项研究。
-- 代运行在研究主机上执行，不会放到已注册的机器上。
+- 代运行在 Simulation Computer 上执行，不会放到已注册的机器上。
 - proposer 只有 `single_rule` 和 `search`。plug-in 不能添加自己的 proposer，目前也没有语言模型 proposer。
 - 站点可替换插件列表。限制和默认值由发布版本提供。
 - line 表单不提供案例数量设置；请通过 HTTP 设置。

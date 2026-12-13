@@ -1,4 +1,8 @@
-// The two archives deliberately record different CPU values. All writes are confined to a disposable gateway.
+// Spatial monitoring of every source: the Simulation Computer and Onboard Computer host panels side by side, their
+// history archives, the camera and both arms' trends, and a registered external sensor's live reading.
+// Run by settings_fixture.py (the suite list beside hardware-instances.mjs) against its disposable gateway.
+// The two archives deliberately record different CPU values (61 % and 27 %), so a swapped source shows.
+// All writes stay in that gateway.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { signInFixture } from "./gateway-login.mjs";
@@ -13,6 +17,7 @@ try {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
+  // POST a write with the same-origin header pair the gateway requires; every setup write must succeed.
   const post = async (path, action, data) => {
     const response = await context.request.post(origin + path, {
       headers: { Origin: origin, "X-Workcell-Action": action }, data,
@@ -20,6 +25,8 @@ try {
     assert.equal(response.status(), 200, await response.text());
     return response.json();
   };
+  // Setup: register a pressure probe model and device bound to an external observation source, admit it, and
+  // publish one timestamped reading (kPa plus a unitless vector) that stays fresh for 120 s.
   const inventory = "/api/admin/hardware";
   const id = "pressure-probe";
   await post(inventory, "access", { action: "save_model", id: "pressure-model", revision: null,
@@ -35,12 +42,14 @@ try {
     source: "external:pressure-probe", sampled_at: Date.now() / 1000, ttl_s: 120, frame: "bench",
     measurements: { pressure: { value: 7.25, unit: "kPa" }, direction: { value: [1, 2, 3], unit: "1" } },
   });
+  // Pick `value` in the shared select labeled `label` and confirm the trigger reports it.
   const select = async (label, value) => {
     const trigger = page.getByRole("combobox", { name: label, exact: true });
     await trigger.click();
     await page.locator('[role="option"][data-value="' + value + '"]').click();
     assert.equal(await trigger.getAttribute("value"), value);
   };
+  // The option values the select labeled `label` currently offers.
   const options = async label => {
     const trigger = page.getByRole("combobox", { name: label, exact: true });
     await trigger.click();
@@ -48,6 +57,7 @@ try {
     await page.keyboard.press("Escape");
     return choices;
   };
+  // The value cell of the named series in a chart's legend readout.
   const legend = (chart, label) => page.locator('[data-chart="' + chart + '"] .chart-readouts > div')
     .filter({ has: page.getByRole("button", { name: label, exact: true }) }).locator("dd").first();
   const expectValue = async (chart, name, initial) => {
@@ -55,22 +65,29 @@ try {
     await result.filter({ hasText: new RegExp("^" + String(initial).replace(".", "\\.")) }).waitFor();
   };
   await page.goto(origin + "/workbench/#spatial");
+  // The panel menu offers every built-in source and the registered device.
   await page.getByRole("button", { name: "Panels", exact: true }).click();
-  const panelFilter = "Panel monitoring device";
+  const panelFilter = "Panel monitoring source";
   const panelDevices = await options(panelFilter);
   for (const key of ["research", "workcell", "camera", "arm_A", "arm_B", "instance-" + id]) {
     assert.ok(panelDevices.includes(key), "Panel device selector must offer " + key);
   }
   await select(panelFilter, "research");
   const menu = page.getByRole("region", { name: "Workspace panels" });
-  const hostToggle = menu.getByRole("button", { name: "Simulation Computer utilization", exact: true });
-  if (await hostToggle.getAttribute("aria-pressed") !== "true") await hostToggle.click();
+  const open = async name => {
+    const toggle = menu.getByRole("button", { name, exact: true });
+    if (await toggle.getAttribute("aria-pressed") !== "true") await toggle.click();
+  };
+  await open("Simulation Computer utilization");
+  // Spatial opens without chart windows. Add the Onboard Computer's beside the Simulation Computer's.
+  await select(panelFilter, "workcell");
+  await open("System utilization");
   await menu.getByRole("button", { name: "Close panel menu" }).click();
   await expectValue("rtx-utilization", "CPU", 61);
   await expectValue("utilization", "CPU", 27);
   // A footer control can swap sources when both panels are already open.
   const footer = name => page.locator('[data-panel="plot-' + name + '"]');
-  await footer("utilization").getByRole("combobox", { name: "Chart monitoring device" }).click();
+  await footer("utilization").getByRole("combobox", { name: "Chart monitoring source" }).click();
   await page.locator('[role="option"][data-value="research"]').click();
   assert.equal(await footer("utilization").count(), 1);
   assert.equal(await footer("rtx-utilization").count(), 1);
@@ -91,9 +108,10 @@ try {
     await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
   }
 
+  // Instruments → Trends: each source offers only its own metrics, and each shows its fixture value.
   await page.goto(origin + "/workbench/?panel=instruments");
   await page.getByRole("tab", { name: "Trends" }).click();
-  const deviceFilter = "Instrument monitoring device";
+  const deviceFilter = "Instrument monitoring source";
   await select(deviceFilter, "camera");
   const cameraMetrics = await options("Instrument metric");
   assert.ok(cameraMetrics.includes("camera") && cameraMetrics.includes("depth") && !cameraMetrics.includes("rtx-utilization"));
@@ -106,6 +124,7 @@ try {
     await select("Instrument metric", metric);
     await page.locator('[data-chart="' + metric + '"] dd').filter({ hasText: String(volts) }).waitFor();
   }
+  // The registered sensor shows its value with unit and survives a reload with the same source selected.
   await select(deviceFilter, "instance-" + id);
   const sensor = page.locator('[data-device-reading="' + id + '"]');
   await sensor.getByText(/7\.25/).waitFor();
@@ -114,6 +133,8 @@ try {
   await page.reload();
   await sensor.getByText(/7\.25/).waitFor();
   assert.equal(await page.getByRole("combobox", { name: deviceFilter }).getAttribute("value"), "instance-" + id);
+  // Disabling the Onboard Computer in device admission marks the sensor not monitored, while the Simulation
+  // Computer's own charts keep their values; no page error occurs.
   const updated = await (await context.request.get(origin + admission)).json();
   await post(admission, "device-admission", { revision: updated.revision, changes: { workcell: false } });
   await page.reload();

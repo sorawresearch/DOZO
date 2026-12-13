@@ -1,4 +1,16 @@
 // Exercise the real account, settings and admission APIs on an isolated gateway.
+//
+// Operator flow: choosing which devices are monitored (the Monitor switches on Hardware → Status,
+// reached through the sidebar's Hardware status popover). Covers the discard prompt, saved revisions,
+// a conflicting save from another tab, what Spatial and the Depth camera page stop reading when a
+// device or the Onboard Computer is excluded, the sidebar summary, a workspace viewer's read-only
+// view, and how the page keeps the last verified settings through invalid, failed and denied reads.
+//
+// Setup: settings_fixture.py runs this suite (all suites, or --admission-only) with its hosts JSON as
+// argv[2]. The suite signs in as the fixture administrator against the real /api/workcell/admission,
+// shortens the poll intervals in a stubbed site.js, counts monitor, telemetry and camera reads, stubs
+// one telemetry read and later the admission read itself, and creates a disposable viewer account in
+// the workcell workspace. It restores the starting participation before the failure checks.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { chromium } from "playwright-core";
@@ -14,6 +26,7 @@ try {
   const page = await admin.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
+  /** Read the saved participation ({revision, devices}) from /api/workcell/admission as the administrator. */
   const read = async () => {
     const response = await admin.request.get(origin+path);
     assert.equal(response.status(), 200);
@@ -21,19 +34,23 @@ try {
   };
   const start = await read();
   const names = {camera:"Depth camera", arm_A:"Arm channel A", arm_B:"Arm channel B", workcell:"Onboard Computer"};
-  const dialog = tab => tab.getByRole("dialog", {name:"Settings",exact:true});
-  const toggle = (tab,id) => dialog(tab).getByRole("switch", {name:"Include "+names[id],exact:true});
+  // Device participation lives on Hardware → Status. The Hardware status popover links there from any page.
+  /** The Monitor switch for one device ID (camera, arm_A, arm_B or workcell) on Hardware → Status. */
+  const toggle = (tab,id) => tab.getByRole("switch", {name:"Monitor "+names[id],exact:true});
+  /** Open Hardware → Status through the sidebar's Hardware status popover and wait for the switches. */
   const open = async tab => {
-    await tab.getByTitle("Device connections", {exact:true}).click();
-    await tab.getByRole("button", {name:"Device participation",exact:true}).click();
+    await tab.getByTitle("Hardware status", {exact:true}).click();
+    await tab.getByRole("region", {name:"Hardware status"}).getByRole("link", {name:"Open Hardware status",exact:true}).click();
     await toggle(tab, "arm_A").waitFor();
   };
-  const close = tab => dialog(tab).getByRole("button", {name:"Close",exact:true}).last().click();
+  /** Leave through a sidebar link (Spatial by default). */
+  const leave = (tab, name = "Spatial") => tab.getByRole("navigation", {name:"Workspace"}).getByRole("link", {name,exact:true}).click();
+  /** Click Save, require a 200 from the admission write and wait until the unsaved notice clears. */
   const save = async tab => {
     const pending = tab.waitForResponse(response => response.url() === origin+path && response.request().method() === "POST");
-    await dialog(tab).getByRole("button", {name:"Save changes",exact:true}).click();
+    await tab.getByRole("button", {name:"Save",exact:true}).click();
     assert.equal((await pending).status(), 200);
-    await dialog(tab).getByText("All changes saved", {exact:true}).waitFor();
+    await tab.getByText("Unsaved participation changes.", {exact:true}).waitFor({state:"hidden"});
   };
   await admin.route("**/workbench/site.js", async route => {
     const original = await route.fetch();
@@ -45,31 +62,33 @@ try {
     if (name === "/api/monitor") counts.monitor++;
     if (name === "/api/telemetry") counts.telemetry++;
     if (["/api/cloud.ply", "/api/rgb.jpg", "/api/depth.jpg", "/api/remote/rgb.jpg", "/api/remote/depth.jpg", "/api/depth-sample"].includes(name)) counts.camera++;
-    if (name === "/api/sim/telemetry") counts.research++;
+    // The Simulation Computer reports through Compute, which the device summary reads.
+    if (name === "/api/compute/state") counts.research++;
   });
+  // Every device starts on the map and monitored. Flipping a switch writes nothing until Save.
   await page.goto(origin+"/workbench/#spatial");
   const map = page.getByRole("group", {name:"Devices on the spatial map"});
   const mapDevice = name => map.getByRole("group",{name,exact:true});
   await mapDevice("Arm channel A").waitFor();
-  const canvas = await page.getByLabel("Interactive workcell scene").elementHandle();
-  assert.ok(canvas);
   await open(page);
-  await dialog(page).getByText("Platform host", {exact:true}).waitFor();
   for (const id of Object.keys(names)) assert.equal(await toggle(page,id).isChecked(), true);
   await toggle(page,"arm_B").click();
   assert.deepEqual(await read(), start);
-  await close(page);
+  // Leaving with an unsaved switch asks first. Discarding keeps the saved settings.
+  await leave(page);
   await page.getByRole("alertdialog").getByRole("button", {name:"Discard changes",exact:true}).click();
+  await mapDevice("Arm channel A").waitFor();
   await open(page);
   assert.equal(await toggle(page,"arm_B").isChecked(), true);
+  // A saved exclusion bumps the revision and takes Arm channel B off the map, also after a reload.
   await toggle(page,"arm_B").click();
   await save(page);
   const armSaved = await read();
   assert.equal(armSaved.revision, start.revision+1);
   assert.deepEqual(armSaved.devices, {...start.devices, arm_B:false});
-  await close(page);
+  await leave(page);
+  await mapDevice("Arm channel A").waitFor();
   await mapDevice("Arm channel B").waitFor({state:"hidden"});
-  assert.equal(await canvas.evaluate(element => element.isConnected), true);
   const liveMonitor = page.waitForRequest(r => new URL(r.url()).pathname === "/api/monitor");
   const liveTelemetry = page.waitForRequest(r => new URL(r.url()).pathname === "/api/telemetry");
   await Promise.all([liveMonitor, liveTelemetry]);
@@ -78,6 +97,8 @@ try {
   await mapDevice("Arm channel B").waitFor({state:"hidden"});
   await open(page);
   assert.equal(await toggle(page,"arm_B").isChecked(), false);
+  // Another tab's save makes this tab's draft stale: Save is disabled, and Reload device settings
+  // adopts the other tab's change and drops the local draft.
   const peer = await admin.newPage();
   await peer.goto(origin+"/workbench/#data");
   await open(peer);
@@ -85,39 +106,42 @@ try {
   await toggle(peer,"workcell").click();
   await save(peer);
   await peer.close();
-  await dialog(page).getByText("Another session changed device participation.", {exact:false}).waitFor();
-  assert.equal(await dialog(page).getByRole("button", {name:"Save changes"}).isEnabled(), false);
-  await dialog(page).getByRole("button", {name:"Reload device settings"}).click();
+  await page.getByText("Another session changed device participation.", {exact:false}).waitFor();
+  assert.equal(await page.getByRole("button", {name:"Save",exact:true}).isEnabled(), false);
+  await page.getByRole("button", {name:"Reload device settings"}).click();
   assert.equal(await toggle(page,"camera").isChecked(), true);
   assert.equal(await toggle(page,"workcell").isChecked(), false);
   assert.equal(await toggle(page,"arm_B").isChecked(), false);
-  await close(page);
+  // Without the Onboard Computer the map hides its devices and the camera view preset.
+  await leave(page);
   await mapDevice("Arm channel A").waitFor({state:"hidden"});
   await mapDevice("Depth camera").waitFor({state:"hidden"});
   await page.getByTitle("Depth camera optical view").waitFor({state:"hidden"});
   // The desktop sidebar shows one status dot; the device button's name carries each line.
   const deviceStatus = (text) => page.waitForFunction(t => document.querySelector(".app-sidebar .device-card")?.getAttribute("aria-label")?.includes(t), text);
+  // Monitor, telemetry and camera reads stop, while the Simulation Computer keeps reporting through Compute.
   await deviceStatus("Camera & arms Not monitored");
   await page.waitForTimeout(450);
   const quiet = {...counts};
   await page.waitForTimeout(1200);
   assert.deepEqual([counts.monitor, counts.telemetry, counts.camera], [quiet.monitor, quiet.telemetry, quiet.camera]);
-  assert.ok(counts.research > quiet.research, "The gateway host still has telemetry");
+  assert.ok(counts.research > quiet.research, "The Simulation Computer still reports");
+  // Monitoring the Onboard Computer again resumes the monitor and restores the camera and Arm channel A.
   await open(page);
   await toggle(page,"workcell").click();
   await save(page);
-  await close(page);
+  await leave(page);
   await page.waitForRequest(r => new URL(r.url()).pathname === "/api/monitor");
   await mapDevice("Depth camera").waitFor();
   await mapDevice("Arm channel A").waitFor();
   await mapDevice("Arm channel B").waitFor({state:"hidden"});
   assert.deepEqual((await read()).devices, {...start.devices, arm_B:false});
   // A camera-only workcell counts the single enabled peripheral, even if its
-  // previous neighbours have retained observations with a different state.
+  // previous neighbors have retained observations with a different state.
   await open(page);
   await toggle(page,"arm_A").click();
   await save(page);
-  await close(page);
+  await leave(page);
   const statusRead = origin+"/api/telemetry?seconds=*";
   await page.route(statusRead, async route => {
     const response = await route.fetch();
@@ -131,24 +155,28 @@ try {
   await mapDevice("Arm channel A").waitFor({state:"hidden"});
   await mapDevice("Arm channel B").waitFor({state:"hidden"});
   await page.unroute(statusRead);
+  // With Arm channel A monitored again the Depth camera page reads frames. Excluding the camera stops
+  // those reads and marks the page Not monitored.
   await open(page);
   await toggle(page,"arm_A").click();
   await save(page);
-  await close(page);
-  await page.goto(origin+"/workbench/#depth");
+  await leave(page, "Depth camera");
   await page.getByAltText("Depth camera rgb feed", {exact:true}).waitFor();
   assert.ok(counts.camera > 0, "Confirmed live frame reads before excluding the camera");
   await open(page);
   await toggle(page,"camera").click();
   await save(page);
-  await close(page);
+  await leave(page, "Depth camera");
   await page.getByRole("heading", {name:"Depth camera · Not monitored"}).waitFor();
   const frames = counts.camera;
   await page.waitForTimeout(700);
   assert.equal(counts.camera, frames);
 
+  // A workspace viewer sees the switches disabled, and the server refuses its write with 403 without
+  // changing the saved settings.
   const viewerName = "device-viewer-"+randomBytes(4).toString("hex");
   const password = randomBytes(24).toString("hex");
+  /** Post one change to /api/admin/directory as the administrator and return the directory it answers with. */
   const directory = async data => {
     const response = await admin.request.post(origin+"/api/admin/directory", {headers:{Origin:origin,"X-Workcell-Action":"access"},data});
     assert.equal(response.status(), 200, (await response.json()).error);
@@ -164,7 +192,7 @@ try {
   const reader = await viewer.newPage();
   await reader.goto(origin+"/workbench/#spatial");
   await open(reader);
-  await dialog(reader).getByText("Platform administrators manage these shared settings.",{exact:true}).waitFor();
+  await reader.getByText(/Platform administrators change what is monitored/).waitFor();
   for (const id of Object.keys(names)) assert.equal(await toggle(reader,id).isDisabled(),true);
   const saved = await read();
   assert.equal(await toggle(reader,"camera").isChecked(),false);
@@ -184,21 +212,20 @@ try {
   await page.route(origin+path, route => fault === "invalid" ? route.fulfill({json:{revision:0,devices:{}}})
     : fault === "unavailable" ? route.fulfill({status:503,json:{error:"Fixture gateway delayed"}})
     : fault === "denied" ? route.fulfill({status:403,json:{error:"Fixture access revoked"}}) : route.continue());
-  await dialog(page).getByText("The gateway returned invalid device settings.",{exact:true}).waitFor();
+  await page.getByText("The gateway returned invalid device settings.",{exact:true}).waitFor();
   assert.equal(await toggle(page,"arm_A").isChecked(),true);
   assert.equal(await toggle(page,"arm_A").isDisabled(),true);
   fault = "unavailable";
-  await dialog(page).getByText("Showing the last saved device settings.",{exact:false}).waitFor();
+  await page.getByText("Showing the last saved device settings.",{exact:false}).waitFor();
   assert.equal(await toggle(page,"arm_A").isChecked(),true);
   fault = "denied";
-  await dialog(page).getByRole("button",{name:"Reload device settings"}).click();
+  await page.getByRole("button",{name:"Reload device settings"}).click();
+  // Without verified settings there is no switch to show.
   await toggle(page,"arm_A").waitFor({state:"detached"});
-  await page.getByText("Workcell access required", {exact:true}).waitFor({timeout:5000});
-  assert.equal(await page.getByAltText("Depth camera rgb feed", {exact:true}).count(), 0);
   fault = "";
-  await dialog(page).getByRole("button",{name:"Reload device settings"}).click();
+  await page.getByRole("button",{name:"Reload device settings"}).click();
   await toggle(page,"arm_A").waitFor();
   assert.equal(await toggle(page,"arm_A").isEnabled(),true);
   assert.deepEqual(errors,[]);
-  console.log("Device participation passed: durable admin settings, discard, concurrent revisions, viewer scope, retained map, camera pause, and workcell demand. Read counts:", counts);
+  console.log("Device participation on Hardware status passed: durable admin settings, discard, concurrent revisions, viewer scope, map, camera pause, and workcell demand. Read counts:", counts);
 } finally { await browser.close(); }

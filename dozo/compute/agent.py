@@ -594,6 +594,8 @@ class Runner(threading.Thread):
         return reply
 
     def _queue_delivery(self, state, rc, stopped, problem):
+        # Helpers can still write to inherited stdout while large artifacts are hashed.
+        size, live = _log_status(self.base)
         files = {}
         out = self.base / "out"
         for path in sorted(out.rglob("*")):
@@ -607,7 +609,6 @@ class Runner(threading.Thread):
                 sha = _digest_file(stream)
             files[name] = {"size": path.stat().st_size, "sha256": sha}
         # A failed copy must preserve the recipe's exit status and the original tail boundary.
-        size, live = _log_status(self.base)
         state.update(phase="snapshot" if live else "deliver", files=files, exit_code=rc,
                      stopped=stopped, problem=problem, log_bytes=size)
         _save_state(self.journal, state)

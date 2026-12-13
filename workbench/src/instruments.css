@@ -1,5 +1,12 @@
 /* Panel contents: instruments, camera feed, arms, experiment log, device status and charts.
-   Source: design/prototype/Workcell.dc.html, Panels.dc.html and Chart.dc.html. */
+   Source: design/prototype/Workcell.dc.html, Panels.dc.html and Chart.dc.html.
+   Used by the workcell page and its windows (main.tsx: Instruments, Arms, Task, Status), the camera feed
+   (camera/Camera.tsx), the telemetry charts and their history dialog (Charts.tsx, chartSpecs.tsx, chartTail.ts) and
+   the device readings on Hardware (hardware/SpatialMonitoring.tsx). The readings come from /api/monitor and
+   /api/telemetry (the Onboard Computer) and /api/sim/telemetry (the Simulation Computer). Each panel's contents fill
+   its window (style.css owns the window chrome), and the instrument-window and telemetry-panel container queries
+   below adapt them to the window's size rather than the browser's. */
+/* A panel body fills its window and scrolls inside it; the long lists scroll with a thin bar. */
 .instrument,
 .camera-panel,
 .arms,
@@ -16,6 +23,7 @@
   overflow: auto;
   scrollbar-width: thin;
 }
+/* Status text colors for values that state their condition in words ("Online", "No signal", "Stale"). */
 .tone-success {
   color: var(--success);
 }
@@ -26,7 +34,9 @@
   color: var(--danger);
 }
 
-/* Instruments: line tabs plus detach. */
+/* Instruments: line tabs plus detach. The tabs (Status, Arms, Task, Trends) scroll sideways in a narrow window
+   instead of wrapping, at 38px so the strip stays compact; the detach or dock button keeps the right end. Each tab can
+   also be dragged onto the scene to open it in its own window. */
 .instrument-tabs {
   flex: none;
   display: flex;
@@ -52,6 +62,7 @@
   font-size: 13px;
   border-radius: 0;
 }
+/* The placeholder left in Instruments while the selected tab is open in its own window, with a button to dock it. */
 .instrument-detached {
   margin: auto;
   padding: 16px;
@@ -67,7 +78,7 @@
   margin: 0;
 }
 
-/* Camera feed */
+/* Camera feed: the source and quality controls, the frame, and a link to the depth page. */
 .camera-panel {
   padding: 10px;
   gap: 10px;
@@ -80,16 +91,18 @@
   gap: 8px;
 }
 .camera-tools .seg > button {
-  height: 26px;
   padding: 0 10px;
   font-size: 12px;
 }
+/* The stream quality select: pushed to the right end of the tools, monospace because it lists sizes and rates. */
 .quality-select {
   margin-left: auto;
   height: 32px;
   font: 12px var(--mono);
   background: var(--bg);
 }
+/* The frame area. A diagonal hatch shows behind it until the first frame arrives, so an empty feed never reads as a
+   black image; the image is letterboxed (contain) on --bg so the whole frame is always visible. */
 .camera-screen {
   position: relative;
   flex: 1;
@@ -112,6 +125,8 @@
   object-fit: contain;
   background: var(--bg);
 }
+/* The message in place of a frame ("Connecting to camera…" or "Camera unavailable", then the camera and mode),
+   announced as a status. */
 .camera-placeholder {
   display: flex;
   flex-direction: column;
@@ -120,12 +135,14 @@
   padding: 12px;
   text-align: center;
   color: var(--muted);
-  font: 12px/16px var(--mono);
+  font: 12px/16px var(--sans);
 }
 .camera-placeholder small {
   color: var(--faint);
   font-size: 11px;
 }
+/* The badge at the frame's top right: the image update rate in --success, or "Last frame" and why in --warn
+   (.stale) while the feed is down. The text carries the state. Tabular figures keep the rate from jittering. */
 .frame-rate {
   position: absolute;
   right: 8px;
@@ -136,6 +153,9 @@
   color: var(--success);
   font: 11px/18px var(--mono);
   font-variant-numeric: tabular-nums;
+}
+.frame-rate.stale {
+  color: var(--warn);
 }
 .sensor-line {
   flex: none;
@@ -151,9 +171,12 @@
   color: var(--text);
 }
 
-/* Arms: joint table and tool cells */
+/* Arms: joint table and tool cells. A narrow window scrolls the table instead of clipping angles.
+   One row per arm: its name and link state, then six joint angles in degrees, right-aligned in equal fixed columns.
+   A row whose pose is not live (data-live="false") shows its last angles in --faint with the time they were read. */
 .joint-table {
   width: 100%;
+  min-width: 430px;
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -176,7 +199,7 @@
   color: var(--faint);
 }
 .joint-table thead th:first-child {
-  width: 82px;
+  width: 112px;
 }
 .joint-table tbody tr {
   border-top: 1px solid var(--rule-soft);
@@ -185,7 +208,7 @@
   text-align: left;
   font-size: 13px;
   line-height: 16px;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .joint-table tbody th small {
   display: block;
@@ -198,6 +221,8 @@
 .joint-table tr[data-live="false"] td {
   color: var(--faint);
 }
+/* The cells under the joint table, on a 1px rule grid: a connection error per arm (.wide), each arm's tool position
+   with its XY plane, supply voltage, joint feedback rate and base registration. They sit at the bottom of the panel. */
 .arm-cells {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -232,6 +257,11 @@
   gap: 2px;
   min-width: 0;
 }
+/* The tool's position in the arm's base XY plane: a 44px square with crosshairs at the base and the +X direction
+   marked at the top. The dot is placed inline from X and Y over the panel's shared span (at least 600 mm). The cell's
+   data-arm picks the color: Arm A takes --series-1 and Arm B --series-2, the same colors as the arms in the telemetry
+   charts (seriesToken in Charts.tsx), wherever a connection error cell shifts the cells. The ring of --bg keeps the
+   dot visible on the crosshair. The plane is focusable and describes the position in words. */
 .tool-plane {
   position: relative;
   flex: none;
@@ -248,7 +278,7 @@
   position: absolute;
   left: 54%;
   top: 0;
-  font: 8px/10px var(--mono);
+  font: 11px/12px var(--mono);
   color: var(--faint);
 }
 .tool-plane i {
@@ -257,14 +287,18 @@
   height: 7px;
   border-radius: 50%;
   transform: translate(-50%, -50%);
-  background: var(--series-2);
   outline: 2px solid var(--bg);
 }
-.arm-tool:nth-child(2) .tool-plane i {
+.arm-tool[data-arm="arm_A"] .tool-plane i {
   background: var(--series-1);
 }
+.arm-tool[data-arm="arm_B"] .tool-plane i {
+  background: var(--series-2);
+}
 
-/* Task and experiment log */
+/* Task and experiment log: the hardware experiment picker, its title and status badge, the last three stages (the
+   current one in the accent), the simulation and hardware observations side by side on request, then the stage
+   history with the newest entry in the text color. */
 .task-card {
   display: flex;
   flex-direction: column;
@@ -336,15 +370,21 @@
   line-height: 16px;
   color: var(--muted);
 }
+/* Each stage's time (time with seconds, plus " UTC" when the Time zone preference is UTC). Every entry uses the same
+   format and tabular digits, so a column sized to its content keeps the stage names lined up without wrapping the zone. */
 .task-log time {
-  flex: 0 0 64px;
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   color: var(--faint);
 }
 .task-log li[data-latest="true"] span {
   color: var(--text);
 }
 
-/* Device status and temperatures */
+/* Device status and temperatures. A device's state shows as words in its row's value ("Online", "Stale", "No
+   signal"), colored with the tone classes above, with "Last seen" and "State since" lines under it. Hardware's
+   device readings reuse the same list. */
 .health-list {
   margin: 0;
 }
@@ -380,6 +420,9 @@
   margin: 0;
   padding: 6px 14px 4px;
 }
+/* One temperature: the sensor name (truncated), a bar and the value. The bar's gradient spans 0 to 100 °C, from blue
+   through amber to red, and is clipped to the reading, so its end color shows how hot the sensor is. Above 70 °C the
+   value itself turns --warn; the number already says how hot. */
 .temp-row {
   display: grid;
   grid-template-columns: 64px 1fr 72px;
@@ -414,7 +457,9 @@
   color: var(--warn);
 }
 
-/* Metric chart card */
+/* Metric chart card (Timeline in Charts.tsx): a header with the metric name and unit, a History button and the legend
+   with each series' latest reading, then the uPlot plot. data-freshness is live, waiting, stale or archive; data-empty
+   marks a chart with no measurement to draw. */
 .chart {
   position: relative;
   flex: 1;
@@ -438,6 +483,8 @@
   flex-direction: column;
   gap: 2px;
 }
+/* The metric's path title ("motion/arm_a_joints"), the group in --faint. System metrics use .chart-host-path instead:
+   the metric name in the text face with the machine (Onboard Computer or Simulation Computer) on a second line. */
 .chart-path {
   font: 12px/16px var(--mono);
   color: var(--text);
@@ -448,16 +495,31 @@
 .chart-path > span {
   color: var(--faint);
 }
+.chart-path.chart-host-path, .panel-title .chart-host-path {
+  display: block;
+  font: 600 13px/16px var(--sans);
+}
+.chart-host-path > b { font-weight: inherit; }
+.chart-host-path > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 400 11px/14px var(--sans);
+}
 .chart-unit {
   font-size: 11px;
   line-height: 16px;
-  color: var(--faint);
-  white-space: nowrap;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 /* A window title already names its chart. */
 :is(.panel, .solo, .expanded) > .chart .chart-path {
   display: none;
 }
+/* The legend: one entry per series with its color dot, name and latest value. The name is a toggle button
+   (aria-pressed) that hides or shows the series; its ::after stretches over the whole entry so the entry is the hit
+   area. Values use tabular figures. A value older than the newest row adds "Last <time>" in --warn, and a change over
+   the window shows as a faint ▲ or ▼. A hidden series is struck through with a hollow dot. */
 .chart-readouts {
   display: flex;
   flex-wrap: wrap;
@@ -479,7 +541,8 @@
   background: var(--rule-soft);
 }
 .chart-readouts dt {
-  color: var(--faint);
+  color: var(--muted);
+  font-family: var(--sans);
 }
 .chart-readouts button {
   height: auto;
@@ -494,6 +557,7 @@
   content: "";
 }
 .chart-readouts i {
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: 999px;
@@ -501,14 +565,20 @@
 .chart-readouts dd {
   margin: 0;
   color: var(--text);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .chart-readouts small {
   margin-left: 3px;
   font-size: 11px;
-  color: var(--faint);
+  font-weight: 400;
+  color: var(--muted);
+}
+.chart-readouts .chart-stale {
+  color: var(--warn);
 }
 .chart-readouts .chart-delta {
+  color: var(--faint);
   margin-left: 6px;
 }
 .chart-readouts > div[data-hidden="true"] :is(dt, dd) {
@@ -519,6 +589,7 @@
   background: transparent !important;
   box-shadow: inset 0 0 0 1px currentColor;
 }
+/* The plot fills the rest of the card, at least 48px. uPlot's own element is positioned to fill it. */
 .plot {
   position: relative;
   flex: 1;
@@ -544,21 +615,25 @@
   .chart-readouts > div { gap: 3px; padding: 1px 0; }
   .chart-readouts .chart-delta { display: none; }
 }
+/* The crosshair cursor and its vertical line over the plot. */
 .chart .u-over {
   cursor: crosshair;
 }
 .chart .u-cursor-x {
   border-color: var(--faint);
 }
+/* The reading under the pointer: 148 to 186px wide (never more than the card), following the pointer through
+   --cursor-x, which Charts.tsx sets on the card without a render, and clamped 6px inside the card. data-left flips it
+   to the pointer's left near the right edge. It ignores the pointer so it never steals the hover. */
 .chart-tooltip {
+  --tooltip-width: min(186px, max(148px, 50% - 12px), 100% - 12px);
   position: absolute;
   z-index: 2;
-  left: clamp(4px, calc(var(--cursor-x, 50%) + 12px), max(4px, 100% - 160px));
+  left: clamp(6px, var(--cursor-x, 50%) + 12px, 100% - var(--tooltip-width) - 6px);
   bottom: 28px;
   display: grid;
-  gap: 2px;
-  min-width: min(140px, 85%);
-  max-width: 90%;
+  gap: 4px;
+  width: var(--tooltip-width);
   padding: 8px 10px;
   border: 1px solid var(--stroke);
   border-radius: var(--radius-inner);
@@ -570,26 +645,44 @@
 }
 .chart-tooltip[data-left="true"] {
   left: auto;
-  right: clamp(4px, calc(100% - var(--cursor-x, 50%) + 8px), max(4px, 100% - 160px));
+  right: clamp(6px, 100% - var(--cursor-x, 50%) + 12px, 100% - var(--tooltip-width) - 6px);
 }
 .chart-tooltip time {
-  color: var(--faint);
+  color: var(--muted);
+  border-bottom: 1px solid var(--stroke);
+  padding-bottom: 4px;
 }
 .chart-tooltip > span {
   display: flex;
   align-items: center;
   gap: 6px;
+  font: 12px/16px var(--sans);
+  color: var(--muted);
 }
 .chart-tooltip i {
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: 999px;
 }
 .chart-tooltip b {
   margin-left: auto;
-  padding-left: 8px;
-  font-weight: 500;
+  color: var(--text);
+  font: 500 11px/16px var(--mono);
+  text-align: right;
 }
+/* On a phone the tooltip moves to the top so a finger on the plot does not cover it. */
+@media (max-width: 419px) {
+  .chart-tooltip {
+    top: 6px;
+    bottom: auto;
+    gap: 1px;
+  }
+}
+/* Without a measurement there is nothing to read on the axes: only the message shows, below the legend. */
+.chart[data-empty] .plot { display: none; }
+.chart[data-empty] .chart-empty { position: static; transform: none; flex: 1; display: grid; place-items: center; min-height: 24px; white-space: normal; text-align: center; }
+/* "Waiting for samples", "Telemetry unavailable · retrying" and similar, centered over the plot area. */
 .chart-empty {
   position: absolute;
   left: 50%;
@@ -601,7 +694,9 @@
   pointer-events: none;
 }
 
-/* Simulation Computer telemetry card on the simulation page */
+/* Simulation Computer telemetry card on the simulation page: the card head carries the metric picker and the VRAM
+   line, so the chart drops its own path and name except when stale. Its height scales with the window between 190px
+   and 250px. */
 .rtx-telemetry {
   display: flex;
   flex-direction: column;
@@ -627,6 +722,7 @@
   margin-left: auto;
 }
 
+/* A narrow window: a tighter joint table, the arm cells in one column, and the legend left-aligned. */
 @container instrument-window (max-width: 340px) {
   .joint-table thead th:first-child {
     width: 66px;
@@ -651,6 +747,7 @@
 .arm-cells .faint {
   color: var(--faint);
 }
+/* A narrow camera window: the tools stay on one row, the quality select shrinks, and the depth link hides. */
 @container instrument-window (max-width: 360px) {
   .camera-tools {
     flex-wrap: nowrap;
@@ -665,6 +762,8 @@
     display: none;
   }
 }
+/* History opens a dialog that browses recorded telemetry: a window-ending time with previous and next steps over
+   the same chart, at least 220px tall. */
 .chart-history-button { display: inline-flex; align-items:center; gap:4px; padding: 2px 3px; border:0; background:transparent; color:var(--faint); font-size:11px; cursor:pointer; }
 .chart-history-button:hover, .chart-history-button:focus-visible { color:var(--text); }
 .history-window { display:flex; align-items:end; gap:7px; flex-wrap:wrap; }
@@ -676,6 +775,9 @@
 .rtx-telemetry .card-head [role=combobox] { width:auto; }
 .health-list .device-last-seen { display:block; font-weight:400; color:var(--faint); font-size:11px; }
 
+/* The SVG overlay chartTail.ts draws over the plot for the newest segment of each live series, so a new sample can
+   be revealed without redrawing the canvas. Its stroke matches the canvas series' 1.75px (Charts.tsx), and it never
+   takes the pointer. */
 .chart-tail {
   position: absolute;
   inset: 0;
@@ -683,9 +785,10 @@
   height: 100%;
   overflow: hidden;
   pointer-events: none;
-  stroke-width: 1.5px;
+  stroke-width: 1.75px;
 }
 
+/* The source and metric selects above Trends, and the source select in the panel menu. */
 .monitor-selectors {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -700,8 +803,39 @@
 .monitor-message { margin: 10px 14px; color: var(--muted); font-size: 12px; }
 .device-measurements dd { overflow-wrap: anywhere; }
 
+/* The Onboard Computer or Simulation Computer switch in a chart window's title bar, at the 28px dense height. */
 .panel-title .chart-host-switch {
   width: auto;
   height: var(--control-sm);
 }
+/* With the source switch beside it, the title drops its machine line: the switch already names the machine. */
 .chart-host-switch + strong .chart-path > span { display: none; }
+
+/* At a quarter of the workspace width, the device picker and metric share a column. */
+@container telemetry-panel (max-width: 450px) {
+  .panel:not(.detached) > .panel-title:has(.chart-host-switch) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-template-rows: 16px 28px;
+    row-gap: 0;
+    padding-block: 2px;
+  }
+  .panel-title:has(.chart-host-switch) > :is(.panel-grip, .icon-btn) { grid-row: 1 / -1; }
+  .panel-title .chart-host-switch + strong { grid-area: 1 / 2; }
+  .panel-title .chart-host-switch[data-size] {
+    grid-area: 2 / 2;
+    font-size: 11px;
+    gap: 2px;
+    padding-inline: 3px;
+  }
+}
+
+/* A four-panel row can leave less than 60px for a metric next to its controls. */
+.chart-host-path .chart-short { display: none; }
+@container telemetry-panel (max-width: 258px) {
+  .panel-title:has(.chart-host-path) { padding-inline: 8px 5px; gap: 0 2px; }
+  .panel-title .chart-host-path .chart-full { display: none; }
+  .panel-title .chart-host-path .chart-short { display: inline; }
+  .panel-title .chart-host-path { font-size: 12px; }
+}

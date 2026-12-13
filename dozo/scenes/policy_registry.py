@@ -18,7 +18,7 @@ def eligibility(row):
     task_id = (row.get("scene_input") or {}).get("task_id")
     contract = execution_contract(spec or {}, task_id)
     if row.get("kind") != "adapter" or not row.get("scene_input"):
-        reason = "Requires a policy trained on Scene Studio world-frame actions."
+        reason = "Requires a policy trained on scene editor world-frame actions."
     elif (
         row.get("state") != "completed"
         or row["card"].get("trashed")
@@ -29,9 +29,9 @@ def eligibility(row):
         reason = "The weight package is incomplete."
     else:
         if contract["executor"] != "scene_policy_rollout":
-            reason = "Requires a per-step RGB-action Scene Studio runtime; registered executor: " + str(contract["executor"] or "none")
+            reason = "Requires a per-step RGB-action scene editor runtime; registered executor: " + str(contract["executor"] or "none")
         elif task_id and task_id not in contract["tasks"]:
-            reason = "Task is unavailable in the selected Scene Studio runtime."
+            reason = "Task is unavailable in the selected scene editor runtime."
     return {
         "compatible": reason is None,
         "reason": reason,
@@ -54,7 +54,7 @@ def pin(root, identity, expected):
         or source != job.get("scene_input")
     ):
         raise ValueError(
-            "Choose a policy checkpoint trained on Scene Studio demonstrations."
+            "Choose a policy checkpoint trained on scene editor demonstrations."
         )
     path = folder / "inputs" / "demonstrations.json"
     if (

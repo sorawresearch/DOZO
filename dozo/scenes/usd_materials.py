@@ -6,6 +6,10 @@ import numpy as np
 from pxr import UsdShade
 
 
+# Keep the most visible channels when only a subset fits the transfer budget.
+TEXTURE_CHANNELS = ('diffuseColor', 'opacity', 'emissiveColor', 'normal', 'roughness', 'metallic', 'occlusion')
+
+
 @dataclass(frozen=True)
 class Texture:
     path: str
@@ -116,7 +120,7 @@ def read_surface(mat, root):
     for prop, key in [('opacity','opacity'), ('metal','metallic'), ('rough','roughness'), ('ior','ior'),
                       ('cutoff','opacityThreshold'), ('coat','clearcoat'), ('coat_rough','clearcoatRoughness')]:
         setattr(s, prop, float(value(shader, key, getattr(s, prop))))
-    for key in ('diffuseColor','roughness','metallic','normal','emissiveColor','opacity','occlusion'):
+    for key in TEXTURE_CHANNELS:
         tex = texture_input(shader, key, root, s.warnings)
         if tex:
             s.maps[key] = tex
@@ -172,5 +176,26 @@ class Materials:
         return result
 
     def plan(self):
-        return {'textures': sorted({t.path for s in self.surfaces for t in s.maps.values()}),
+        # Shared paths take their highest priority across all bound surfaces.
+        # Sort peers by path so traversal and download order cannot affect the GLB.
+        priority = {}
+        for rank, key in enumerate(TEXTURE_CHANNELS):
+            for surface in self.surfaces:
+                if key in surface.maps:
+                    priority.setdefault(surface.maps[key].path, rank)
+        return {'textures': sorted(priority, key=lambda path: (priority[path], path)),
                 'materials': [s.name for s in self.surfaces], 'warnings': sorted(self.warnings)}
+
+    def omit_textures(self, paths):
+        """Drop only explicitly budgeted-out maps, keeping authored scalar inputs."""
+        omitted = set(paths)
+        if not omitted.issubset(self.plan()['textures']):
+            raise ValueError('Unplanned texture omission in material preview.')
+        channels = set()
+        for surface in self.surfaces:
+            for channel, texture in list(surface.maps.items()):
+                if texture.path in omitted:
+                    channels.add(channel)
+                    del surface.maps[channel]
+        self.warnings.add(f'Preview texture transfer limit omitted {len(omitted)} '
+                          f'{"image" if len(omitted) == 1 else "images"} ({", ".join(sorted(channels))})')

@@ -13,17 +13,18 @@ const section = (id: string, title: string, widgets: [string, Size][]): Section 
   ({ id, title, widgets: widgets.map(([widget, size]) => ({ id: widget, size })) });
 
 export function defaultLayout(admin: boolean): Layout {
-  const start = section("get-started", "Get started", [["next", "M"], ["start", "M"], ...(admin ? [["tools", "M"] as [string, Size]] : [])]);
+  // Each destination appears once on Home: the shortcuts under the title, and one suggested next step here.
+  const start = section("get-started", "Get started", [["next", "L"]]);
   return admin
     ? { sections: [
         section("activity", "Activity", [["running", "L"], ["activity", "M"], ["runs", "M"]]),
         section("compute", "Compute", [["gpu", "M"], ["machines", "M"]]),
-        section("results", "Results", [["checkpoints", "M"], ["benchmarks", "M"], ["datasets", "S"]]),
+        section("results", "Results", [["checkpoints", "M"], ["benchmarks", "M"], ["datasets", "L"]]),
         start,
       ] }
     : { sections: [
         section("activity", "Activity", [["running", "L"], ["runs", "M"], ["activity", "M"]]),
-        section("results", "Results", [["checkpoints", "M"], ["benchmarks", "M"], ["datasets", "S"], ["gpu", "S"]]),
+        section("results", "Results", [["checkpoints", "M"], ["benchmarks", "M"], ["datasets", "M"], ["gpu", "M"]]),
         start,
       ] };
 }

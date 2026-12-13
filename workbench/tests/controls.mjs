@@ -6,7 +6,7 @@ async function openOptions(trigger) {
   const frame = await handle.ownerFrame();
   await handle.dispose();
   await trigger.click();
-  const list = frame.getByRole("listbox");
+  const list = frame.locator('.dozo-select-menu[role="listbox"]');
   await list.waitFor();
   assert.ok(await list.evaluate(el => {
     const opener = el.ownerDocument.querySelector('[role="combobox"][aria-expanded="true"]');
@@ -42,3 +42,15 @@ export async function choices(trigger) {
 }
 
 export const selectedValue = (trigger) => trigger.getAttribute("value");
+
+/** Answer the launch status with a chosen GPU state and keep the rest of the fixture's reply. */
+export async function reportGpu(page, gpu = () => ({ ready: true, message: "GPU ready" }), capabilities = {}) {
+  await page.route("**/api/launch", async (r) => {
+    if (r.request().method() !== "GET") return r.fallback();
+    // Read a full body and return one without a validator, so a cached copy never hides a GPU change.
+    const { "if-none-match": _, ...headers } = r.request().headers();
+    const response = await r.fetch({ headers });
+    const { etag: __, ...kept } = response.headers();
+    await r.fulfill({ status: 200, headers: kept, json: { ...(await response.json()), ...capabilities, gpu: gpu() } });
+  });
+}

@@ -1,4 +1,5 @@
 import { readSnapshot } from "../responseCache";
+import { routeHref } from "../routes";
 import { recordHref } from "../research/api";
 
 export type Vec3 = [number, number, number];
@@ -72,6 +73,7 @@ export type Catalog = {
     source_page_size: number;
     thumbnail_tile_edge?: number;
     preview_selection_delay_ms: number;
+    max_package_bytes: number;
     preview_browser_cache_bytes: number;
     max_objects: number;
     max_name_length: number;
@@ -174,6 +176,12 @@ export function policyOutcome(run: SceneRun) {
 import { submitRun } from "../runSubmission";
 
 export const sceneApi = "/api/scenes";
+/** Operator wording for the GPU state the Simulation Computer reports. The probe text itself is diagnostic. */
+export function gpuReason(message = "") {
+  return /busy|in use/i.test(message)
+    ? "The GPU on the Simulation Computer is busy with another job."
+    : "The Simulation Computer has no usable CUDA GPU.";
+}
 export const liveRun = (run: SceneRun) =>
   run.state === "starting" || run.state === "running";
 export async function sceneRequest<T>(
@@ -226,12 +234,18 @@ export function demonstrationHref(scene?: string) {
   return url.href;
 }
 export function onlineLibraryHref() {
-  const url = new URL(studioHref());
+  const url = new URL(routeHref("editor"), location.href);
   url.searchParams.set("assets", "online");
   return url.href;
 }
 
 export type AssetSearch = { repository: string; revision: string; q: string };
+
+// A saved scene or a dialog can change the sidebar destination without a navigation.
+export function replaceStudioLocation(url: URL) {
+  history.replaceState(history.state, "", url);
+  window.dispatchEvent(new Event("dozo:studio-location"));
+}
 
 export function rememberOnlineLibrary(open: boolean, search?: AssetSearch) {
   const url = new URL(location.href);
@@ -245,7 +259,7 @@ export function rememberOnlineLibrary(open: boolean, search?: AssetSearch) {
       else url.searchParams.delete(key);
     }
   }
-  history.replaceState(history.state, "", url);
+  replaceStudioLocation(url);
 }
 
 export function rememberStudio(scene?: string, run?: string, demonstrate = false) {
@@ -261,5 +275,5 @@ export function rememberStudio(scene?: string, run?: string, demonstrate = false
   ])
     if (value) url.searchParams.set(key!, value);
     else url.searchParams.delete(key!);
-  history.replaceState(history.state, "", url);
+  replaceStudioLocation(url);
 }

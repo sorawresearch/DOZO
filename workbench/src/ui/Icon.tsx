@@ -1,7 +1,11 @@
-// DOZO icons. Source: design/prototype/Icon.dc.html and Icons.dc.html.
-// 24 grid, 3px safe margin, one stroked path per icon, no fills. Each icon draws one concrete thing.
+// DOZO interface icons share a 24-unit grid, round joins and an open silhouette at small sizes.
+// Each is one stroked SVG path. Every area of the workbench has its own icon, assigned in routes.ts, and a link to
+// an area reuses its route's icon. The status icons (running, ok, fail, warn, info, queued, ban, dot) always appear
+// with text, as in StatusBadge, Banner and the toasts.
 import type { CSSProperties } from "react";
 
+// Path helpers: C is a circle of radius r centered at (x, y), drawn as two arcs; R is a rectangle with its top-left
+// corner at (x, y), size w by h and corner radius r. All values are in grid units.
 const C = (x: number, y: number, r: number) =>
   `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
 const R = (x: number, y: number, w: number, h: number, r: number) =>
@@ -10,11 +14,12 @@ const R = (x: number, y: number, w: number, h: number, r: number) =>
 const paths = {
   book: "M12 5c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V4c-4-1-7-1-10 1zm0 0v14",
   // robot and workcell
-  arm: "M4 20h10M9 20v-4M9.9 12.6L13.1 8.4M15.6 7.8L17.6 9" + C(9, 14, 1.8) + C(14, 7, 1.8) + "M18 9.2l3-1.7M18 9.2l2.6 2.3",
+  arm: "M3 21h12M6 21l1-4h4l1 4M9 17v-3M7.6 10.7 5.4 7.3M6.4 5.2l8.1 3.6M18.5 8l3-1M18.5 10l2.5 2.5" + C(9, 12, 2) + C(5, 5.5, 1.8) + C(16.5, 9, 2),
   gripper: "M12 3v5M7 8h10M7 8v6l2.5 3v3M17 8v6l-2.5 3v3",
   joint: C(12, 12, 3) + "M4 20l5.8-5.8M14.2 9.8L20 4M18.5 13.5a7 7 0 0 1-5 5.5",
-  spatial: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5",
-  home: "M4 10.5L12 4l8 6.5V20h-5v-6H9v6H4z",
+  // Three axes from one origin: the measured workcell in space. The simulation icon keeps the cube.
+  spatial: "M9 15V3.5M6.5 6 9 3.5 11.5 6M9 15h11.5M18 12.5l2.5 2.5-2.5 2.5M9 15l-5.5 5.5M3.5 17v3.5H7" + C(9, 15, 1.2),
+  home: "M3 10.5 12 3l9 7.5V19a2 2 0 0 1-2 2h-4.5v-7h-5v7H5a2 2 0 0 1-2-2z",
   depth: R(2.5, 8, 19, 8, 4) + C(8, 12, 1.8) + C(16, 12, 1.8) + "M11.9 12h.2",
   camera: R(3, 7, 18, 12, 2.5) + C(12, 13, 3) + "M9 7l1.2-2.2h3.6L15 7",
   video: R(3, 6, 13, 12, 2.5) + "M16 10.5l5-3v9l-5-3",
@@ -22,23 +27,25 @@ const paths = {
   crosshair: C(12, 12, 7) + "M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4",
   scan: "M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7.5 12h9",
   // experiments, data and models
-  sim: "M12 3l5.2 3v6L12 15l-5.2-3V6zM12 9l5.2-3M12 9v6M12 9L6.8 6M3 16.5l9 4.5 9-4.5",
+  sim: "M12 2.5 19 6.4v7.2l-7 3.9-7-3.9V6.4zM5 6.4l7 3.9 7-3.9M12 10.3v7.2M3 16.8l9 4.7 9-4.7",
   history: "M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5M12 8v4.5l3 1.8",
   episode: C(12, 12, 9) + "M10 8.5l5 3.5-5 3.5z",
   data: "M4 6.5a8 2.8 0 1 0 16 0a8 2.8 0 1 0-16 0M4 6.5v11a8 2.8 0 0 0 16 0v-11M4 12a8 2.8 0 0 0 16 0",
   tag: "M4 5a1 1 0 0 1 1-1h6l9 9-7 7-9-9z" + C(8.5, 8.5, 1.2),
   branch: C(6, 6, 2.2) + C(6, 18, 2.2) + C(18, 8, 2.2) + "M6 8.2v7.6M18 10.2c0 4.2-12 1.6-12 5.6",
-  curve: "M4 4v16h16M7.5 7c1.5 6 4 8.5 11.5 9",
-  bars: "M4 20h16M7 16v-5M12 16V6M17 16V8",
-  queue: "M4 6h12M4 12h8M4 18h8M15 12.5l5.5 3.5-5.5 3.5z",
-  gauge: "M4 17a8 8 0 0 1 16 0M12 17l4.5-5.5M3 20h18" + C(12, 17, 1.2),
+  curve: "M3 3.5V20h18M6.5 6c3.5 0 3 8.5 8 8.5H20",
+  bars: "M3 20h18M6 16v-5M12 16V4M18 16V8",
+  queue: "M3 5h16M3 11h7M3 17h7M14 10l7 4.5-7 4.5z",
+  gauge: "M4 19a9 9 0 1 1 16 0H4zM12 14l4-4M6 14h.7M12 8v.7M17.3 14h.7",
   target: C(12, 12, 9) + C(12, 12, 5) + C(12, 12, 1),
   compare: "M12 4v16M8 20h8M5 7h14M5 7l-2.5 6.5a2.6 2.6 0 0 0 5 0zM19 7l-2.5 6.5a2.6 2.6 0 0 0 5 0z",
-  checkpoint: "M6 21V4M6 5h12l-3 4 3 4H6",
+  checkpoint: "M5 21V3.5h15L16 9l4 5.5H5",
   layers: "M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4",
   agent: R(5, 8, 14, 11, 3) + "M12 8V5.2M9.5 12.5v2M14.5 12.5v2M3 12.5v3M21 12.5v3" + C(12, 4, 1.2),
   world: C(12, 12, 9) + "M3 12h18M12 3c-3.6 3-3.6 15 0 18M12 3c3.6 3 3.6 15 0 18",
   flow: R(3, 4, 7, 5, 1.5) + R(14, 15, 7, 5, 1.5) + "M6.5 9v4.5a2 2 0 0 0 2 2H14",
+  // A study: one experiment run in phases.
+  flask: "M9 3h6M10 3v6.2L4.6 18.4A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.4-2.6L14 9.2V3M7.2 15h9.6",
   task: "M4 7l2 2 3.5-4M13 7h7M4 16l2 2 3.5-4M13 16h7",
   grid: R(4, 4, 6.5, 6.5, 1.5) + R(13.5, 4, 6.5, 6.5, 1.5) + R(4, 13.5, 6.5, 6.5, 1.5) + R(13.5, 13.5, 6.5, 6.5, 1.5),
   table: R(3, 3, 18, 18, 2.5) + "M9 3v18M15 3v18M3 9h18M3 15h18",
@@ -75,11 +82,12 @@ const paths = {
   stop: R(5, 5, 14, 14, 2.5),
   retry: "M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5",
   undo: "M9 7l-4.5 4.5L9 16M4.5 11.5H15a4.5 4.5 0 0 1 0 9h-3",
+  redo: "M15 7l4.5 4.5L15 16M19.5 11.5H9a4.5 4.5 0 0 0 0 9h3",
   record: C(12, 12, 8.5) + C(12, 12, 3),
   download: "M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14",
   upload: "M12 15.5v-11M7.5 9L12 4.5 16.5 9M5 20h14",
   trash: "M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 7l1 12a1.5 1.5 0 0 0 1.5 1.4h6a1.5 1.5 0 0 0 1.5-1.4l1-12M10 11v5M14 11v5",
-  search: C(11, 11, 6.5) + "M16 16l4.5 4.5",
+  search: C(10.5, 10.5, 7.5) + "M16 16l5 5",
   filter: "M4 5h16l-6 7.5v6l-4-2v-4z",
   sort: "M8 5v14M4.5 15.5L8 19l3.5-3.5M16 19V5M12.5 8.5L16 5l3.5 3.5",
   copy: R(8, 8, 12, 12, 2.5) + "M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2",
@@ -97,7 +105,9 @@ const paths = {
   "sidebar-open": R(3, 4, 18, 16, 2.5) + "M9 4v16M14 9l3 3-3 3",
   sliders: "M4 7h9M17 7h3M4 17h3M11 17h9" + C(15, 7, 2) + C(9, 17, 2),
   more: C(5, 12, 1.1) + C(12, 12, 1.1) + C(19, 12, 1.1),
-  menu: "M4 7h16M4 12h16M4 17h16",
+  menu: "M3 6h18M3 12h18M3 18h18",
+  list: "M4 6h.5M4 12h.5M4 18h.5M9 6h11M9 12h11M9 18h11",
+  grip: "M8 5h.1M16 5h.1M8 12h.1M16 12h.1M8 19h.1M16 19h.1",
   close: "M6 6l12 12M18 6L6 18",
   plus: "M12 5v14M5 12h14",
   check: "M5 12.5l4.5 4.5L19 7",
@@ -110,8 +120,8 @@ const paths = {
   "arrow-down": "M12 5v14M6 13l6 6 6-6",
   eye: "M2.5 12c2.5-4.5 5.7-6.5 9.5-6.5s7 2 9.5 6.5c-2.5 4.5-5.7 6.5-9.5 6.5s-7-2-9.5-6.5z" + C(12, 12, 2.8),
   "eye-off": "M4 4l16 16M9.9 5.8A9.6 9.6 0 0 1 12 5.5c3.8 0 7 2 9.5 6.5a17 17 0 0 1-2.6 3.5M6.6 6.9C5 8 3.7 9.7 2.5 12c2.5 4.5 5.7 6.5 9.5 6.5 1.6 0 3.1-.4 4.4-1.1M10 10a2.8 2.8 0 0 0 4 4",
-  bell: "M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0",
-  podium: "M3.5 20.5h17M5 20.5V14h4.5v6.5M9.5 20.5V9h5v11.5M14.5 20.5V12H19v8.5M12 3.5l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2L9.1 5.6l2-.3z",
+  bell: "M5 10a7 7 0 0 1 14 0c0 4 1 5 2 7H3c1-2 2-3 2-7zM10 20a2.5 2.5 0 0 0 4 0",
+  podium: "M7 3h10v5a5 5 0 0 1-10 0zM7 5H3v1a5 5 0 0 0 5 5M17 5h4v1a5 5 0 0 1-5 5M12 13v4M8 21l1-4h6l1 4z",
   "log-out": "M10 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20H10M15 8l4 4-4 4M19 12H9.5",
   user: C(12, 8, 3.5) + "M5 20a7 7 0 0 1 14 0",
   file: "M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM14 3v5h5",
@@ -131,14 +141,29 @@ const paths = {
   dot: C(12, 12, 2),
 } as const;
 
+/** The name of an icon in the set. */
 export type IconName = keyof typeof paths;
+/** Every icon name, in the order of the set. */
 export const iconNames = Object.keys(paths) as IconName[];
 
-/** A decorative icon. Pass `label` when the icon is the only content of its control. */
+/**
+ * A decorative icon. Pass `label` when the icon is the only content of its control.
+ *
+ * Drawn as an inline SVG stroked in `currentColor`, so it takes the color of the text or control around it.
+ * @param name The icon. "running" also turns (`.icon-spin`), and stands still under reduced motion.
+ * @param size The edge length in px at the base scale, 16 by default. It is written in rem, so the icon follows the
+ *   interface scale (the theme.css root font size) like the text beside it.
+ * @param stroke The stroke width in grid units: 2 below 16px and 1.8 from 16px by default, so small icons keep
+ *   their visual weight.
+ * @param label Gives the SVG role="img" and this accessible name. Without it the icon is aria-hidden and the text
+ *   or the control's own aria-label names it; an icon-only button usually carries the label on the button.
+ * @param className Classes added after `icon`.
+ * @param style Inline style, e.g. a color for one instance.
+ */
 export function Icon({
   name,
   size = 16,
-  stroke = 1.6,
+  stroke = size < 16 ? 2 : 1.8,
   label,
   className,
   style,

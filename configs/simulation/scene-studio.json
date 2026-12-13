@@ -4,7 +4,7 @@
     "max_objects": 64, "max_name_length": 96,
     "max_position_m": 5, "min_scale": 0.01, "max_scale": 10, "max_rotation_deg": 360,
     "max_package_bytes": 536870912, "max_package_files": 2048, "max_preview_vertices": 1000000,
-    "max_preview_usd_bytes": 67108864, "max_preview_triangles": 1000000, "max_preview_cache_bytes": 268435456,
+    "max_preview_usd_bytes": 100663296, "max_preview_triangles": 1500000, "max_preview_cache_bytes": 268435456,
     "max_preview_texture_bytes": 268435456, "max_preview_texture_edge": 1024, "preview_browser_cache_bytes": 67108864, "max_preview_source_cache_bytes": 402653184,
     "preview_selection_delay_ms": 200, "max_thumbnail_bytes": 2097152, "thumbnail_tile_edge": 128,
     "thumbnail_poster_edge": 512, "thumbnail_poster_max_bytes": 98304, "thumbnail_poster_quality": 82,

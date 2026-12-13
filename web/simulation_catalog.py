@@ -129,7 +129,7 @@ def compose_example(choice):
 
 def saved_example_plan(saved, revision):
     if "example" not in saved:
-        raise ValueError("Use Scene Studio to launch this template.")
+        raise ValueError("Use the scene editor to launch this template.")
     plan = saved["plan"]
     model = plan["protocol"]["model"]
     if not model:

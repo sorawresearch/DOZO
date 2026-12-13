@@ -1,17 +1,29 @@
+/* Loading states for ui/LoadingState.tsx. Public pages (the static error pages, the handbook) use them without the
+   signed-in UI, so the LoadingState rules depend only on theme.css tokens; PageLoading, at the end, is signed-in only
+   and builds on ui.css.
+   LoadingState: a caption row (spinner, label and, when the total is known, "completed / total") over a 3px track. */
 .loading-state { display: grid; align-content: center; gap: 9px; padding: 14px 0; color: var(--muted); font-size: 13px; font-weight: 400; }
 .loading-caption { display: flex; align-items: center; gap: 8px; }
 .loading-spinner { flex: none; width: 13px; height: 13px; box-sizing: border-box; border: 2px solid var(--rule); border-top-color: var(--accent); border-radius: 50%; animation: loading-spin .9s linear infinite; }
 .loading-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+/* The track is a progressbar. With a measured count its fill is the real fraction and grows over --dur-fast; without
+   one (no aria-valuenow) a third-width bar slides across, which never suggests a fraction that was not measured. */
 .loading-track { height: 3px; border-radius: 4px; background: var(--rule); overflow: hidden; }
-.loading-track i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width .18s ease-out; }
+.loading-track i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width var(--dur-fast) var(--ease); }
 .loading-track:not([aria-valuenow]) i { width: 32%; animation: loading-slide 1.7s ease-in-out infinite; }
+/* LoadingTableRow: one cell across the real columns, about as tall as a few rows, so the table keeps its headings and
+   does not jump when the first rows arrive. */
 .loading-table-cell { height: 116px; }
 .loading-table-cell .loading-state { max-width: 260px; margin: 0 auto; padding: 0 16px; }
-.pending-region { padding: 16px 20px; min-height: 120px; }
-.pending-region > .loading-state { max-width: 320px; }
 @keyframes loading-spin { to { transform: rotate(360deg); } }
 @keyframes loading-slide { from { transform: translateX(-105%); } to { transform: translateX(315%); } }
+/* Reduced motion stills the spinner and the sliding bar; the label still says what is loading. */
 @media (prefers-reduced-motion: reduce) {
   .loading-spinner, .loading-track:not([aria-valuenow]) i { animation: none; }
   .loading-track i { transition: none; }
 }
+/* A page's title and frame while its code or first read arrives. */
+/* PageLoading renders the real page header with this card under it, so the title does not move when the page
+   replaces it. */
+.pending-region { padding: 16px 20px; min-height: 120px; }
+.pending-region > .loading-state { max-width: 320px; }

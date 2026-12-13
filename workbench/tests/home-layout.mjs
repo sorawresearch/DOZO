@@ -1,4 +1,10 @@
 // Exercise the pure Home layout operations through the production module.
+//
+// Operator flow: arranging Home. Pins the default sections for members and administrators and the
+// pure operations behind Customize (reorder, move between sections, drop unknown widgets, new
+// section IDs), plus the sparkline path drawn by Home widgets and Compute. No browser or gateway: Vite
+// loads src/start/layout.ts and src/start/spark.ts in SSR mode under a stubbed location and
+// window.dozoSite. Run directly with `node workbench/tests/home-layout.mjs` (part of make test-browser).
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
@@ -23,6 +29,7 @@ try {
   const ids = layout => layout.sections.map(s => s.id);
   const widgets = (layout, section) => layout.sections.find(s => s.id === section).widgets.map(w => w.id);
 
+  // Members get Activity, Results and Get started; administrators also get Compute. No widget appears twice.
   const d = defaultLayout(false);
   const admin = defaultLayout(true);
   assert.deepEqual(ids(d), ["activity", "results", "get-started"]);
@@ -32,8 +39,11 @@ try {
     assert.equal(new Set(all).size, all.length, "no widget repeats");
   }
   assert.deepEqual(widgets(admin, "activity"), ["running", "activity", "runs"]);
-  assert.deepEqual(widgets(admin, "get-started"), ["next", "start", "tools"]);
+  // Home keeps one set of entry points: the shortcut row. Get started holds only the next step.
+  assert.deepEqual(widgets(admin, "get-started"), ["next"]);
 
+  // An empty workspace leads with Get started, a busy one ends with it, and an unknown state or a
+  // layout without Get started stays as it is.
   const before = structuredClone(d);
   assert.deepEqual(ids(leading(d, true)), ["get-started", "activity", "results"]);
   assert.deepEqual(ids(leading(d, false)), ["activity", "results", "get-started"]);
@@ -41,6 +51,8 @@ try {
   const noStart = {sections: [{id: "a", title: "A", widgets: []}]};
   assert.equal(leading(noStart, true), noStart);
 
+  // A step moves a widget one place, across a section edge into the neighboring section, and leaves
+  // the first widget or an unknown one where it is.
   assert.deepEqual(widgets(step(d, "runs", -1), "activity"), ["runs", "running", "activity"]);
   assert.deepEqual(step(d, "running", -1), d);
   assert.deepEqual(widgets(step(d, "checkpoints", -1), "activity"), ["running", "runs", "activity", "checkpoints"]);
@@ -48,14 +60,17 @@ try {
   assert.deepEqual(step(d, "start", 1), d);
   assert.deepEqual(step(d, "nope", 1), d);
 
+  // Placing a widget removes it from its old section and clamps the index to the target's length.
   const toActivity = place(d, "gpu", "activity", 0);
   assert.equal(widgets(toActivity, "activity")[0], "gpu");
   assert.ok(!widgets(toActivity, "results").includes("gpu"));
   assert.equal(widgets(place(d, "gpu", "results", 99), "results").at(-1), "gpu");
 
+  // A saved layout drops widgets this workbench does not know.
   const stray = {sections: [{id: "a", title: "A", widgets: [{id: "nope", size: "M"}, {id: "runs", size: "S"}]}]};
   assert.deepEqual(known(stray, new Set(["runs"])).sections[0].widgets, [{id: "runs", size: "S"}]);
 
+  // New sections take the first free section-N ID, and locate finds a widget's section and index.
   assert.equal(newSectionId(d), "section-1");
   assert.equal(newSectionId({sections: [{id: "section-1", title: "", widgets: []}, {id: "section-2", title: "", widgets: []}]}), "section-3");
   assert.deepEqual(locate(d, "gpu"), {section: d.sections[1], index: 3});

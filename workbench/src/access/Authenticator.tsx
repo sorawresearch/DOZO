@@ -1,11 +1,14 @@
 import { PasswordField } from "./PasswordField";
-import { useState, type FormEvent } from "react";
-import { QRCodeSVG } from "qrcode.react";
+import { lazy, Suspense, useState, type FormEvent } from "react";
+import { LoadingState } from "../ui/LoadingState";
+import { requestAccountChange } from "../navigationDecision";
 import { confirmMfa, disableMfa, startMfa } from "../auth";
 import { Banner, Dialog } from "../ui";
 import { Field } from "./ActionDialog";
 import { errorText } from "./api";
 import "./access.css";
+
+const QRCodeSVG = lazy(() => import("qrcode.react").then(({ QRCodeSVG }) => ({ default: QRCodeSVG })));
 
 type Props = { enabled: boolean; close: () => void; onSessionEnded?: () => void };
 
@@ -16,10 +19,10 @@ export function Authenticator({ enabled, close, onSessionEnded }: Props) {
     event.preventDefault();
     if (busy) return;
     const form = event.currentTarget, data = new FormData(form);
-    if ((enabled || setup) && !window.dispatchEvent(new Event("dozo:before-account-change", { cancelable: true }))) return;
     setBusy(true);
     fail("");
     try {
+      if ((enabled || setup) && !await requestAccountChange()) return;
       if (enabled) {
         await disableMfa(String(data.get("password")), String(data.get("code")).trim());
         onSessionEnded?.();
@@ -51,8 +54,10 @@ export function Authenticator({ enabled, close, onSessionEnded }: Props) {
         {setup && (
           <>
             <p>Scan this QR code in your authenticator app, then enter the code it shows for DOZO.</p>
-            <QRCodeSVG className="authenticator-qr" value={setup.uri} size={184} level="M" marginSize={4}
-              role="img" aria-label="Authenticator setup QR code" />
+            <Suspense fallback={<LoadingState label="Preparing QR code…" />}>
+              <QRCodeSVG className="authenticator-qr" value={setup.uri} size={184} level="M" marginSize={4}
+                role="img" aria-label="Authenticator setup QR code" />
+            </Suspense>
             <details className="authenticator-manual">
               <summary>Enter a setup key instead</summary>
               <p>Add a time-based key in your app and name it DOZO.</p>

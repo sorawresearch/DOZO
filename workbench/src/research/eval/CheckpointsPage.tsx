@@ -1,3 +1,8 @@
+// Checkpoints: every saved model in the workspace, from the numerical training queue and the VLA run registry.
+// Reads the checkpoint catalog (GET /api/training/checkpoints) and dataset versions (GET /api/data/versions).
+// The operator can search and filter the library, Favorites, Trash and deletion history, select two or three
+// policy checkpoints for Compare checkpoints, open a checkpoint's page or its Manage dialog, test a dynamics
+// model's predictions and browse the lineage. Filters, sort and the compare selection live in the query string.
 import { routeHref } from "../../routes";
 import { LoadingTableRow } from "../../ui/LoadingState";
 import { Select } from "../../ui/Select";
@@ -8,13 +13,18 @@ import {
   EmptyState,
   Icon,
   PageHeader,
+  Time,
+  useTimeFormat,
 } from "../../ui";
 import { usePoll } from "../../data";
-import { recordHref, timestamp } from "../api";
+import { recordHref } from "../api";
 import {
-  pageHref,
+  COMPARE_LIMIT,
+  checkpointHref,
+  compareHref,
   readParam,
   seriesColor,
+  useSearchParam,
   useVersions,
   writeParams,
 } from "./evalData";
@@ -22,24 +32,43 @@ import "./eval.css";
 
 import { NumericalInference } from "../NumericalInference";
 import { CheckpointDetails } from "./CheckpointDetails";
-import { checkpointPath as path, checkpointTitle as name, inferenceJob, bytes, metricLabel, formatScore, type Checkpoint, type Catalog } from "./checkpointData";
+import { CheckpointPage } from "./CheckpointPage";
+import { checkpointPath as path, checkpointTitle as name, inferenceJob, bytes, performance, compareBlocker,
+  datasetLabel, type Checkpoint, type Catalog } from "./checkpointData";
 
+/** One checkpoint as the lineage tree needs it. */
 type Row = {
   id: string;
   name: string;
   dataset: string;
+  /** The published base model, or "From scratch"; VLA checkpoints are grouped by it. */
   parent: string;
+  /** The checkpoint this one was fine-tuned from (dynamics models only). */
   parentId: string | null;
+  /** The label on the edge into this node: "pre-train" or "fine-tune". */
   edge: string;
+  /** A policy checkpoint (OpenVLA adapter or foundation), as opposed to a dynamics model. */
   vla: boolean;
+  /** Creation time in UNIX seconds; the tree lists siblings oldest first. */
   created: number;
-  score: number | null;
+  score: string;
   metric: string;
   color: string;
 };
+/** Rows per page of the checkpoint table. */
 const pageSize = 12;
 
+/** The checkpoint list, or one checkpoint's page when the URL names it (`?checkpoint=<id>`). Keyed by the ID so
+ * moving between checkpoint pages starts each with fresh state. */
 export default function CheckpointsPage() {
+  const id = useSearchParam("checkpoint");
+  return id ? <CheckpointPage key={id} id={id} /> : <CheckpointList />;
+}
+
+/** The searchable checkpoint table with its compare selection, Manage dialog and lineage. */
+function CheckpointList() {
+  const time = useTimeFormat();
+  // Incremented to force a fresh catalog read after a card write.
   const [refresh, reload] = useState(0);
   const { data, error } = usePoll<Catalog>(
     path,
@@ -54,6 +83,8 @@ export default function CheckpointsPage() {
     [scope, setScope] = useState(readParam("scope") || "active");
   const [evaluated, setEvaluated] = useState(readParam("evaluation")),
     [order, setOrder] = useState(readParam("sort") || "recent");
+  // The compare selection as the operator made it. It may name checkpoints that cannot be compared now (missing,
+  // in Trash or a dynamics model); those stay in the URL but are left out of `selected` below.
   const [picked, pick] = useState(
     () => new Set(readParam("runs").split(",").filter(Boolean)),
   );
@@ -73,14 +104,11 @@ export default function CheckpointsPage() {
       }),
     [query, recipe, tag, scope, evaluated, order, picked],
   );
+  // Any filter or sort change returns to the first page.
   useEffect(() => setPage(0), [query, recipe, tag, scope, evaluated, order]);
-  const dataset = (r: Checkpoint) => {
-    if (!r.dataset) return "Unrecorded";
-    if (r.kind === "adapter")
-      return "Demonstrations · " + r.dataset.slice(0, 8);
-    const v = versions?.versions.find((x) => x.id === r.dataset);
-    return v ? v.name + " · v" + v.version : r.dataset;
-  };
+  const dataset = (r: Checkpoint) => datasetLabel(r, versions?.versions);
+  // Collections: the library (not in Trash), Favorites (starred library items), Trash (weights still stored) and
+  // deletion history (weights purged, records kept).
   const active = records.filter((r) => !r.card.trashed);
   const trash = records.filter((r) => r.card.trashed && !r.card.purged);
   const scopeRows =
@@ -107,19 +135,23 @@ export default function CheckpointsPage() {
           ...r.card.tags,
         ].some((v) => v.toLowerCase().includes(term))),
   );
+  // "recent" keeps the catalog's order, which the server sorts newest saved first. An unknown size sorts last.
   if (order === "size") shown.sort((a, b) => (b.bytes ?? -1) - (a.bytes ?? -1));
   if (order === "name") shown.sort((a, b) => name(a).localeCompare(name(b)));
+  // Clamp the page when a poll or filter leaves fewer rows than the page being shown.
   const pages = Math.max(1, Math.ceil(shown.length / pageSize)),
     pageIndex = Math.min(page, pages - 1);
   const selected = [...picked].filter((id) =>
-    active.some((r) => r.id === id && r.kind === "adapter"),
+    records.some((r) => r.id === id && !compareBlocker(r)),
   );
   const opened = records.find((r) => r.id === inspecting);
   const prediction = inferenceJob(records.find((r) => r.id === predicting));
+  // One filter option per recipe, labeled with the last listed checkpoint label for that recipe.
   const recipes = [
     ...new Map(records.map((r) => [r.recipe, r.label])).entries(),
   ];
   const tags = [...new Set(records.flatMap((r) => r.card.tags))].sort();
+  // The lineage follows the collection but not the search or filters, so a parent stays visible.
   const tree: Row[] = scopeRows.map((r) => ({
     id: r.id,
     name: name(r),
@@ -129,8 +161,8 @@ export default function CheckpointsPage() {
     parentId: r.parent_id,
     vla: r.kind !== "dynamics",
     edge: r.stage === "pretrain" || r.recipe?.endsWith(".pretrain") ? "pre-train" : "fine-tune",
-    score: r.kind === "dynamics" ? r.metrics.validation_loss : r.metrics.token_accuracy,
-    metric: r.kind === "dynamics" ? "validation_loss" : "token_accuracy",
+    score: performance(r)?.value ?? "",
+    metric: performance(r)?.metric ?? "",
     color: seriesColor(r.id, records),
   }));
   return (
@@ -139,26 +171,27 @@ export default function CheckpointsPage() {
         <span className="label">
           {data ? active.length : "—"} saved · {data ? trash.length : "—"} in Trash
         </span>
-        {selected.length >= 2 && selected.length <= 3 ? (
-          <a
-            className="btn"
-            href={pageHref("compare", { runs: selected.join(",") })}
-          >
+        {/* Compare needs two or three comparable selections; otherwise the disabled button has its reason beside it. */}
+        {selected.length >= 2 && selected.length <= COMPARE_LIMIT ? (
+          <a className="btn" href={compareHref(selected)}>
             <Icon name="compare" size={14} />
             Compare {selected.length} selected
           </a>
         ) : (
-          <button
-            className="btn"
-            disabled
-            title="Select two or three OpenVLA adapters"
-          >
-            {data ? `Compare ${selected.length} selected` : "Compare checkpoints"}
-          </button>
+          <>
+            <span className="label">
+              {selected.length > COMPARE_LIMIT ? `Compare holds up to ${COMPARE_LIMIT} checkpoints. Clear ${selected.length - COMPARE_LIMIT}.`
+                : `Select two or three policy checkpoints to compare.`}
+            </span>
+            <button className="btn" disabled>
+              <Icon name="compare" size={14} />
+              Compare {selected.length} selected
+            </button>
+          </>
         )}
       </PageHeader>
       {error && <Banner tone="danger">{error}</Banner>}
-      <section className="card ev-card" aria-label="Checkpoint list">
+      <section className="ev-card" aria-label="Checkpoint list">
         <div className="ck-toolbar">
           <label className="search ev-search">
             <Icon name="search" size={16} />
@@ -223,9 +256,10 @@ export default function CheckpointsPage() {
         </div>
         {shown.some((r) => r.kind === "dynamics" && !r.card.trashed) && (
           <p className="label ck-comparison">
-            Metrics compares dynamics runs with the same recipe and dataset version. Select two or three OpenVLA adapters to use Compare.
+            Training compares dynamics runs with the same recipe and dataset version. Select two or three policy checkpoints to use Compare.
           </p>
         )}
+        {/* A failed first read shows only the error banner; the table keeps its header while the first read is pending. */}
         {!data && error ? null : data && !shown.length ? (
           <EmptyState
             icon="checkpoint"
@@ -234,12 +268,12 @@ export default function CheckpointsPage() {
                 ? "Trash is empty or filtered"
                 : records.some((c) => !c.card.trashed) ? "No matching checkpoints" : "No saved checkpoints yet"
             }
-            action={scope !== "trash" && !records.some((c) => !c.card.trashed) && <a className="btn primary" href={routeHref("jobs")}>Open Manage runs</a>}
+            action={scope !== "trash" && !records.some((c) => !c.card.trashed) && <a className="btn primary" href={routeHref("trainingRuns")}>Open Manage runs</a>}
           >
             Saved models appear here after an optimizer checkpoint is written.
           </EmptyState>
         ) : (
-          <div className="table-scroll">
+          <div className="table-scroll ck-registry">
             <table className="data-table ev-ck-table" aria-label="Checkpoint registry">
               <thead>
                 <tr>
@@ -248,9 +282,9 @@ export default function CheckpointsPage() {
                   </th>
                   <th>Checkpoint</th>
                   <th>Dataset</th>
-                  <th>Performance</th>
-                  <th>Stored size</th>
-                  <th>Saved</th>
+                  <th className="num">Performance</th>
+                  <th className="num">Stored size</th>
+                  <th className="num">Saved</th>
                   <th>
                     <span className="visually-hidden">Details</span>
                   </th>
@@ -261,10 +295,8 @@ export default function CheckpointsPage() {
                 {shown
                   .slice(pageIndex * pageSize, (pageIndex + 1) * pageSize)
                   .map((r) => {
-                    const scoreKey =
-                      r.kind === "foundation"
-                        ? Object.keys(r.metrics).find(key => typeof r.metrics[key] === "number")
-                        : r.kind === "adapter" ? "action_mae" : "validation_loss";
+                    const score = performance(r);
+                    const blocked = compareBlocker(r);
                     return (
                       <tr key={r.id} aria-selected={selected.includes(r.id)}>
                         <td className="ck-select">
@@ -274,9 +306,8 @@ export default function CheckpointsPage() {
                             <input
                               type="checkbox"
                               aria-label={"Select " + name(r)}
-                              disabled={r.kind !== "adapter" || r.card.trashed}
-                              title={r.card.trashed ? "Restore this checkpoint to compare it."
-                                : r.kind === "foundation" ? "Foundation checkpoints are compared on Benchmarks." : undefined}
+                              aria-describedby={blocked ? "ck-why-" + r.id : undefined}
+                              disabled={!!blocked}
                               checked={selected.includes(r.id)}
                               onChange={(e) => {
                                 const next = new Set(picked);
@@ -288,23 +319,21 @@ export default function CheckpointsPage() {
                           )}
                         </td>
                         <td className="ck-name">
-                          <button
-                            className="text-btn"
-                            onClick={() => inspect(r.id)}
-                          >
+                          <a className="text-btn" href={checkpointHref(r.id)}>
                             {r.card.starred && <Icon name="star" size={12} />}{" "}
                             {name(r)}
-                          </button>
+                          </a>
                           <div className="label">
                             {r.card.tags.join(" · ") ||
                               (r.kind === "adapter"
                                 ? "OpenVLA adapter"
                                 : r.kind === "foundation" ? "Foundation checkpoint" : "Dynamics model")}
                           </div>
+                          {blocked && r.kind !== "dynamics" && <div className="label ck-why" id={"ck-why-" + r.id}>{blocked}</div>}
                           {r.kind === "dynamics" && !r.card.trashed && (
                             <div className="ck-actions">
                               <a className="text-btn" href={recordHref("training", { view: "metrics", job: r.id })}>
-                                View in Metrics
+                                View in Training
                               </a>
                               {inferenceJob(r) && (
                                 <button className="text-btn" aria-label={"Test predictions with " + name(r)} onClick={() => predict(r.id)}>
@@ -315,27 +344,23 @@ export default function CheckpointsPage() {
                           )}
                         </td>
                         <td data-label="Dataset">{dataset(r)}</td>
-                        <td className="ck-performance">
-                          <span className="mono">
-                            {scoreKey ? formatScore(scoreKey, r.metrics[scoreKey]) : "—"}
-                          </span>
-                          <div className="label">
-                            {scoreKey ? metricLabel(scoreKey) : "No recorded metrics"} · {r.benchmarks.length}{" "}
-                            benchmarks
-                          </div>
+                        <td className="num ck-performance">
+                          {score ? <>
+                            <span className="mono">{score.value}</span>
+                            {score.unit && <span className="label"> {score.unit}</span>}
+                            <div className="label" title={score.source + " · " + time.full(score.when)}>
+                              {score.metric} · {score.source}
+                            </div>
+                          </> : <span className="label">Not evaluated</span>}
                         </td>
                         <td
-                          className="mono"
+                          className="num"
                           data-label="Stored size"
-                          title={
-                            r.bytes === null
-                              ? "Some files are unavailable"
-                              : r.bytes.toLocaleString() + " bytes"
-                          }
+                          title={r.bytes === null ? "Some files are unavailable" : undefined}
                         >
-                          {bytes(r.bytes)}
+                          {r.bytes === null ? <span className="label">Unavailable</span> : bytes(r.bytes)}
                         </td>
-                        <td data-label="Saved">{timestamp(r.saved_at)}</td>
+                        <td className="num" data-label="Saved"><Time at={r.saved_at} /></td>
                         <td className="ck-manage">
                           <button
                             className="btn sm"
@@ -352,7 +377,7 @@ export default function CheckpointsPage() {
             </table>
           </div>
         )}
-        {!!shown.length && (
+        {pages > 1 && (
           <div className="ev-foot">
             <span className="label">
               {pageIndex * pageSize + 1}–
@@ -397,21 +422,32 @@ export default function CheckpointsPage() {
   );
 }
 
+/** A lineage node and the checkpoints that started from it. */
 type Tree = {
   node: {
     key: string;
     name: string;
     sub: string;
-    score?: number | null;
+    score?: string;
     metric?: string;
+    /** "Parent · <short ID>" or "From scratch" for a dynamics model; absent for VLA checkpoints and bases. */
     origin?: string;
     color: string;
+    /** The checkpoint ID; absent for a VLA initialization node, which is not a checkpoint. */
     id?: string;
   };
+  /** The label on the edge from the parent node. */
   edge?: string;
   children: Tree[];
 };
 
+/**
+ * The checkpoint lineage: VLA checkpoints grouped under the published model they were initialized from, and each
+ * dynamics model under the checkpoint it was fine-tuned from. A dynamics model whose parent is outside the current
+ * collection becomes a root. Nodes in the compare selection are highlighted.
+ * @param rows The checkpoints of the current collection.
+ * @param picked The compare selection, by checkpoint ID.
+ */
 function Lineage({
   rows,
   picked,
@@ -477,6 +513,8 @@ function Lineage({
   );
 }
 
+/** One lineage node and beside it (below it on a phone) the branches that started from it, each behind a labeled
+ * edge. */
 function Branch({
   tree,
   picked,
@@ -501,9 +539,9 @@ function Branch({
         <span className="label">{n.sub}</span>
         {n.metric && (
           <span className="score">
-            {formatScore(n.metric, n.score)}
+            {n.score}
             <span className="label" style={{ paddingLeft: 6 }}>
-              {metricLabel(n.metric)}
+              {n.metric}
             </span>
           </span>
         )}

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { openAccountItem } from "./account-menu.mjs";
 const {research}=JSON.parse(process.argv[2]);
 const browser=await chromium.launch({channel:"chrome"});
 try {
@@ -19,8 +20,10 @@ try {
   await page.getByRole("heading", {name:"This page isn’t on the table"}).waitFor();
   assert.equal(page.url(), research + badBookmark);
   assert.deepEqual(requests.filter(path=>path.startsWith("/api/") || path.endsWith("/site.js")), []);
+  assert.equal(await page.title(), "Page not found · DOZO");
   await page.getByRole("link", {name:"Open Home"}).click();
-  await required.waitFor();
+  // Home is where sign-in leads anyway, so the form does not mention a requested page.
+  await page.getByText("Use your lab account to open DOZO.", {exact:true}).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("next"), "/workbench/#home");
   await page.goto(research + "/workbench/?topic=workspace&lang=en#handbook");
   await required.waitFor();
@@ -28,6 +31,13 @@ try {
   await page.goto(research + "/login");
   await page.getByText("Use your lab account to open DOZO.", {exact:true}).waitFor();
   assert.ok(!statuses.includes(401), "opening a public sign-in form should not fail a request");
+  // Hold the floating assistant chunk while the requested page and navigation render.
+  let releaseWindow;
+  const windowGate = new Promise(resolve => { releaseWindow = resolve; });
+  await page.route("**/assets/AssistantWindow-*.js", async route => {
+    await windowGate;
+    await route.continue();
+  }, { times: 1 });
   let release;
   const gate=new Promise(resolve=>{release=resolve;});
   await page.route("**/workbench/site.js",async route=>{await gate; await route.continue();});
@@ -46,12 +56,16 @@ try {
   await page.waitForURL(research+to);
   await page.getByRole("heading",{name:"Research assistant",exact:true}).waitFor();
   await page.getByText("FLock",{exact:true}).first().waitFor();
+  await page.getByRole("navigation", { name: "Workspace", exact: true }).waitFor();
+  assert.ok(requests.some(path => path.includes("/AssistantWindow-")));
+  releaseWindow();
+  await page.waitForLoadState("networkidle");
   assert.ok(!requests.includes("/api/ra/sessions"));
   await page.reload();
   await page.getByText("FLock",{exact:true}).first().waitFor();
   await page.goto(research+"/workbench/#assistant");
   await page.getByRole("heading",{name:"Research assistant",exact:true}).waitFor();
-  await page.getByRole("button",{name:/Sign out/}).first().click();
+  await openAccountItem(page, "Sign out");
   await page.getByRole("form",{name:"Sign in"}).waitFor();
   assert.match(new URL(page.url()).searchParams.get("next"),/#assistant$/);
   await page.getByLabel("Account ID").fill("admin");
