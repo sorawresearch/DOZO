@@ -1030,6 +1030,8 @@ All four files use `schema_version: 1`. Values below are the checked-in defaults
 
 [simulation/scene-studio.json](../configs/simulation/scene-studio.json)
 
+To keep site preview limits across releases, create `configs/simulation/scene-studio.local.json` beside the installed profile. For example, `{"limits":{"max_preview_usd_bytes":67108864,"max_preview_triangles":1000000}}` keeps the previous 64 MiB and one million triangle limits. Either key may be omitted to inherit the shipped default. Both accept positive integers. A change updates the catalog revision for new reads and leaves archived records intact. If you edited the installed profile directly, deployment stops before replacing it. Move your preview settings into the local file, reconcile any other edits and restore the original installed profile before retrying.
+
 | Field | Default / example | Meaning |
 | --- | --- | --- |
 | `limits.max_objects` | `64` | Maximum objects per saved layout. Empty scenes and the four-object example both fit. |

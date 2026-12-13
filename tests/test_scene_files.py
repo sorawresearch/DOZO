@@ -1,5 +1,6 @@
 """Scene file transactions and compatibility with archived simulations."""
 from concurrent.futures import ThreadPoolExecutor
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -7,7 +8,7 @@ from unittest.mock import patch
 
 from dozo.scenes import SceneStore, runtime
 from dozo.scenes.library import FileConflict
-from dozo.scenes.store import publish
+from dozo.scenes.store import CONFIG, publish
 from dozo.scenes.assets import digest
 
 
@@ -21,6 +22,20 @@ class SceneFilesTest(unittest.TestCase):
 
     def create(self, name='Bench'):
         return self.library.save({'name':name, 'objects':[]})
+
+    def test_preview_limits_are_local_and_revisioned(self):
+        profile = self.root / "scene-studio.json"
+        profile.write_bytes(CONFIG.read_bytes())
+        local = profile.with_suffix(".local.json")
+        local.write_text(json.dumps({"limits": {"max_preview_triangles": 42}}))
+        scoped = SceneStore(self.root, profile)
+        self.assertEqual(scoped.limits["max_preview_triangles"], 42)
+        self.assertEqual(scoped.limits["max_preview_usd_bytes"], self.store.limits["max_preview_usd_bytes"])
+        self.assertNotEqual(scoped.revision(), self.store.revision())
+        for invalid in ({"max_objects": 10}, {"max_preview_triangles": True}, {"max_preview_usd_bytes": 0}):
+            local.write_text(json.dumps({"limits": invalid}))
+            with self.assertRaisesRegex(ValueError, "Invalid preview limits"):
+                SceneStore(self.root, profile)
 
     def test_history_copy_metadata_and_safe_trash(self):
         original, file = self.create()

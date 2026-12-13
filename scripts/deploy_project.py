@@ -252,6 +252,9 @@ def publish_files(candidate, overlay, record, previous):
             # Hosts without a receipt may safely migrate a byte-identical incoming default.
             profile = target.suffix == ".json" and "configs" in Path(rel).parts[:2]
             moved_profile = "link" in expected or rel.startswith("configs/robot_learning/")
+            if rel == "configs/simulation/scene-studio.json" and current != previous.get(rel):
+                raise ValueError(f"Profile contains unpublished settings: {rel}. Move local preview limits to "
+                                 "scene-studio.local.json and restore the installed profile before deploying.")
             if profile and (rel not in previous or moved_profile) and current != previous.get(rel):
                 default = (overlay / rel).resolve(strict=True)
                 if not default.is_relative_to(overlay.resolve()) or current != fingerprint(default):

@@ -152,6 +152,8 @@ curl -fsSI "$DOZO_URL/workbench/"
 
 [simulation/scene-studio.json](../configs/simulation/scene-studio.json)
 
+在已安装的配置旁创建 `configs/simulation/scene-studio.local.json`，升级时即可保留站点预览限制。例如 `{"limits":{"max_preview_usd_bytes":67108864,"max_preview_triangles":1000000}}` 保留之前的 64 MiB 与一百万个三角形限制。两项都接受正整数，省略的项沿用发布版本的默认值。修改后再次读取时目录版本会更新，历史记录保持原样。如果直接修改了安装目录中的发布配置，部署会在覆盖前停止。请将预览设置移入本地文件，核对其他修改并恢复原安装版本的配置后重试。
+
 | 配置项 | 默认值或示例 | 用途 |
 | --- | --- | --- |
 | `limits.max_objects` | `64` | 单个场景可保存的物体数上限。可保存空场景或示例的四个物体。 |

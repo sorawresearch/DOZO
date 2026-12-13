@@ -102,6 +102,15 @@ class SceneStore:
         self.definitions = self.base / 'definitions'
         self.config = json.loads(Path(config_path).read_text())
         self.limits = self.config['limits']
+        local = Path(config_path).with_suffix(".local.json")
+        if local.is_file():
+            overrides = json.loads(local.read_text())
+            keys = {"max_preview_usd_bytes", "max_preview_triangles"}
+            if (not isinstance(overrides, dict) or set(overrides) != {"limits"}
+                    or not isinstance(overrides["limits"], dict) or overrides["limits"].keys() - keys
+                    or any(type(value) is not int or value <= 0 for value in overrides["limits"].values())):
+                raise ValueError(f"Invalid preview limits in {local.name}. Expected positive integer byte or triangle counts.")
+            self.limits.update(overrides["limits"])
         self.sources_file = self.base / 'registered.json'
         if self.config['schema_version'] != 1:
             raise ValueError("Unsupported scene editor settings.")

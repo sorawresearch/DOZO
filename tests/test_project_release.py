@@ -205,6 +205,27 @@ assert {entry.name for entry in (Path(sys.argv[1]) / "dozo").glob("*.py")} == {"
                 self.assertEqual(installed.resolve(strict=True), target / example)
                 self.assertEqual(installed.read_bytes(), source.read_bytes())
 
+    def test_studio_release_preserves_operator_limits(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            candidate, overlay = root / "candidate", root / "overlay"
+            profile = Path("configs/simulation/scene-studio.json")
+            for directory in (candidate, overlay):
+                (directory / profile.parent).mkdir(parents=True)
+            installed = candidate / profile
+            installed.write_text('{"limits":{"max_preview_triangles":100}}')
+            previous = inventory(candidate)
+            (overlay / profile).write_text('{"limits":{"max_preview_triangles":200}}')
+            installed.write_text('{"limits":{"max_preview_triangles":50}}')
+            with self.assertRaisesRegex(ValueError, "scene-studio.local.json"):
+                publish_files(candidate, overlay, inventory(overlay), previous)
+            local = installed.with_suffix(".local.json")
+            installed.rename(local)
+            installed.write_text('{"limits":{"max_preview_triangles":100}}')
+            publish_files(candidate, overlay, inventory(overlay), previous)
+            self.assertEqual(json.loads(local.read_text())["limits"]["max_preview_triangles"], 50)
+            self.assertEqual(installed.read_bytes(), (overlay / profile).read_bytes())
+
     def test_profile_publication_preserves_unpublished_settings(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
