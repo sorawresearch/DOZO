@@ -6,6 +6,7 @@ help:
 	@echo "make setup      Fetch the pinned mesh, create the Python 3.12 .venv and install all dependencies"
 	@echo "make build      Build the assistant worker and seal the browser workbench"
 	@echo "make rehearse-gateway   Start and verify a disposable local HTTPS gateway"
+	@echo "bin/dozo start  Install and run DOZO on this computer (docs/local-app.en.md)"
 	@echo "make lint       Check first-party Python, local documentation links and the exported guide"
 	@echo "make check      Check project files, upstream pins and both role overlays"
 	@echo "make test-rules Build the workbench and check its shared controls, loading and data rules"

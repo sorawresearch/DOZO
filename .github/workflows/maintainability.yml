@@ -26,6 +26,7 @@ jobs:
       - run: python -m dozo.robot_learning.policies.agentic_robotics.agentic_policy_base.agentic_policy_example --provider scripted
       - run: python -m unittest discover -s tests -p 'test_algorithm*.py'
       - run: python -m unittest discover -s tests -p test_project_release.py
+      - run: python -m unittest discover -s tests -p test_local_app.py
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15

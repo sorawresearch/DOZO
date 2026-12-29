@@ -60,6 +60,16 @@ python -m dozo.robot_learning.policies.agentic_robotics.agentic_policy_base.agen
 
 脚本第一次故意指错。环境返回失误后，它提交积木内部一个已知像素。最后一行是 `('target_verified', 2)`。这检查观测、决策和反馈是否接上。接入视觉语言模型时，按[研究指南](docs/research.zh-CN.md)选择服务并在本地配置凭据。
 
+### 在自己的电脑上运行
+
+在 macOS 或 Linux 上，先装好 Git、Node.js 22 LTS（22.19 或更新）和 uv，然后执行：
+
+```bash
+bin/dozo start
+```
+
+这条命令会构建当前源码，安装到 `~/.dozo`，提示设置管理员密码，并打开工作台。按 Ctrl+C 停止。启动仿真需要 NVIDIA GPU。详见[在自己的电脑上运行 DOZO](docs/local-app.zh-CN.md)。
+
 ### 安装研究主机
 
 设备名、主机地址、密钥和标定都属于这次安装。下面的地址只是文档示例。

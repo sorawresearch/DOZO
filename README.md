@@ -202,6 +202,16 @@ The scripted provider misses once. After the environment reports the miss, it su
 
 Isaac Sim, model weights, and a physical station are optional.
 
+### Run it on your own computer
+
+On macOS or Linux, with Git, Node.js 22.19 or newer on the 22 LTS line, and uv installed:
+
+```bash
+bin/dozo start
+```
+
+The command builds this checkout, installs it in `~/.dozo`, asks for an administrator password, and opens the workbench. Press Ctrl+C to stop it. Launching a simulation needs an NVIDIA GPU. See [running DOZO on your computer](docs/local-app.en.md).
+
 ### Install the research host
 
 Hardware names, host addresses, keys, and calibration belong to your installation. The addresses below are documentation examples.

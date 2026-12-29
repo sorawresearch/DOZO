@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Run DOZO on this computer from a source checkout. See docs/local-app.en.md.
+set -euo pipefail
+entry=${BASH_SOURCE[0]}
+while [[ -L "$entry" ]]; do
+  link=$(readlink "$entry")
+  if [[ "$link" == /* ]]; then entry=$link; else entry=$(dirname "$entry")/$link; fi
+done
+repo=$(cd -- "$(dirname -- "$entry")/.." && pwd -P)
+python=${DOZO_PYTHON:-}
+if [[ -z "$python" ]] && command -v uv >/dev/null; then
+  # Use a base interpreter. An active project environment must not own the installation.
+  python=$(uv python find --system 3.12 2>/dev/null) || {
+    uv python install 3.12
+    python=$(uv python find --system 3.12)
+  }
+fi
+exec "${python:-python3}" "$repo/scripts/local_app.py" "$@"
